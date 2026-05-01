@@ -78,7 +78,10 @@ final class ConfigToPojoDeserializer implements ValueDeserializer<UnmodifiableCo
 				// component of value null
 				configValue = null;
 			}
-			componentValues[i] = configValue;
+
+			// deserialize
+			TypeConstraint resultType = new TypeConstraint(field.getGenericType());
+			componentValues[i] = ctx.deserializeValue(configValue, resultType);
 		}
 		try {
 			return constructor.newInstance(componentValues);

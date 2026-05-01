@@ -6,6 +6,7 @@ import re.neotamia.nightconfig.core.NullObject;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
@@ -27,7 +28,7 @@ final class ConfigToPojoDeserializer implements ValueDeserializer<UnmodifiableCo
 		} else {
             Class<?> cls = resultType.getSatisfyingRawType().orElseThrow(() -> new SerdeException("Could not find a concrete type that can satisfy the constraint " + resultType));
 
-			if (cls.isRecord()) return deserializeToRecord(value, cls);
+			if (cls.isRecord()) return deserializeToRecord(value, cls, ctx);
 			return deserializeToNormalClass(value, cls, ctx);
 		}
 	}
@@ -47,18 +48,28 @@ final class ConfigToPojoDeserializer implements ValueDeserializer<UnmodifiableCo
 		return instance;
 	}
 
-	private Object deserializeToRecord(UnmodifiableConfig value, Class<?> objectClass) {
+	private Object deserializeToRecord(UnmodifiableConfig value, Class<?> objectClass,
+			DeserializerContext ctx) {
 		var components = objectClass.getRecordComponents();
 		var constructor = getCanonicalRecordConstructor(objectClass, components);
+		var componentKeys = new String[components.length];
 		var componentValues = new Object[components.length];
 		for (int i = 0; i < components.length; i++) {
-			RecordComponent comp = components[i];
-			Object configValue = value.getRaw(Collections.singletonList(comp.getName()));
+			Field field;
+			try {
+				field = objectClass.getDeclaredField(components[i].getName());
+			} catch (NoSuchFieldException e) {
+				throw new SerdeException(
+						"Failed to get declared field " + components[i].getName()
+							+ " of record " + objectClass, e);
+			}
+			componentKeys[i] = ctx.configKey(field);
+			Object configValue = value.getRaw(Collections.singletonList(componentKeys[i]));
 			if (configValue == null) {
 				// missing component!
 				// find all the missing components to emit a more helpful error message
-				List<String> missingComponents = Arrays.stream(components).map(RecordComponent::getName)
-					.filter(c -> !value.contains(c)).collect(Collectors.toList());
+				List<String> missingComponents = Arrays.stream(componentKeys)
+						.filter(c -> !value.contains(c)).collect(Collectors.toList());
 				var missingComponentsStr = String.join(", ", missingComponents);
 				throw new SerdeException("Could not deserialize this configuration to a record of type " + objectClass
 						+ " because the following components (entries) are missing: " + missingComponentsStr);

@@ -52,6 +52,7 @@ final class ConfigToPojoDeserializer implements ValueDeserializer<UnmodifiableCo
 			DeserializerContext ctx) {
 		var components = objectClass.getRecordComponents();
 		var constructor = getCanonicalRecordConstructor(objectClass, components);
+		var componentFields = new Field[components.length];
 		var componentKeys = new String[components.length];
 		var componentValues = new Object[components.length];
 		for (int i = 0; i < components.length; i++) {
@@ -63,7 +64,10 @@ final class ConfigToPojoDeserializer implements ValueDeserializer<UnmodifiableCo
 						"Failed to get declared field " + components[i].getName()
 							+ " of record " + objectClass, e);
 			}
+			componentFields[i] = field;
 			componentKeys[i] = ctx.configKey(field);
+		}
+		for (int i = 0; i < components.length; i++) {
 			Object configValue = value.getRaw(Collections.singletonList(componentKeys[i]));
 			if (configValue == null) {
 				// missing component!
@@ -80,7 +84,7 @@ final class ConfigToPojoDeserializer implements ValueDeserializer<UnmodifiableCo
 			}
 
 			// deserialize
-			TypeConstraint resultType = new TypeConstraint(field.getGenericType());
+			TypeConstraint resultType = new TypeConstraint(componentFields[i].getGenericType());
 			componentValues[i] = ctx.deserializeValue(configValue, resultType);
 		}
 		try {

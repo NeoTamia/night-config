@@ -12,6 +12,16 @@
 
 La spec NTConfig `003-serialization-engines` (moteurs Gson et Jackson) dépend du point d'extension défini ici (User Story 1). Le reste de cette spec est indépendant de NTConfig mais en conditionne la fiabilité.
 
+## Clarifications
+
+### Session 2026-12-01
+
+- Q: YAML : quand un fichier contient une étiquette inconnue, quel comportement commun aux deux chemins de lecture ? → A: Rejet par défaut (erreur de lecture qui nomme l'étiquette et sa position) sur les deux chemins, avec un réglage explicite du format YAML qui permet d'ignorer l'étiquette et de garder la donnée brute (chaîne, liste, table).
+- Q: Le commit d'origine `7d4b04f` (lecture des entiers hexadécimaux TOML finissant par E/e), publié après l'analyse, est-il repris dans cette spec ? → A: Oui, avec le lot TOML 1.1 et son test.
+- Q: Le contrat de lecture et l'accès typé acceptent-ils les types génériques (ex. liste d'objets) ? → A: Oui : le contrat de lecture accepte un type générique, et l'accès typé gagne des variantes qui prennent un type générique, ajoutées sans casser les signatures existantes.
+- Q: À quelle version de référence la vérification de compatibilité de l'API compare-t-elle, et est-elle bloquante ? → A: À la dernière release publiée du fork (dépôt Maven NeoTamia, 3.10.5 aujourd'hui), obtenue automatiquement ; la vérification s'exécute sur chaque PR et la fait échouer en cas de rupture.
+- Q: Quelle forme prend l'alerte de la vérification périodique ? → A: Une seule notification de suivi ouverte, étiquetée `upstream-sync`, qui liste tous les commits d'origine absents du registre, mise à jour à chaque exécution et fermée automatiquement quand le registre est à jour.
+
 ## Acteurs
 
 - **Intégrateur** (NTConfig en premier lieu) : branche son propre moteur de conversion dans le fork.
@@ -34,6 +44,7 @@ Un intégrateur fournit sa propre implémentation de la conversion objet → con
 2. **Given** du code existant qui crée le contexte avec les composants actuels, **When** il est recompilé contre la nouvelle version, **Then** il compile et se comporte à l'identique.
 3. **Given** le contrat du point d'extension, **When** un intégrateur l'implémente, **Then** il n'a à fournir que les opérations de conversion (objet → configuration, configuration → objet existant, configuration → nouvel objet, configuration → record), sans mécanisme d'enregistrement propre au moteur actuel.
 4. **Given** un moteur personnalisé qui rencontre une valeur invalide, **When** il signale l'erreur, **Then** il peut utiliser les mêmes types d'erreur que le moteur actuel (conversion et assertion), de sorte que l'appelant n'a qu'un type d'erreur à traiter.
+5. **Given** un moteur personnalisé branché et une valeur qui est une liste d'objets, **When** elle est relue de façon typée en indiquant le type générique (liste de ce type d'objet), **Then** le moteur reçoit ce type générique complet et la lecture rend une liste d'objets du bon type.
 
 ---
 
@@ -47,8 +58,9 @@ Un utilisateur charge un fichier YAML non fiable (fourni par un tiers, télécha
 
 **Acceptance Scenarios**:
 
-1. **Given** un fichier YAML contenant une étiquette de construction de classe arbitraire, **When** il est chargé dans une configuration sans commentaires, **Then** aucune instance de la classe n'est créée et le comportement (échec ou valeur conservée sous forme de donnée brute) est celui documenté.
+1. **Given** un fichier YAML contenant une étiquette de construction de classe arbitraire, **When** il est chargé dans une configuration sans commentaires, **Then** aucune instance de la classe n'est créée et le chargement échoue avec une erreur de lecture qui nomme l'étiquette et sa position.
 2. **Given** le même fichier, **When** il est chargé dans une configuration avec commentaires, **Then** le comportement est identique.
+4. **Given** le format YAML configuré pour ignorer les étiquettes inconnues, **When** le même fichier est chargé par l'un ou l'autre chemin, **Then** aucune instance n'est créée et la valeur est conservée sous forme de donnée brute (chaîne, liste ou table), jamais sous forme d'objet interne de la bibliothèque YAML.
 3. **Given** un fichier avec un grand nombre d'alias imbriqués (« bombe » d'alias), **When** il est chargé, **Then** le chargement échoue rapidement avec une erreur explicite.
 
 ---
@@ -80,6 +92,7 @@ Un utilisateur lit et écrit des fichiers TOML utilisant les nouveautés de TOML
 
 1. **Given** les fichiers de test TOML 1.1 du projet d'origine, **When** ils sont lus puis réécrits par le fork, **Then** les tests correspondants passent.
 2. **Given** un fichier TOML 1.0 existant, **When** il est lu puis réécrit, **Then** le résultat est inchangé par rapport à la version précédente du fork.
+3. **Given** un entier hexadécimal finissant par `E` ou `e` (ex. `0xBEE`), **When** il est lu, **Then** il est lu comme un entier, comme dans le projet d'origine.
 
 ---
 
@@ -89,12 +102,12 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 
 **Why this priority**: Évite de découvrir après coup des corrections manquées ; ne change rien pour les utilisateurs à court terme.
 
-**Independent Test**: Comparer la liste des modifications du projet d'origine depuis la base du fork avec le registre : chacune a un statut. Déclencher manuellement la vérification périodique avec une modification non répertoriée : une notification est créée.
+**Independent Test**: Comparer la liste des modifications du projet d'origine depuis la base du fork avec le registre : chacune a un statut. Déclencher manuellement la vérification périodique avec une modification non répertoriée : la notification unique est créée ou mise à jour ; une seconde exécution n'en crée pas d'autre.
 
 **Acceptance Scenarios**:
 
 1. **Given** le registre, **When** le mainteneur le consulte, **Then** il y trouve la base du fork et chaque modification ultérieure du projet d'origine avec un statut.
-2. **Given** une nouvelle modification dans le projet d'origine non présente dans le registre, **When** la vérification périodique s'exécute, **Then** une notification de suivi est créée, sans doublon lors des exécutions suivantes.
+2. **Given** une nouvelle modification dans le projet d'origine non présente dans le registre, **When** la vérification périodique s'exécute, **Then** une notification de suivi unique est créée ou mise à jour pour lister cette modification, sans doublon lors des exécutions suivantes ; une fois la modification inscrite au registre, l'exécution suivante ferme la notification.
 3. **Given** une modification reprise, **When** le mainteneur l'intègre, **Then** la procédure documentée (dont l'adaptation des noms de paquets) permet de la reprendre sans réécriture manuelle.
 
 ---
@@ -105,7 +118,7 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 - Moteur personnalisé qui ne gère pas les records : il doit pouvoir le signaler par une erreur explicite plutôt qu'un comportement silencieux.
 - Correction du projet d'origine qui touche un fichier déjà fortement modifié dans le fork : statut « à reprendre » avec note de conflit plutôt que reprise partielle silencieuse.
 - Modification du projet d'origine sans objet pour le fork (ex. durcissement d'une bibliothèque YAML que le fork n'utilise plus) : statut « écartée » avec la raison et, si pertinent, le test qui prouve que le fork n'est pas concerné.
-- Fichier YAML commenté contenant une étiquette personnalisée légitime : comportement documenté identique sur les deux chemins de lecture.
+- Fichier YAML commenté contenant une étiquette personnalisée légitime : rejeté par défaut sur les deux chemins ; lisible en activant le réglage qui ignore les étiquettes inconnues (la valeur est alors conservée sous forme de donnée brute).
 
 ## Requirements *(mandatory)*
 
@@ -117,27 +130,30 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 - **FR-002**: Les composants de conversion actuels DOIVENT implémenter ces contrats sans changement de comportement.
 - **FR-003**: Le contexte de conversion attaché aux configurations DOIT accepter n'importe quelle implémentation de ces contrats, en conservant les façons actuelles de le construire.
 - **FR-004**: L'accès typé aux valeurs d'une configuration DOIT passer par les contrats du contexte, et donc par le moteur branché.
+- **FR-008**: Le contrat de lecture DOIT accepter un type cible générique (ex. liste ou table d'objets), pas seulement une classe. L'accès typé DOIT offrir, en plus des variantes existantes, des variantes de lecture qui prennent un type générique ; elles sont ajoutées sans modifier les signatures existantes.
 - **FR-005**: Les types d'erreur de conversion et d'assertion DOIVENT pouvoir être créés par un moteur externe.
 - **FR-006**: Les contrats NE DOIVENT PAS exposer l'enregistrement de convertisseurs, d'adaptateurs de types ou de stratégies de nommage propres au moteur actuel.
 - **FR-007**: Aucune signature publique existante NE DOIT être supprimée ou modifiée de façon incompatible.
+- **FR-009**: La compatibilité de l'API DOIT être vérifiée automatiquement contre la dernière release publiée du fork (obtenue sans copie manuelle de fichiers), sur chaque PR, et une rupture DOIT faire échouer la PR.
 
 **Sûreté YAML**
 
 - **FR-010**: Un test DOIT démontrer, pour chacun des deux chemins de lecture YAML (configuration avec et sans commentaires), qu'aucune classe arbitraire n'est instanciée à partir d'une étiquette.
-- **FR-011**: Le comportement face à une étiquette inconnue DOIT être documenté et identique sur les deux chemins.
+- **FR-011**: Face à une étiquette inconnue, les deux chemins DOIVENT, par défaut, rejeter le fichier avec une erreur de lecture qui nomme l'étiquette et sa position. Un réglage explicite du format YAML DOIT permettre, à la place, d'ignorer l'étiquette et de conserver la donnée brute (chaîne, liste, table) ; ce mode est lui aussi identique sur les deux chemins. Aucun objet interne de la bibliothèque YAML NE DOIT être stocké dans une configuration.
 - **FR-012**: Les limites existantes (nombre d'alias, clés dupliquées, clés récursives) DOIVENT être couvertes par des tests sur les deux chemins.
 
 **Reprise des corrections**
 
 - **FR-020**: Les corrections du projet d'origine concernant la désérialisation des records et le message d'erreur associé DOIVENT être reprises, avec leurs tests.
 - **FR-021**: La prise en charge TOML 1.1 du projet d'origine DOIT être reprise, avec ses tests.
+- **FR-023**: La correction d'origine de la lecture des entiers hexadécimaux TOML finissant par `E`/`e` (`7d4b04f`, publiée après l'analyse) DOIT être reprise avec le lot TOML 1.1, avec son test.
 - **FR-022**: Les corrections de documentation du projet d'origine DOIVENT être reprises lorsqu'elles portent sur des fichiers existant dans le fork.
 
 **Synchronisation**
 
 - **FR-030**: Le fork DOIT contenir un registre de synchronisation indiquant la base du fork et, pour chaque modification ultérieure du projet d'origine, son statut (reprise, à reprendre, écartée) et une justification pour les modifications écartées.
 - **FR-031**: Une procédure documentée DOIT permettre de reprendre une modification du projet d'origine en adaptant automatiquement les noms de paquets.
-- **FR-032**: Une vérification périodique automatisée DOIT signaler les modifications du projet d'origine absentes du registre, sans créer de doublon.
+- **FR-032**: Une vérification périodique automatisée DOIT signaler les modifications du projet d'origine absentes du registre, sans créer de doublon : une seule notification de suivi ouverte (étiquette `upstream-sync`) liste toutes les modifications non répertoriées, est mise à jour à chaque exécution, et est fermée automatiquement quand le registre couvre toutes les modifications.
 
 ### Key Entities
 
@@ -152,14 +168,15 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 - **SC-001**: 100 % de la suite de tests existante du fork passe sans modification après l'introduction du point d'extension.
 - **SC-002**: Un moteur de conversion minimal se branche en implémentant au plus deux contrats, sans dépendre d'aucune classe interne du moteur actuel.
 - **SC-003**: 0 instanciation de classe arbitraire sur l'ensemble des fichiers YAML malveillants de test, sur les deux chemins de lecture.
-- **SC-004**: 100 % des tests records et TOML 1.1 repris du projet d'origine passent.
+- **SC-004**: 100 % des tests records, TOML 1.1 et entiers hexadécimaux TOML repris du projet d'origine passent.
 - **SC-005**: 100 % des modifications du projet d'origine postérieures à la base du fork ont un statut dans le registre.
 - **SC-006**: Une nouvelle modification du projet d'origine est signalée au mainteneur dans les 7 jours suivant sa publication.
+- **SC-007**: La vérification de compatibilité de l'API contre la dernière release publiée du fork passe sur la PR de cette spec, sans exclusion ajoutée pour les classes touchées.
 
 ## Assumptions
 
 - Le travail part de la branche `dev` du fork, qui a 10 commits d'avance sur `main` (nouveaux types pris en charge par la conversion : nombres de précision arbitraire, dates et heures, extraction de la validation des clés).
-- Le projet d'origine est `TheElectronWill/night-config` ; la base du fork est le commit `a3f403b` (2025-08-08). Au moment de l'analyse, 14 modifications ultérieures existaient (records, TOML 1.1, durcissement YAML, documentation).
+- Le projet d'origine est `TheElectronWill/night-config` ; la base du fork est le commit `a3f403b` (2025-08-08). Au moment de l'analyse, 14 modifications ultérieures existaient (records, TOML 1.1, durcissement YAML, documentation) ; une 15ᵉ (`7d4b04f`, correction TOML des entiers hexadécimaux) est arrivée le 2026-11-21 et entre dans le périmètre.
 - Le durcissement YAML du projet d'origine vise une bibliothèque YAML que le fork n'utilise plus ; il est attendu qu'il soit « écarté » avec un test prouvant que le fork n'est pas concerné (US2), plutôt que porté tel quel.
 - Le contexte de conversion, les adaptateurs de types et la stratégie de nommage sont propres au fork ; les composants de conversion concrets sont issus du projet d'origine mais divergent déjà, donc l'ajout du point d'extension n'augmente pas sensiblement le coût de synchronisation.
 - La vérification périodique s'exécute sur l'hébergement Git du fork (tâche planifiée) et notifie via le suivi de tickets.

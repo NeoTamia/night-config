@@ -151,7 +151,7 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 
 **Synchronisation**
 
-- **FR-030**: Le fork DOIT contenir un registre de synchronisation indiquant la base du fork et, pour chaque modification ultérieure du projet d'origine, son statut (reprise, à reprendre, écartée) et une justification pour les modifications écartées.
+- **FR-030**: Le fork DOIT contenir un registre de synchronisation indiquant la base du fork et, pour chaque modification ultérieure du projet d'origine, son statut (reprise, à reprendre, écartée) et une justification pour les modifications écartées. Les commits de fusion ne sont pas répertoriés, leur contenu étant celui des commits qu'ils fusionnent.
 - **FR-031**: Une procédure documentée DOIT permettre de reprendre une modification du projet d'origine en adaptant automatiquement les noms de paquets.
 - **FR-032**: Une vérification périodique automatisée DOIT signaler les modifications du projet d'origine absentes du registre, sans créer de doublon : une seule notification de suivi ouverte (étiquette `upstream-sync`) liste toutes les modifications non répertoriées, est mise à jour à chaque exécution, et est fermée automatiquement quand le registre couvre toutes les modifications.
 
@@ -176,7 +176,7 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 ## Assumptions
 
 - Le travail part de la branche `dev` du fork, qui a 10 commits d'avance sur `main` (nouveaux types pris en charge par la conversion : nombres de précision arbitraire, dates et heures, extraction de la validation des clés).
-- Le projet d'origine est `TheElectronWill/night-config` ; la base du fork est le commit `a3f403b` (2025-08-08). Au moment de l'analyse, 14 modifications ultérieures existaient (records, TOML 1.1, durcissement YAML, documentation) ; une 15ᵉ (`7d4b04f`, correction TOML des entiers hexadécimaux) est arrivée le 2026-11-21 et entre dans le périmètre.
+- Le projet d'origine est `TheElectronWill/night-config` ; la base du fork est le commit `a3f403b` (2025-08-08). Au moment de l'analyse, 14 commits ultérieurs existaient, dont 11 hors fusions (records, TOML 1.1, durcissement YAML, documentation, build). Deux autres sont arrivés depuis : `7d4b04f` (correction TOML des entiers hexadécimaux, 2026-11-21), qui entre dans le périmètre, et sa fusion `a971a95`. Au 2026-12-01, on compte 16 commits, dont 12 hors fusions.
 - Le durcissement YAML du projet d'origine vise une bibliothèque YAML que le fork n'utilise plus ; il est attendu qu'il soit « écarté » avec un test prouvant que le fork n'est pas concerné (US2), plutôt que porté tel quel.
 - Le contexte de conversion, les adaptateurs de types et la stratégie de nommage sont propres au fork ; les composants de conversion concrets sont issus du projet d'origine mais divergent déjà, donc l'ajout du point d'extension n'augmente pas sensiblement le coût de synchronisation.
 - La vérification périodique s'exécute sur l'hébergement Git du fork (tâche planifiée) et notifie via le suivi de tickets.

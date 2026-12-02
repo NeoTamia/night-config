@@ -43,7 +43,12 @@ final class TableWriter {
 	static void writeTopLevel(UnmodifiableConfig config, List<String> configPath, CharacterOutput output, TomlWriter writer) {
 		UnmodifiableCommentedConfig commentedConfig = UnmodifiableCommentedConfig.fake(config);
 
-		writeWithHeader(commentedConfig, commentedConfig.getHeaderComment(), true, false, false, configPath, output, writer);
+		String headerComment = commentedConfig.getHeaderComment();
+		if (headerComment != null && !headerComment.isBlank()) {
+			writer.writeIndentedComment(headerComment, output);
+			writer.writeNewline(output);// the header is always followed by a blank line
+		}
+		writeWithHeader(commentedConfig, null, false, false, configPath, output, writer);
 	}
 
 	static class OrganizedTable {
@@ -99,20 +104,9 @@ final class TableWriter {
 		return new OrganizedTable(comment, simpleEntries, tablesEntries, tableArraysEntries);
 	}
 
-    private static void writeWithHeader(
-            UnmodifiableCommentedConfig config,
-            String tableComment,
-            boolean inArrayOfTables,
-            boolean tableHeader,
-            List<String> configPath,
-            CharacterOutput output, TomlWriter writer) {
-        writeWithHeader(config, tableComment, false, inArrayOfTables, tableHeader, configPath, output, writer);
-    }
-
 	private static void writeWithHeader(
 			UnmodifiableCommentedConfig config,
 			String tableComment,
-            boolean hasHeaderComment,
 			boolean inArrayOfTables,
 			boolean tableHeader,
 			List<String> configPath,
@@ -148,8 +142,6 @@ final class TableWriter {
 			// header comment
 			if (!table.comment.isEmpty()) {
 				writer.writeIndentedComment(tableComment, output);
-                if (hasHeaderComment)
-                    writer.writeNewline(output);
 			}
 			// header
 			if (inArrayOfTables) {

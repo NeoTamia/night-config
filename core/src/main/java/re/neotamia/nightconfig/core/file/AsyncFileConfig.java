@@ -197,6 +197,7 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 				newSafeContent.putAll(newCC);
 				newSafeContent.putAllComments(newCC);
 				config.replaceContentBy(newSafeContent);
+				ParsingMode.REPLACE.putHeaderComment(config, newCC.getHeaderComment());
 				// It could work with SynchronizedConfig too:
 				// if (config instanceof SynchronizedConfig) {
 				// 		SynchronizedConfig real = (SynchronizedConfig) config;
@@ -214,6 +215,7 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 
 	static void putWithParsingMode(ParsingMode parsingMode, CommentedConfig newCC, ConcurrentCommentedConfig config) {
 		config.bulkCommentedUpdate(view -> {
+			parsingMode.putHeaderComment(view, newCC.getHeaderComment());
 			for (CommentedConfig.Entry entry : newCC.entrySet()) {
 				List<String> key = Collections.singletonList(entry.getKey());
 				Object value = entry.getRawValue();

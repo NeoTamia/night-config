@@ -23,6 +23,7 @@ import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.io.ParsingMode;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.utils.TransformingMap;
 
@@ -169,6 +170,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
                 DataHolder dataHolder = new DataHolder(this, newContent.configFormat(), mapSupplier);
                 dataHolder.putAll(cc);
                 dataHolder.putAllComments(cc);
+                ParsingMode.REPLACE.putHeaderComment(dataHolder, cc.getHeaderComment());
                 convertSubConfigs(dataHolder, this);
                 this.dataHolder = dataHolder;
             }

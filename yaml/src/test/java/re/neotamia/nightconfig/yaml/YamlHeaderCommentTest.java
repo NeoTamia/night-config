@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -12,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Test class to verify YamlWriter and YamlParser correctly handle header comments
  */
 public class YamlHeaderCommentTest {
+    private static final String NL = "\n"; // the line break used by the YAML writer
 
     @Test
     public void testWriteAndReadHeaderComment() {
@@ -122,5 +124,147 @@ public class YamlHeaderCommentTest {
         // Empty header comment should not be preserved
         assertNull(parsedConfig.getHeaderComment(), "Empty header comment should not be preserved");
         assertEquals("value", parsedConfig.get("key"));
+    }
+
+    @Test
+    public void testHeaderThenBlankLineThenFirstKeyComment() {
+        String yaml = "# Settings\n# of the app\n\n# Host of the server\nhost: localhost\n";
+
+        CommentedConfig config = new YamlParser().parse(new StringReader(yaml));
+
+        assertEquals("Settings\nof the app", config.getHeaderComment(), "The header is the block at the top of the file");
+        assertEquals("Host of the server", config.getComment("host"), "The key keeps only its own comment");
+    }
+
+    @Test
+    public void testHeaderAloneLeavesFirstKeyUncommented() {
+        String yaml = "# Settings\n\nhost: localhost\n";
+
+        CommentedConfig config = new YamlParser().parse(new StringReader(yaml));
+
+        assertEquals("Settings", config.getHeaderComment());
+        assertNull(config.getComment("host"), "A header is not the comment of the first key");
+    }
+
+    @Test
+    public void testHeaderWithoutBlankLineIsTheFirstKeyComment() {
+        String yaml = "# Settings\n# of the app\nhost: localhost\n";
+
+        CommentedConfig config = new YamlParser().parse(new StringReader(yaml));
+
+        assertNull(config.getHeaderComment(), "Without a blank line there is no header");
+        assertEquals("Settings\nof the app", config.getComment("host"));
+    }
+
+    @Test
+    public void testHeaderIsSeparatedFromFirstSection() {
+        String yaml = "# Settings\n\n# Database settings\ndatabase:\n  # Host of the database\n  host: localhost\n";
+
+        CommentedConfig config = new YamlParser().parse(new StringReader(yaml));
+
+        assertEquals("Settings", config.getHeaderComment());
+        assertEquals("Database settings", config.getComment("database"), "The section keeps only its own comment");
+        assertEquals("Host of the database", config.getComment("database.host"));
+    }
+
+    @Test
+    public void testHeaderIsSeparatedFromFirstSectionWithoutComment() {
+        String yaml = "# Settings\n\ndatabase:\n  host: localhost\n";
+
+        CommentedConfig config = new YamlParser().parse(new StringReader(yaml));
+
+        assertEquals("Settings", config.getHeaderComment());
+        assertNull(config.getComment("database"));
+    }
+
+    @Test
+    public void testWrittenHeaderIsFollowedByBlankLine() {
+        CommentedConfig withKey = CommentedConfig.inMemory();
+        withKey.setHeaderComment("Settings");
+        withKey.set("host", "localhost");
+
+        assertEquals(join("# Settings", "", "host: localhost", ""), write(withKey));
+
+        CommentedConfig withSection = CommentedConfig.inMemory();
+        withSection.setHeaderComment("Settings");
+        withSection.set("database.host", "localhost");
+
+        assertEquals(join("# Settings", "", "database:", "  host: localhost", ""), write(withSection));
+    }
+
+    @Test
+    public void testCommentRoundTripIsStable() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.setHeaderComment("Settings\nof the app");
+        config.set("host", "localhost");
+        config.setComment("host", "Host of the server");
+        config.set("database.port", 5432);
+        config.setComment("database.port", "Port of the database");
+
+        String written = write(config);
+        assertTrue(written.startsWith(join("# Settings", "# of the app", "", "")), written);
+        assertTrue(written.contains(join("# Host of the server", "host: localhost", "")), written);
+
+        for (int i = 0; i < 3; i++) {
+            CommentedConfig parsed = new YamlParser().parse(new StringReader(written));
+            assertEquals("Settings\nof the app", parsed.getHeaderComment(), "Round trip #" + (i + 1));
+            String rewritten = write(withComments(parsed));
+            assertEquals(written, rewritten, "Round trip #" + (i + 1) + " must be byte-identical");
+            written = rewritten;
+        }
+    }
+
+    @Test
+    public void testHeaderAfterLeadingBlankLines() {
+        String yaml = "\n\n# Settings\n\n# Host of the server\nhost: localhost\n";
+
+        CommentedConfig config = new YamlParser().parse(new StringReader(yaml));
+
+        assertEquals("Settings", config.getHeaderComment(), "blank lines before the header are ignored");
+        assertEquals("Host of the server", config.getComment("host"));
+    }
+
+    @Test
+    public void testHeaderMadeOfEmptyCommentLinesIsDropped() {
+        String yaml = "#\n#\n\nkey: 1\n";
+
+        CommentedConfig config = new YamlParser().parse(new StringReader(yaml));
+
+        assertNull(config.getHeaderComment());
+        assertNull(config.getComment("key"), "empty comment lines are neither a header nor a key comment");
+        assertEquals(join("key: 1", ""), write(config));
+    }
+
+    private static String join(String... lines) {
+        return String.join(NL, lines);
+    }
+
+    private static String write(CommentedConfig config) {
+        StringWriter stringWriter = new StringWriter();
+        new YamlWriter().write(config, stringWriter);
+        return stringWriter.toString();
+    }
+
+    /**
+     * Creates a new config with the same values, and copies the header and the comments of every key
+     * from the given config. This is what a consumer does when it saves a config it has just read.
+     */
+    private static CommentedConfig withComments(CommentedConfig source) {
+        CommentedConfig copy = CommentedConfig.copy(source);
+        copyComments(source, copy);
+        return copy;
+    }
+
+    private static void copyComments(CommentedConfig source, CommentedConfig destination) {
+        if (source.getHeaderComment() != null)
+            destination.setHeaderComment(source.getHeaderComment());
+        for (CommentedConfig.Entry entry : source.entrySet()) {
+            if (entry.getComment() != null)
+                destination.setComment(Collections.singletonList(entry.getKey()), entry.getComment());
+            if (entry.getValue() instanceof CommentedConfig subSource
+                    && destination.get(entry.getKey()) instanceof CommentedConfig subDestination) {
+                copyComments(subSource, subDestination);
+            }
+        }
     }
 }

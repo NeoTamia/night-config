@@ -141,7 +141,11 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
                 Map<String, String> commentsCopy = (Map) mapSupplier.get();
                 commentsCopy.putAll(stamped.comments);
-                return new Accumulator(valuesCopy, commentsCopy, mapSupplier, configFormat);
+                Accumulator copy = new Accumulator(valuesCopy, commentsCopy, mapSupplier, configFormat);
+                if (stamped.headerComment != null) {
+                    copy.setHeaderComment(stamped.headerComment);
+                }
+                return copy;
             } finally {
                 stamped.lock.unlockRead(stamp);
             }

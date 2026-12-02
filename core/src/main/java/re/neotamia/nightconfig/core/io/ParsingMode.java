@@ -1,5 +1,7 @@
 package re.neotamia.nightconfig.core.io;
 
+import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.IncompatibleIntermediaryLevelException;
 import re.neotamia.nightconfig.core.utils.StringUtils;
@@ -98,6 +100,39 @@ public enum ParsingMode {
 	 */
 	public Object put(Map<String, Object> map, String key, Object value) {
 		return mapPutAction.put(map, key, value);
+	}
+
+	/**
+	 * Puts the header comment of a parsed config into a destination config, according to this
+	 * parsing mode.
+	 * <p>
+	 * {@link #REPLACE} always updates the header, and removes it when the parsed config has none.
+	 * {@link #MERGE} updates it only when the parsed config has one. {@link #ADD} updates it only
+	 * when the destination doesn't have one yet.
+	 *
+	 * @param destination   the config to update
+	 * @param headerComment the header comment that has been parsed, or null if there is none
+	 */
+	public void putHeaderComment(CommentedConfig destination, @Nullable String headerComment) {
+		switch (this) {
+			case REPLACE:
+				if (headerComment == null) {
+					destination.removeHeaderComment();
+				} else {
+					destination.setHeaderComment(headerComment);
+				}
+				break;
+			case MERGE:
+				if (headerComment != null) {
+					destination.setHeaderComment(headerComment);
+				}
+				break;
+			case ADD:
+				if (headerComment != null && destination.getHeaderComment() == null) {
+					destination.setHeaderComment(headerComment);
+				}
+				break;
+		}
 	}
 
 	@FunctionalInterface

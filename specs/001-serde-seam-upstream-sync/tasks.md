@@ -62,10 +62,16 @@ vérification périodique sont en Phase 7.
   `git rev-list --no-merges --count a3f403b..upstream/master` affiche `12`. Si le nombre est
   différent, s'arrêter et le signaler : de nouveaux commits d'origine sont arrivés, et le registre
   (T044) devra les inclure.
-- [ ] T002 Initialiser le sous-module de tests TOML
-  `test-multiple/src/test/resources/toml-test` avec `git submodule update --init --recursive`. Sans
-  clé SSH GitHub :
-  `git -c url."https://github.com/".insteadOf=git@github.com: submodule update --init --recursive`.
+- [ ] T002 Initialiser le sous-module de tests TOML `test-multiple/src/test/resources/toml-test`, en
+  HTTPS.
+  1. Prérequis : la branche contient le correctif `fix(build): fetch the toml-test submodule over HTTPS`
+     (branche `fix/toml-test-https`, à fusionner dans `dev`, puis `dev` à intégrer dans cette
+     branche). Vérifier :
+     `git config -f .gitmodules submodule.test-multiple/src/test/resources/toml-test.url` affiche
+     `https://github.com/toml-lang/toml-test.git`. Sinon, s'arrêter et le signaler : ne pas modifier
+     `.gitmodules` dans cette branche.
+  2. `git submodule sync && git submodule update --init`.
+
   **Fait quand** : `ls test-multiple/src/test/resources/toml-test/tests/files-toml-1.0.0 | head -1`
   affiche un nom de fichier.
 - [ ] T003 Établir la base de tests : `./gradlew test-everything`. **Fait quand** : code de sortie 0.

@@ -32,6 +32,12 @@ En parallèle :
 
 **Testing**: JUnit Jupiter 5.10.2 (JUnit Platform), `./gradlew test-everything` ; suite `toml-test` (sous-module) dans `test-multiple` ; japicmp (`./gradlew japicmp`).
 
+**Prérequis de build** : le sous-module `toml-test` est récupéré en HTTPS
+(`https://github.com/toml-lang/toml-test.git`, correctif séparé `fix/toml-test-https`, commit
+`2bc8c36`, à fusionner dans `dev` avant l'implémentation). Sans lui, `StandardTomlTests` échoue
+(`NoSuchFileException …/files-toml-1.0.0`) : c'était la seule erreur de `./gradlew test-everything`
+sur `75c25ae`.
+
 **Target Platform**: bibliothèque JVM (Java 21+), publiée sur `https://repo.neotamia.re/snapshots` (dépôt `snapshots`, qui contient aussi les releases). CI GitHub Actions (workflows réutilisables `NeoTamia/actions`).
 
 **Project Type**: bibliothèque Gradle multi-module (`core`, `json`, `toml`, `yaml`, `hocon`, `test-shared`, `test-multiple`).
@@ -173,10 +179,6 @@ l'une de l'autre.
   l'active sur son parseur, ou une décision séparée change le défaut du fork (divergence).
 - **Proposer les contrats à l'origine** : hors périmètre ; la constitution le recommande pour plus
   tard.
-- **Sous-module `toml-test`** : il n'est pas initialisé dans ce checkout. `StandardTomlTests` y
-  échoue (`NoSuchFileException …/files-toml-1.0.0`), c'est la seule erreur de
-  `./gradlew test-everything` sur `75c25ae`. L'URL du sous-module est en SSH
-  (`git@github.com:toml-lang/toml-test.git`).
 - **Environnement de build local** : le JDK par défaut de la machine (27) ne fait pas tourner Gradle
   8.8. Mettre à jour Gradle relève d'une autre décision ; en attendant, `JAVA_HOME` pointe vers un
   JDK 21.

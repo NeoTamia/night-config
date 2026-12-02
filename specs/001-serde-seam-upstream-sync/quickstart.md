@@ -9,7 +9,9 @@ Ce guide liste les vérifications de bout en bout. Le détail des comportements 
 
 - JDK 21 : Gradle 8.8 ne démarre pas avec un JDK plus récent. Par exemple :
   `export JAVA_HOME=~/.gradle/jdks/amazon_com_inc_-21-amd64-linux.2`.
-- Sous-modules initialisés : `git submodule update --init --recursive` (pour `toml-test`).
+- Sous-module `toml-test` initialisé en HTTPS (`.gitmodules` pointe vers
+  `https://github.com/toml-lang/toml-test.git` depuis le correctif `fix/toml-test-https`) :
+  `git submodule sync && git submodule update --init`.
 - Remote `upstream` présent : `git remote -v` affiche
   `upstream https://github.com/TheElectronWill/night-config.git (fetch)`. Sinon :
   `git remote add upstream https://github.com/TheElectronWill/night-config.git && git remote set-url --push upstream DISABLED && git config remote.upstream.tagOpt --no-tags && git fetch upstream`.

@@ -202,6 +202,10 @@ où ranger un commentaire par élément.
   sans perte par rapport à aujourd'hui.
 - TOML : les caractères de contrôle restent interdits dans les commentaires, quelle que soit leur
   position.
+- TOML : rien n'indique dans le texte où finit une table. Les commentaires entre la dernière clé
+  d'une table et l'en-tête de la table suivante sont un pied de section s'ils sont séparés de cet
+  en-tête par une ligne vide ; sinon ils sont le commentaire au-dessus de la table suivante (même
+  règle que l'en-tête, Q4).
 
 ## Requirements *(mandatory)*
 

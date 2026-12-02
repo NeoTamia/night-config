@@ -32,9 +32,8 @@
 ## Notes
 
 - Itération 1 : tous les items passent.
-- Trois choix de périmètre restent ouverts et sont référencés dans la spec (Q1 granularité du modèle,
-  Q2 éléments de liste, Q3 lignes vides). Ils sont posés par `/speckit-clarify` à l'utilisateur. Ce
-  ne sont pas des marqueurs [NEEDS CLARIFICATION], car la spec reste valable quelle que soit la
-  réponse ; seul le périmètre de FR-014 et des hypothèses change.
+- Quatre questions restent ouvertes (section Clarifications, Q1 à Q4). La spec porte pour chacune
+  une réponse provisoire marquée comme telle ; elle reste testable quelle que soit la réponse finale,
+  seul le périmètre de FR-003, FR-014 et FR-015 changerait.
 - Les noms de formats (YAML, TOML, JSON, HOCON) et de projets (NTConfig, BoostedYAML) sont des faits
   du domaine, pas des choix d'implémentation.

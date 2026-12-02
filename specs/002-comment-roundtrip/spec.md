@@ -28,6 +28,27 @@ Par ailleurs, en TOML, les lignes de commentaire qui suivent la première garden
 BoostedYAML, la référence citée, classe chaque commentaire selon sa position par rapport à
 l'élément (avant, en fin de ligne, après) et selon qu'il est attaché à la clé ou à la valeur.
 
+## Clarifications
+
+### Session 2026-12-03
+
+Questions posées à l'utilisateur, **sans réponse à ce jour**. La réponse indiquée est **provisoire** :
+c'est la recommandation retenue pour que le plan soit complet. Elle sera remplacée par la réponse de
+l'utilisateur, et le plan sera ajusté en conséquence.
+
+- Q1 (ouverte) : Quelle granularité pour le modèle des commentaires : des positions par entrée
+  (au-dessus, fin de ligne) plus un pied de section et l'en-tête, ou le modèle complet de BoostedYAML
+  (avant / fin de ligne / après, chacun séparément pour la clé et pour la valeur) ? → Provisoire :
+  positions par entrée, pied de section et en-tête.
+- Q2 (ouverte) : Les commentaires des éléments de liste sont-ils conservés, et à quelle condition ?
+  → Provisoire : conservés par position (au-dessus et fin de ligne de chaque élément), seulement si
+  la liste réécrite est identique à la liste lue (même taille, mêmes valeurs) ; abandonnés sinon.
+- Q3 (ouverte) : Les lignes vides entre les entrées sont-elles conservées ? → Provisoire : oui, sous
+  forme du nombre de lignes vides avant chaque entrée et avant le pied de section.
+- Q4 (ouverte) : Quand un bloc de commentaires en tête de fichier est-il l'en-tête plutôt que le
+  commentaire de la première clé ? → Provisoire : quand il est suivi d'une ligne vide ; sinon il
+  appartient à la première clé.
+
 ## Acteurs
 
 - **Utilisateur final** : édite le fichier de configuration à la main et y écrit des commentaires.
@@ -141,9 +162,8 @@ reconstruite avec les mêmes clés, réécrire cette dernière et comparer au fi
 
 ### User Story 5 - Commentaires des éléments de liste (Priority: P3)
 
-Un utilisateur commente les éléments d'une liste (au-dessus d'un élément, ou en fin de ligne).
-Selon la réponse à la question de clarification Q2, ces commentaires sont conservés ou explicitement
-hors périmètre.
+Un utilisateur commente les éléments d'une liste (au-dessus d'un élément, ou en fin de ligne). Ces
+commentaires sont conservés tant que la liste n'a pas été modifiée (réponse provisoire à Q2).
 
 **Why this priority**: demandé « si c'est raisonnable ». Les listes n'ont pas aujourd'hui d'endroit
 où ranger un commentaire par élément.
@@ -156,7 +176,8 @@ où ranger un commentaire par élément.
    **When** le fichier est lu puis réécrit sans modifier la liste, **Then** les deux commentaires
    restent sur leurs éléments.
 2. **Given** la même liste dont un élément a été retiré par programme, **When** elle est réécrite,
-   **Then** aucun commentaire n'est attaché à un autre élément que le sien.
+   **Then** les commentaires des éléments de cette liste sont abandonnés, et aucun n'est attaché à un
+   autre élément que le sien.
 
 ---
 
@@ -195,7 +216,7 @@ où ranger un commentaire par élément.
   placés **après sa dernière entrée** (pied de section). Le pied de la racine est la **fin du
   fichier**.
 - **FR-003**: L'**en-tête** du fichier est le bloc de commentaires placé en tête et suivi d'une
-  ligne vide. Il NE DOIT PAS être aussi attribué à la première entrée. Sans ligne vide, ce bloc est
+  ligne vide (règle provisoire, Q4). Il NE DOIT PAS être aussi attribué à la première entrée. Sans ligne vide, ce bloc est
   le commentaire au-dessus de la première entrée et il n'y a pas d'en-tête.
 - **FR-004**: Un commentaire au milieu d'une section, qui n'est ni en fin de ligne ni après la
   dernière entrée, DOIT être attribué au-dessus de l'entrée qui le suit.
@@ -211,8 +232,12 @@ où ranger un commentaire par élément.
   et une espace facultative : pas d'espace ajoutée, pas d'espace intérieure retirée.
 - **FR-013**: Une lecture suivie d'une écriture, puis d'une nouvelle lecture et d'une nouvelle
   écriture, DOIT produire deux fois exactement le même texte (stabilité).
-- **FR-014**: Les commentaires des éléments de liste DOIVENT suivre la décision de la question Q2
-  (conservés par élément, ou hors périmètre et documentés comme tels).
+- **FR-014**: Les commentaires des éléments de liste (au-dessus et en fin de ligne d'un élément)
+  DOIVENT être conservés quand la liste réécrite est identique à la liste lue (même taille, mêmes
+  valeurs), et abandonnés sinon (provisoire, Q2).
+- **FR-015**: Le nombre de lignes vides avant chaque entrée et avant chaque pied de section DOIT être
+  conservé ; une entrée ajoutée par programme n'en a aucune, sauf les règles de mise en page actuelles
+  de l'écrivain (provisoire, Q3).
 
 **Accès programmatique et compatibilité**
 
@@ -243,7 +268,9 @@ où ranger un commentaire par élément.
   de la racine est la fin du fichier.
 - **En-tête** : bloc de commentaires en tête de fichier, suivi d'une ligne vide (existe déjà dans le
   fork).
-- **Commentaire d'élément de liste** (selon Q2) : au-dessus et en fin de ligne d'un élément.
+- **Commentaire d'élément de liste** : au-dessus et en fin de ligne d'un élément, valable tant que
+  la liste n'a pas changé (provisoire, Q2).
+- **Lignes vides** : nombre de lignes vides avant une entrée ou un pied de section (provisoire, Q3).
 
 ## Success Criteria *(mandatory)*
 
@@ -267,9 +294,11 @@ où ranger un commentaire par élément.
   recouvrement sont traités dans le plan.
 - Les règles d'attribution (FR-003, FR-004) suivent la mise en page la plus courante d'un fichier de
   configuration ; elles ne cherchent pas à deviner l'intention dans les cas ambigus.
-- Les lignes vides ne sont pas une sorte de commentaire. Leur conservation dépend de la question Q3.
-- La granularité du modèle (positions seules, ou positions × clé/valeur comme BoostedYAML) dépend de
-  la question Q1.
+- Les lignes vides ne sont pas une sorte de commentaire, mais elles sont conservées avec les entrées
+  (provisoire, Q3).
+- Le modèle retient des positions par entrée (au-dessus, fin de ligne), un pied par section et
+  l'en-tête, sans distinguer clé et valeur comme BoostedYAML (provisoire, Q1). Un commentaire placé
+  entre `section:` et sa première clé est le commentaire au-dessus de cette clé.
 - Le format TOML écrit aujourd'hui les listes en ligne (`x = [1, 2]`) ; conserver un commentaire par
   élément de liste impose de les écrire sur plusieurs lignes quand un élément est commenté.
 

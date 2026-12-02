@@ -43,8 +43,7 @@ vérification périodique sont en Phase 7.
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]** : parallélisable (fichiers différents, aucune dépendance sur une tâche non terminée).
-- **[USn]** : user story de `spec.md`. **[NT]** : amélioration demandée par NTConfig (hors user
-  story).
+- **[USn]** : user story de `spec.md`.
 
 ---
 
@@ -169,8 +168,8 @@ utilisé par US3, US4 et US5.
   ne signale aucune erreur (si `shellcheck` est installé). Dépend de T010.
   **Commit (T008 à T011)** : `build(sync): add upstream port script with package rewriting`.
 
-**Checkpoint** : `./gradlew japicmp` est fiable, et `port.sh` est testé. US1, US2 et la phase NT
-peuvent démarrer dès T007. US3 et US4 démarrent après T011, en parallèle seulement si chacune a son
+**Checkpoint** : `./gradlew japicmp` est fiable, et `port.sh` est testé. US1 et US2 peuvent
+démarrer dès T007. US3 et US4 démarrent après T011, en parallèle seulement si chacune a son
 worktree.
 
 ---
@@ -184,11 +183,15 @@ et utilisés par l'accès typé, y compris avec un type générique.
 puis `./gradlew japicmp`.
 
 - [ ] T012 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigSerializer.java`,
-  conforme au contrat serde-engine-api § 1 : signatures exactes, Javadoc des règles S1 à S3, méthode
+  conforme au contrat serde-engine-api § 1 et à data-model § 1 `ConfigSerializer.Invariants`
+  (sortie en types de configuration, erreurs en `SerdeException`) : signatures exactes, Javadoc des
+  règles S1 à S3, méthode
   par défaut `serializeFields(Object, Supplier<C>)` implémentée. **Fait quand** :
   `./gradlew :core:compileJava`. Dépend de la Phase 2.
 - [ ] T013 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigDeserializer.java`,
-  conforme au contrat serde-engine-api § 2 : signatures exactes, Javadoc des règles D1 à D3.
+  conforme au contrat serde-engine-api § 2 et à data-model § 2 `ConfigDeserializer.Invariants`
+  (entrée jamais `null`, résultat assignable au type demandé, erreurs en `SerdeException` /
+  `SerdeAssertException`) : signatures exactes, Javadoc des règles D1 à D3.
   - Méthode par défaut `deserializeFields(UnmodifiableConfig, Supplier)` : crée l'objet, appelle
     `deserializeFields(source, objet)`, puis le rend.
   - Méthode par défaut `deserializeToRecord` : lève `IllegalArgumentException` si
@@ -249,7 +252,9 @@ puis `./gradlew japicmp`.
 - [ ] T016 [US1] Rendre `public` les deux constructeurs de
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeException.java` et ceux de
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeAssertException.java`, en ajoutant une
-  Javadoc à chacun (contrat § 4). Rien d'autre ne change.
+  Javadoc à chacun (contrat § 4 ; data-model § 4 `SerdeException.Création externe` et
+  `SerdeAssertException.Création externe`). Rien d'autre ne change : `SerdeAssertException` reste
+  `final`.
   **Fait quand** : `./gradlew :core:compileJava`.
 - [ ] T017 [US1] Faire implémenter les contrats aux deux classes du moteur par défaut (contrat § 3).
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java` : ajouter
@@ -624,70 +629,17 @@ yaml-unknown-tags.
 
 ---
 
-## Phase 8: Améliorations demandées par NTConfig [NT] (hors user stories)
+## Phase 8: Polish & Cross-Cutting Concerns
 
-**Goal** : FR-040 à FR-042 et SC-008 ; contrat serde-engine-api § 9, research R11, data-model § 9.
-Cette phase ne dépend que de T004 à T007 et peut avancer en parallèle de toutes les user stories.
-
-**Independent Test** : `./gradlew :core:test --tests '*SerializedFieldsTest*'`.
-
-- [ ] T049 [NT] Dans `core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractDeSerializerContext.java`
-  (fichier du fork), extraire la logique de `configKey(Field)` dans une méthode
-  `static String configKey(Field field, NamingStrategy namingStrategy)`, package-private, vers
-  laquelle délègue la méthode d'instance (contrat § 9, I1).
-  C'est un refactoring sans changement de comportement : aucun nouveau test, les tests existants de
-  sérialisation (`SerdeTest`, `NamingStrategyTest`) le couvrent.
-  **Fait quand** : `./gradlew :core:test` sort avec le code 0. Dépend de la Phase 2 (T004).
-- [ ] T050 [NT] Écrire `core/src/test/java/re/neotamia/nightconfig/core/serde/SerializedFieldsTest.java`,
-  qui doit être rouge. Modèles de test :
-  - `Base` avec un champ `int baseValue`, un champ `static int S`, un champ `transient int tBase`, et
-    un champ `int shared` ;
-  - `Model extends Base` avec `@SerdeKey("custom") int a`, `@SerdeConfig(key = "cfg") int b`,
-    `String camelCase = "x"`, `transient String t = "t"`, et `int shared`, qui donne la même clé que
-    dans `Base` ;
-  - une classe interne non statique, pour avoir un champ synthétique `this$0`.
-
-  Cas, avec un sérialiseur `ObjectSerializer.builder().withNamingStrategy(NamingStrategy.SNAKE_CASE).build()`
-  puis avec `.serializeTransientFields()` en plus :
-  - (a) parité (SC-008) : `SerializedFields.of(s, Model.class).keySet()` est égal à l'ensemble des
-    clés de `s.serializeFields(new Model(), Config.inMemory())`, avec et sans `transient` ;
-  - (b) `SerializedFields.serializesTransientFields(s)` vaut `false`, puis `true` ;
-  - (c) ordre : les clés de `Model` avant celles de `Base`, et `of(...).get("shared")` est le champ
-    déclaré dans `Model` ;
-  - (d) la map n'est pas modifiable (`UnsupportedOperationException` sur `put`) ;
-  - (e) aucun effet de bord : pour un champ `private` rendu, `field.canAccess(instance)` reste
-    `false` ;
-  - (f) la classe interne : aucune clé `this$0`.
-
-  **Rouge attendu** : `./gradlew :core:compileTestJava` échoue, car `SerializedFields` est
-  introuvable. Dépend de T049.
-- [ ] T051 [NT] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/SerializedFields.java`,
-  conforme au contrat serde-engine-api § 9 et à data-model § 9 (`SerializedFields.of`,
-  `SerializedFields.serializesTransientFields`). Classe `final`, constructeur privé. `of` parcourt
-  `type`, puis ses parents jusqu'à `Object` exclu, garde les champs non statiques et non
-  synthétiques, exclut les `transient` si `serializer.applyTransientModifier`, calcule la clé avec
-  `AbstractDeSerializerContext.configKey(field, serializer.namingStrategy)`, utilise `putIfAbsent`
-  dans une `LinkedHashMap`, puis rend `Collections.unmodifiableMap`. Aucun `setAccessible`.
-  **Fait quand** : `./gradlew :core:test japicmp` sort avec le code 0.
-  **Commit (T049 à T051)** : `feat(core): expose serialized field keys of the default serializer`.
-  Dépend de T050.
-
-**Checkpoint** : NTConfig peut supprimer sa lecture par réflexion de `applyTransientModifier` et sa
-copie de `configKey`. Cela se fait dans le dépôt NTConfig, hors de cette spec.
-
----
-
-## Phase 9: Polish & Cross-Cutting Concerns
-
-- [ ] T052 Vérification complète : `./gradlew test-everything japicmp`. **Fait quand** : code de
+- [ ] T049 Vérification complète : `./gradlew test-everything japicmp`. **Fait quand** : code de
   sortie 0. Dépend de toutes les phases.
-- [ ] T053 Dérouler [quickstart.md](quickstart.md), sections 1 à 6 (la section 7 exige `main`).
+- [ ] T050 Dérouler [quickstart.md](quickstart.md), sections 1 à 6 (la section 7 exige `main`).
   **Fait quand** : chaque commande donne le résultat attendu. Noter tout écart dans la PR.
-  Dépend de T052.
-- [ ] T054 Vérifier l'historique de la branche :
+  Dépend de T049.
+- [ ] T051 Vérifier l'historique de la branche :
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|build|ci|chore|refactor)(\([a-z0-9-]+\))?!?: '`
   ne doit rien afficher. `git log --format=%B dev..HEAD | grep -c '^Upstream-Commit:'` doit afficher
-  `10`. Dépend de T052.
+  `10`. Dépend de T049.
 
 ---
 
@@ -698,19 +650,18 @@ copie de `configKey`. Cela se fait dans le dépôt NTConfig, hors de cette spec.
 | Phase | Dépend de | Bloque |
 |---|---|---|
 | 1 Setup (T001 à T003) | — | tout |
-| 2 Foundational (T004 à T011) | 1 | 3 à 8 (japicmp T004 à T007 pour toutes ; `port.sh` T008 à T011 pour 5, 6 et 7 seulement) |
+| 2 Foundational (T004 à T011) | 1 | 3 à 7 (japicmp T004 à T007 pour toutes ; `port.sh` T008 à T011 pour 5, 6 et 7 seulement) |
 | 3 US1 (T012 à T021) | T004 à T007 | 9 |
 | 4 US2 (T022 à T030) | T004 à T007 | T044 |
 | 5 US3 (T031 à T033) | 2 (`port.sh`) | T044 |
 | 6 US4 (T034 à T040) | 2 (`port.sh`) | T044 |
 | 7 US5 (T041 à T048) | 2 ; T044 attend aussi T029, T033 et T040 | 9 |
-| 8 NT (T049 à T051) | T004 à T007 | 9 |
-| 9 Polish (T052 à T054) | 3 à 8 | — |
+| 8 Polish (T049 à T051) | 3 à 7 | — |
 
 ### Chemin critique
 
 T001 → T002 → T003 → T008 → T009 → T010 → T011 → T034 → T035 → T036 → T037 → T038 → T039 →
-T040 → T044 → T048 → T052 → T053 → T054 (19 tâches). T004 à T007 courent en parallèle de T008 à T011,
+T040 → T044 → T048 → T049 → T050 → T051 (19 tâches). T004 à T007 courent en parallèle de T008 à T011,
 et doivent être finies avant T040, qui lance `japicmp`.
 
 US4 est la plus longue chaîne : six reprises en série, dont cinq avec conflits attendus. US1 (MVP) ne
@@ -724,7 +675,7 @@ module), puis commit, puis documentation.
 ### Parallel Opportunities
 
 - Phase 2 : T006 et T007 en parallèle après T004 ; la chaîne T008 à T011 en parallèle de T004 à T007.
-- Après T004 à T007 : US1, US2 et NT en parallèle (fichiers disjoints, sauf `README.md` : T021 et T030
+- Après T004 à T007 : US1 et US2 en parallèle (fichiers disjoints, sauf `README.md` : T021 et T030
   touchent des sections différentes, à fusionner). US3 et US4 en parallèle seulement dans deux
   worktrees.
 - US1 : T012 ∥ T013, puis T014 ∥ T015.
@@ -758,9 +709,8 @@ then: T025 (red) → T026 ∥ T027 → T028 → T029 → T030
 ### Incremental Delivery
 
 1. MVP (US1), puis US2 (sécurité, P1).
-2. Phase NT (débloque le correctif « clés inconnues » de NTConfig).
-3. US3 et US4 (reprises), puis US5 (registre complet et workflow), puis Polish.
-4. Chaque phase se termine par un état vert et commité, qui peut être relu seul.
+2. US3 et US4 (reprises), puis US5 (registre complet et workflow), puis Polish.
+3. Chaque phase se termine par un état vert et commité, qui peut être relu seul.
 
 ## Notes
 

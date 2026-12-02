@@ -91,12 +91,3 @@ avec une explication dans la PR.
 | Clé | label `upstream-sync`, état ouvert ; au plus une issue |
 | Contenu | liste complète des commits d'origine absents du registre, réécrite à chaque exécution |
 | Fermeture | automatique, à la première exécution où `check.sh` rend 0 |
-
-## 9. Introspection du sérialiseur par défaut : `SerializedFields` (FR-040 à FR-042)
-
-| Opération | Entrée | Sortie | Règles |
-|---|---|---|---|
-| `of` | `ObjectSerializer`, `Class<?>` | `Map<String, Field>` non modifiable et ordonnée | mêmes exclusions et même calcul de clé que l'écriture ; annotations de saut non appliquées ; en cas de clé en double, le champ de la classe la plus dérivée ; aucun `setAccessible` |
-| `serializesTransientFields` | `ObjectSerializer` | `boolean` | `true` seulement si le sérialiseur a été construit avec `serializeTransientFields()` |
-
-Classe utilitaire `final`, sans état, avec un constructeur privé.

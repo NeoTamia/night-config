@@ -341,24 +341,3 @@ Markdown généré à maintenir en plus) ; une issue par commit (écartée en cl
   GitHub.
 - JDK 21 pour construire (Gradle 8.8 ne gère pas le JDK 27 installé par défaut sur la machine de
   développement).
-
-## R11. Introspection du sérialiseur par défaut (demande NTConfig, 2026-12-02)
-
-**Besoin** : NTConfig (`UnknownKeyPreserver`) lit le champ privé
-`ObjectSerializer.applyTransientModifier` par réflexion, et recopie `preCheck` et `configKey`.
-Aujourd'hui, la copie donne les mêmes résultats. Mais toute évolution des règles du fork (nouvelle
-annotation de clé, champ de record) la ferait diverger sans erreur, et la lecture par réflexion casse
-en silence si le champ est renommé.
-
-**Décision** : un fichier nouveau, `SerializedFields`, avec deux méthodes statiques (`of` et
-`serializesTransientFields`), plus l'extraction d'un `configKey(Field, NamingStrategy)` statique dans
-`AbstractDeSerializerContext` (fichier du fork). Un test de parité avec l'écriture réelle remplace le
-partage de code avec `SerializerContext.preCheck`, ce qui évite de modifier ce fichier d'origine.
-Contrat : [contracts/serde-engine-api.md](contracts/serde-engine-api.md) § 9.
-
-**Alternatives écartées** :
-- *Méthodes d'instance sur `ObjectSerializer`* (`serializer.describedFields(type)`) : l'API serait
-  plus naturelle, mais on ajouterait deux méthodes dans un fichier d'origine (constitution I).
-- *Les mettre dans les contrats* : elles exposeraient le fonctionnement du moteur par défaut (FR-006).
-- *Appliquer aussi les annotations de saut* : elles dépendent de la valeur du champ, et NTConfig a
-  justement besoin de distinguer « champ décrit mais sauté » de « clé inconnue ».

@@ -107,15 +107,12 @@ core/src/main/java/re/neotamia/nightconfig/core/
     ├── SerdeContext.java                          # fork : accepte les contrats
     ├── ObjectSerializer.java                      # origine : implements ConfigSerializer
     ├── ObjectDeserializer.java                    # origine : implements ConfigDeserializer + deserialize(Object, Type)
-    ├── SerializedFields.java                      # NOUVEAU : introspection pour NTConfig (FR-040, FR-041)
-    ├── AbstractDeSerializerContext.java           # fork : configKey(Field, NamingStrategy) statique
     ├── SerdeException.java                        # origine : constructeurs publics
     ├── SerdeAssertException.java                  # origine : constructeurs publics
     └── ConfigToPojoDeserializer.java              # origine : reprise 77d6684, 311c857, bd97c85
 core/src/test/java/re/neotamia/nightconfig/core/serde/
 ├── external/SerdeEngineContractTest.java          # NOUVEAU : moteur minimal de test, hors paquet serde (US1)
 ├── DefaultEngineContractTest.java                 # NOUVEAU : moteur par défaut contre les contrats
-├── SerializedFieldsTest.java                      # NOUVEAU : test de parité (SC-008)
 ├── SerdeRecordKeyTest.java                        # NOUVEAU : clés des composants de record (fork)
 └── SerdeWithRecordTest.java                       # tests d'origine repris
 
@@ -142,17 +139,6 @@ test-multiple/src/test/resources/toml-test         # sous-module : pointeur de d
 dans le paquet de leur module (`core.serde`, `yaml`) et dans des fichiers nouveaux. L'outillage de
 synchronisation est à la racine (`UPSTREAM-SYNC.md`, `scripts/upstream/`, `.github/workflows/`).
 
-## Améliorations demandées par NTConfig (ajout du 2026-12-02)
-
-Elles sont hors user stories, et traitées dans une phase séparée de `tasks.md`. NTConfig a besoin de
-connaître les clés qu'un modèle décrit et le réglage `transient` du sérialiseur par défaut, sans
-réflexion ni copie de logique (FR-040 à FR-042, SC-008). Solution : un fichier nouveau
-`core/src/main/java/re/neotamia/nightconfig/core/serde/SerializedFields.java`, plus l'extraction
-d'un `configKey(Field, NamingStrategy)` statique dans `AbstractDeSerializerContext` (fichier du
-fork). Un test de parité avec l'écriture réelle la protège. Aucun fichier d'origine n'est modifié.
-Voir [research.md](research.md) R11 et le [contrat](contracts/serde-engine-api.md) § 9. Cette phase
-ne dépend que de la phase japicmp et peut avancer en parallèle de toutes les user stories.
-
 ## Ordre de réalisation (indicatif pour `/speckit-tasks`)
 
 1. **japicmp d'abord** (R6) : il protège tout le reste. Il doit être vert sur `dev` avant toute
@@ -167,7 +153,6 @@ ne dépend que de la phase japicmp et peut avancer en parallèle de toutes les u
    `9d2c956` (hunks `toml/`) et `6c02403`.
 6. **US3, records** (P2) avec `port.sh` : `77d6684` → `311c857` → `bd97c85`.
 7. `9e61e56`, puis registre final (`check.sh` → 0), puis workflow `upstream-sync.yml`.
-8. **Améliorations NTConfig** : `SerializedFields`, à n'importe quel moment après l'étape 1.
 
 US1 et US2 sont indépendantes et peuvent avancer en parallèle. US3 et US4 dépendent de `port.sh`, pas
 l'une de l'autre.

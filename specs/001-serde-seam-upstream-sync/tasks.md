@@ -61,12 +61,12 @@ vérification périodique sont en Phase 7.
   **Fait quand** : les quatre commandes réussissent, et
   `git rev-list --no-merges --count a3f403b..upstream/master` affiche `12`. Si le nombre est
   différent, s'arrêter et le signaler : de nouveaux commits d'origine sont arrivés, et le registre
-  (T044) devra les inclure.
+  (T045) devra les inclure.
 - [ ] T002 Initialiser le sous-module de tests TOML `test-multiple/src/test/resources/toml-test`, en
   HTTPS.
   1. Prérequis : la branche contient le correctif `fix(build): fetch the toml-test submodule over HTTPS`
-     (branche `fix/toml-test-https`, à fusionner dans `dev`, puis `dev` à intégrer dans cette
-     branche). Vérifier :
+     (PR #19, branche `fix/toml-test-https`, supposée fusionnée dans `dev` ; `dev` est ensuite
+     intégrée dans cette branche). Vérifier :
      `git config -f .gitmodules submodule.test-multiple/src/test/resources/toml-test.url` affiche
      `https://github.com/toml-lang/toml-test.git`. Sinon, s'arrêter et le signaler : ne pas modifier
      `.gitmodules` dans cette branche.
@@ -463,8 +463,20 @@ yaml-unknown-tags.
   `./gradlew :core:test` sort avec le code 0 (dont T031). Dépend de T031.
 - [ ] T033 [US3] `./gradlew japicmp`. **Fait quand** : code de sortie 0.
   **Commit** : `test(core): cover record component keys with naming strategy`. Ce commit contient
-  T031 seul. Son corps contient « Record components are now read with the same keys as written
-  (@SerdeKey, then naming strategy). ». Dépend de T032.
+  T031 seul. Dépend de T032.
+- [ ] T034 [US3] Annoncer le changement de clés des records (FR-024) dans le changelog.
+  release-please construit le changelog à partir des sujets de commit. Un commit `test(core)` n'apparaît
+  que dans « Tests », et un pied `BREAKING CHANGE` ferait passer la version en majeure : on n'utilise
+  ni l'un ni l'autre.
+  1. Créer un commit vide :
+     `git commit --allow-empty -m "fix(core): read record components with the naming strategy" -m "Record components are now read with the same keys as written: @SerdeKey (or @SerdeConfig) first, then the naming strategy. Records read with a non-identity naming strategy now use the transformed keys."`.
+  2. Si la PR est fusionnée par squash, recopier ce message dans le corps de la PR, entre les lignes
+     `BEGIN_COMMIT_OVERRIDE` et `END_COMMIT_OVERRIDE`, avec les autres entrées voulues (mécanisme de
+     release-please). Le signaler dans la description de la PR.
+
+  **Fait quand** :
+  `git log --format=%s dev..HEAD | grep -qx 'fix(core): read record components with the naming strategy'`.
+  Dépend de T033.
 
 **Checkpoint** : US3 est livrable. SC-004 est atteint pour les records.
 
@@ -480,7 +492,7 @@ yaml-unknown-tags.
 > US3 et US4 touchent des fichiers différents, mais `port.sh` travaille sur la branche courante.
 > Elles ne peuvent avancer en parallèle que dans deux worktrees, rebasés l'un sur l'autre à la fin.
 
-- [ ] T034 [US4] Écrire la garde de non-régression TOML 1.0 (US4, scénario 2), **avant** toute
+- [ ] T035 [US4] Écrire la garde de non-régression TOML 1.0 (US4, scénario 2), **avant** toute
   reprise.
   - `toml/src/test/resources/roundtrip-v1.0.toml` : tables, tableaux de tables, chaînes littérales
     multilignes, dates, entiers hexadécimaux, commentaires.
@@ -491,7 +503,7 @@ yaml-unknown-tags.
 
   **Fait quand** : `./gradlew :toml:test --tests '*TomlRoundTripTest*'` passe sur le code actuel.
   **Commit** : `test(toml): add TOML 1.0 round-trip regression guard`. Dépend de la Phase 2.
-- [ ] T035 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 71da4cc`. Conflit attendu dans
+- [ ] T036 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 71da4cc`. Conflit attendu dans
   `buildSrc/src/main/kotlin/night-config-lib.gradle.kts` : garder la version du fork
   (`git checkout --ours -- buildSrc/src/main/kotlin/night-config-lib.gradle.kts`), puis `git add`,
   puis `git am --continue`.
@@ -499,8 +511,8 @@ yaml-unknown-tags.
   puis `./gradlew :toml:test --tests '*TomlWriterTest*'` DOIT échouer, puis
   `git checkout HEAD -- toml/src/main/java/re/neotamia/nightconfig/toml/StringWriter.java`.
   **Fait quand** : `./gradlew :toml:test` sort avec le code 0, et
-  `git show --stat HEAD | grep -c buildSrc` affiche `0`. Dépend de T034.
-- [ ] T036 [US4] `scripts/upstream/port.sh --type 'feat(toml)' 8e767c2`, puis
+  `git show --stat HEAD | grep -c buildSrc` affiche `0`. Dépend de T035.
+- [ ] T037 [US4] `scripts/upstream/port.sh --type 'feat(toml)' 8e767c2`, puis
   `scripts/upstream/port.sh --type 'fix(toml)' d47ee2a`.
   - Version : data-model § 6 `TomlVersion.v1_0` (valeur par défaut, à conserver) et
     `TomlVersion.v1_1`. Ne pas changer la valeur initiale de `tomlVersion` reprise dans
@@ -516,33 +528,33 @@ yaml-unknown-tags.
   TOML 1.1), puis `git checkout HEAD -- toml/src/main`.
   **Fait quand** : `./gradlew :toml:test :test-multiple:test` sort avec le code 0, et
   `git ls-tree HEAD test-multiple/src/test/resources/toml-test` donne le même SHA que
-  `git ls-tree upstream/master test-multiple/src/test/resources/toml-test`. Dépend de T035.
-- [ ] T037 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 7d4b04f`. Conflit attendu dans
+  `git ls-tree upstream/master test-multiple/src/test/resources/toml-test`. Dépend de T036.
+- [ ] T038 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 7d4b04f`. Conflit attendu dans
   `toml/src/test/java/re/neotamia/nightconfig/toml/TomlParserTest.java` : garder les tests des deux
   côtés.
   **Preuve du rouge** : `git checkout HEAD~1 -- toml/src/main/java/re/neotamia/nightconfig/toml/ValueParser.java`,
   puis `./gradlew :toml:test --tests '*TomlParserTest*'` DOIT échouer, puis
   `git checkout HEAD -- toml/src/main/java/re/neotamia/nightconfig/toml/ValueParser.java`.
-  **Fait quand** : `./gradlew :toml:test` sort avec le code 0. Dépend de T036.
-- [ ] T038 [US4] `scripts/upstream/port.sh --type 'docs(toml)' 9d2c956`. Conflits attendus :
+  **Fait quand** : `./gradlew :toml:test` sort avec le code 0. Dépend de T037.
+- [ ] T039 [US4] `scripts/upstream/port.sh --type 'docs(toml)' 9d2c956`. Conflits attendus :
   - `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlFormat.java` : hunk sans objet, à retirer avec
     `git checkout --ours -- yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlFormat.java` ;
   - `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java` : garder la Javadoc de
     l'origine et le code du fork.
 
   **Fait quand** : `./gradlew :toml:javadoc` sort avec le code 0, et
-  `git show --stat HEAD | grep -c yaml/` affiche `0`. Dépend de T037.
-- [ ] T039 [US4] `scripts/upstream/port.sh --type 'docs' 6c02403`. Conflit attendu dans `README.md` :
+  `git show --stat HEAD | grep -c yaml/` affiche `0`. Dépend de T038.
+- [ ] T040 [US4] `scripts/upstream/port.sh --type 'docs' 6c02403`. Conflit attendu dans `README.md` :
   la ligne de la liste des formats devient `- [TOML](https://github.com/toml-lang/toml) v1.0 and v1.1`.
-  **Fait quand** : `grep -q 'v1.0 and v1.1' README.md`. Dépend de T038.
-- [ ] T040 [US4] Écrire `toml/src/test/java/re/neotamia/nightconfig/toml/TomlVersionDefaultTest.java`.
+  **Fait quand** : `grep -q 'v1.0 and v1.1' README.md`. Dépend de T039.
+- [ ] T041 [US4] Écrire `toml/src/test/java/re/neotamia/nightconfig/toml/TomlVersionDefaultTest.java`.
   Il vérifie que `new TomlParser().getTomlVersion() == TomlVersion.v1_0`, qu'une construction propre
   à TOML 1.1 reprise des tests de l'origine est refusée par défaut, et qu'elle est acceptée après
   `setTomlVersion(TomlVersion.v1_1)`.
   Ce test fixe un choix du fork (défaut `v1_0`) : il est vert dès sa création, et c'est voulu.
   **Fait quand** : `./gradlew :toml:test :test-multiple:test japicmp` sort avec le code 0, dont
   `TomlRoundTripTest` inchangé.
-  **Commit** : `test(toml): pin TOML 1.0 as the default parser version`. Dépend de T039.
+  **Commit** : `test(toml): pin TOML 1.0 as the default parser version`. Dépend de T040.
 
 **Checkpoint** : US4 est livrable. SC-004 est atteint pour TOML.
 
@@ -555,11 +567,11 @@ yaml-unknown-tags.
 
 **Independent Test** : `scripts/upstream/check.sh --ref upstream/master; echo $?` affiche `0`.
 
-- [ ] T041 [US5] `scripts/upstream/port.sh --type 'build(deps)' 9e61e56`. Le commit s'applique
+- [ ] T042 [US5] `scripts/upstream/port.sh --type 'build(deps)' 9e61e56`. Le commit s'applique
   proprement.
   **Fait quand** : `grep -q 'foojay-resolver-convention") version "1.0.0"' settings.gradle.kts` et
   `./gradlew help` sortent avec le code 0. Dépend de la Phase 2.
-- [ ] T042 [P] [US5] Écrire `scripts/upstream/test/check_test.sh`, qui doit être rouge. Le test crée
+- [ ] T043 [P] [US5] Écrire `scripts/upstream/test/check_test.sh`, qui doit être rouge. Le test crée
   un dépôt jetable avec `mktemp -d` : un commit de base, trois commits ordinaires et un commit de
   fusion d'une branche latérale. Cas vérifiés :
   - registre complet → code 0 ;
@@ -571,26 +583,26 @@ yaml-unknown-tags.
     `https://github.com/TheElectronWill/night-config/commit/<sha>`.
 
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `check.sh` est introuvable.
-- [ ] T043 [US5] Créer `scripts/upstream/check.sh` (exécutable, `set -euo pipefail`, messages en
+- [ ] T044 [US5] Créer `scripts/upstream/check.sh` (exécutable, `set -euo pipefail`, messages en
   anglais), conforme au contrat § 3 et aux règles R1 à R7 du § 1, qui implémentent data-model § 7
   `En-tête.base du fork` (une seule base) et `Entrée.SHA d'origine` (au moins 7 caractères, unique),
   ainsi que `Entrée.statut` (`reprise`, `à reprendre` ou `écartée`). Options `--registry` (défaut
   `UPSTREAM-SYNC.md`), `--ref` (défaut `upstream/master`) et `--format text|issue`.
-  **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0. Dépend de T042.
-- [ ] T044 [US5] Créer `UPSTREAM-SYNC.md` à la racine, au format du contrat § 1 (data-model § 7
+  **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0. Dépend de T043.
+- [ ] T045 [US5] Créer `UPSTREAM-SYNC.md` à la racine, au format du contrat § 1 (data-model § 7
   `En-tête` et `Entrée`, dont `Entrée.statut` et `Entrée.détail`).
   - Les 12 lignes reprennent le « contenu initial prévu », avec les statuts finaux.
   - Chaque `reprise` cite le SHA court du commit du fork, trouvé par
     `git log --format=%h --grep "Upstream-Commit: <sha complet>"`. Pour `6c02403`, c'est le commit
-    de T039.
+    de T040.
   - `9c3631b` (`écartée`) cite `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
   - Une section « Reprendre une modification » décrit la procédure : `git fetch upstream`,
     `port.sh --type …`, résolution des conflits, preuve du rouge (modèle de T032), mise à jour de la
     ligne du registre, puis `check.sh`.
 
   **Fait quand** : `scripts/upstream/check.sh --ref upstream/master; echo $?` affiche `0`, et
-  `grep -c '| reprise |' UPSTREAM-SYNC.md` affiche `10`. Dépend de T029, T033, T040, T041 et T043.
-- [ ] T045 [P] [US5] Écrire `scripts/upstream/test/sync_issue_test.sh`, qui doit être rouge. Un faux
+  `grep -c '| reprise |' UPSTREAM-SYNC.md` affiche `10`. Dépend de T029, T034, T041, T042 et T044.
+- [ ] T046 [P] [US5] Écrire `scripts/upstream/test/sync_issue_test.sh`, qui doit être rouge. Un faux
   `gh` (script temporaire passé par la variable `GH`) enregistre ses arguments dans un fichier.
   Il simule l'état « issue `upstream-sync` ouverte n° 7 » ou « aucune issue » selon une variable
   d'environnement du test. Cas, un par ligne du tableau du contrat upstream-sync-registry § 4 :
@@ -604,13 +616,13 @@ yaml-unknown-tags.
   l'issue créée par la première, donnent un seul `issue create` (data-model § 8
   `Notification.Clé` : au plus une issue ouverte).
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `sync-issue.sh` est introuvable.
-  Dépend de T043.
-- [ ] T046 [US5] Créer `scripts/upstream/sync-issue.sh` (exécutable, `set -euo pipefail`), conforme
+  Dépend de T044.
+- [ ] T047 [US5] Créer `scripts/upstream/sync-issue.sh` (exécutable, `set -euo pipefail`), conforme
   au contrat § 4 et à data-model § 8 (`Notification.Clé`, `Notification.Contenu`,
   `Notification.Fermeture`). Le CLI GitHub est appelé par `"${GH:-gh}"`. Recherche de l'issue :
   `issue list --label upstream-sync --state open --json number --jq '.[0].number'`.
-  **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0. Dépend de T045.
-- [ ] T047 [US5] Créer `.github/workflows/upstream-sync.yml`, conforme au contrat § 4 :
+  **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0. Dépend de T046.
+- [ ] T048 [US5] Créer `.github/workflows/upstream-sync.yml`, conforme au contrat § 4 :
   `schedule` `0 6 * * 1` et `workflow_dispatch` ; permissions `contents: read` et `issues: write` ;
   `actions/checkout` avec `fetch-depth: 0` ; `git fetch --no-tags https://github.com/TheElectronWill/night-config.git master`.
   Les étapes suivantes s'enchaînent :
@@ -623,29 +635,30 @@ yaml-unknown-tags.
   **Fait quand** :
   `grep -q "cron: '0 6 \* \* 1'" .github/workflows/upstream-sync.yml && grep -q 'issues: write' .github/workflows/upstream-sync.yml && grep -q sync-issue.sh .github/workflows/upstream-sync.yml`,
   et `actionlint .github/workflows/upstream-sync.yml` ne signale rien (si `actionlint` est
-  installé). Dépend de T046.
-- [ ] T048 [P] [US5] Dans `CONTRIBUTING.md`, ajouter une section « Upstream synchronization »
+  installé). Dépend de T047.
+- [ ] T049 [P] [US5] Dans `CONTRIBUTING.md`, ajouter une section « Upstream synchronization »
   renvoyant à `UPSTREAM-SYNC.md` et à `scripts/upstream/`.
   **Fait quand** : `grep -q UPSTREAM-SYNC.md CONTRIBUTING.md`.
-  **Commit (T041 à T048 ; T041 est déjà un commit de `port.sh`)** :
-  `build(sync): add upstream sync registry and weekly check`. Dépend de T044 et T047.
+  **Commit (T042 à T049 ; T042 est déjà un commit de `port.sh`)** :
+  `build(sync): add upstream sync registry and weekly check`. Dépend de T045 et T048.
 
-**Checkpoint** : US5 est livrable (SC-005). SC-006 deviendra mesurable une fois le workflow sur
-`main` (point ouvert du plan).
+**Checkpoint** : US5 est livrable (SC-005). SC-006 deviendra mesurable à la prochaine release, qui
+amène le workflow sur `main` (décision du plan).
 
 ---
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T049 Vérification complète : `./gradlew test-everything japicmp`. **Fait quand** : code de
+- [ ] T050 Vérification complète : `./gradlew test-everything japicmp`. **Fait quand** : code de
   sortie 0. Dépend de toutes les phases.
-- [ ] T050 Dérouler [quickstart.md](quickstart.md), sections 1 à 6 (la section 7 exige `main`).
+- [ ] T051 Dérouler [quickstart.md](quickstart.md), sections 1 à 6 (la section 7 attend la prochaine
+  release).
   **Fait quand** : chaque commande donne le résultat attendu. Noter tout écart dans la PR.
-  Dépend de T049.
-- [ ] T051 Vérifier l'historique de la branche :
+  Dépend de T050.
+- [ ] T052 Vérifier l'historique de la branche :
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|build|ci|chore|refactor)(\([a-z0-9-]+\))?!?: '`
   ne doit rien afficher. `git log --format=%B dev..HEAD | grep -c '^Upstream-Commit:'` doit afficher
-  `10`. Dépend de T049.
+  `10`. Dépend de T050.
 
 ---
 
@@ -657,18 +670,18 @@ yaml-unknown-tags.
 |---|---|---|
 | 1 Setup (T001 à T003) | — | tout |
 | 2 Foundational (T004 à T011) | 1 | 3 à 7 (japicmp T004 à T007 pour toutes ; `port.sh` T008 à T011 pour 5, 6 et 7 seulement) |
-| 3 US1 (T012 à T021) | T004 à T007 | 9 |
-| 4 US2 (T022 à T030) | T004 à T007 | T044 |
-| 5 US3 (T031 à T033) | 2 (`port.sh`) | T044 |
-| 6 US4 (T034 à T040) | 2 (`port.sh`) | T044 |
-| 7 US5 (T041 à T048) | 2 ; T044 attend aussi T029, T033 et T040 | 9 |
-| 8 Polish (T049 à T051) | 3 à 7 | — |
+| 3 US1 (T012 à T021) | T004 à T007 | 8 |
+| 4 US2 (T022 à T030) | T004 à T007 | T045 |
+| 5 US3 (T031 à T034) | 2 (`port.sh`) | T045 |
+| 6 US4 (T035 à T041) | 2 (`port.sh`) | T045 |
+| 7 US5 (T042 à T049) | 2 ; T045 attend aussi T029, T034 et T041 | 8 |
+| 8 Polish (T050 à T052) | 3 à 7 | — |
 
 ### Chemin critique
 
-T001 → T002 → T003 → T008 → T009 → T010 → T011 → T034 → T035 → T036 → T037 → T038 → T039 →
-T040 → T044 → T048 → T049 → T050 → T051 (19 tâches). T004 à T007 courent en parallèle de T008 à T011,
-et doivent être finies avant T040, qui lance `japicmp`.
+T001 → T002 → T003 → T008 → T009 → T010 → T011 → T035 → T036 → T037 → T038 → T039 → T040 →
+T041 → T045 → T049 → T050 → T051 → T052 (19 tâches). T004 à T007 courent en parallèle de T008 à T011,
+et doivent être finies avant T041, qui lance `japicmp`.
 
 US4 est la plus longue chaîne : six reprises en série, dont cinq avec conflits attendus. US1 (MVP) ne
 dépend que de T004 à T007 et peut être livrée bien avant.
@@ -686,7 +699,7 @@ module), puis commit, puis documentation.
   worktrees.
 - US1 : T012 ∥ T013, puis T014 ∥ T015.
 - US2 : T022 ∥ T024 ; T027 ∥ T026.
-- US5 : T041 en parallèle de T042 ; T045 en parallèle de T044 ; T048 après T044.
+- US5 : T042 en parallèle de T043 ; T046 en parallèle de T045 ; T049 après T045.
 
 ## Parallel Example: User Story 1
 

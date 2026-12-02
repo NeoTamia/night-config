@@ -22,6 +22,11 @@ La spec NTConfig `003-serialization-engines` (moteurs Gson et Jackson) dépend d
 - Q: À quelle version de référence la vérification de compatibilité de l'API compare-t-elle, et est-elle bloquante ? → A: À la dernière release publiée du fork (dépôt Maven NeoTamia, 3.10.5 aujourd'hui), obtenue automatiquement ; la vérification s'exécute sur chaque PR et la fait échouer en cas de rupture.
 - Q: Quelle forme prend l'alerte de la vérification périodique ? → A: Une seule notification de suivi ouverte, étiquetée `upstream-sync`, qui liste tous les commits d'origine absents du registre, mise à jour à chaque exécution et fermée automatiquement quand le registre est à jour.
 
+### Session 2026-12-03
+
+- Q: La lecture d'un record doit-elle appliquer la stratégie de nommage, comme l'écriture, même si cela change les clés lues pour les records lus avec une stratégie autre que l'identité ? → A: Oui, c'est le comportement voulu. Il est annoncé dans le changelog de la prochaine version de night-config, qui apportera aussi la conservation des commentaires (spec 002).
+- Q: Faut-il fusionner `dev` dans `main` exprès pour activer la vérification périodique ? → A: Non. Elle commencera à fonctionner à la prochaine release, quand le workflow arrivera sur `main`.
+
 ## Acteurs
 
 - **Intégrateur** (NTConfig en premier lieu) : branche son propre moteur de conversion dans le fork.
@@ -77,6 +82,7 @@ Un utilisateur désérialise une configuration vers un record. Les corrections a
 
 1. **Given** les cas de records corrigés par le projet d'origine, **When** leurs tests sont exécutés sur le fork, **Then** ils passent.
 2. **Given** une configuration incompatible avec le record cible, **When** la désérialisation échoue, **Then** le message identifie le record et le composant en cause.
+3. **Given** un objet et un record lus avec la même stratégie de nommage (par exemple `snake_case`), **When** une configuration écrite par le fork est relue, **Then** les composants du record sont lus avec les mêmes clés que les champs : `@SerdeKey` d'abord, puis la stratégie de nommage.
 
 ---
 
@@ -145,6 +151,7 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 **Reprise des corrections**
 
 - **FR-020**: Les corrections du projet d'origine concernant la désérialisation des records et le message d'erreur associé DOIVENT être reprises, avec leurs tests.
+- **FR-024**: La clé de configuration d'un composant de record DOIT être résolue comme celle d'un champ : `@SerdeKey` (ou `@SerdeConfig`) d'abord, puis la stratégie de nommage. C'est un changement de comportement voulu pour les records lus avec une stratégie autre que l'identité, et il DOIT être annoncé dans le changelog de la version qui le publie.
 - **FR-021**: La prise en charge TOML 1.1 du projet d'origine DOIT être reprise, avec ses tests.
 - **FR-023**: La correction d'origine de la lecture des entiers hexadécimaux TOML finissant par `E`/`e` (`7d4b04f`, publiée après l'analyse) DOIT être reprise avec le lot TOML 1.1, avec son test.
 - **FR-022**: Les corrections de documentation du projet d'origine DOIVENT être reprises lorsqu'elles portent sur des fichiers existant dans le fork.
@@ -179,7 +186,8 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 - Le projet d'origine est `TheElectronWill/night-config` ; la base du fork est le commit `a3f403b` (2025-08-08). Au moment de l'analyse, 14 commits ultérieurs existaient, dont 11 hors fusions (records, TOML 1.1, durcissement YAML, documentation, build). Deux autres sont arrivés depuis : `7d4b04f` (correction TOML des entiers hexadécimaux, 2026-11-21), qui entre dans le périmètre, et sa fusion `a971a95`. Au 2026-12-01, on compte 16 commits, dont 12 hors fusions.
 - Le durcissement YAML du projet d'origine vise une bibliothèque YAML que le fork n'utilise plus ; il est attendu qu'il soit « écarté » avec un test prouvant que le fork n'est pas concerné (US2), plutôt que porté tel quel.
 - Le contexte de conversion, les adaptateurs de types et la stratégie de nommage sont propres au fork ; les composants de conversion concrets sont issus du projet d'origine mais divergent déjà, donc l'ajout du point d'extension n'augmente pas sensiblement le coût de synchronisation.
-- La vérification périodique s'exécute sur l'hébergement Git du fork (tâche planifiée) et notifie via le suivi de tickets.
+- La vérification périodique s'exécute sur l'hébergement Git du fork (tâche planifiée) et notifie via le suivi de tickets. GitHub n'exécute une tâche planifiée que depuis la branche par défaut (`main`) : elle commencera à fonctionner à la prochaine release, sans fusion anticipée de `dev` dans `main`. SC-006 est mesuré à partir de cette release.
+- Le changement de clés des records (FR-024) est publié avec la prochaine version de night-config, en même temps que la conservation des commentaires (spec 002).
 
 ### Hors périmètre
 

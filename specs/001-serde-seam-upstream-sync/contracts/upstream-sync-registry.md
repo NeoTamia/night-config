@@ -130,4 +130,5 @@ Comportement selon le code de sortie de `check.sh` :
 | 2 (registre invalide) | — | le job échoue ; GitHub notifie le mainteneur de l'échec |
 
 Contrainte : `schedule` et `workflow_dispatch` ne s'exécutent que si le fichier existe sur la branche
-par défaut (`main`).
+par défaut (`main`). Le workflow y arrive avec la prochaine release ; aucune fusion anticipée de `dev`
+dans `main` n'est prévue.

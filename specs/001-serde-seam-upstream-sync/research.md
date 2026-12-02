@@ -280,7 +280,8 @@ d'être de ce chemin.
   build.
 - Records : la clé d'un composant est résolue par `configKey(field)` du `DeserializerContext` du
   fork (`@SerdeKey`, puis stratégie de nommage). C'est la même règle que pour les champs, alors que
-  l'origine n'a que `@SerdeKey`. Conséquence : un record lu avec une stratégie de nommage autre que
+  l'origine n'a que `@SerdeKey` (décision du 2026-12-03 : comportement voulu, FR-024). Conséquence :
+  un record lu avec une stratégie de nommage autre que
   l'identité utilise désormais les clés transformées, comme à l'écriture. Ce changement de
   comportement est couvert par un test et noté dans le registre.
 - TOML 1.1 : `TomlVersion` (nouvel enum public) et `TomlParser#get/setTomlVersion` sont repris tels
@@ -327,7 +328,8 @@ douzaine de commits par an).
   d'origine publié pendant une PR ne la bloque pas.
 
 **Contrainte** : GitHub n'exécute un workflow `schedule` que depuis la branche par défaut du dépôt,
-ici `main`. La vérification périodique ne sera donc active qu'après la fusion de `dev` dans `main`.
+ici `main`. Décision du 2026-12-03 : pas de fusion anticipée. La vérification périodique sera active
+à partir de la prochaine release, qui amène le workflow sur `main` (job `gitflow-release`).
 Avant cela, on peut lancer le script à la main ou `workflow_dispatch` (lui aussi exige que le fichier
 soit sur la branche par défaut).
 

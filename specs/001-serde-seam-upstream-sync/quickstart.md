@@ -97,7 +97,8 @@ git worktree remove --force /tmp/port-try
 
 ## 7. Vérification périodique (FR-032, SC-006)
 
-Elle n'est possible qu'une fois `upstream-sync.yml` sur `main`, ou sur une copie de test du dépôt.
+Elle n'est possible qu'une fois `upstream-sync.yml` sur `main`, c'est-à-dire après la prochaine
+release, ou sur une copie de test du dépôt.
 
 1. Retirer une ligne du registre sur une branche de test, puis lancer le workflow
    (`gh workflow run upstream-sync.yml --ref <branche>`, si le fichier existe sur `main`).

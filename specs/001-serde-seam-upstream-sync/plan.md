@@ -33,7 +33,7 @@ En parallèle :
 **Testing**: JUnit Jupiter 5.10.2 (JUnit Platform), `./gradlew test-everything` ; suite `toml-test` (sous-module) dans `test-multiple` ; japicmp (`./gradlew japicmp`).
 
 **Prérequis de build** : le sous-module `toml-test` est récupéré en HTTPS
-(`https://github.com/toml-lang/toml-test.git`, correctif séparé `fix/toml-test-https`, commit
+(`https://github.com/toml-lang/toml-test.git`, PR #19, branche `fix/toml-test-https`, commit
 `2bc8c36`, à fusionner dans `dev` avant l'implémentation). Sans lui, `StandardTomlTests` échoue
 (`NoSuchFileException …/files-toml-1.0.0`) : c'était la seule erreur de `./gradlew test-everything`
 sur `75c25ae`.
@@ -163,18 +163,23 @@ synchronisation est à la racine (`UPSTREAM-SYNC.md`, `scripts/upstream/`, `.git
 US1 et US2 sont indépendantes et peuvent avancer en parallèle. US3 et US4 dépendent de `port.sh`, pas
 l'une de l'autre.
 
+## Décisions prises (2026-12-03)
+
+- **Records et stratégie de nommage** : accepté. La lecture d'un record résout la clé d'un composant
+  par `@SerdeKey`, puis par la stratégie de nommage, comme l'écriture (FR-024). Le changement est
+  annoncé dans le changelog par un commit `fix(core)` dédié (tâche US3). Il sera publié avec la
+  prochaine version, qui apportera aussi la spec 002.
+- **Vérification périodique** : pas de fusion anticipée de `dev` dans `main`. Le workflow
+  `upstream-sync.yml` arrivera sur `main` avec la prochaine release (job `gitflow-release` de
+  `release-please.yml`) et s'exécutera à partir de là. SC-006 est mesuré à partir de cette release.
+- **Sous-module `toml-test` en HTTPS** : PR #19 (`fix/toml-test-https`, vers `dev`). Les tâches
+  supposent qu'elle est fusionnée.
+
 ## Points ouverts
 
-- **Activation de la vérification périodique** : GitHub n'exécute `schedule` et `workflow_dispatch`
-  que depuis la branche par défaut (`main`). Tant que `dev` n'est pas fusionnée dans `main`, la
-  vérification se fait à la main (`check.sh`). SC-006 ne sera mesurable qu'après cette fusion.
 - **Dépôt des releases** : les releases sont publiées dans le dépôt Maven `snapshots`. La référence
   japicmp suit ce fait. Si les releases passent un jour dans un dépôt `releases`, il faudra changer
   l'URL dans `build.gradle.kts`.
-- **Records et stratégie de nommage** : la reprise de `77d6684` résout la clé d'un composant par
-  `@SerdeKey`, puis par la stratégie de nommage, comme pour les champs. Un record lu aujourd'hui avec
-  une stratégie autre que l'identité changera de clé lue. C'est aligné sur l'écriture, mais c'est un
-  changement de comportement à annoncer dans le changelog (`fix(core)`, avec une note).
 - **Version TOML par défaut** : `v1_0` comme à l'origine. Si NTConfig veut TOML 1.1 par défaut, il
   l'active sur son parseur, ou une décision séparée change le défaut du fork (divergence).
 - **Proposer les contrats à l'origine** : hors périmètre ; la constitution le recommande pour plus

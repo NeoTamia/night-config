@@ -95,8 +95,8 @@ n'ajoute pas de conflit avec l'origine.
 
 **Type générique côté appelant** : on accepte n'importe quel `java.lang.reflect.Type`. Les
 intégrateurs fournissent le leur : `TypeToken.getType()` de Gson, `TypeReference.getType()` de
-Jackson, ou `TypeConstraint.ManuallyParameterized`. Le fork n'ajoute pas de « type token », ce qui
-évite une API de plus.
+Jackson, ou une implémentation de `ParameterizedType`. `TypeConstraint.ManuallyParameterized` est
+package-private et le reste. Le fork n'ajoute pas de « type token », ce qui évite une API de plus.
 
 ## R5. Types d'erreur créables par un moteur externe
 
@@ -130,6 +130,43 @@ parallèle, sans gain.
 - Gradle 8.8 ne démarre pas avec le JDK 27 par défaut de la machine (« 27.0.1.0.3 ») ; JDK 21 requis
   (`JAVA_HOME`). La CI utilise déjà Java 21.
 
+**Implémentation de référence** (prototype vérifié, à reprendre tel quel dans `build.gradle.kts`) :
+
+```kotlin
+repositories {
+	mavenCentral()
+	maven("https://repo.neotamia.re/snapshots")
+}
+
+val japicmpBaseline by configurations.creating
+val japicmpBaselineVersion = providers.gradleProperty("japicmpBaselineVersion").orElse("latest.release")
+dependencies {
+	for (m in listOf("core", "hocon", "json", "toml", "yaml")) {
+		japicmpBaseline("re.neotamia.night-config:$m:${japicmpBaselineVersion.get()}")
+	}
+}
+
+tasks.register<JapicmpTask>("japicmp") {
+	val newJars = files(/* the five project(":x").tasks.named("jar") as today */)
+	val baselineJars = japicmpBaseline.incoming.artifactView {
+		componentFilter {
+			it is org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+				it.group == "re.neotamia.night-config"
+		}
+	}.files
+	oldArchives.from(baselineJars)
+	oldClasspath.from(japicmpBaseline)
+	newArchives.from(newJars)
+	newClasspath.from(
+		project(":yaml").configurations.named("runtimeClasspath"),
+		project(":hocon").configurations.named("runtimeClasspath"),
+		newJars,
+	)
+	// htmlOutputFile, onlyBinaryIncompatibleModified, failOnSourceIncompatibility,
+	// compatibilityChangeExcludes, classExcludes: unchanged
+}
+```
+
 **Décision** :
 - Dans `build.gradle.kts` (racine) : dépôt `https://repo.neotamia.re/snapshots`, configuration
   `japicmpBaseline` et propriété Gradle `japicmpBaselineVersion` (défaut `latest.release`,
@@ -162,7 +199,8 @@ manuelle de plus à chaque release).
 | `a: !foo {b: 1}` | ParsingException | **accepté, étiquette ignorée en silence** |
 | `a: 1\na: 2` | ParsingException (`DuplicateKeyException`) | **accepté, la dernière valeur gagne** |
 | `&k {x: 1}: 2` (clé non scalaire) | ParsingException (cause `ClassCastException`) | **entrée perdue en silence** |
-| `a: &r [*r]` (structure auto-référente) | **`StackOverflowError` non rattrapé** | **`StackOverflowError` non rattrapé** |
+| `a: &r [*r]` (structure auto-référente) | **`StackOverflowError` non rattrapé** (dans `YamlParser.convertValue`) | **`StackOverflowError` non rattrapé** |
+| `&k [*k]: 1` (clé récursive, vérifié le 2026-12-02) | **`StackOverflowError` non rattrapé** (dans SnakeYAML Engine : `ArrayList.hashCode` de la clé, malgré `setAllowRecursiveKeys(false)`) | **entrée perdue en silence** |
 | Bombe d'alias (10 niveaux × 9) | ParsingException (`max=50`) | ParsingException (`max=50`) |
 
 Aucune instanciation de classe arbitraire : SnakeYAML Engine n'a pas de constructeur de classes Java
@@ -188,8 +226,12 @@ structure auto-référente.
    (scalaire, séquence, table), selon la politique. Les clés dupliquées et les clés non scalaires
    sont rejetées, comme sur l'autre chemin. Aucun `Node` n'est stocké : la branche `return value;`
    de `convertScalarValue` disparaît.
-5. Structures auto-référentes : détection des alias récursifs, puis `ParsingException` explicite
-   sur les deux chemins, au lieu d'un `StackOverflowError`.
+5. Structures auto-référentes et clés récursives : le chemin sans commentaires passe lui aussi par
+   `Compose` (`Load.loadFromReader` ne fait rien d'autre que composer puis construire). Un même
+   contrôle de récursion s'applique au graphe de nœuds sur les deux chemins, et lève une
+   `ParsingException` explicite. Seulement ensuite, le chemin sans commentaires construit le
+   document (`constructSingleDocument`) avec `StandardConstructor` ou `KeepRawTagConstructor`. Le
+   débordement dans SnakeYAML Engine (clé récursive) n'est ainsi jamais atteint.
 6. Message d'erreur : il nomme l'étiquette et la position (ligne et colonne, tirées du `Mark` du
    nœud), sous forme de `ParsingException`, comme les autres erreurs de lecture.
 
@@ -299,3 +341,24 @@ Markdown généré à maintenir en plus) ; une issue par commit (écartée en cl
   GitHub.
 - JDK 21 pour construire (Gradle 8.8 ne gère pas le JDK 27 installé par défaut sur la machine de
   développement).
+
+## R11. Introspection du sérialiseur par défaut (demande NTConfig, 2026-12-02)
+
+**Besoin** : NTConfig (`UnknownKeyPreserver`) lit le champ privé
+`ObjectSerializer.applyTransientModifier` par réflexion, et recopie `preCheck` et `configKey`.
+Aujourd'hui, la copie donne les mêmes résultats. Mais toute évolution des règles du fork (nouvelle
+annotation de clé, champ de record) la ferait diverger sans erreur, et la lecture par réflexion casse
+en silence si le champ est renommé.
+
+**Décision** : un fichier nouveau, `SerializedFields`, avec deux méthodes statiques (`of` et
+`serializesTransientFields`), plus l'extraction d'un `configKey(Field, NamingStrategy)` statique dans
+`AbstractDeSerializerContext` (fichier du fork). Un test de parité avec l'écriture réelle remplace le
+partage de code avec `SerializerContext.preCheck`, ce qui évite de modifier ce fichier d'origine.
+Contrat : [contracts/serde-engine-api.md](contracts/serde-engine-api.md) § 9.
+
+**Alternatives écartées** :
+- *Méthodes d'instance sur `ObjectSerializer`* (`serializer.describedFields(type)`) : l'API serait
+  plus naturelle, mais on ajouterait deux méthodes dans un fichier d'origine (constitution I).
+- *Les mettre dans les contrats* : elles exposeraient le fonctionnement du moteur par défaut (FR-006).
+- *Appliquer aussi les annotations de saut* : elles dépendent de la valeur du champ, et NTConfig a
+  justement besoin de distinguer « champ décrit mais sauté » de « clé inconnue ».

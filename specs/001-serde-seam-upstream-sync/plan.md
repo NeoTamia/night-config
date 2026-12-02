@@ -92,7 +92,9 @@ README.md                                          # ligne TOML (reprise 6c02403
 scripts/upstream/
 ├── port.sh                                        # NOUVEAU : reprise d'un commit d'origine
 ├── check.sh                                       # NOUVEAU : registre contre origine
-└── rewrite.sed                                    # NOUVEAU : règles d'adaptation des paquets et chemins
+├── sync-issue.sh                                  # NOUVEAU : création / mise à jour / fermeture de l'issue (gh remplaçable)
+├── rewrite.sed                                    # NOUVEAU : règles d'adaptation des paquets et chemins
+└── test/                                          # NOUVEAU : run.sh, *_test.sh, fixtures/
 .github/workflows/
 ├── test.yml                                       # test-command: ./gradlew test japicmp
 └── upstream-sync.yml                              # NOUVEAU : vérification hebdomadaire, issue unique
@@ -105,25 +107,33 @@ core/src/main/java/re/neotamia/nightconfig/core/
     ├── SerdeContext.java                          # fork : accepte les contrats
     ├── ObjectSerializer.java                      # origine : implements ConfigSerializer
     ├── ObjectDeserializer.java                    # origine : implements ConfigDeserializer + deserialize(Object, Type)
+    ├── SerializedFields.java                      # NOUVEAU : introspection pour NTConfig (FR-040, FR-041)
+    ├── AbstractDeSerializerContext.java           # fork : configKey(Field, NamingStrategy) statique
     ├── SerdeException.java                        # origine : constructeurs publics
     ├── SerdeAssertException.java                  # origine : constructeurs publics
     └── ConfigToPojoDeserializer.java              # origine : reprise 77d6684, 311c857, bd97c85
 core/src/test/java/re/neotamia/nightconfig/core/serde/
-├── SerdeEngineContractTest.java                   # NOUVEAU : moteur minimal de test (US1)
+├── external/SerdeEngineContractTest.java          # NOUVEAU : moteur minimal de test, hors paquet serde (US1)
+├── DefaultEngineContractTest.java                 # NOUVEAU : moteur par défaut contre les contrats
+├── SerializedFieldsTest.java                      # NOUVEAU : test de parité (SC-008)
+├── SerdeRecordKeyTest.java                        # NOUVEAU : clés des composants de record (fork)
 └── SerdeWithRecordTest.java                       # tests d'origine repris
 
 yaml/src/main/java/re/neotamia/nightconfig/yaml/
 ├── UnknownTagPolicy.java                          # NOUVEAU
 ├── KeepRawTagConstructor.java                     # NOUVEAU : constructeur SnakeYAML Engine du mode KEEP_RAW
 ├── YamlFormat.java                                # fabrique + accesseur de politique
-└── YamlParser.java                                # contrôles du chemin Compose, récursion
+└── YamlParser.java                                # contrôles du chemin Compose, récursion ; chemin sans commentaires : Compose + construction
 yaml/src/test/java/re/neotamia/nightconfig/yaml/
-└── YamlSafetyTest.java                            # NOUVEAU : matrice des deux chemins, classe sentinelle
+├── YamlSafetyTest.java                            # NOUVEAU : matrice des deux chemins
+├── SafetySentinel.java                            # NOUVEAU : classe sentinelle (jamais référencée directement)
+└── SafetyCounters.java                            # NOUVEAU : compteurs de chargement et d'instanciation
 
 toml/src/main/java/re/neotamia/nightconfig/toml/   # reprises 71da4cc, 8e767c2, d47ee2a, 7d4b04f, 9d2c956
 ├── TomlVersion.java                               # NOUVEAU (repris de l'origine)
 └── StringParser, TableParser, TemporalParser, TomlParser, ValueParser, StringWriter, TomlFormat, TomlWriter
-toml/src/test/java/…/TomlParserTest.java, TomlWriterTest.java
+toml/src/test/java/…/TomlParserTest.java, TomlWriterTest.java (repris), TomlRoundTripTest.java, TomlVersionDefaultTest.java (NOUVEAUX)
+toml/src/test/resources/roundtrip-v1.0.toml, roundtrip-v1.0.expected.toml (NOUVEAUX)
 test-multiple/src/test/java/StandardTomlTests.java # reprise d47ee2a
 test-multiple/src/test/resources/toml-test         # sous-module : pointeur de d47ee2a
 ```
@@ -131,6 +141,17 @@ test-multiple/src/test/resources/toml-test         # sous-module : pointeur de d
 **Structure Decision**: la structure multi-module existante est conservée. Les nouveaux types vont
 dans le paquet de leur module (`core.serde`, `yaml`) et dans des fichiers nouveaux. L'outillage de
 synchronisation est à la racine (`UPSTREAM-SYNC.md`, `scripts/upstream/`, `.github/workflows/`).
+
+## Améliorations demandées par NTConfig (ajout du 2026-12-02)
+
+Elles sont hors user stories, et traitées dans une phase séparée de `tasks.md`. NTConfig a besoin de
+connaître les clés qu'un modèle décrit et le réglage `transient` du sérialiseur par défaut, sans
+réflexion ni copie de logique (FR-040 à FR-042, SC-008). Solution : un fichier nouveau
+`core/src/main/java/re/neotamia/nightconfig/core/serde/SerializedFields.java`, plus l'extraction
+d'un `configKey(Field, NamingStrategy)` statique dans `AbstractDeSerializerContext` (fichier du
+fork). Un test de parité avec l'écriture réelle la protège. Aucun fichier d'origine n'est modifié.
+Voir [research.md](research.md) R11 et le [contrat](contracts/serde-engine-api.md) § 9. Cette phase
+ne dépend que de la phase japicmp et peut avancer en parallèle de toutes les user stories.
 
 ## Ordre de réalisation (indicatif pour `/speckit-tasks`)
 
@@ -146,6 +167,7 @@ synchronisation est à la racine (`UPSTREAM-SYNC.md`, `scripts/upstream/`, `.git
    `9d2c956` (hunks `toml/`) et `6c02403`.
 6. **US3, records** (P2) avec `port.sh` : `77d6684` → `311c857` → `bd97c85`.
 7. `9e61e56`, puis registre final (`check.sh` → 0), puis workflow `upstream-sync.yml`.
+8. **Améliorations NTConfig** : `SerializedFields`, à n'importe quel moment après l'étape 1.
 
 US1 et US2 sont indépendantes et peuvent avancer en parallèle. US3 et US4 dépendent de `port.sh`, pas
 l'une de l'autre.
@@ -166,6 +188,10 @@ l'une de l'autre.
   l'active sur son parseur, ou une décision séparée change le défaut du fork (divergence).
 - **Proposer les contrats à l'origine** : hors périmètre ; la constitution le recommande pour plus
   tard.
+- **Sous-module `toml-test`** : il n'est pas initialisé dans ce checkout. `StandardTomlTests` y
+  échoue (`NoSuchFileException …/files-toml-1.0.0`), c'est la seule erreur de
+  `./gradlew test-everything` sur `75c25ae`. L'URL du sous-module est en SSH
+  (`git@github.com:toml-lang/toml-test.git`).
 - **Environnement de build local** : le JDK par défaut de la machine (27) ne fait pas tourner Gradle
   8.8. Mettre à jour Gradle relève d'une autre décision ; en attendant, `JAVA_HOME` pointe vers un
   JDK 21.

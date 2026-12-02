@@ -215,3 +215,51 @@ constructeurs (builders). Un moteur externe se configure avec ses propres moyens
   `getTyped(Class)` et `getTyped(Type)` passent par lui (US1, scénarios 1 et 5), qu'un
   `SerdeException` créé par lui remonte tel quel (scénario 4), et que `registerTypeAdapter` et
   `getSerializer()` lèvent `IllegalStateException`.
+
+## 9. Introspection du sérialiseur par défaut (FR-040 à FR-042, demande NTConfig)
+
+NTConfig (`UnknownKeyPreserver`, branche `fix/preserve-unknown-keys`) lit aujourd'hui par réflexion le
+champ privé `ObjectSerializer.applyTransientModifier`. Il recopie aussi la logique de
+`SerializerContext.preCheck` et de `configKey` pour savoir quelles clés un modèle décrit. Cette API
+remplace les deux.
+
+Nouveau fichier propre au fork : `re.neotamia.nightconfig.core.serde.SerializedFields`.
+
+```java
+public final class SerializedFields {
+    private SerializedFields() {}
+
+    /**
+     * Returns the configuration keys that serializer would write for an instance of type, each with
+     * the field it comes from.
+     * Same rules as ObjectSerializer#serializeFields: static and synthetic fields excluded; transient
+     * fields excluded unless the serializer serializes them; key from @SerdeConfig, then @SerdeKey,
+     * then the naming strategy; fields of superclasses included (up to Object, excluded).
+     * Rules that depend on a field's value (@SerdeSkip, @SerdeSkipSerializingIf, SerdeConfig skip
+     * predicates) are NOT applied.
+     * Order: the class first, then its superclasses, each in declaration order. When two fields
+     * map to the same key, the field of the most derived class is returned.
+     * No side effect: fields are not made accessible.
+     *
+     * @return an unmodifiable, ordered map key -> field
+     */
+    public static @NotNull Map<String, Field> of(@NotNull ObjectSerializer serializer, @NotNull Class<?> type);
+
+    /**
+     * @return true if serializer writes transient fields
+     *         (built with ObjectSerializerBuilder#serializeTransientFields())
+     */
+    public static boolean serializesTransientFields(@NotNull ObjectSerializer serializer);
+}
+```
+
+Règles :
+- I1. La clé est calculée par le même code que l'écriture. On extrait une méthode statique
+  package-private `AbstractDeSerializerContext.configKey(Field, NamingStrategy)` (fichier du fork),
+  vers laquelle délègue la méthode d'instance existante. `SerializerContext` (fichier d'origine)
+  n'est pas modifié.
+- I2. Le test de parité (SC-008) compare `SerializedFields.of(s, C.class).keySet()` aux clés de
+  `s.serializeFields(instanceDeC, Config.inMemory())`, avec et sans `serializeTransientFields()`.
+  C'est ce test qui protège contre une dérive entre `SerializedFields` et `SerializerContext.preCheck`.
+- I3. Ce n'est pas une méthode des contrats `ConfigSerializer` / `ConfigDeserializer` (FR-042) : un
+  moteur Gson ou Jackson a ses propres règles d'introspection.

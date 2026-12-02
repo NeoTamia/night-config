@@ -47,6 +47,7 @@ les commentaires ; et destination `Config`, qui passe par `Load.loadFromReader`.
 | Étiquette de classe Java (`a: !!java.io.File /tmp/x`) | `ParsingException` | `a = "/tmp/x"` ; aucune instance de `File` |
 | Clé dupliquée (`a: 1` puis `a: 2`) | `ParsingException` | `ParsingException` |
 | Clé non scalaire (`{x: 1}: 2`) | `ParsingException` | `ParsingException` |
+| Clé récursive (`&k [*k]: 1`, limite `setAllowRecursiveKeys(false)`) | `ParsingException` | `ParsingException` |
 | Structure auto-référente (`a: &r [*r]`) | `ParsingException` | `ParsingException` |
 | Plus de 50 alias de collections (bombe d'alias) | `ParsingException` | `ParsingException` |
 

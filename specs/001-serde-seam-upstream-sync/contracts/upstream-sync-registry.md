@@ -64,11 +64,12 @@ Usage: scripts/upstream/port.sh --type <type(scope)> <sha>...
   --type    conventional commit prefix of the ported commit, e.g. 'fix(toml)', 'feat(toml)'
   <sha>     upstream commits, in chronological order
 
-Requires a clean worktree and the remote 'upstream' (or UPSTREAM_URL).
+Requires a clean worktree and every <sha> present locally (run: git fetch upstream).
+Exit codes: 0 all applied, 1 conflict (git am stopped), 2 usage error, unknown or already ported sha.
 ```
 
 Pour chaque SHA, dans l'ordre :
-1. Refus si le SHA figure déjà dans un trailer `Upstream-Commit:` de `HEAD` (idempotence).
+1. Refus (code 2, message `already ported`) si le SHA figure déjà dans un trailer `Upstream-Commit:` de l'historique de `HEAD` (idempotence), ou s'il est absent localement.
 2. `git format-patch -1 --stdout <sha>`.
 3. Réécriture : `com/electronwill/nightconfig` → `re/neotamia/nightconfig` ;
    `com.electronwill.nightconfig` → `re.neotamia.nightconfig` ; `src/main/java17/` →
@@ -106,6 +107,17 @@ Exit codes: 0 registry valid and complete
 | Source d'origine | `git fetch --no-tags https://github.com/TheElectronWill/night-config.git master` → `FETCH_HEAD` |
 | Clé d'unicité | issue **ouverte** portant le label `upstream-sync` (au plus une) |
 | Titre | `Synchronisation : <n> modification(s) d'origine non répertoriée(s)` |
+
+La logique de l'issue vit dans `scripts/upstream/sync-issue.sh`, pas dans le YAML du workflow, pour
+pouvoir la tester sans GitHub :
+
+```text
+Usage: scripts/upstream/sync-issue.sh <check-exit-code> <issue-body-file> <origin-sha>
+Env:   GH (default: gh), the GitHub CLI to call; tests set it to a fake script.
+Exit:  0 action done or nothing to do, 2 check-exit-code 2 (invalid registry) or usage error.
+```
+
+Le workflow lance `check.sh`, en garde le code de sortie, puis appelle `sync-issue.sh`.
 
 Comportement selon le code de sortie de `check.sh` :
 

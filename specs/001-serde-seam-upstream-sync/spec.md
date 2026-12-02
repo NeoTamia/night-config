@@ -155,6 +155,12 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 - **FR-031**: Une procédure documentée DOIT permettre de reprendre une modification du projet d'origine en adaptant automatiquement les noms de paquets.
 - **FR-032**: Une vérification périodique automatisée DOIT signaler les modifications du projet d'origine absentes du registre, sans créer de doublon : une seule notification de suivi ouverte (étiquette `upstream-sync`) liste toutes les modifications non répertoriées, est mise à jour à chaque exécution, et est fermée automatiquement quand le registre couvre toutes les modifications.
 
+**Améliorations demandées par NTConfig** (ajoutées le 2026-12-02, hors user stories)
+
+- **FR-040**: Le sérialiseur par défaut DOIT exposer publiquement, pour une classe donnée, les clés de configuration qu'il écrirait et le champ correspondant à chacune. Cette liste DOIT appliquer les mêmes règles que l'écriture : champs statiques et synthétiques exclus, champs `transient` selon le réglage, clé issue de `@SerdeConfig`, de `@SerdeKey` ou de la stratégie de nommage, classes parentes incluses. Les conditions qui dépendent de la valeur d'un champ (annotations de saut) ne sont pas appliquées.
+- **FR-041**: Le sérialiseur par défaut DOIT exposer publiquement s'il écrit les champs `transient`.
+- **FR-042**: Ces deux informations NE DOIVENT PAS faire partie des contrats du point d'extension (FR-006) : elles sont propres au moteur par défaut.
+
 ### Key Entities
 
 - **Contrat d'écriture / contrat de lecture** : opérations de conversion qu'un moteur doit fournir.
@@ -172,6 +178,7 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 - **SC-005**: 100 % des modifications du projet d'origine postérieures à la base du fork ont un statut dans le registre.
 - **SC-006**: Une nouvelle modification du projet d'origine est signalée au mainteneur dans les 7 jours suivant sa publication.
 - **SC-007**: La vérification de compatibilité de l'API contre la dernière release publiée du fork passe sur la PR de cette spec, sans exclusion ajoutée pour les classes touchées.
+- **SC-008**: Pour un modèle de test qui combine champs statiques, `transient`, synthétiques, hérités et annotés (`@SerdeKey`, `@SerdeConfig`), avec une stratégie de nommage, l'ensemble des clés exposées (FR-040) est égal à 100 % à l'ensemble des clés réellement écrites par le sérialiseur, avec et sans le réglage `transient`.
 
 ## Assumptions
 

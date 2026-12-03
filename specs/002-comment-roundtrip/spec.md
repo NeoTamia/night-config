@@ -26,28 +26,41 @@ Par ailleurs, en TOML, les lignes de commentaire qui suivent la première garden
 (`#  above a` à la réécriture).
 
 BoostedYAML, la référence citée, classe chaque commentaire selon sa position par rapport à
-l'élément (avant, en fin de ligne, après) et selon qu'il est attaché à la clé ou à la valeur.
+l'élément (avant, en fin de ligne, après) et selon qu'il est attaché à la clé ou à la valeur. C'est
+ce modèle qui est retenu (Q1) : la bibliothèque ne lit et n'écrit plus des « sortes » de commentaires
+propres à chaque format, mais ces six positions.
 
 ## Clarifications
 
 ### Session 2026-12-03
 
-Questions posées à l'utilisateur, **sans réponse à ce jour**. La réponse indiquée est **provisoire** :
-c'est la recommandation retenue pour que le plan soit complet. Elle sera remplacée par la réponse de
-l'utilisateur, et le plan sera ajusté en conséquence.
+Réponses de l'utilisateur. Trois questions sur quatre sont tranchées ; Q2 reste **en attente de
+confirmation** et porte une recommandation, que le plan suit.
 
-- Q1 (ouverte) : Quelle granularité pour le modèle des commentaires : des positions par entrée
-  (au-dessus, fin de ligne) plus un pied de section et l'en-tête, ou le modèle complet de BoostedYAML
-  (avant / fin de ligne / après, chacun séparément pour la clé et pour la valeur) ? → Provisoire :
-  positions par entrée, pied de section et en-tête.
-- Q2 (ouverte) : Les commentaires des éléments de liste sont-ils conservés, et à quelle condition ?
-  → Provisoire : conservés par position (au-dessus et fin de ligne de chaque élément), seulement si
-  la liste réécrite est identique à la liste lue (même taille, mêmes valeurs) ; abandonnés sinon.
-- Q3 (ouverte) : Les lignes vides entre les entrées sont-elles conservées ? → Provisoire : oui, sous
-  forme du nombre de lignes vides avant chaque entrée et avant le pied de section.
-- Q4 (ouverte) : Quand un bloc de commentaires en tête de fichier est-il l'en-tête plutôt que le
-  commentaire de la première clé ? → Provisoire : quand il est suivi d'une ligne vide ; sinon il
-  appartient à la première clé.
+- **Q1 — granularité du modèle : répondue.** Le **modèle complet de BoostedYAML** : **avant**,
+  **en fin de ligne** et **après**, chacun séparément pour la **clé** et pour la **valeur**. Soit six
+  positions par entrée, plus les lignes vides, le pied de section et l'en-tête. C'est exactement le
+  modèle de la référence : `Comments.Position` (`BEFORE`, `INLINE`, `AFTER`) croisé avec `NodeRole`
+  (`KEY`, `VALUE`), et six listes de commentaires par bloc (research R1 et R3,
+  `Block.java:46-48`). Voir FR-001 à FR-005, le contrat
+  [comment-layout-api](contracts/comment-layout-api.md) § 3, et [data-model.md](data-model.md) § 6
+  pour la correspondance TOML : TOML n'a pas de nœuds distincts pour la clé et la valeur, il ne
+  porte donc que trois de ces six positions.
+- **Q2 — commentaires des éléments de liste : en attente de confirmation.** Comparaison faite sur le
+  code de BoostedYAML (research R3) : il **garde le texte** des commentaires d'éléments, mais **pas
+  leur place** — tous remontent au-dessus du premier élément, un commentaire de fin de ligne devient
+  un commentaire de bloc, et ils suivent l'entrée (et non l'élément) quand la liste change.
+  **Recommandation : faire comme BoostedYAML**, ce qui tombe de Q1 : ces commentaires deviennent les
+  commentaires « avant la valeur » de l'entrée qui porte la liste (FR-014), sans type ni empreinte
+  supplémentaires. L'alternative — une position par élément, valable seulement tant que la liste lue
+  n'a pas changé — garde la place dans le fichier, au prix de `ListComments`, d'une empreinte et de
+  l'écriture TOML des listes sur plusieurs lignes ; son impact est chiffré dans
+  [plan.md](plan.md) § « Si les réponses changent ».
+- **Q3 — lignes vides : répondue : oui.** Le nombre de lignes vides avant chaque entrée et avant le
+  pied de section est conservé (FR-015).
+- **Q4 — règle de l'en-tête : répondue : oui.** Un bloc de commentaires en tête de fichier est
+  l'**en-tête** quand il est suivi d'une ligne vide ; sinon il appartient à la première clé (FR-003).
+  En TOML, la même règle départage un pied de table d'un commentaire au-dessus de la table suivante.
 
 ## Acteurs
 
@@ -86,6 +99,14 @@ fichier attendu.
 5. **Given** un commentaire de plusieurs lignes au-dessus d'une clé, **When** il est réécrit,
    **Then** chaque ligne garde son texte, sans espace ajoutée ou retirée après le marqueur de
    commentaire.
+6. **Given** une entrée YAML qui porte un commentaire au-dessus de sa clé, un commentaire en fin de
+   ligne de sa clé (`server: # clé`) et un commentaire en fin de ligne de sa valeur
+   (`port: 80 # valeur`), **When** le fichier est lu, **Then** les trois sont accessibles séparément
+   et chacun est réécrit à sa place.
+7. **Given** la même configuration réécrite en TOML (clé et valeur sur une seule ligne), **When**
+   elle est écrite, **Then** les commentaires de clé et de valeur d'une même position physique sont
+   écrits l'un après l'autre sans perte de texte, et la relecture du TOML les rend en une seule
+   position (TOML ne distingue pas la clé de la valeur).
 
 ---
 
@@ -138,9 +159,9 @@ et en fin de fichier ; vérifier leur place.
 ### User Story 4 - Accès programmatique pour l'intégrateur (Priority: P2)
 
 NTConfig lit le fichier, reconstruit une configuration à partir de son modèle, puis la réécrit. Il
-doit pouvoir lire, écrire, supprimer et recopier chaque sorte de commentaire (au-dessus, en fin de
-ligne, fin de section, en-tête, fin de fichier) d'une configuration vers une autre, et déplacer les
-commentaires d'une clé avec elle lors d'une migration.
+doit pouvoir lire, écrire, supprimer et recopier chaque position de commentaire (les six positions de
+clé et de valeur, le pied de section, l'en-tête, la fin de fichier) d'une configuration vers une
+autre, et déplacer les commentaires d'une clé avec elle lors d'une migration.
 
 **Why this priority**: sans cet accès, les commentaires conservés à la lecture seraient perdus dès
 que NTConfig reconstruit l'arbre (branche NTConfig `fix/unknown-keys-warn-backup`).
@@ -154,7 +175,8 @@ reconstruite avec les mêmes clés, réécrire cette dernière et comparer au fi
    commentaires dans une autre configuration de même forme puis la réécrit, **Then** le résultat
    contient les mêmes commentaires aux mêmes places.
 2. **Given** une clé déplacée vers un autre chemin, **When** l'intégrateur déplace aussi ses
-   commentaires, **Then** tous ses commentaires (au-dessus et en fin de ligne) suivent la clé.
+   commentaires, **Then** toutes ses positions, celle de la clé comme celle de la valeur, suivent la
+   clé.
 3. **Given** du code existant qui n'utilise que l'accès actuel aux commentaires, **When** il est
    recompilé contre la nouvelle version, **Then** il compile et se comporte à l'identique.
 
@@ -162,22 +184,28 @@ reconstruite avec les mêmes clés, réécrire cette dernière et comparer au fi
 
 ### User Story 5 - Commentaires des éléments de liste (Priority: P3)
 
-Un utilisateur commente les éléments d'une liste (au-dessus d'un élément, ou en fin de ligne). Ces
-commentaires sont conservés tant que la liste n'a pas été modifiée (réponse provisoire à Q2).
+Un utilisateur commente les éléments d'une liste (au-dessus d'un élément, ou en fin de ligne). Le
+texte de ces commentaires survit à la réécriture, au même endroit que chez BoostedYAML : au-dessus du
+premier élément de la liste. La place par élément n'est pas conservée (recommandation Q2, **en attente
+de confirmation**).
 
 **Why this priority**: demandé « si c'est raisonnable ». Les listes n'ont pas aujourd'hui d'endroit
-où ranger un commentaire par élément.
+où ranger un commentaire par élément, et la référence citée n'en garde pas non plus.
 
-**Independent Test**: lire puis réécrire une liste multi-ligne commentée, en YAML et en TOML.
+**Independent Test**: lire puis réécrire une liste multi-ligne commentée, en YAML et en TOML, et
+comparer au comportement de BoostedYAML décrit dans [research.md](research.md) R3.
 
 **Acceptance Scenarios**:
 
 1. **Given** une liste YAML dont un élément est commenté au-dessus et un autre en fin de ligne,
-   **When** le fichier est lu puis réécrit sans modifier la liste, **Then** les deux commentaires
-   restent sur leurs éléments.
+   **When** le fichier est lu puis réécrit, **Then** les deux commentaires sont présents, groupés
+   au-dessus du premier élément, dans l'ordre du fichier lu.
 2. **Given** la même liste dont un élément a été retiré par programme, **When** elle est réécrite,
-   **Then** les commentaires des éléments de cette liste sont abandonnés, et aucun n'est attaché à un
-   autre élément que le sien.
+   **Then** les commentaires de la liste sont toujours écrits à la même place, sans être attachés à
+   un autre élément (ils appartiennent à l'entrée, pas aux éléments).
+3. **Given** la même liste réécrite deux fois, **When** la seconde écriture est comparée à la
+   première, **Then** les deux textes sont identiques : la place obtenue est stable dès la première
+   réécriture.
 
 ---
 
@@ -192,63 +220,90 @@ où ranger un commentaire par élément.
 - Clé supprimée par programme : ses commentaires disparaissent avec elle ; aucun commentaire orphelin
   n'est écrit à sa place.
 - Valeur remplacée par un autre type (scalaire → section) : les commentaires de l'entrée restent.
+- Entrée dont la valeur devient une section : les positions « valeur » ne sont plus écrites pour
+  cette entrée (FR-005) ; le commentaire placé entre `section:` et sa première clé est celui de cette
+  clé, à la lecture comme à l'écriture.
+- Configuration lue en YAML puis écrite en TOML : les six positions du modèle ne tiennent pas sur les
+  trois places physiques de TOML ; les positions jumelles sont écrites l'une après l'autre et la
+  relecture TOML les rend fusionnées, sans perte de texte.
 - Commentaire flottant au milieu d'une section, séparé des clés par des lignes vides : il devient le
   commentaire au-dessus de la clé qui le suit (règle simple et prévisible).
 - Fichier qui ne contient que des commentaires : ils sont conservés (en-tête ou fin de fichier selon
   la règle de l'en-tête).
 - Configuration sans prise en charge des commentaires, ou format sans commentaires (JSON) :
   comportement inchangé.
-- HOCON : comportement inchangé ; les nouvelles sortes de commentaires y sont ignorées à l'écriture,
-  sans perte par rapport à aujourd'hui.
+- HOCON : comportement inchangé ; les positions du modèle y sont ignorées à l'écriture, sans perte
+  par rapport à aujourd'hui.
 - TOML : les caractères de contrôle restent interdits dans les commentaires, quelle que soit leur
   position.
 - TOML : rien n'indique dans le texte où finit une table. Les commentaires entre la dernière clé
   d'une table et l'en-tête de la table suivante sont un pied de section s'ils sont séparés de cet
   en-tête par une ligne vide ; sinon ils sont le commentaire au-dessus de la table suivante (même
-  règle que l'en-tête, Q4).
+  règle que l'en-tête, FR-003).
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-**Sortes de commentaires**
+**Positions de commentaire**
 
-- **FR-001**: La bibliothèque DOIT distinguer, pour chaque entrée d'une configuration commentée, le
-  commentaire **au-dessus** de l'entrée et le commentaire **en fin de ligne** de l'entrée, sections
-  comprises.
+- **FR-001**: La bibliothèque DOIT distinguer, pour chaque entrée d'une configuration commentée,
+  **six positions**, celles de BoostedYAML (Q1) : **avant**, **en fin de ligne** et **après**,
+  chacune séparément pour la **clé** et pour la **valeur**. Pour une entrée simple :
+  - avant la clé : les lignes au-dessus de l'entrée — c'est le commentaire de l'accès existant ;
+  - en fin de ligne de la clé : ce qui suit le deux-points (`server: # …`, `[server] # …`) ;
+  - après la clé : ce que le lecteur range après le nœud de la clé ;
+  - avant la valeur : les lignes entre la ligne de la clé et la valeur (`key:` puis les commentaires
+    puis la suite) ;
+  - en fin de ligne de la valeur : ce qui suit la valeur sur la même ligne (`port: 80 # …`) ;
+  - après la valeur : ce que le lecteur range après le nœud de la valeur.
+  Aucune de ces positions NE DOIT être fusionnée avec une autre à la lecture.
 - **FR-002**: La bibliothèque DOIT conserver, pour chaque section (racine comprise), les commentaires
   placés **après sa dernière entrée** (pied de section). Le pied de la racine est la **fin du
-  fichier**.
+  fichier**. Le pied garde une place à part, et non la seule position « après la valeur » de la
+  dernière entrée, pour rester lisible et réécrivable quand toutes les entrées de la section ont été
+  supprimées.
 - **FR-003**: L'**en-tête** du fichier est le bloc de commentaires placé en tête et suivi d'une
-  ligne vide (règle provisoire, Q4). Il NE DOIT PAS être aussi attribué à la première entrée. Sans ligne vide, ce bloc est
-  le commentaire au-dessus de la première entrée et il n'y a pas d'en-tête.
+  ligne vide (Q4, répondue). Il NE DOIT PAS être aussi attribué à la première entrée. Sans ligne
+  vide, ce bloc est le commentaire au-dessus de la première entrée et il n'y a pas d'en-tête.
 - **FR-004**: Un commentaire au milieu d'une section, qui n'est ni en fin de ligne ni après la
-  dernière entrée, DOIT être attribué au-dessus de l'entrée qui le suit.
+  dernière entrée, DOIT être attribué à la position « avant la clé » de l'entrée qui le suit.
+- **FR-005**: Les positions de **valeur** ne s'appliquent qu'à une entrée dont la valeur est un
+  scalaire ou une collection. Pour une entrée dont la valeur est une section, les lecteurs ne les
+  remplissent pas et les écrivains n'écrivent rien à ces positions ; le commentaire placé entre
+  `section:` et sa première clé reste le commentaire au-dessus de cette clé, et le « après la
+  valeur » de la dernière entrée est le pied de section.
 
 **Lecture et écriture YAML et TOML**
 
-- **FR-010**: Les lecteurs YAML et TOML DOIVENT lire chaque sorte de commentaire définie en FR-001 à
-  FR-004 et l'attribuer à sa place, sans fusionner deux sortes.
-- **FR-011**: Les écrivains YAML et TOML DOIVENT écrire chaque sorte de commentaire à sa place : au-
-  dessus de l'entrée, en fin de ligne de l'entrée, après la dernière entrée de la section, en tête et
-  en fin de fichier.
+- **FR-010**: Les lecteurs YAML et TOML DOIVENT lire chaque position définie en FR-001 à FR-005 que
+  leur format permet de porter et l'attribuer à sa place, sans fusionner deux positions.
+- **FR-011**: Les écrivains YAML et TOML DOIVENT écrire chaque position à sa place : avant la clé,
+  en fin de ligne de la clé, après la clé, avant la valeur, en fin de ligne de la valeur, après la
+  valeur, plus le pied de section, l'en-tête et la fin de fichier. Dans un format qui n'a pas de
+  place physique distincte pour deux positions ([data-model.md](data-model.md) § 6), les deux sont
+  écrites l'une après l'autre dans la place commune, sans perte de texte.
 - **FR-012**: Le texte d'un commentaire DOIT être conservé tel quel après le marqueur de commentaire
   et une espace facultative : pas d'espace ajoutée, pas d'espace intérieure retirée.
 - **FR-013**: Une lecture suivie d'une écriture, puis d'une nouvelle lecture et d'une nouvelle
   écriture, DOIT produire deux fois exactement le même texte (stabilité).
-- **FR-014**: Les commentaires des éléments de liste (au-dessus et en fin de ligne d'un élément)
-  DOIVENT être conservés quand la liste réécrite est identique à la liste lue (même taille, mêmes
-  valeurs), et abandonnés sinon (provisoire, Q2).
+- **FR-014**: Les commentaires des éléments d'une liste DOIVENT être conservés comme le fait
+  BoostedYAML (recommandation, Q2 **en attente de confirmation**) : leur texte est gardé, ils sont
+  attachés à la position « avant la valeur » de l'entrée qui porte la liste, écrits au-dessus du
+  premier élément, dans l'ordre du fichier lu. Aucune position par élément n'est conservée, et ils
+  suivent l'entrée quand la liste change. L'alternative — une position par élément, valable seulement
+  tant que la liste lue n'a pas changé — est chiffrée dans le plan.
 - **FR-015**: Le nombre de lignes vides avant chaque entrée et avant chaque pied de section DOIT être
-  conservé ; une entrée ajoutée par programme n'en a aucune, sauf les règles de mise en page actuelles
-  de l'écrivain (provisoire, Q3).
+  conservé (Q3, répondue), y compris quand l'entrée porte des commentaires ; une entrée ajoutée par
+  programme n'en a aucune, sauf les règles de mise en page actuelles de l'écrivain.
 
 **Accès programmatique et compatibilité**
 
 - **FR-020**: L'accès existant aux commentaires d'une entrée (lecture, écriture, suppression)
-  DOIT garder son sens : il porte sur le commentaire au-dessus de l'entrée.
-- **FR-021**: Chaque nouvelle sorte de commentaire DOIT pouvoir être lue, écrite et supprimée par
-  programme, pour une entrée donnée ou une section donnée.
+  DOIT garder son sens : il porte sur le commentaire avant la clé (la position `(KEY, BEFORE)` du
+  modèle de la référence).
+- **FR-021**: Chaque position du modèle DOIT pouvoir être lue, écrite et supprimée par programme,
+  pour une entrée donnée ou une section donnée.
 - **FR-022**: Tous les commentaires d'un arbre de configuration DOIVENT pouvoir être recopiés vers un
   autre arbre, et ceux d'une entrée déplacés vers un autre chemin, en une opération chacun.
 - **FR-023**: Aucune signature publique existante NE DOIT être supprimée ou modifiée de façon
@@ -264,25 +319,34 @@ où ranger un commentaire par élément.
 
 ### Key Entities
 
-- **Commentaire au-dessus** : lignes de commentaire placées juste avant une entrée. C'est le
-  commentaire de l'accès existant.
-- **Commentaire en fin de ligne** : commentaire placé après la valeur (ou après l'en-tête de section)
-  sur la même ligne.
+- **Position** : couple (place, nœud) du modèle de BoostedYAML — place `avant` / `en fin de ligne` /
+  `après`, nœud `clé` / `valeur` (Q1). Six positions par entrée.
+- **Commentaire avant la clé** : lignes de commentaire placées juste avant une entrée. C'est le
+  commentaire de l'accès existant (`getComment` / `setComment`).
+- **Commentaire en fin de ligne de la clé** : commentaire placé sur la ligne de la clé, après le
+  deux-points (`server: # …`, `[server] # …`).
+- **Commentaire après la clé** : lignes de commentaire rangées après le nœud de la clé.
+- **Commentaire avant la valeur** : lignes de commentaire placées entre la ligne de la clé et la
+  valeur. C'est là que vont, chez BoostedYAML comme ici, les commentaires des éléments de liste
+  (Q2, recommandation).
+- **Commentaire en fin de ligne de la valeur** : commentaire placé après la valeur sur la même ligne
+  (`port: 80 # …`).
+- **Commentaire après la valeur** : lignes de commentaire rangées après le nœud de la valeur ; pour
+  la dernière entrée d'une section, c'est le pied de section.
 - **Pied de section** : lignes de commentaire placées après la dernière entrée d'une section. Le pied
   de la racine est la fin du fichier.
 - **En-tête** : bloc de commentaires en tête de fichier, suivi d'une ligne vide (existe déjà dans le
   fork).
-- **Commentaire d'élément de liste** : au-dessus et en fin de ligne d'un élément, valable tant que
-  la liste n'a pas changé (provisoire, Q2).
-- **Lignes vides** : nombre de lignes vides avant une entrée ou un pied de section (provisoire, Q3).
+- **Lignes vides** : nombre de lignes vides avant une entrée ou un pied de section (Q3, répondue).
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Sur un corpus de fichiers de référence YAML et TOML qui contient chaque sorte de
+- **SC-001**: Sur un corpus de fichiers de référence YAML et TOML qui contient chaque position de
   commentaire, 100 % des commentaires sont présents après lecture puis réécriture, avec le même
-  texte et la même sorte de position.
+  texte et la même position. Les commentaires d'éléments de liste font exception, dans la mesure où
+  Q2 reste en attente : leur texte est vérifié, leur place par élément ne l'est pas.
 - **SC-002**: Sur ce corpus, la deuxième réécriture est identique, caractère pour caractère, à la
   première.
 - **SC-003**: L'en-tête apparaît exactement une fois dans 100 % des fichiers réécrits du corpus.
@@ -296,15 +360,19 @@ où ranger un commentaire par élément.
 - Le travail part de `dev`. La spec 001 (point d'extension, sûreté YAML, reprises d'origine) avance
   en parallèle ; elle modifie aussi `YamlParser`. L'ordre de fusion et la résolution de ce
   recouvrement sont traités dans le plan.
-- Les règles d'attribution (FR-003, FR-004) suivent la mise en page la plus courante d'un fichier de
-  configuration ; elles ne cherchent pas à deviner l'intention dans les cas ambigus.
-- Les lignes vides ne sont pas une sorte de commentaire, mais elles sont conservées avec les entrées
-  (provisoire, Q3).
-- Le modèle retient des positions par entrée (au-dessus, fin de ligne), un pied par section et
-  l'en-tête, sans distinguer clé et valeur comme BoostedYAML (provisoire, Q1). Un commentaire placé
-  entre `section:` et sa première clé est le commentaire au-dessus de cette clé.
-- Le format TOML écrit aujourd'hui les listes en ligne (`x = [1, 2]`) ; conserver un commentaire par
-  élément de liste impose de les écrire sur plusieurs lignes quand un élément est commenté.
+- Les règles d'attribution (FR-003, FR-004, FR-005) suivent la mise en page la plus courante d'un
+  fichier de configuration ; elles ne cherchent pas à deviner l'intention dans les cas ambigus.
+- Les lignes vides ne sont pas un commentaire, mais elles sont conservées avec les entrées (Q3,
+  répondue).
+- Le modèle retient les six positions de BoostedYAML, clé et valeur séparées (Q1, répondue). Un
+  commentaire placé entre `section:` et sa première clé reste le commentaire au-dessus de cette clé
+  (FR-005).
+- TOML n'a pas de nœud de clé distinct du nœud de valeur : il ne porte que trois des six positions, et
+  deux positions jumelles y sont écrites l'une après l'autre puis relues fusionnées
+  ([data-model.md](data-model.md) § 6).
+- Avec la recommandation de Q2, les commentaires d'éléments de liste deviennent des commentaires
+  avant la valeur : plus besoin d'écrire les listes TOML sur plusieurs lignes, et la forme actuelle
+  (`x = [1, 2]`) est conservée.
 
 ### Hors périmètre
 

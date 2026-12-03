@@ -34,13 +34,19 @@
 - Itération 1 : tous les items passent.
 - Itération 2 (2026-12-03, après réponses) : les **quatre** questions de la section Clarifications ont
   une réponse. Q1 (modèle complet de BoostedYAML : avant / en fin de ligne / après, séparément pour la
-  clé et pour la valeur), Q2 (commentaires d'éléments de liste : comme BoostedYAML, le texte est
-  conservé, replié dans la position « avant la valeur » de l'entrée, la place par élément ne l'est
-  pas), Q3 (lignes vides conservées) et Q4 (en-tête = bloc suivi d'une ligne vide) sont tranchées et
-  appliquées dans FR-001 à FR-005, FR-014, FR-015, les scénarios d'acceptation, le modèle de données et
-  les contrats.
-- La réponse de Q2 s'accompagne d'une **limite de périmètre assumée**, pas d'un point en suspens :
-  SC-001 vérifie le texte des commentaires d'éléments de liste, jamais leur place par élément, et
-  l'alternative par élément est écartée et chiffrée dans le plan.
+  clé et pour la valeur), Q2 (alors : comme BoostedYAML), Q3 (lignes vides conservées) et Q4 (en-tête =
+  bloc suivi d'une ligne vide) sont tranchées dans FR-001 à FR-005, FR-014, FR-015, les scénarios
+  d'acceptation, le modèle de données et les contrats.
+- Itération 3 (réponse de Q2 revue) : Q2 devient **YAML d'abord, TOML inchangé** et remplace la
+  réponse « comme BoostedYAML ». Les commentaires par élément de liste ont leur stockage par index en
+  YAML (`ListComments`, avec l'empreinte de la liste lue), et se replient dans « avant la valeur »
+  quand la liste a changé, en YAML comme en TOML. FR-014 est réécrite, US5 et SC-001 suivent, et
+  FR-031 ajoute une exigence de **documentation utilisateur** (README du fork), avec sa tâche dans le
+  plan.
+- La réponse de Q2 s'accompagne de **limites de périmètre assumées**, pas de points en suspens : la
+  place par élément n'est pas conservée en TOML ; la mise en page d'origine des commentaires
+  d'éléments YAML n'est pas retrouvée (`- # …` du moteur) ; les solutions écartées sont listées dans
+  la recherche et chiffrées dans le plan.
 - Les noms de formats (YAML, TOML, JSON, HOCON) et de projets (NTConfig, BoostedYAML) sont des faits
-  du domaine, pas des choix d'implémentation.
+  du domaine, pas des choix d'implémentation. FR-031 nomme `README.md` comme emplacement de la
+  documentation : c'est un fait du dépôt, pas un détail d'implémentation.

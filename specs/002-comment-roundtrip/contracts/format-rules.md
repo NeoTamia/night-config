@@ -1,7 +1,7 @@
 # Contrat : règles de lecture et d'écriture des commentaires (YAML et TOML)
 
-**Exigences** : FR-001 à FR-015 · **Décisions** : [research.md](../research.md) R4 à R7 ·
-**Modèle** : [data-model.md](../data-model.md) § 4 et § 5
+**Exigences** : FR-001 à FR-015 · **Décisions** : [research.md](../research.md) R3 à R7 ·
+**Modèle** : [data-model.md](../data-model.md) § 4 à § 6
 
 ## 1. Corpus de référence
 
@@ -11,49 +11,66 @@ Les fichiers vivent dans `test-shared/src/main/resources/comments/` (lisibles pa
 | Fichier | Contenu |
 |---|---|
 | `header.*` | en-tête + ligne vide + clé commentée ; puis bloc collé à la première clé, sans ligne vide |
-| `above-inline.*` | commentaires au-dessus et en fin de ligne, sur des clés simples et des sections, multi-lignes, avec `#` et espaces intérieures |
+| `above-inline.*` | commentaires avant la clé et en fin de ligne, sur des clés simples et des sections, multi-lignes, avec `#` et espaces intérieures |
+| `key-value-positions.*` | les six positions du modèle sur une même entrée : avant la clé, en fin de ligne de la clé, après la clé, avant la valeur, en fin de ligne de la valeur, après la valeur (Q1) ; en TOML, le fichier attendu montre la fusion des positions jumelles |
 | `footers.*` | pieds de sections imbriquées (2 niveaux), pied de racine (fin de fichier), section dont le pied suit des sous-sections |
-| `blank-lines.*` | lignes vides entre entrées, entre groupes, avant un pied (Q3) |
-| `lists.*` | listes multi-lignes avec commentaires d'éléments au-dessus et en fin de ligne (Q2) |
-| `multiline-values.*` | blocs YAML `|`, chaînes multi-lignes TOML et listes multi-lignes suivies d'un commentaire de fin de ligne |
+| `blank-lines.*` | lignes vides entre entrées, entre groupes, avant un pied (Q3, répondue) |
+| `lists.*` | listes multi-lignes avec commentaires d'éléments ; le fichier attendu YAML les groupe au-dessus du premier élément, comme BoostedYAML (R3, recommandation Q2) |
+| `multiline-values.*` | blocs YAML `\|`, chaînes multi-lignes TOML et listes multi-lignes suivies d'un commentaire de fin de ligne |
 | `inline-collections.*` | `{a: 1} # …`, `[1, 2] # …` ; commentaires à l'intérieur (non conservés, documenté) |
+| `toml-merge.*` | les positions que TOML ne distingue pas : `key = value # …`, `[table] # …`, commentaires après une entrée séparés ou non par une ligne vide ([data-model.md](../data-model.md) § 6) |
 
 Pour chaque fichier `X`, `X.expected` est le résultat attendu de la lecture suivie de l'écriture.
 Il est identique à `X` sauf pour la mise en page que l'écrivain impose déjà aujourd'hui (indentation,
-guillemets). Ces différences sont listées en tête de chaque fichier attendu.
+guillemets) et pour les positions que le format ne peut pas porter (TOML, § 4). Ces différences sont
+listées en tête de chaque fichier attendu.
 
 ## 2. Assertions sur le corpus (SC-001 à SC-003)
 
 Pour chaque format et chaque fichier :
 1. `écrire(lire(X)) == X.expected`, comparé caractère par caractère ;
 2. `écrire(lire(X.expected)) == X.expected` (stabilité, FR-013) ;
-3. chaque commentaire de `X` est présent dans le résultat, avec la même sorte : vérification par
-   l'API (contrat comment-layout-api) ;
+3. chaque commentaire de `X` est présent dans le résultat, avec la même position : vérification par
+   l'API (contrat comment-layout-api). Exception, tant que Q2 est en attente : pour les commentaires
+   d'éléments de liste, seul le texte est vérifié ;
 4. l'en-tête apparaît une seule fois.
 
 ## 3. YAML : correspondance avec SnakeYAML Engine
 
-| Sorte | Lecture | Écriture (événements produits par `YamlWriter`) |
+| Position | Lecture | Écriture (événements produits par `YamlWriter`) |
 |---|---|---|
 | En-tête | `BLOCK` en tête de la première clé, avant le premier `BLANK_LINE` | `CommentEvent(BLOCK)` avant la première clé, puis `CommentEvent(BLANK_LINE)` |
-| Au-dessus | reste des `blockComments` de la clé | `CommentEvent(BLOCK)` avant le `ScalarEvent` de la clé |
+| Avant la clé | `blockComments` de la clé, hors en-tête, lignes vides et pied | `CommentEvent(BLOCK)` avant le `ScalarEvent` de la clé |
+| En fin de ligne de la clé | `inLineComments` du nœud de la clé (`server: # …`) | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la clé |
+| Après la clé | `endComments` du nœud de la clé | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé |
+| Avant la valeur | `blockComments` du nœud de la valeur, plus les commentaires des nœuds d'éléments d'une séquence, repliés ici (R3) | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé, avant le nœud de la valeur |
+| En fin de ligne de la valeur | `inLineComments` du nœud de la valeur (`port: 80 # …`) | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la valeur |
+| Après la valeur | `endComments` du nœud de la valeur | `CommentEvent(BLOCK)` après le `ScalarEvent` de la valeur |
 | Lignes vides (Q3) | nombre de `BLANK_LINE` dans les `blockComments` | autant de `CommentEvent(BLANK_LINE)` |
-| Fin de ligne, valeur simple | `inLineComments` du nœud valeur | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la valeur |
-| Fin de ligne, section ou liste | `inLineComments` du nœud clé | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la clé |
 | Pied | lignes dont la colonne est celle des clés de la section, prises dans les `blockComments` de la clé suivante de niveau supérieur ou dans les `endComments` de la racine | `CommentEvent(BLOCK)` juste avant le `MappingEndEvent` de la section |
-| Élément de liste (Q2) | `blockComments` et `inLineComments` du nœud élément | `CommentEvent(BLOCK)` avant l'élément et `CommentEvent(IN_LINE)` après lui, si l'empreinte correspond |
 
-## 4. TOML
+Une position qui ne peut pas être écrite à sa place (un `IN_LINE` sur une valeur qui n'est pas un
+scalaire) est repliée en commentaire de bloc au-dessus : rien n'est perdu (research R5). Les positions
+`(VALUE, *)` ne sont pas écrites pour une entrée dont la valeur est une section (FR-005).
 
-| Sorte | Lecture | Écriture |
-|---|---|---|
-| En-tête | bloc en tête suivi d'une ligne vide (`parseHeaderComment`) ; plus attribué à la première entrée | inchangé |
-| Au-dessus | lignes `#` collées avant `key =` ou `[table]` | inchangé |
-| Fin de ligne | `#` après la valeur ou après `]` d'un en-tête de table, sur la même ligne | ` # texte` après la valeur ou l'en-tête |
-| Lignes vides (Q3) | lignes vides comptées avant l'entrée ou le bloc de commentaires | même nombre de lignes vides |
-| Pied d'une table | lignes `#` après la dernière entrée, séparées de l'en-tête suivant par une ligne vide | après la dernière entrée simple, puis une ligne vide obligatoire avant l'en-tête suivant |
-| Fin de fichier | lignes `#` restantes à la fin | après toutes les tables |
-| Élément de liste (Q2) | `#` au-dessus d'un élément ou après sa virgule, dans une liste multi-ligne | liste écrite sur plusieurs lignes si un commentaire d'élément s'applique |
+## 4. TOML : trois places pour six positions
+
+| Position du modèle | Lecture | Écriture | Relecture |
+|---|---|---|---|
+| En-tête | bloc en tête suivi d'une ligne vide (`parseHeaderComment`) ; plus attribué à la première entrée | inchangé | en-tête |
+| Avant la clé | lignes `#` collées avant `key =` ou `[table]` | au-dessus de la ligne | avant la clé |
+| Avant la valeur | mêmes lignes (TOML ne les sépare pas) | au-dessus de la ligne, après celles de la clé | **fusionnée** avec avant la clé |
+| En fin de ligne de la clé | `#` après `]` d'un en-tête de table | ` # texte` après l'en-tête de table | en fin de ligne de la clé |
+| En fin de ligne de la valeur | `#` après la valeur sur la même ligne | ` # texte` après la valeur | en fin de ligne de la valeur |
+| Après la clé / après la valeur | lignes `#` après l'entrée et **séparées** de la suivante par une ligne vide | après l'entrée, une ligne vide avant l'entrée suivante | pied de table, ou après la clé / la valeur selon la place |
+| Pied d'une table | lignes `#` après la dernière entrée, séparées de l'en-tête suivant par une ligne vide | après la dernière entrée simple, puis une ligne vide obligatoire avant l'en-tête suivant | pied de table |
+| Fin de fichier | lignes `#` restantes à la fin | après toutes les tables | pied de la racine |
+| Lignes vides (Q3) | lignes vides comptées avant l'entrée ou le bloc de commentaires | même nombre de lignes vides | idem |
+| Élément de liste | `#` au-dessus d'un élément ou après sa virgule, dans une liste multi-ligne | au-dessus de la ligne de la clé (R3, recommandation Q2) | avant la valeur, puis avant la clé |
+
+Les positions que TOML **ne peut pas** porter, et qui ne survivent qu'en YAML, sont listées dans
+[data-model.md](../data-model.md) § 6 : avant la valeur face à avant la clé, en fin de ligne de la clé
+face à en fin de ligne de la valeur, après la clé face à après la valeur.
 
 ## 5. Hors règles
 

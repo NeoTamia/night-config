@@ -135,11 +135,29 @@ class CommentLayoutTest {
 	}
 
 	@Test
+	public void testReadingListCommentsNeverCreatesThem() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		assertNull(layout.getListComments("list"));
+		assertTrue(layout.isEmpty());
+
+		// and an unmodifiable view does not create them either
+		UnmodifiableCommentLayout view = UnmodifiableCommentLayout.view(layout);
+		assertNotNull(view);
+		assertNull(view.getListComments("list"));
+		assertTrue(layout.isEmpty());
+
+		layout.getOrCreateListComments("list").setAbove(0, "above 1");
+		assertNotNull(layout.getListComments("list"));
+		assertNotNull(view.getListComments("list"));
+		assertEquals("above 1", view.getListComments("list").getAbove(0));
+	}
+
+	@Test
 	public void testListComments() {
 		CommentLayout layout = new SimpleCommentLayout(false);
 
-		// the modifiable layout creates the per-item comments on the first access
-		ListComments comments = layout.getListComments("list");
+		ListComments comments = layout.getOrCreateListComments("list");
 		assertNotNull(comments);
 		assertTrue(comments.isEmpty());
 		assertNull(comments.getAbove(0));
@@ -169,7 +187,7 @@ class CommentLayoutTest {
 
 		assertEquals(comments, layout.removeListComments("list"));
 		assertNull(layout.removeListComments("list"));
-		assertTrue(layout.getListComments("list").isEmpty());
+		assertNull(layout.getListComments("list"));
 	}
 
 	@Test
@@ -180,14 +198,14 @@ class CommentLayoutTest {
 		layout.setComment("key", CommentTarget.KEY, CommentPosition.AFTER, "after key");
 		layout.setComment("other", CommentTarget.VALUE, CommentPosition.BEFORE, "before value");
 		layout.setBlankLinesBefore("key", 1);
-		layout.getListComments("key").setAbove(0, "above 1");
+		layout.getOrCreateListComments("key").setAbove(0, "above 1");
 		layout.setFooterComment("footer");
 
 		layout.removeEntry("key");
 		assertNull(layout.getComment("key", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertNull(layout.getComment("key", CommentTarget.KEY, CommentPosition.AFTER));
 		assertEquals(0, layout.getBlankLinesBefore("key"));
-		assertTrue(layout.getListComments("key").isEmpty());
+		assertNull(layout.getListComments("key"));
 		// other entries are untouched
 		assertEquals("before value",
 				layout.getComment("other", CommentTarget.VALUE, CommentPosition.BEFORE));

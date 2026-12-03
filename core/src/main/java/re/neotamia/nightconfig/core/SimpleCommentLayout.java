@@ -5,6 +5,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -25,8 +27,9 @@ public final class SimpleCommentLayout implements CommentLayout {
 	private final Map<String, String> afterValues;
 	private final Map<String, ListComments> listComments;
 	private final Map<String, Integer> blankLinesBefore;
-	private @Nullable String footerComment;
-	private int blankLinesBeforeFooter;
+	private final boolean concurrent;
+	private volatile @Nullable String footerComment;
+	private volatile int blankLinesBeforeFooter;
 
 	/**
 	 * Creates an empty layout.
@@ -35,6 +38,7 @@ public final class SimpleCommentLayout implements CommentLayout {
 	 *                   configuration that is accessed from several threads
 	 */
 	public SimpleCommentLayout(boolean concurrent) {
+		this.concurrent = concurrent;
 		this.inlineKeys = newMap(concurrent);
 		this.afterKeys = newMap(concurrent);
 		this.beforeValues = newMap(concurrent);
@@ -66,8 +70,13 @@ public final class SimpleCommentLayout implements CommentLayout {
 	}
 
 	@Override
-	public @NotNull ListComments getListComments(@NotNull String key) {
-		return listComments.computeIfAbsent(key, k -> new SimpleListComments());
+	public @Nullable ListComments getListComments(@NotNull String key) {
+		return listComments.get(key);
+	}
+
+	@Override
+	public @NotNull ListComments getOrCreateListComments(@NotNull String key) {
+		return listComments.computeIfAbsent(key, k -> new SimpleListComments(concurrent));
 	}
 
 	@Override
@@ -139,23 +148,15 @@ public final class SimpleCommentLayout implements CommentLayout {
 
 	@Override
 	public boolean isEmpty() {
-		if (!inlineKeys.isEmpty()
-			|| !afterKeys.isEmpty()
-			|| !beforeValues.isEmpty()
-			|| !inlineValues.isEmpty()
-			|| !afterValues.isEmpty()
-			|| !blankLinesBefore.isEmpty()
-			|| footerComment != null
-			|| blankLinesBeforeFooter != 0) {
-			return false;
-		}
-		// getListComments() creates the per-item comments on access: an empty one stores nothing
-		for (ListComments comments : listComments.values()) {
-			if (!comments.isEmpty()) {
-				return false;
-			}
-		}
-		return true;
+		return inlineKeys.isEmpty()
+				&& afterKeys.isEmpty()
+				&& beforeValues.isEmpty()
+				&& inlineValues.isEmpty()
+				&& afterValues.isEmpty()
+				&& listComments.isEmpty()
+				&& blankLinesBefore.isEmpty()
+				&& footerComment == null
+				&& blankLinesBeforeFooter == 0;
 	}
 
 	private Map<String, String> mapFor(CommentTarget node, CommentPosition position) {
@@ -205,9 +206,21 @@ public final class SimpleCommentLayout implements CommentLayout {
 	 * Default per-item comments, backed by two maps from index to text.
 	 */
 	private static final class SimpleListComments implements ListComments {
-		private final Map<Integer, String> above = new HashMap<>();
-		private final Map<Integer, String> inline = new HashMap<>();
-		private @Nullable ListFingerprint fingerprint;
+		private final Map<Integer, String> above;
+		private final Map<Integer, String> inline;
+		private volatile @Nullable ListFingerprint fingerprint;
+
+		SimpleListComments(boolean concurrent) {
+			this.above = concurrent ? new ConcurrentHashMap<>() : new HashMap<>();
+			this.inline = concurrent ? new ConcurrentHashMap<>() : new HashMap<>();
+		}
+
+		@Override
+		public @NotNull SortedSet<Integer> indices() {
+			SortedSet<Integer> indices = new TreeSet<>(above.keySet());
+			indices.addAll(inline.keySet());
+			return indices;
+		}
 
 		@Override
 		public @Nullable String getAbove(int index) {

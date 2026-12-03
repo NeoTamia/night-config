@@ -56,7 +56,7 @@ en `getComment` / `setComment` de la configuration.
 public interface UnmodifiableCommentLayout {
     /** Comment of the entry key at the given node and position, or null. */
     @Nullable String getComment(@NotNull String key, @NotNull CommentTarget node, @NotNull CommentPosition position);
-    /** Comments of the items of the list stored at the direct entry key, or null. */
+    /** Comments of the items of the list stored at the direct entry key, or null. Never creates. */
     @Nullable UnmodifiableListComments getListComments(@NotNull String key);
     /** Number of blank lines before the direct entry key (its comment included). */
     int getBlankLinesBefore(@NotNull String key);
@@ -65,14 +65,18 @@ public interface UnmodifiableCommentLayout {
     int getBlankLinesBeforeFooter();
     /** True if nothing is stored. */
     boolean isEmpty();
+    /** Read-only view of a layout that reflects its writes, or null if the layout is null. */
+    static @Nullable UnmodifiableCommentLayout view(@Nullable CommentLayout layout);
 }
 
 public interface CommentLayout extends UnmodifiableCommentLayout {
     /** null or empty removes; returns the previous value. */
     @Nullable String setComment(@NotNull String key, @NotNull CommentTarget node, @NotNull CommentPosition position, @Nullable String comment);
-    /** Comments of the items of the list at the direct entry key; created on first access, never null. */
+    /** Comments of the items of the list at the direct entry key, created on first access. */
+    @NotNull ListComments getOrCreateListComments(@NotNull String key);
+    /** Comments of the items of the list at the direct entry key, or null. Never creates. */
     @Override
-    @NotNull ListComments getListComments(@NotNull String key);
+    @Nullable ListComments getListComments(@NotNull String key);
     /** Removes the item comments stored for the direct entry key. */
     @Nullable ListComments removeListComments(@NotNull String key);
     void setBlankLinesBefore(@NotNull String key, int count);   // count >= 0
@@ -104,6 +108,8 @@ public interface UnmodifiableListComments {
     @Nullable String getInline(int index);
     /** Fingerprint of the list these comments were read from, or null if not recorded. */
     @Nullable ListFingerprint getFingerprint();
+    /** Indices that have a comment, ascending; may exceed the size of the fingerprint. */
+    @NotNull SortedSet<Integer> indices();
     /** True if no comment is stored. */
     boolean isEmpty();
 }
@@ -117,6 +123,11 @@ public interface ListComments extends UnmodifiableListComments {
     void clear();
 }
 ```
+
+`getListComments` ne crée jamais rien, ni sur l'interface modifiable ni sur la vue non modifiable :
+une lecture ne doit pas changer `isEmpty()`. La création passe par `getOrCreateListComments`, sur
+`CommentLayout` seulement. `ListFingerprint` refuse une taille négative ou différente du nombre de
+hachages ; deux éléments de même `hashCode` comptent comme inchangés.
 
 Les types `UnmodifiableListComments` / `ListComments` ne servent qu'en **YAML** : en TOML, les
 commentaires des éléments d'une liste sont repliés dans les commentaires « avant » de l'entrée, et en

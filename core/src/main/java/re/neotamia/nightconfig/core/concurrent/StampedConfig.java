@@ -22,7 +22,6 @@ import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
 import re.neotamia.nightconfig.core.IncompatibleIntermediaryLevelException;
 import re.neotamia.nightconfig.core.SimpleCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
-import re.neotamia.nightconfig.core.UnmodifiableCommentLayoutView;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
@@ -1516,7 +1515,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         @Override
         public @Nullable UnmodifiableCommentLayout getCommentLayout() {
             checkValid();
-            return UnmodifiableCommentLayoutView.of(StampedConfig.this.getCommentLayout());
+            return UnmodifiableCommentLayout.view(StampedConfig.this.getCommentLayout());
         }
 
         @Override

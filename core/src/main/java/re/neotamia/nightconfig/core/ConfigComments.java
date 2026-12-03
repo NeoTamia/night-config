@@ -89,7 +89,7 @@ public final class ConfigComments {
 		targetLayout.setBlankLinesBefore(toKey, sourceLayout.getBlankLinesBefore(fromKey));
 		UnmodifiableListComments listComments = sourceLayout.getListComments(fromKey);
 		if (listComments != null) {
-			copyListComments(listComments, targetLayout.getListComments(toKey));
+			copyListComments(listComments, targetLayout.getOrCreateListComments(toKey));
 		}
 		sourceLayout.removeEntry(fromKey);
 	}
@@ -238,7 +238,7 @@ public final class ConfigComments {
 		if (listComments == null) {
 			target.removeListComments(key);
 		} else {
-			copyListComments(listComments, target.getListComments(key));
+			copyListComments(listComments, target.getOrCreateListComments(key));
 		}
 	}
 

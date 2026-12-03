@@ -121,7 +121,7 @@ class ConfigCommentsTest {
 		CommentedConfig source = CommentedConfig.inMemory();
 		source.set("list", List.of(1, 2));
 		CommentLayout sourceLayout = source.getCommentLayout();
-		ListComments sourceComments = sourceLayout.getListComments("list");
+		ListComments sourceComments = sourceLayout.getOrCreateListComments("list");
 		sourceComments.setAbove(0, "above 1");
 		sourceComments.setAbove(1, "above 2");
 		sourceComments.setInline(1, "inline 2");
@@ -201,7 +201,7 @@ class ConfigCommentsTest {
 		CommentLayout layout = config.getCommentLayout();
 		fillSixPositions(layout, "a", "a");
 		layout.setBlankLinesBefore("a", 1);
-		ListComments listComments = layout.getListComments("a");
+		ListComments listComments = layout.getOrCreateListComments("a");
 		listComments.setAbove(0, "above 1");
 		listComments.setFingerprint(UnmodifiableListComments.ListFingerprint.of(List.of(1)));
 
@@ -221,7 +221,7 @@ class ConfigCommentsTest {
 		assertNull(layout.getComment("a", CommentTarget.KEY, CommentPosition.INLINE));
 		assertNull(layout.getComment("a", CommentTarget.VALUE, CommentPosition.BEFORE));
 		assertEquals(0, layout.getBlankLinesBefore("a"));
-		assertTrue(layout.getListComments("a").isEmpty());
+		assertNull(layout.getListComments("a"));
 	}
 
 	@Test

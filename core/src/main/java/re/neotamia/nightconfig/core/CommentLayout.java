@@ -30,13 +30,22 @@ public interface CommentLayout extends UnmodifiableCommentLayout {
 
 	/**
 	 * Gets the comments of the items of the list at the given direct entry key, created on the
+	 * first access. Use {@link #getListComments(String)} to read without creating anything.
+	 *
+	 * @param key the key of the direct entry
+	 * @return the comments, never {@code null}
+	 */
+	@NotNull ListComments getOrCreateListComments(@NotNull String key);
+
+	/**
+	 * Gets the comments of the items of the list at the given direct entry key, created on the
 	 * first access.
 	 *
 	 * @param key the key of the direct entry
 	 * @return the comments, never {@code null}
 	 */
 	@Override
-	@NotNull ListComments getListComments(@NotNull String key);
+	@Nullable ListComments getListComments(@NotNull String key);
 
 	/**
 	 * Removes the comments of the items of the list stored at the given direct entry key.

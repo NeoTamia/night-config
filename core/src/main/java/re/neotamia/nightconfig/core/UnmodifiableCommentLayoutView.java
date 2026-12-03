@@ -3,6 +3,8 @@ package re.neotamia.nightconfig.core;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.SortedSet;
+
 /**
  * Read-only view of a comment layout, returned by the unmodifiable views of the configurations.
  * <p>
@@ -23,6 +25,7 @@ public final class UnmodifiableCommentLayoutView implements UnmodifiableCommentL
 	 *
 	 * @param layout the layout to wrap, possibly null
 	 * @return the read-only view, or {@code null} if the layout is null
+	 * @see UnmodifiableCommentLayout#view(CommentLayout)
 	 */
 	public static @Nullable UnmodifiableCommentLayout of(@Nullable CommentLayout layout) {
 		return (layout == null) ? null : new UnmodifiableCommentLayoutView(layout);
@@ -35,8 +38,8 @@ public final class UnmodifiableCommentLayoutView implements UnmodifiableCommentL
 	}
 
 	@Override
-	public @NotNull UnmodifiableListComments getListComments(@NotNull String key) {
-		return new ReadOnlyListComments(layout.getListComments(key));
+	public @Nullable UnmodifiableListComments getListComments(@NotNull String key) {
+		return ReadOnlyListComments.of(layout.getListComments(key));
 	}
 
 	@Override
@@ -63,6 +66,10 @@ public final class UnmodifiableCommentLayoutView implements UnmodifiableCommentL
 	 * Read-only view of the comments of the items of one list.
 	 */
 	private record ReadOnlyListComments(ListComments comments) implements UnmodifiableListComments {
+		static @Nullable ReadOnlyListComments of(@Nullable ListComments comments) {
+			return (comments == null) ? null : new ReadOnlyListComments(comments);
+		}
+
 		@Override
 		public @Nullable String getAbove(int index) {
 			return comments.getAbove(index);
@@ -71,6 +78,11 @@ public final class UnmodifiableCommentLayoutView implements UnmodifiableCommentL
 		@Override
 		public @Nullable String getInline(int index) {
 			return comments.getInline(index);
+		}
+
+		@Override
+		public @NotNull SortedSet<Integer> indices() {
+			return comments.indices();
 		}
 
 		@Override

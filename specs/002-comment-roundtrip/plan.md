@@ -110,6 +110,7 @@ core/src/main/java/re/neotamia/nightconfig/core/
 ├── CommentPosition.java                  # NOUVEAU : BEFORE, INLINE, AFTER
 ├── CommentTarget.java                      # NOUVEAU : KEY, VALUE
 ├── SimpleCommentLayout.java              # NOUVEAU : implémentation (cartes concurrentes si la config l'est)
+├── UnmodifiableCommentLayoutView.java    # NOUVEAU : vue en lecture seule, exposée par UnmodifiableCommentLayout.view(...)
 ├── ConfigComments.java                   # NOUVEAU : copyAll, move, raccourcis par chemin
 ├── UnmodifiableCommentedConfig.java      # origine : + getCommentLayout() par défaut
 ├── CommentedConfig.java                  # origine : + getCommentLayout() covariant ; vue unmodifiable() déléguée

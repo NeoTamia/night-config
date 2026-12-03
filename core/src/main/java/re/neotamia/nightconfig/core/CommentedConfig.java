@@ -156,7 +156,7 @@ public interface CommentedConfig extends UnmodifiableCommentedConfig, Config {
 
             @Override
             public UnmodifiableCommentLayout getCommentLayout() {
-                return UnmodifiableCommentLayoutView.of(CommentedConfig.this.getCommentLayout());
+                return UnmodifiableCommentLayout.view(CommentedConfig.this.getCommentLayout());
             }
 
             @Override

@@ -54,9 +54,39 @@ class ListCommentsTest {
 	}
 
 	@Test
+	public void testFingerprintValidatesItsSize() {
+		assertThrows(IllegalArgumentException.class,
+				() -> new UnmodifiableListComments.ListFingerprint(2, List.of(1)));
+		assertThrows(IllegalArgumentException.class,
+				() -> new UnmodifiableListComments.ListFingerprint(-1, List.of()));
+		assertThrows(IllegalArgumentException.class,
+				() -> new UnmodifiableListComments.ListFingerprint(0, List.of(1)));
+
+		// hashCode collisions read as identical items
+		UnmodifiableListComments.ListFingerprint collision =
+				UnmodifiableListComments.ListFingerprint.of(List.of("Aa", "BB"));
+		assertTrue(collision.matches(List.of("BB", "Aa")));
+	}
+
+	@Test
+	public void testIndicesAreEnumerated() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+		ListComments comments = layout.getOrCreateListComments("list");
+		comments.setAbove(3, "above 4");
+		comments.setInline(1, "inline 2");
+		comments.setAbove(1, "above 2");
+
+		assertEquals(java.util.Set.of(1, 3), comments.indices());
+		assertEquals(List.of(1, 3), List.copyOf(comments.indices()));
+
+		comments.clear();
+		assertTrue(comments.indices().isEmpty());
+	}
+
+	@Test
 	public void testPerIndexComments() {
 		CommentLayout layout = new SimpleCommentLayout(false);
-		ListComments comments = layout.getListComments("list");
+		ListComments comments = layout.getOrCreateListComments("list");
 
 		assertTrue(comments.isEmpty());
 		assertNull(comments.setAbove(0, "above 1"));
@@ -87,7 +117,7 @@ class ListCommentsTest {
 	public void testIndexBeyondTheFingerprintIsNotCopied() {
 		CommentedConfig source = CommentedConfig.inMemory();
 		source.set("list", List.of(1, 2));
-		ListComments comments = source.getCommentLayout().getListComments("list");
+		ListComments comments = source.getCommentLayout().getOrCreateListComments("list");
 		comments.setFingerprint(UnmodifiableListComments.ListFingerprint.of(List.of(1, 2)));
 		comments.setAbove(0, "above 1");
 		comments.setAbove(1, "above 2");

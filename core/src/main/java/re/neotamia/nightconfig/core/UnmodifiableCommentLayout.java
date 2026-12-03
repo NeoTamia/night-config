@@ -32,10 +32,12 @@ public interface UnmodifiableCommentLayout {
 								@NotNull CommentPosition position);
 
 	/**
-	 * Gets the comments of the items of the list stored at the given direct entry key.
+	 * Gets the comments of the items of the list stored at the given direct entry key, without
+	 * creating anything.
 	 *
 	 * @param key the key of the direct entry
 	 * @return the comments, or {@code null} if none is stored
+	 * @see CommentLayout#getOrCreateListComments(String)
 	 */
 	@Nullable UnmodifiableListComments getListComments(@NotNull String key);
 
@@ -69,4 +71,14 @@ public interface UnmodifiableCommentLayout {
 	 * otherwise
 	 */
 	boolean isEmpty();
+
+	/**
+	 * Wraps a layout in a read-only view that reflects the writes made on it.
+	 *
+	 * @param layout the layout to wrap, possibly null
+	 * @return the read-only view, or {@code null} if the layout is null
+	 */
+	static @Nullable UnmodifiableCommentLayout view(@Nullable CommentLayout layout) {
+		return UnmodifiableCommentLayoutView.of(layout);
+	}
 }

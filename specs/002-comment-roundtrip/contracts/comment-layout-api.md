@@ -2,7 +2,7 @@
 
 **Module** : `core` · **Paquet** : `re.neotamia.nightconfig.core`
 **Consommateur principal** : NTConfig (réécriture et migrations)
-**Exigences** : FR-020 à FR-024 · **Décisions** : [research.md](../research.md) R1 à R3
+**Exigences** : FR-014, FR-020 à FR-024 · **Décisions** : [research.md](../research.md) R1 à R3
 
 Les annotations sont celles de `org.jetbrains.annotations`. Les signatures font foi ; les noms de
 paramètres et la Javadoc peuvent être précisés à l'implémentation.
@@ -48,6 +48,8 @@ clé » n'est pas dans la mise en page : c'est le commentaire de `getComment` (�
 public interface UnmodifiableCommentLayout {
     /** Comment of the entry key at the given node and position, or null. */
     @Nullable String getComment(@NotNull String key, @NotNull CommentNode node, @NotNull CommentPosition position);
+    /** Comments of the items of the list stored at the direct entry key, or null. */
+    @Nullable UnmodifiableListComments getListComments(@NotNull String key);
     /** Number of blank lines before the direct entry key (its comment included). */
     int getBlankLinesBefore(@NotNull String key);
     /** Comments after the last entry of this section; for the root, the end of the file. */
@@ -60,6 +62,11 @@ public interface UnmodifiableCommentLayout {
 public interface CommentLayout extends UnmodifiableCommentLayout {
     /** null or empty removes; returns the previous value. */
     @Nullable String setComment(@NotNull String key, @NotNull CommentNode node, @NotNull CommentPosition position, @Nullable String comment);
+    /** Comments of the items of the list at the direct entry key; created on first access, never null. */
+    @Override
+    @NotNull ListComments getListComments(@NotNull String key);
+    /** Removes the item comments stored for the direct entry key. */
+    @Nullable ListComments removeListComments(@NotNull String key);
     void setBlankLinesBefore(@NotNull String key, int count);   // count >= 0
     @Nullable String setFooterComment(@Nullable String comment);
     void setBlankLinesBeforeFooter(int count);
@@ -69,9 +76,44 @@ public interface CommentLayout extends UnmodifiableCommentLayout {
 }
 ```
 
-Les types `UnmodifiableListComments` / `ListComments` ne sont **pas** ajoutés : la décision Q2 (comme
-BoostedYAML) replie les commentaires d'éléments de liste dans « avant la valeur » de l'entrée
-([data-model.md](../data-model.md) § 3, [research.md](../research.md) R3).
+Les commentaires **par élément de liste** sont un stockage à part, par index (Q2, répondue : YAML
+d'abord, TOML inchangé) :
+
+```java
+/** Comments of the items of one list, by index. YAML only. */
+public interface UnmodifiableListComments {
+    /** Size of a list and the hash of each of its items, taken when its comments were read. */
+    record ListFingerprint(int size, @NotNull List<Integer> itemHashes) {
+        /** Records the current state of the given list. */
+        static @NotNull ListFingerprint of(@NotNull List<?> list);
+        /** True if the given list has the same size and the same item hashes. */
+        boolean matches(@NotNull List<?> list);
+    }
+
+    /** Block comment above the item at index, or null. */
+    @Nullable String getAbove(int index);
+    /** Comment on the same line as the item at index, after it, or null. */
+    @Nullable String getInline(int index);
+    /** Fingerprint of the list these comments were read from, or null if not recorded. */
+    @Nullable ListFingerprint getFingerprint();
+    /** True if no comment is stored. */
+    boolean isEmpty();
+}
+
+public interface ListComments extends UnmodifiableListComments {
+    /** null or empty removes; returns the previous value. */
+    @Nullable String setAbove(int index, @Nullable String comment);
+    /** null or empty removes; returns the previous value. */
+    @Nullable String setInline(int index, @Nullable String comment);
+    void setFingerprint(@Nullable ListFingerprint fingerprint);
+    void clear();
+}
+```
+
+Les types `UnmodifiableListComments` / `ListComments` ne servent qu'en **YAML** : en TOML, les
+commentaires des éléments d'une liste sont repliés dans les commentaires « avant » de l'entrée, et en
+YAML la même chose se produit quand la liste a changé depuis la lecture ([data-model.md](../data-model.md)
+§ 3, [research.md](../research.md) R3).
 
 Règles :
 - L1. Les clés sont celles des entrées **directes** de la section. Le chemin complet passe par
@@ -86,6 +128,19 @@ Règles :
 - L5. Dans un format qui ne distingue pas la clé de la valeur (TOML), deux positions jumelles de la
   même place physique sont écrites l'une après l'autre, dans l'ordre clé puis valeur, et relues
   fusionnées ([data-model.md](../data-model.md) § 6).
+- L6. Les commentaires par élément ne s'appliquent qu'à une entrée dont la valeur est une collection
+  de scalaires. Une liste de sections n'en a pas : ses éléments sont des sections, avec leur propre
+  mise en page.
+- L7. Les index sont ceux de la liste lue, à partir de 0. `getListComments` crée l'objet au premier
+  appel ; un commentaire rangé au-delà de la taille de l'empreinte n'est jamais écrit par élément.
+- L8. À l'écriture YAML, les commentaires par élément ne sont écrits pour leur index que si
+  `getFingerprint()` n'est pas `null` et `matches(liste courante)` est vrai ; sinon `above` puis
+  `inline` (en lignes de bloc) sont repliés dans `beforeValue` de l'entrée, par index croissant, sans
+  perte de texte. L'écrivain TOML replie toujours, et ne lit jamais `listComments`.
+- L9. La copie d'une mise en page recopie `listComments` **tel quel**, empreinte comprise
+  (`ConfigComments.copyAll`, C1), de sorte qu'une configuration reconstruite avec la même liste écrit
+  toujours par élément. Déplacer une entrée (`ConfigComments.move`) déplace aussi ses commentaires
+  par élément.
 
 ## 4. `ConfigComments` (fichier nouveau, classe utilitaire)
 
@@ -102,7 +157,8 @@ public final class ConfigComments {
 ```
 
 - C1. `copyAll` copie l'en-tête, les commentaires avant la clé et les six positions de la mise en
-  page de chaque section, avec les lignes vides et les pieds.
+  page de chaque section, avec les lignes vides et les pieds, ainsi que les commentaires par élément
+  de liste et leur empreinte (L9).
 - C2. `copyAll` ne crée aucune entrée et ne remplace aucune valeur dans la cible.
 - C3. Si la source ou la cible n'a pas de mise en page (`getCommentLayout() == null`), seuls les
   commentaires avant la clé et l'en-tête sont copiés, sans erreur.
@@ -124,3 +180,7 @@ doit passer sans exclusion nouvelle. Une implémentation tierce compile sans cha
 - Les six positions sont indépendantes deux à deux : écrire l'une ne change pas les cinq autres.
 - Une position écrite en TOML puis relue revient dans la position jumelle documentée (§ 3, L5).
 - `remove`, `clear` et `clearComments` suivent L2.
+- Commentaires par élément : rangés puis relus avec la même liste, ils reviennent par index (L8) ;
+  une fois la liste modifiée (taille ou élément), l'écriture les replie dans `beforeValue` sans en
+  perdre aucun ; `copyAll` les copie avec leur empreinte et la cible écrit toujours par élément
+  (L9).

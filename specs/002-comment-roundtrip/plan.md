@@ -112,6 +112,7 @@ core/src/main/java/re/neotamia/nightconfig/core/
 ├── SimpleCommentLayout.java              # NOUVEAU : implémentation (cartes concurrentes si la config l'est)
 ├── UnmodifiableCommentLayoutView.java    # NOUVEAU : vue en lecture seule, exposée par UnmodifiableCommentLayout.view(...)
 ├── ConfigComments.java                   # NOUVEAU : copyAll, move, raccourcis par chemin
+├── BackingMapCreator.java                # NOUVEAU : fournisseur de maps qui connaît sa concurrence (interne)
 ├── file/AutosaveCommentLayout.java        # NOUVEAU : mise en page qui sauvegarde à chaque écriture
 ├── UnmodifiableCommentedConfig.java      # origine : + getCommentLayout() par défaut
 ├── CommentedConfig.java                  # origine : + getCommentLayout() covariant ; vue unmodifiable() déléguée

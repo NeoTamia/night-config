@@ -443,6 +443,16 @@ class CommentLayoutTest {
 	}
 
 	@Test
+	public void testStampedConfigRemoveAllWithItselfThrows() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+
+		// the origin behaviour: a StampedConfig refuses to remove itself
+		assertThrows(IllegalArgumentException.class, () -> config.removeAll(config));
+		assertEquals(1, config.getInt("a"));
+	}
+
+	@Test
 	public void testClearKeepsTheFooterAndCallsClearComments() {
 		RecordingConfig config = new RecordingConfig();
 		config.set("a", 1);

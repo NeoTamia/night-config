@@ -708,14 +708,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     /** Performs {@code this.removeAll(other)}, assuming that the proper lock is held. */
     private void unsafeRemoveAll(UnmodifiableConfig other) {
         if (other == this) {
-            checkStateForNormalOp(); // using the config inside its own bulk operation is wrong
-            // it removes every entry, like the default implementation of Config
-            this.values.clear();
-            CommentLayout layout = peekCommentLayout();
-            if (layout != null) {
-                layout.clearEntries();
-            }
-            return;
+            throw new IllegalArgumentException("I cannot removeAll() from myself.");
         }
         if (other instanceof StampedConfig stamped) {
             long stamp = stamped.lock.tryReadLock();

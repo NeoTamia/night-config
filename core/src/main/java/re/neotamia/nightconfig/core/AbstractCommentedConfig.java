@@ -17,6 +17,14 @@ import java.util.function.Supplier;
 public abstract class AbstractCommentedConfig extends AbstractConfig implements CommentedConfig {
 	protected final Map<String, String> commentMap;
     protected @Nullable String headerComment = null;
+	/**
+	 * The class of {@link Collections#synchronizedMap(Map)}, which is not a {@link ConcurrentMap}
+	 * and yet is thread-safe: {@link Config#getDefaultMapCreator(boolean)} uses one when the
+	 * insertion order is preserved.
+	 */
+	private static final Class<?> SYNCHRONIZED_MAP_CLASS =
+			Collections.synchronizedMap(new HashMap<>()).getClass();
+
 	private volatile @Nullable CommentLayout commentLayout = null;
 
 	/** {@code true} if the backing maps of this configuration, and its layout, are thread-safe. */
@@ -145,10 +153,20 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	 */
 	private static boolean isConcurrent(@Nullable Supplier<?> mapCreator,
 										@Nullable Map<?, ?> map) {
-		if (mapCreator instanceof Config.BackingMapCreator<?> creator) {
+		if (mapCreator instanceof BackingMapCreator<?> creator) {
 			return creator.concurrent();
 		}
-		return map instanceof ConcurrentMap;
+		return map instanceof ConcurrentMap || isSynchronizedMap(map);
+	}
+
+	/**
+	 * Checks if the given map is the wrapper {@link Collections#synchronizedMap(Map)} makes.
+	 *
+	 * @param map the map to check, possibly null
+	 * @return {@code true} if it is a synchronized map, {@code false} otherwise
+	 */
+	private static boolean isSynchronizedMap(@Nullable Map<?, ?> map) {
+		return map != null && map.getClass() == SYNCHRONIZED_MAP_CLASS;
 	}
 
 	public AbstractCommentedConfig(UnmodifiableCommentedConfig toCopy, Supplier<Map<String, Object>> mapCreator) {
@@ -385,6 +403,14 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 		}
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * The footer of the section and the blank lines before it survive: they are saved, the comments
+	 * are cleared, and the footer is put back. This is not atomic on a map-backed configuration: a
+	 * concurrent {@code setFooterComment} can be lost. {@code StampedConfig} and
+	 * {@code SynchronizedConfig} clear their layout under their own lock.
+	 */
 	@Override
 	public void clear() {
 		super.clear();

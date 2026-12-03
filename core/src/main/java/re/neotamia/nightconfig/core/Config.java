@@ -533,44 +533,6 @@ public interface Config extends UnmodifiableConfig {
 	}
 
 	/**
-	 * A supplier of backing maps that knows whether the maps it makes can be used from several
-	 * threads, so that the types that need thread-safe maps do not have to guess it.
-	 *
-	 * @param <T> the type of the values of the maps
-	 * @deprecated A concurrent HashMap is not enough to make the whole configuration robust to
-	 *             multi-threaded use. Prefer to use a {@link ConcurrentConfig} instead.
-	 */
-	@Deprecated
-	final class BackingMapCreator<T> implements Supplier<Map<String, T>> {
-		private final boolean concurrent;
-		private final boolean insertionOrderPreserved;
-
-		BackingMapCreator(boolean concurrent, boolean insertionOrderPreserved) {
-			this.concurrent = concurrent;
-			this.insertionOrderPreserved = insertionOrderPreserved;
-		}
-
-		/**
-		 * Checks if the maps this supplier makes can be used from several threads.
-		 *
-		 * @return {@code true} if they can, {@code false} otherwise
-		 */
-		public boolean concurrent() {
-			return concurrent;
-		}
-
-		@Override
-		public Map<String, T> get() {
-			if (insertionOrderPreserved) {
-				return concurrent
-						? Collections.synchronizedMap(new LinkedHashMap<>())
-						: new LinkedHashMap<>();
-			}
-			return concurrent ? new ConcurrentHashMap<>() : new HashMap<>();
-		}
-	}
-
-	/**
 	 * Returns a map supplier that fullfills the given requirements. It preserves
 	 * (or not) the insertion order of its values according to
 	 * {@link Config#isInsertionOrderPreserved()}.

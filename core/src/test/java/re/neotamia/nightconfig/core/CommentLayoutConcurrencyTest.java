@@ -7,6 +7,7 @@ import re.neotamia.nightconfig.core.concurrent.SynchronizedConfig;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -107,6 +108,17 @@ class CommentLayoutConcurrencyTest {
 	@Test
 	public void testTheLayoutOfAConcurrentConfigTakesConcurrentWrites() throws Exception {
 		CommentedConfig config = concurrentInMemory();
+		writeFromSeveralThreads(config.getCommentLayout());
+	}
+
+	@Test
+	public void testTheLayoutOfASynchronizedMapConfigTakesConcurrentWrites() throws Exception {
+		// Config.getDefaultMapCreator(true) makes a Collections.synchronizedMap: thread-safe, but
+		// not a ConcurrentMap
+		Map<String, Object> values = Config.getDefaultMapCreator(true).get();
+		CommentedConfig config = new SimpleCommentedConfig(values,
+				InMemoryCommentedFormat.defaultInstance());
+
 		writeFromSeveralThreads(config.getCommentLayout());
 	}
 

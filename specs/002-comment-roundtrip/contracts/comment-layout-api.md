@@ -175,6 +175,10 @@ l'entrée survit jusqu'au prochain `remove`, `clear` ou `removeAll`. Les méthod
 (`remove`, `clear`, `removeAll`) et de `CommentLayout` (`removeEntry`, `clearEntries`, `clear`) la
 tiennent à jour ; dans `core`, `removeAll` passe par `remove`.
 
+`clear()` d'une configuration adossée à des maps garde le pied et ses lignes vides en les sauvant
+puis en les remettant : ce n'est pas atomique, et un `setFooterComment` concurrent peut y être perdu.
+`StampedConfig` et `SynchronizedConfig` vident leur mise en page sous leur propre verrou.
+
 Autre limite : `unmodifiable()` et les vues rendues par les opérations bulk d'une
 `SynchronizedConfig` exposent une mise en page en lecture seule (`UnmodifiableCommentLayout.view`),
 mais sans tenir son moniteur racine : elle n'est pas modifiable par ces vues, et une lecture

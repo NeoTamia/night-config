@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -262,5 +263,183 @@ class ConfigCommentsTest {
 		assertEquals("before a", ConfigComments.getComment(config, List.of("a"),
 				CommentTarget.KEY, CommentPosition.BEFORE));
 		assertTrue(config.getCommentLayout().isEmpty());
+	}
+
+	@Test
+	public void testCopyAllMergesIntoTheCommentsAlreadyThere() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		source.set("a", 1);
+		source.set("sub", CommentedConfig.inMemory());
+		source.set("sub.b", 2);
+		CommentLayout sourceLayout = source.getCommentLayout();
+		sourceLayout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+
+		// the target already carries the comments of a schema
+		CommentedConfig target = CommentedConfig.inMemory();
+		target.set("a", 1);
+		target.set("sub", CommentedConfig.inMemory());
+		target.set("sub.b", 2);
+		target.setHeaderComment("schema header");
+		target.setComment("a", "schema before a");
+		CommentLayout targetLayout = target.getCommentLayout();
+		targetLayout.setComment("a", CommentTarget.KEY, CommentPosition.AFTER, "schema after key a");
+		targetLayout.setComment("a", CommentTarget.VALUE, CommentPosition.BEFORE, "schema before value a");
+		targetSub(target).getCommentLayout()
+				.setComment("b", CommentTarget.VALUE, CommentPosition.INLINE, "schema inline b");
+
+		ConfigComments.copyAll(source, target);
+
+		// what the source says wins
+		assertEquals("inline a",
+				targetLayout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		// what the source does not say stays
+		assertEquals("schema header", target.getHeaderComment());
+		assertEquals("schema before a", target.getComment("a"));
+		assertEquals("schema after key a",
+				targetLayout.getComment("a", CommentTarget.KEY, CommentPosition.AFTER));
+		assertEquals("schema before value a",
+				targetLayout.getComment("a", CommentTarget.VALUE, CommentPosition.BEFORE));
+		assertEquals("schema inline b", targetSub(target).getCommentLayout()
+				.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	private static CommentedConfig targetSub(CommentedConfig config) {
+		return config.getRaw(List.of("sub"));
+	}
+
+	@Test
+	public void testCopyAllOfAConfigIntoItselfIsSafe() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.setHeaderComment("header");
+		config.set("a", 1);
+		config.setComment("a", "before a");
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		layout.setFooterComment("footer");
+		ListComments listComments = layout.getOrCreateListComments("a");
+		listComments.setAbove(0, "above 1");
+		listComments.setInline(1, "inline 2");
+
+		ConfigComments.copyAll(config, config);
+
+		assertEquals("header", config.getHeaderComment());
+		assertEquals("before a", config.getComment("a"));
+		assertEquals("inline a", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("footer", layout.getFooterComment());
+		assertEquals("above 1", layout.getListComments("a").getAbove(0));
+		assertEquals("inline 2", layout.getListComments("a").getInline(1));
+	}
+
+	@Test
+	public void testCopyAllFromAnUnmodifiableViewIsSafe() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.setHeaderComment("header");
+		config.set("a", 1);
+		config.setComment("a", "before a");
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		layout.getOrCreateListComments("a").setAbove(0, "above 1");
+
+		UnmodifiableCommentedConfig view = config.unmodifiable();
+		ConfigComments.copyAll(view, config);
+
+		assertEquals("header", config.getHeaderComment());
+		assertEquals("before a", config.getComment("a"));
+		assertEquals("inline a", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("above 1", layout.getListComments("a").getAbove(0));
+	}
+
+	@Test
+	public void testCopyAllRecursesIntoListsOfSections() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		CommentedConfig first = source.createSubConfig();
+		first.set("name", "one");
+		first.setComment("name", "before name");
+		first.getCommentLayout()
+				.setComment("name", CommentTarget.VALUE, CommentPosition.INLINE, "inline name");
+		CommentedConfig second = source.createSubConfig();
+		second.set("name", "two");
+		second.setComment("name", "before name second");
+		source.set("array", List.of(first, second));
+
+		CommentedConfig target = CommentedConfig.inMemory();
+		CommentedConfig targetFirst = target.createSubConfig();
+		targetFirst.set("name", "one");
+		CommentedConfig targetSecond = target.createSubConfig();
+		targetSecond.set("name", "two");
+		target.set("array", List.of(targetFirst, targetSecond));
+
+		ConfigComments.copyAll(source, target);
+
+		assertEquals("before name", targetFirst.getComment("name"));
+		assertEquals("inline name", targetFirst.getCommentLayout()
+				.getComment("name", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("before name second", targetSecond.getComment("name"));
+	}
+
+	@Test
+	public void testCopyAllCopiesEveryStoredIndex() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		source.set("list", List.of(1, 2));
+		ListComments comments = source.getCommentLayout().getOrCreateListComments("list");
+		comments.setFingerprint(UnmodifiableListComments.ListFingerprint.of(List.of(1, 2)));
+		comments.setAbove(0, "above 1");
+		comments.setAbove(1, "above 2");
+		// stored beyond the size of the list that was read: the text is still copied
+		comments.setAbove(5, "above 6");
+
+		CommentedConfig target = CommentedConfig.inMemory();
+		target.set("list", List.of(1, 2));
+
+		ConfigComments.copyAll(source, target);
+
+		UnmodifiableListComments copied = target.getCommentLayout().getListComments("list");
+		assertNotNull(copied);
+		assertEquals("above 1", copied.getAbove(0));
+		assertEquals("above 2", copied.getAbove(1));
+		assertEquals("above 6", copied.getAbove(5));
+	}
+
+	@Test
+	public void testBeforeAKeyWithAnEmptyCommentRemovesIt() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.setComment("a", "before a");
+
+		assertEquals("before a", ConfigComments.setComment(config, List.of("a"),
+				CommentTarget.KEY, CommentPosition.BEFORE, ""));
+		assertNull(config.getComment("a"));
+
+		config.setComment("a", "before a");
+		assertEquals("before a", ConfigComments.setComment(config, "a",
+				CommentTarget.KEY, CommentPosition.BEFORE, null));
+		assertNull(config.getComment("a"));
+	}
+
+	@Test
+	public void testSetCommentDoesNotCreateASection() {
+		CommentedConfig config = CommentedConfig.inMemory();
+
+		assertNull(ConfigComments.setComment(config, List.of("a", "b", "c"),
+				CommentTarget.KEY, CommentPosition.BEFORE, "before c"));
+		assertNull(ConfigComments.setComment(config, List.of("a", "b", "c"),
+				CommentTarget.VALUE, CommentPosition.INLINE, "inline c"));
+
+		assertFalse(config.contains("a"));
+		assertEquals(0, config.size());
+	}
+
+	@Test
+	public void testMoveRequiresBothEntries() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.setComment("a", "before a");
+
+		assertThrows(IllegalArgumentException.class,
+				() -> ConfigComments.move(config, List.of("a"), List.of("missing")));
+		assertThrows(IllegalArgumentException.class,
+				() -> ConfigComments.move(config, List.of("missing"), List.of("a")));
+		// the comments did not move
+		assertEquals("before a", config.getComment("a"));
 	}
 }

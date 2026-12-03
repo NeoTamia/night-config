@@ -137,9 +137,11 @@ YAML la même chose se produit quand la liste a changé depuis la lecture ([data
 Règles :
 - L1. Les clés sont celles des entrées **directes** de la section. Le chemin complet passe par
   `ConfigComments` (§ 4).
-- L2. `CommentedConfig.remove(path)` et `clear()` retirent la mise en page des entrées supprimées.
-  `clearComments()` vide aussi la mise en page, récursivement, comme pour les commentaires avant la
-  clé.
+- L2. `CommentedConfig.remove(path)` retire la mise en page de l'entrée supprimée. `clear()` retire
+  la mise en page des entrées qu'il supprime, mais **garde** le pied de la section et ses lignes
+  vides (US3 scénario 3 : une section vidée par programme garde son pied). `clearComments()` vide
+  toute la mise en page, pied compris, récursivement, comme pour les commentaires avant la clé. Le
+  commentaire avant la clé suit le comportement existant de `commentMap` (D6).
 - L3. Un commentaire de fin de ligne (`INLINE`, clé ou valeur) contenant un saut de ligne est refusé
   avec `IllegalArgumentException`. Les positions `BEFORE` et `AFTER` acceptent plusieurs lignes.
 - L4. Les positions `(VALUE, *)` ne sont écrites par les écrivains que si la valeur de l'entrée est un
@@ -150,16 +152,18 @@ Règles :
 - L6. Les commentaires par élément ne s'appliquent qu'à une entrée dont la valeur est une collection
   de scalaires. Une liste de sections n'en a pas : ses éléments sont des sections, avec leur propre
   mise en page.
-- L7. Les index sont ceux de la liste lue, à partir de 0. `getListComments` crée l'objet au premier
-  appel ; un commentaire rangé au-delà de la taille de l'empreinte n'est jamais écrit par élément.
+- L7. Les index sont ceux de la liste lue, à partir de 0. La création passe par
+  `getOrCreateListComments`, jamais par une lecture. Un commentaire rangé au-delà de la taille de
+  l'empreinte n'est jamais écrit par élément, mais il est conservé et recopié : seul l'index borne
+  l'écriture.
 - L8. À l'écriture YAML, les commentaires par élément ne sont écrits pour leur index que si
   `getFingerprint()` n'est pas `null` et `matches(liste courante)` est vrai ; sinon `above` puis
   `inline` (en lignes de bloc) sont repliés dans `beforeValue` de l'entrée, par index croissant, sans
   perte de texte. L'écrivain TOML replie toujours, et ne lit jamais `listComments`.
-- L9. La copie d'une mise en page recopie `listComments` **tel quel**, empreinte comprise
-  (`ConfigComments.copyAll`, C1), de sorte qu'une configuration reconstruite avec la même liste écrit
-  toujours par élément. Déplacer une entrée (`ConfigComments.move`) déplace aussi ses commentaires
-  par élément.
+- L9. La copie d'une mise en page recopie `listComments` **tel quel** — empreinte et **tous** les
+  index rangés (`indices()`, y compris au-delà de la taille de l'empreinte) — (`ConfigComments.copyAll`,
+  C1), de sorte qu'une configuration reconstruite avec la même liste écrit toujours par élément.
+  Déplacer une entrée (`ConfigComments.move`) déplace aussi ses commentaires par élément.
 
 ## 4. `ConfigComments` (fichier nouveau, classe utilitaire)
 
@@ -167,7 +171,7 @@ Règles :
 public final class ConfigComments {
     /** Copies every comment kind of source into target, recursively, for entries present in both. */
     public static void copyAll(@NotNull UnmodifiableCommentedConfig source, @NotNull CommentedConfig target);
-    /** Moves every comment kind of the entry at from to the entry at to (both must exist in config). */
+    /** Moves every comment kind of the entry at from to the entry at to, merging (both must exist). */
     public static void move(@NotNull CommentedConfig config, @NotNull List<String> from, @NotNull List<String> to);
     public static @Nullable String getComment(@NotNull UnmodifiableCommentedConfig config, @NotNull List<String> path, @NotNull CommentTarget node, @NotNull CommentPosition position);
     public static @Nullable String setComment(@NotNull CommentedConfig config, @NotNull List<String> path, @NotNull CommentTarget node, @NotNull CommentPosition position, @Nullable String comment);
@@ -177,10 +181,20 @@ public final class ConfigComments {
 
 - C1. `copyAll` copie l'en-tête, les commentaires avant la clé et les six positions de la mise en
   page de chaque section, avec les lignes vides et les pieds, ainsi que les commentaires par élément
-  de liste et leur empreinte (L9).
+  de liste et leur empreinte (L9). Une liste de sections (liste de tables en YAML, `[[array]]` en
+  TOML) est parcourue élément par élément quand les deux listes ont la même taille.
 - C2. `copyAll` ne crée aucune entrée et ne remplace aucune valeur dans la cible.
 - C3. Si la source ou la cible n'a pas de mise en page (`getCommentLayout() == null`), seuls les
   commentaires avant la clé et l'en-tête sont copiés, sans erreur.
+- C4. `copyAll` et `move` **fusionnent** : un commentaire absent de la source (ou `null`) laisse
+  celui de la cible intact, pour toutes les sortes — en-tête, avant la clé, les six positions, pied,
+  lignes vides et commentaires par élément. C'est l'usage de NTConfig, qui reconstruit une
+  configuration portant déjà les commentaires d'un schéma puis dépose ceux du fichier de
+  l'utilisateur. `copyAll(c, c)` et `copyAll(c.unmodifiable(), c)` sont sans effet de bord : la
+  source et la cible égales ne font rien.
+- C5. `move` exige que les deux entrées existent, sinon `IllegalArgumentException`. `setComment`
+  n'crée jamais les sections intermédiaires du chemin, et un commentaire vide sur `(KEY, BEFORE)`
+  supprime le commentaire avant la clé comme les autres positions.
 
 ## 5. Compatibilité (FR-023)
 

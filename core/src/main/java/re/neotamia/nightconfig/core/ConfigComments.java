@@ -14,6 +14,10 @@ import static re.neotamia.nightconfig.core.utils.StringUtils.split;
  * The comments before the keys and the header stay in the configuration, the other kinds live in
  * the comment layout of each section. These operations cover both, and never create an entry nor
  * replace a value.
+ * <p>
+ * A copy or a move <b>merges</b>: a comment that the source does not have leaves the one of the
+ * target untouched. An integrator can therefore rebuild a configuration that already carries the
+ * comments of a schema and lay the comments of the user's file on top.
  *
  * @author NeoTamia
  */
@@ -27,16 +31,24 @@ public final class ConfigComments {
 	 * layout, the blank lines, the footers, and the comments of the list items with their
 	 * fingerprint.
 	 * <p>
+	 * The copy merges: a comment that the source does not have leaves the one of the target
+	 * untouched, for every kind. Copying a configuration into itself, or from its unmodifiable
+	 * view, is safe.
+	 * <p>
 	 * No entry is created and no value is replaced. If one of the two sides has no comment layout,
-	 * only the comments before the keys and the header are copied.
+	 * only the comments before the keys and the header are copied. A list of sections is walked
+	 * element by element when both lists have the same size.
 	 *
 	 * @param source the configuration to read the comments from
 	 * @param target the configuration to write the comments to
 	 */
 	public static void copyAll(@NotNull UnmodifiableCommentedConfig source,
 							   @NotNull CommentedConfig target) {
+		if (source == target) {
+			return;
+		}
 		String header = source.getHeaderComment();
-		if (header != null) {
+		if (header != null && !header.isEmpty()) {
 			target.setHeaderComment(header);
 		}
 		copySection(source, target);
@@ -45,23 +57,30 @@ public final class ConfigComments {
 	/**
 	 * Moves every kind of comment of the entry at {@code from} to the entry at {@code to}: the
 	 * comment before the key, the positions of the layout, the blank lines and the comments of the
-	 * list items. Both entries must exist in the configuration.
+	 * list items. The move merges into what the target entry already has.
 	 *
 	 * @param config the configuration that holds both entries
 	 * @param from   the path of the entry to read the comments from
 	 * @param to     the path of the entry to write the comments to
+	 * @throws IllegalArgumentException if either entry is missing
 	 */
 	public static void move(@NotNull CommentedConfig config, @NotNull List<String> from,
 							@NotNull List<String> to) {
 		checkNotEmpty(from);
 		checkNotEmpty(to);
+		if (!config.contains(from)) {
+			throw new IllegalArgumentException("No entry at " + from + " to move the comments of.");
+		}
+		if (!config.contains(to)) {
+			throw new IllegalArgumentException("No entry at " + to + " to move the comments to.");
+		}
 		if (from.equals(to)) {
 			return;
 		}
 		String comment = config.getComment(from);
-		config.removeComment(from);
 		if (comment != null) {
 			config.setComment(to, comment);
+			config.removeComment(from);
 		}
 
 		String fromKey = from.get(from.size() - 1);
@@ -82,11 +101,16 @@ public final class ConfigComments {
 				if (isBeforeKey(node, position)) {
 					continue;
 				}
-				targetLayout.setComment(toKey, node, position,
-						sourceLayout.getComment(fromKey, node, position));
+				String value = sourceLayout.getComment(fromKey, node, position);
+				if (value != null) {
+					targetLayout.setComment(toKey, node, position, value);
+				}
 			}
 		}
-		targetLayout.setBlankLinesBefore(toKey, sourceLayout.getBlankLinesBefore(fromKey));
+		int blankLines = sourceLayout.getBlankLinesBefore(fromKey);
+		if (blankLines > 0) {
+			targetLayout.setBlankLinesBefore(toKey, blankLines);
+		}
 		UnmodifiableListComments listComments = sourceLayout.getListComments(fromKey);
 		if (listComments != null) {
 			copyListComments(listComments, targetLayout.getOrCreateListComments(toKey));
@@ -95,15 +119,15 @@ public final class ConfigComments {
 	}
 
 	/**
-	 * Gets the comment of the entry at the given path, at the given node and position.
+	 * Gets the comment of the entry at the given path, at the given target and position.
 	 * <p>
 	 * The comment before a key, {@code (KEY, BEFORE)}, is the comment of the configuration: it is
 	 * read with {@code getComment}.
 	 *
 	 * @param config   the configuration to read from
 	 * @param path     the path of the entry, each element of the list is a different part
-	 * @param node     the node of the entry the comment is attached to
-	 * @param position the place of the comment relative to that node
+	 * @param node     the target of the entry the comment is attached to
+	 * @param position the place of the comment relative to that target
 	 * @return the comment, or {@code null} if there is none
 	 */
 	public static @Nullable String getComment(@NotNull UnmodifiableCommentedConfig config,
@@ -126,12 +150,12 @@ public final class ConfigComments {
 	}
 
 	/**
-	 * Gets the comment of the entry at the given path, at the given node and position.
+	 * Gets the comment of the entry at the given path, at the given target and position.
 	 *
 	 * @param config   the configuration to read from
 	 * @param path     the path of the entry, each part separated by a dot. Example "a.b.c"
-	 * @param node     the node of the entry the comment is attached to
-	 * @param position the place of the comment relative to that node
+	 * @param node     the target of the entry the comment is attached to
+	 * @param position the place of the comment relative to that target
 	 * @return the comment, or {@code null} if there is none
 	 */
 	public static @Nullable String getComment(@NotNull UnmodifiableCommentedConfig config,
@@ -141,15 +165,16 @@ public final class ConfigComments {
 	}
 
 	/**
-	 * Sets the comment of the entry at the given path, at the given node and position.
+	 * Sets the comment of the entry at the given path, at the given target and position.
 	 * <p>
 	 * The comment before a key, {@code (KEY, BEFORE)}, is the comment of the configuration: it is
-	 * written with {@code setComment}.
+	 * written with {@code setComment}, and an empty comment removes it. The parent sections of the
+	 * path are never created.
 	 *
 	 * @param config   the configuration to write to
 	 * @param path     the path of the entry, each element of the list is a different part
-	 * @param node     the node of the entry the comment is attached to
-	 * @param position the place of the comment relative to that node
+	 * @param node     the target of the entry the comment is attached to
+	 * @param position the place of the comment relative to that target
 	 * @param comment  the new comment, {@code null} or empty to remove it
 	 * @return the previous comment, or {@code null} if there was none
 	 */
@@ -158,7 +183,13 @@ public final class ConfigComments {
 											  @NotNull CommentPosition position,
 											  @Nullable String comment) {
 		checkNotEmpty(path);
+		if (!hasParent(config, path)) {
+			return null;
+		}
 		if (isBeforeKey(node, position)) {
+			if (comment == null || comment.isEmpty()) {
+				return config.removeComment(path);
+			}
 			return config.setComment(path, comment);
 		}
 		Object parent = section(config, path);
@@ -173,12 +204,12 @@ public final class ConfigComments {
 	}
 
 	/**
-	 * Sets the comment of the entry at the given path, at the given node and position.
+	 * Sets the comment of the entry at the given path, at the given target and position.
 	 *
 	 * @param config   the configuration to write to
 	 * @param path     the path of the entry, each part separated by a dot. Example "a.b.c"
-	 * @param node     the node of the entry the comment is attached to
-	 * @param position the place of the comment relative to that node
+	 * @param node     the target of the entry the comment is attached to
+	 * @param position the place of the comment relative to that target
 	 * @param comment  the new comment, {@code null} or empty to remove it
 	 * @return the previous comment, or {@code null} if there was none
 	 */
@@ -201,24 +232,43 @@ public final class ConfigComments {
 				continue;
 			}
 			String comment = entry.getComment();
-			if (comment != null) {
+			if (comment != null && !comment.isEmpty()) {
 				target.setComment(path, comment);
 			}
-			Object targetValue = target.getRaw(path);
-			Object sourceValue = entry.getRawValue();
-			if (sourceValue instanceof UnmodifiableCommentedConfig
-				&& targetValue instanceof CommentedConfig) {
-				copySection((UnmodifiableCommentedConfig) sourceValue,
-						(CommentedConfig) targetValue);
-			}
+			copyValueComments(entry.getRawValue(), target.getRaw(path));
 			if (hasLayout) {
 				copyEntryLayout(sourceLayout, targetLayout, key);
 			}
 		}
 
 		if (hasLayout) {
-			targetLayout.setFooterComment(sourceLayout.getFooterComment());
-			targetLayout.setBlankLinesBeforeFooter(sourceLayout.getBlankLinesBeforeFooter());
+			String footer = sourceLayout.getFooterComment();
+			if (footer != null && !footer.isEmpty()) {
+				targetLayout.setFooterComment(footer);
+			}
+			int footerBlankLines = sourceLayout.getBlankLinesBeforeFooter();
+			if (footerBlankLines > 0) {
+				targetLayout.setBlankLinesBeforeFooter(footerBlankLines);
+			}
+		}
+	}
+
+	/**
+	 * Recurses into a value: a section is walked as is, a list of sections element by element when
+	 * both lists have the same size.
+	 */
+	private static void copyValueComments(Object source, Object target) {
+		if (source instanceof UnmodifiableCommentedConfig && target instanceof CommentedConfig) {
+			copySection((UnmodifiableCommentedConfig) source, (CommentedConfig) target);
+		} else if (source instanceof List && target instanceof List) {
+			List<?> sourceList = (List<?>) source;
+			List<?> targetList = (List<?>) target;
+			if (sourceList.size() != targetList.size()) {
+				return;
+			}
+			for (int index = 0; index < sourceList.size(); index++) {
+				copyValueComments(sourceList.get(index), targetList.get(index));
+			}
 		}
 	}
 
@@ -229,30 +279,37 @@ public final class ConfigComments {
 				if (isBeforeKey(node, position)) {
 					continue;
 				}
-				target.setComment(key, node, position, source.getComment(key, node, position));
+				String value = source.getComment(key, node, position);
+				if (value != null) {
+					target.setComment(key, node, position, value);
+				}
 			}
 		}
-		target.setBlankLinesBefore(key, source.getBlankLinesBefore(key));
+		int blankLines = source.getBlankLinesBefore(key);
+		if (blankLines > 0) {
+			target.setBlankLinesBefore(key, blankLines);
+		}
 
 		UnmodifiableListComments listComments = source.getListComments(key);
-		if (listComments == null) {
-			target.removeListComments(key);
-		} else {
+		if (listComments != null) {
 			copyListComments(listComments, target.getOrCreateListComments(key));
 		}
 	}
 
 	private static void copyListComments(UnmodifiableListComments source, ListComments target) {
-		target.clear();
 		UnmodifiableListComments.ListFingerprint fingerprint = source.getFingerprint();
-		target.setFingerprint(fingerprint);
-		if (fingerprint == null) {
-			return;
+		if (fingerprint != null) {
+			target.setFingerprint(fingerprint);
 		}
-		// the per-item comments are indexed by the list that was read: its size is the fingerprint's
-		for (int index = 0; index < fingerprint.size(); index++) {
-			target.setAbove(index, source.getAbove(index));
-			target.setInline(index, source.getInline(index));
+		for (int index : source.indices()) {
+			String above = source.getAbove(index);
+			if (above != null) {
+				target.setAbove(index, above);
+			}
+			String inline = source.getInline(index);
+			if (inline != null) {
+				target.setInline(index, inline);
+			}
 		}
 	}
 
@@ -264,6 +321,13 @@ public final class ConfigComments {
 			return config;
 		}
 		return config.getRaw(path.subList(0, path.size() - 1));
+	}
+
+	/**
+	 * Checks that the section that holds the last element of the path exists, without creating it.
+	 */
+	private static boolean hasParent(UnmodifiableCommentedConfig config, List<String> path) {
+		return path.size() == 1 || config.contains(path.subList(0, path.size() - 1));
 	}
 
 	private static boolean isBeforeKey(CommentTarget node, CommentPosition position) {

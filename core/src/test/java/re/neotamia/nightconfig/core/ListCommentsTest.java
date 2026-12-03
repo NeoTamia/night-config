@@ -6,6 +6,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -114,14 +115,14 @@ class ListCommentsTest {
 	}
 
 	@Test
-	public void testIndexBeyondTheFingerprintIsNotCopied() {
+	public void testAnIndexBeyondTheFingerprintKeepsItsText() {
 		CommentedConfig source = CommentedConfig.inMemory();
 		source.set("list", List.of(1, 2));
 		ListComments comments = source.getCommentLayout().getOrCreateListComments("list");
 		comments.setFingerprint(UnmodifiableListComments.ListFingerprint.of(List.of(1, 2)));
 		comments.setAbove(0, "above 1");
 		comments.setAbove(1, "above 2");
-		// stored, but beyond the size of the list that was read: never written per item
+		// beyond the size of the list that was read: the writing ignores it, the text stays
 		comments.setAbove(5, "above 6");
 
 		CommentedConfig target = CommentedConfig.inMemory();
@@ -130,10 +131,11 @@ class ListCommentsTest {
 		ConfigComments.copyAll(source, target);
 
 		UnmodifiableListComments copied = target.getCommentLayout().getListComments("list");
+		assertNotNull(copied);
 		assertEquals("above 1", copied.getAbove(0));
 		assertEquals("above 2", copied.getAbove(1));
-		assertNull(copied.getAbove(5));
-		// the stored comment of the source is untouched
+		// the copy carries every stored index, so no text is lost
+		assertEquals("above 6", copied.getAbove(5));
 		assertEquals("above 6", comments.getAbove(5));
 	}
 }

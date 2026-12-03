@@ -10,9 +10,9 @@ citations `chemin/fichier.java:ligne` ci-dessous sont celles de cette étiquette
 défaut du dépôt a le même code, à une vingtaine de lignes près dans `Block.java` et
 `ExtendedRepresenter.java`, et les essais donnent le même résultat sur les deux.
 
-Q1 à Q4 sont **répondues** (session 2026-12-03) et appliquées dans tous les documents. R3 porte la
-comparaison avec BoostedYAML qui a fondé la réponse de Q2 — faire comme BoostedYAML — et garde
-l'alternative écartée ; la section « Si la réponse change » de chaque décision dit ce qui bougerait.
+Q1 à Q4 sont **répondues** et appliquées dans tous les documents. Q2 a **changé de réponse** après la
+session 2026-12-03 : elle retient désormais YAML d'abord, TOML inchangé. R3 garde la comparaison avec
+BoostedYAML et les mesures du moteur qui fondent cette réponse, et liste les deux solutions écartées.
 
 ---
 
@@ -88,7 +88,7 @@ copier que les commentaires avant la clé.
 nouveau. NTConfig remplace sa copie manuelle (`UserComments.copy`) et sa relecture du texte du
 fichier par `ConfigComments.copyAll`.
 
-## R3. Commentaires des éléments de liste : comparaison avec BoostedYAML (Q2, répondue : comme BoostedYAML)
+## R3. Commentaires des éléments de liste : comparaison avec BoostedYAML (Q2, répondue : YAML par élément, TOML replié)
 
 ### Le moteur les garde
 
@@ -138,11 +138,13 @@ Après modification de la liste (ajout d'un élément), les trois lignes restent
 élément : elles appartiennent à l'entrée, pas aux éléments. La seconde réécriture est identique à la
 première — la place obtenue est stable dès la première écriture.
 
-Deux conséquences pour cette spec :
-- ce n'est pas une perte de texte, mais c'est un déplacement visible : SC-001 ne peut pas exiger la
-  même position pour ces commentaires ;
-- c'est gratuit dans le modèle de Q1 : ces commentaires sont exactement la position « avant la
-  valeur » de l'entrée, qui existe déjà (FR-001).
+Trois conséquences pour cette spec :
+- ce n'est pas une perte de texte, mais un déplacement visible : c'est un repli acceptable, et c'est
+  ce que fait le YAML quand la liste a changé, et le TOML toujours (FR-014) ;
+- ces commentaires sont exactement la position « avant la valeur » de l'entrée, qui existe déjà
+  (FR-001) : le repli ne demande aucun type nouveau ;
+- BoostedYAML n'est donc plus le modèle dans le seul cas où le moteur fait mieux que lui : la liste
+  YAML inchangée.
 
 ### SnakeYAML Engine seul (vérifié, 2.10)
 
@@ -172,29 +174,42 @@ C'est du YAML valide, et une seconde écriture est identique (stable). Les régl
 
 **Conséquence pour cette spec** : le chargement de haut niveau (`Load`) rend la séquence sous forme de
 `ArrayList` Java et perd tous les commentaires d'éléments. night-config stocke ses listes comme des
-`List` Java : garder un commentaire par élément demanderait donc un stockage par index, invalidé dès
-que la liste change — c'est l'alternative écartée —, et le replacer exactement où il était demanderait
-de corriger l'émetteur du moteur dans le fork. Le moteur seul garde donc l'association à l'élément,
-pas la mise en page d'origine. D'où la réponse retenue : le comportement de BoostedYAML, pour son coût
-nul et parce que les commentaires survivent aux modifications de la liste.
+`List` Java : garder un commentaire par élément demande donc un stockage par index, avec une empreinte
+de la liste lue, et l'association à l'élément est perdue dès que la liste change. C'est un coût
+acceptable en YAML, où le moteur fournit déjà les commentaires par nœud et sait les réécrire à leur
+place, et inutile en TOML. Le replacer exactement où il était demanderait de corriger l'émetteur du
+moteur dans le fork : la mise en page `- # …` est donc **acceptée**, et la place d'origine des
+commentaires d'éléments est hors périmètre.
 
-### Décision (Q2, répondue : comme BoostedYAML)
+### Décision (Q2, répondue : YAML par élément, TOML replié)
 
-**Faire comme BoostedYAML** : les commentaires d'éléments de liste sont lus dans la position « avant
-la valeur » de l'entrée qui porte la liste, sans type `ListComments`, sans empreinte, et ils suivent
-l'entrée quand la liste change. En YAML, ils s'écrivent au-dessus du premier élément, à l'indentation
-des éléments (mesuré ci-dessus). En TOML, ils s'écrivent au-dessus de la ligne de la clé, avec les
-autres commentaires « avant », et la liste garde sa forme en ligne (`x = [1, 2]`) : pas besoin
-d'écrire les listes sur plusieurs lignes.
+**YAML, liste inchangée depuis la lecture** : `CommentLayout.listComments` (clé directe →
+`ListComments`) range le commentaire du dessus et celui de fin de ligne par index, avec l'empreinte de
+la liste lue (taille et `hashCode` de chaque élément). À l'écriture, `YamlWriter` émet un
+`CommentEvent(BLOCK)` avant l'élément et un `CommentEvent(IN_LINE)` après lui, **seulement si** la
+liste courante a la même empreinte. Le moteur écrit alors `- # above 1` puis la valeur sur la ligne
+suivante (mesuré ci-dessus), et une seconde écriture est identique à la première. La mise en page du
+fichier d'origine n'est pas retrouvée, et c'est accepté : l'émetteur du moteur n'est pas corrigé dans
+le fork.
 
-### Alternative écartée : une position par élément
+**YAML, liste modifiée** (empreinte différente) : les commentaires par élément ne sont pas perdus. Ils
+sont repliés dans `beforeValue` de l'entrée, dans l'ordre du fichier — index croissant, `above` puis
+`inline` —, ceux de fin de ligne devenant des lignes de bloc : c'est exactement le comportement de
+BoostedYAML mesuré ci-dessus. Ce repli est ce qui garantit qu'aucun texte n'est perdu.
 
-*Une position par élément, valable seulement tant que la liste lue n'a pas changé* : `CommentLayout`
-gagne `listComments`, un type `ListComments` (au-dessus et en fin de ligne par index, plus une
-empreinte de la liste lue), `YamlParser` lit les commentaires des nœuds d'éléments, `YamlWriter` émet
-un `CommentEvent` par élément, et `ArrayWriter` écrit les listes TOML sur plusieurs lignes dès qu'un
-élément est commenté. C'est environ un quart des tâches de format (chiffrage dans
-[plan.md](plan.md) § « Si les réponses changent »).
+**TOML, inchangé** : les commentaires d'éléments sont repliés dans les commentaires « avant » de
+l'entrée et la liste garde sa forme en ligne (`x = [1, 2]`), sans écriture multi-ligne. TOML sert
+surtout à des configurations de mod, les commentaires à l'intérieur d'un tableau entre crochets y sont
+rares, et night-config d'origine (utilisé par NeoForge) ne les a jamais pris en charge.
+
+### Solutions écartées
+
+- **Le comportement de BoostedYAML pour les deux formats** (l'ancienne réponse à Q2) : écartée, parce
+  que le moteur YAML sait déjà garder la place par élément dès qu'une empreinte de la liste est
+  conservée ; TOML, lui, garde cette réponse.
+- **L'écriture TOML des listes sur plusieurs lignes**, pour garder une place par élément en TOML :
+  écartée, parce que ces commentaires y sont rares, que la forme `x = [1, 2]` est celle d'aujourd'hui,
+  et qu'elle aurait touché `ArrayWriter` et la mise en page des fichiers non commentés.
 
 ## R4. YAML : lecture (vérifié)
 
@@ -207,8 +222,8 @@ Constats sur `Compose` avec `setParseComments(true)` :
 | `a: 1 # …` | `inLineComments` du nœud de la **valeur** | en fin de ligne de la valeur |
 | `t: # …` (section) | `inLineComments` du nœud de la **clé** | en fin de ligne de la clé |
 | `# …` entre `t:` et sa première clé | `blockComments` de la clé de la première entrée | avant la clé de cette entrée (FR-005) |
-| `- 1 # …` | `inLineComments` du nœud de l'**élément** | avant la valeur de l'entrée (R3) |
-| `# …` au-dessus d'un élément | `blockComments` du nœud de l'**élément** | avant la valeur de l'entrée (R3) |
+| `- 1 # …` | `inLineComments` du nœud de l'**élément** | en fin de ligne de l'élément, par index (R3) |
+| `# …` au-dessus d'un élément | `blockComments` du nœud de l'**élément** | au-dessus de l'élément, par index (R3) |
 | ce que le moteur met dans `endComments` d'un nœud | `endComments` du nœud | après la clé, ou après la valeur |
 | `# …` après la dernière clé du document | `endComments` du `MappingNode` **racine** | pied de la racine (fin de fichier) |
 | `# …` après la dernière clé d'une section imbriquée, suivie d'une clé de niveau supérieur | `blockComments` de cette clé suivante | pied de section, d'après l'indentation |
@@ -223,9 +238,12 @@ positions de la spec :
 - **en fin de ligne de la clé** : `inLineComments` du nœud de la clé — c'est `t: # …`, et c'est aussi
   ce que la référence y range (`Block.java:111`) ;
 - **après la clé** : `endComments` du nœud de la clé ;
-- **avant la valeur** : `blockComments` du nœud de la valeur, plus, pour une liste, les commentaires
-  des nœuds d'éléments repliés ici (R3) ;
+- **avant la valeur** : `blockComments` du nœud de la valeur ; pour une liste, les commentaires des
+  éléments y sont repliés quand l'empreinte ne correspond plus (R3) ;
 - **en fin de ligne de la valeur** : `inLineComments` du nœud de la valeur — c'est `a: 1 # …` ;
+- **commentaires d'éléments de liste** : `blockComments` et `inLineComments` du nœud de chaque
+  élément d'une séquence, rangés par index dans `listComments`, avec l'empreinte de la liste lue
+  (R3) ;
 - **après la valeur** : `endComments` du nœud de la valeur, sauf ceux de la dernière entrée d'une
   section, qui sont le pied de cette section (même place dans le fichier ; le pied l'emporte, pour
   qu'il survive à la suppression des entrées) ;
@@ -251,8 +269,10 @@ Constats sur l'émetteur de SnakeYAML Engine (`Dump.dumpNode` avec `setDumpComme
   valeur et celui d'une clé (section), les lignes vides (`BLANK_LINE`), et le pied de la racine ;
 - **élément de liste commenté** : un `blockComments` posé sur le nœud de la **séquence** est écrit
   au-dessus du premier élément, à l'indentation des éléments (vérifié sur BoostedYAML, R3 : les trois
-  lignes de commentaire sortent avant `- 1`). C'est la forme que la décision Q2 produit, et elle se
-  relit comme « avant la valeur » de l'entrée : stable ;
+  lignes de commentaire sortent avant `- 1`) — c'est la forme du repli ; un `blockComments` posé sur le
+  **nœud de l'élément** est écrit après l'indicateur `- `, la valeur passant à la ligne suivante, et
+  un `inLineComments` du même nœud reste en fin de ligne (mesuré dans R3, « SnakeYAML Engine seul ») —
+  c'est la forme par élément ;
 - **pied d'une section imbriquée**, placé dans les `endComments` du `MappingNode` : il est écrit en
   **colonne 0**, puis relu comme commentaire de la clé suivante de niveau supérieur. C'est une perte
   de place, donc FR-002 n'est pas tenu.
@@ -269,10 +289,14 @@ Les six positions se traduisent ainsi, dans l'ordre de la référence
 (`ExtendedRepresenter.java:183-206`) : « avant la clé » et « avant la valeur » en
 `CommentEvent(BLOCK)` avant le `ScalarEvent` correspondant, « après la clé » et « après la valeur » en
 `CommentEvent(BLOCK)` après lui, « en fin de ligne » en `CommentEvent(IN_LINE)` après le `ScalarEvent`.
+S'y ajoutent, pour une liste dont l'empreinte correspond, un `CommentEvent(BLOCK)` avant le
+`ScalarEvent` de chaque élément et un `CommentEvent(IN_LINE)` après lui (R3, décision Q2) ; et, pour
+une liste dont l'empreinte ne correspond plus, la suite de `CommentEvent(BLOCK)` du repli, au-dessus du
+premier élément, dans l'ordre du fichier.
 Quand une position ne peut pas être écrite à sa place — un `IN_LINE` sur une valeur qui n'est pas un
-scalaire, par exemple une liste — `YamlWriter` la replie en commentaire de bloc juste au-dessus, comme
-le fait la référence (`ExtendedRepresenter.java:194-205`) : rien n'est perdu, la position retombe sur
-« avant ».
+scalaire, par exemple une table en ligne — `YamlWriter` la replie en commentaire de bloc juste
+au-dessus, comme le fait la référence (`ExtendedRepresenter.java:194-205`) : rien n'est perdu, la
+position retombe sur « avant ».
 
 **Alternatives écartées** :
 - *Post-traiter le texte émis pour réindenter les pieds* : c'est fragile, car on ne distingue pas un
@@ -315,7 +339,7 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
   - commentaires restant à la fin du fichier : pied de la racine (fin de fichier) ;
   - en-tête : il n'est plus aussi attribué à la première entrée (Q4).
 - `ArrayParser` : il garde le texte des commentaires d'éléments, replié dans la position « avant la
-  valeur » de l'entrée (R3, décision Q2).
+  valeur » de l'entrée ; aucune lecture par index, TOML n'en veut pas (R3, décision Q2).
 - Le texte d'une ligne est conservé après `#` et une espace facultative. L'espace parasite
   (`#  above a`) est corrigée.
 
@@ -343,9 +367,9 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
   - le pied de la racine en fin de fichier, après toutes les tables ;
   - les lignes vides mémorisées (Q3, répondue).
 - `ArrayWriter` ne change pas la forme des listes : la forme actuelle (`x = [1, 2]`) reste, et les
-  commentaires d'éléments s'écrivent au-dessus de la ligne de la clé (R3, décision Q2). L'alternative
-  écartée, une position par élément, aurait écrit les listes sur plusieurs lignes dès qu'un élément
-  est commenté.
+  commentaires d'éléments s'écrivent au-dessus de la ligne de la clé, repliés dans les commentaires
+  « avant » (R3, décision Q2). Les commentaires par élément ne sont ni lus ni écrits en TOML, et
+  l'écriture des listes sur plusieurs lignes reste hors périmètre.
 - Pas de commentaire dans une table en ligne (comportement actuel).
 
 ## R8. Recouvrement avec la spec 001

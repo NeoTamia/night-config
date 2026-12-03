@@ -10,10 +10,14 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Default comment layout, backed by maps: {@link ConcurrentHashMap}s when the configuration is
  * concurrent, {@link HashMap}s otherwise.
+ * <p>
+ * A configuration implementation that is not backed by an {@link AbstractCommentedConfig} stores
+ * one of these per section. Getting one is cheap: a section without any comment only holds empty
+ * maps.
  *
  * @author NeoTamia
  */
-final class SimpleCommentLayout implements CommentLayout {
+public final class SimpleCommentLayout implements CommentLayout {
 	private final Map<String, String> inlineKeys;
 	private final Map<String, String> afterKeys;
 	private final Map<String, String> beforeValues;
@@ -24,7 +28,13 @@ final class SimpleCommentLayout implements CommentLayout {
 	private @Nullable String footerComment;
 	private int blankLinesBeforeFooter;
 
-	SimpleCommentLayout(boolean concurrent) {
+	/**
+	 * Creates an empty layout.
+	 *
+	 * @param concurrent {@code true} to back the layout with {@link ConcurrentHashMap}s, for a
+	 *                   configuration that is accessed from several threads
+	 */
+	public SimpleCommentLayout(boolean concurrent) {
 		this.inlineKeys = newMap(concurrent);
 		this.afterKeys = newMap(concurrent);
 		this.beforeValues = newMap(concurrent);
@@ -129,15 +139,23 @@ final class SimpleCommentLayout implements CommentLayout {
 
 	@Override
 	public boolean isEmpty() {
-		return inlineKeys.isEmpty()
-			   && afterKeys.isEmpty()
-			   && beforeValues.isEmpty()
-			   && inlineValues.isEmpty()
-			   && afterValues.isEmpty()
-			   && listComments.isEmpty()
-			   && blankLinesBefore.isEmpty()
-			   && footerComment == null
-			   && blankLinesBeforeFooter == 0;
+		if (!inlineKeys.isEmpty()
+			|| !afterKeys.isEmpty()
+			|| !beforeValues.isEmpty()
+			|| !inlineValues.isEmpty()
+			|| !afterValues.isEmpty()
+			|| !blankLinesBefore.isEmpty()
+			|| footerComment != null
+			|| blankLinesBeforeFooter != 0) {
+			return false;
+		}
+		// getListComments() creates the per-item comments on access: an empty one stores nothing
+		for (ListComments comments : listComments.values()) {
+			if (!comments.isEmpty()) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private Map<String, String> mapFor(CommentNode node, CommentPosition position) {

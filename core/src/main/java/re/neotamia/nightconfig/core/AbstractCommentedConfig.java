@@ -17,6 +17,7 @@ import java.util.function.Supplier;
 public abstract class AbstractCommentedConfig extends AbstractConfig implements CommentedConfig {
 	protected final Map<String, String> commentMap;
     protected @Nullable String headerComment = null;
+	private @Nullable CommentLayout commentLayout = null;
 
 	@Deprecated
 	public AbstractCommentedConfig(boolean concurrent) {
@@ -93,6 +94,31 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	@Deprecated
 	protected static Map<String, String> getDefaultCommentMap(boolean concurrent) {
 		return AbstractConfig.<String>getDefaultMapCreator(concurrent).get();
+	}
+
+	@Override
+	public @NotNull CommentLayout getCommentLayout() {
+		CommentLayout layout = commentLayout;
+		if (layout == null) {
+			layout = new SimpleCommentLayout(commentMap instanceof ConcurrentMap);
+			commentLayout = layout;
+		}
+		return layout;
+	}
+
+	@Override
+	public <T> T remove(List<String> path) {
+		// The layout of an entry belongs to the section that holds it: it must be dropped before
+		// the entry disappears.
+		final int lastIndex = path.size() - 1;
+		final Object parent = (lastIndex == 0) ? this : getRaw(path.subList(0, lastIndex));
+		if (parent instanceof CommentedConfig) {
+			CommentLayout layout = ((CommentedConfig) parent).getCommentLayout();
+			if (layout != null) {
+				layout.removeEntry(path.get(lastIndex));
+			}
+		}
+		return super.remove(path);
 	}
 
     @Override
@@ -267,6 +293,9 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	@Override
 	public void clearComments() {
 		commentMap.clear();
+		if (commentLayout != null) {
+			commentLayout.clear();
+		}
 		// Recursively clears the comments of the subconfigs:
 		for (Object o : map.values()) {
 			if (o instanceof CommentedConfig) {

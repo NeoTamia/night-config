@@ -196,4 +196,75 @@ class CommentLayoutTest {
 		assertNull(layout.getComment("other", CommentNode.VALUE, CommentPosition.BEFORE));
 		assertNull(layout.getFooterComment());
 	}
+
+	@Test
+	public void testConfigKeepsItsLayoutOnSetAndDropsItOnRemove() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		CommentLayout layout = config.getCommentLayout();
+		assertNotNull(layout);
+		assertTrue(layout.isEmpty());
+
+		layout.setComment("a", CommentNode.VALUE, CommentPosition.INLINE, "inline a");
+		assertEquals("inline a",
+				config.getCommentLayout().getComment("a", CommentNode.VALUE, CommentPosition.INLINE));
+
+		// replacing the value keeps the layout: the comments belong to the entry, not the value
+		config.set("a", 2);
+		assertEquals(2, config.getInt("a"));
+		assertEquals("inline a",
+				config.getCommentLayout().getComment("a", CommentNode.VALUE, CommentPosition.INLINE));
+
+		// removing the entry drops its layout
+		config.remove("a");
+		assertNull(config.getCommentLayout()
+				.getComment("a", CommentNode.VALUE, CommentPosition.INLINE));
+		assertTrue(config.getCommentLayout().isEmpty());
+	}
+
+	@Test
+	public void testRemoveDropsTheLayoutOfTheSectionThatHoldsTheEntry() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig sub = config.createSubConfig();
+		sub.set("b", 1);
+		config.set("sub", sub);
+		sub.getCommentLayout().setComment("b", CommentNode.VALUE, CommentPosition.BEFORE, "before b");
+
+		config.remove("sub.b");
+
+		assertNull(sub.getCommentLayout()
+				.getComment("b", CommentNode.VALUE, CommentPosition.BEFORE));
+		assertTrue(sub.getCommentLayout().isEmpty());
+	}
+
+	@Test
+	public void testClearCommentsClearsTheLayoutsRecursively() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig sub = config.createSubConfig();
+		sub.set("b", 1);
+		config.set("sub", sub);
+		config.set("a", 1);
+
+		config.getCommentLayout().setComment("a", CommentNode.VALUE, CommentPosition.INLINE, "inline a");
+		config.getCommentLayout().setFooterComment("footer of the root");
+		sub.getCommentLayout().setComment("b", CommentNode.KEY, CommentPosition.AFTER, "after b");
+
+		config.clearComments();
+
+		assertTrue(config.getCommentLayout().isEmpty());
+		assertTrue(sub.getCommentLayout().isEmpty());
+		assertEquals(1, sub.getInt("b"));
+	}
+
+	@Test
+	public void testClearDropsTheLayouts() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.getCommentLayout().setComment("a", CommentNode.VALUE, CommentPosition.INLINE, "inline a");
+
+		config.clear();
+
+		assertTrue(config.getCommentLayout().isEmpty());
+		assertEquals(0, config.size());
+	}
 }

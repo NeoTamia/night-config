@@ -17,6 +17,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.AbstractCommentedConfig;
 import re.neotamia.nightconfig.core.AbstractConfig;
+import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
@@ -258,6 +259,13 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
     public @Nullable String getHeaderComment() {
         synchronized (rootMonitor) {
             return dataHolder.getHeaderComment();
+        }
+    }
+
+    @Override
+    public @Nullable CommentLayout getCommentLayout() {
+        synchronized (rootMonitor) {
+            return dataHolder.getCommentLayout();
         }
     }
 

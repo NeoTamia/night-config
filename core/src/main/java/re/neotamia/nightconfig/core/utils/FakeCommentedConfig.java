@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.core.utils;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
@@ -35,6 +36,11 @@ public final class FakeCommentedConfig extends ConfigWrapper<Config> implements 
 
     @Override
     public @Nullable String getHeaderComment() {
+        return null;
+    }
+
+    @Override
+    public @Nullable CommentLayout getCommentLayout() {
         return null;
     }
 

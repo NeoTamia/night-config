@@ -14,11 +14,15 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.AbstractCommentedConfig;
 import re.neotamia.nightconfig.core.AbstractConfig;
+import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
 import re.neotamia.nightconfig.core.IncompatibleIntermediaryLevelException;
+import re.neotamia.nightconfig.core.SimpleCommentLayout;
+import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
+import re.neotamia.nightconfig.core.UnmodifiableCommentLayoutView;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
@@ -37,6 +41,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     private Map<String, Object> values;
     private Map<String, String> comments;
     private String headerComment = null;
+    private volatile @Nullable CommentLayout commentLayout;
     private SerdeContext serdeContext;
 
     private final StampedLock lock = new StampedLock();
@@ -82,9 +87,11 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 this.values = newContent.values;
                 this.comments = newContent.comments;
                 this.headerComment = newContent.headerComment;
+                this.commentLayout = newContent.commentLayout;
                 newContent.values = null;
                 newContent.comments = null;
                 newContent.headerComment = null;
+                newContent.commentLayout = null;
             } finally {
                 newContent.lock.unlockWrite(otherVS);
             }
@@ -107,6 +114,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             this.values = newContent.values();
             this.comments = newContent.comments();
             this.headerComment = newContent.getHeaderComment();
+            this.commentLayout = newContent.mirror().commentLayout;
             newContent.invalidate();
         } finally {
             lock.unlockWrite(stamp);
@@ -222,6 +230,10 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             return commentMap;
         }
 
+        StampedConfig mirror() {
+            return mirror;
+        }
+
         Supplier<Map<String, Object>> mapSupplier() {
             return mapCreator;
         }
@@ -235,6 +247,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         private Object replaceValue(Object v) {
             if (v instanceof Accumulator acc) {
                 acc.prepareReplacement();
+                acc.mirror.commentLayout = acc.getCommentLayout();
                 return acc.mirror;
             } else if (v instanceof UnmodifiableConfig) {
                 throw new IllegalStateException("Invalid sub-configuration of type "
@@ -480,6 +493,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         }
         try {
             values.clear();
+            getCommentLayout().clear();
         } finally {
             lock.unlockWrite(stamp);
         }
@@ -545,6 +559,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
+                getCommentLayout().removeEntry(path.getFirst());
                 return (T) mapLockRemove(values, lock, path.getFirst());
             default: {
                 int lastIndex = path.size() - 1;
@@ -553,6 +568,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 if (parent == null) {
                     return null;
                 }
+                parent.getCommentLayout().removeEntry(path.get(lastIndex));
                 return (T) mapLockRemove(parent.values, parent.lock, path.get(lastIndex));
             }
         }
@@ -812,6 +828,21 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             }
         }
         return comment;
+    }
+
+    @Override
+    public @NotNull CommentLayout getCommentLayout() {
+        CommentLayout layout = commentLayout;
+        if (layout == null) {
+            synchronized (this) {
+                layout = commentLayout;
+                if (layout == null) {
+                    layout = new SimpleCommentLayout(true);
+                    commentLayout = layout;
+                }
+            }
+        }
+        return layout;
     }
 
     @Override
@@ -1483,6 +1514,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         }
 
         @Override
+        public @Nullable UnmodifiableCommentLayout getCommentLayout() {
+            checkValid();
+            return UnmodifiableCommentLayoutView.of(StampedConfig.this.getCommentLayout());
+        }
+
+        @Override
         public String getComment(List<String> path) {
             checkValid();
             switch (path.size()) {
@@ -1670,6 +1707,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         public void putAll(UnmodifiableConfig other) {
             checkValid();
             StampedConfig.this.unsafePutAll(other);
+        }
+
+        @Override
+        public @Nullable CommentLayout getCommentLayout() {
+            checkValid();
+            return StampedConfig.this.getCommentLayout();
         }
 
         @Override

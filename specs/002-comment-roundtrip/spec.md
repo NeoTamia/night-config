@@ -34,8 +34,8 @@ propres à chaque format, mais ces six positions.
 
 ### Session 2026-12-03
 
-Réponses de l'utilisateur. Trois questions sur quatre sont tranchées ; Q2 reste **en attente de
-confirmation** et porte une recommandation, que le plan suit.
+Réponses de l'utilisateur. Les quatre questions sont tranchées et appliquées ici, dans le plan, le
+modèle de données, les contrats et la recherche.
 
 - **Q1 — granularité du modèle : répondue.** Le **modèle complet de BoostedYAML** : **avant**,
   **en fin de ligne** et **après**, chacun séparément pour la **clé** et pour la **valeur**. Soit six
@@ -46,16 +46,17 @@ confirmation** et porte une recommandation, que le plan suit.
   [comment-layout-api](contracts/comment-layout-api.md) § 3, et [data-model.md](data-model.md) § 6
   pour la correspondance TOML : TOML n'a pas de nœuds distincts pour la clé et la valeur, il ne
   porte donc que trois de ces six positions.
-- **Q2 — commentaires des éléments de liste : en attente de confirmation.** Comparaison faite sur le
+- **Q2 — commentaires des éléments de liste : répondue : comme BoostedYAML.** Comparaison faite sur le
   code de BoostedYAML (research R3) : il **garde le texte** des commentaires d'éléments, mais **pas
   leur place** — tous remontent au-dessus du premier élément, un commentaire de fin de ligne devient
-  un commentaire de bloc, et ils suivent l'entrée (et non l'élément) quand la liste change.
-  **Recommandation : faire comme BoostedYAML**, ce qui tombe de Q1 : ces commentaires deviennent les
-  commentaires « avant la valeur » de l'entrée qui porte la liste (FR-014), sans type ni empreinte
-  supplémentaires. L'alternative — une position par élément, valable seulement tant que la liste lue
-  n'a pas changé — garde la place dans le fichier, au prix de `ListComments`, d'une empreinte et de
-  l'écriture TOML des listes sur plusieurs lignes ; son impact est chiffré dans
-  [plan.md](plan.md) § « Si les réponses changent ».
+  un commentaire de bloc, et ils suivent l'entrée (et non l'élément) quand la liste change. C'est la
+  réponse retenue : ces commentaires deviennent les commentaires « avant la valeur » de l'entrée qui
+  porte la liste (FR-014), sans type ni empreinte supplémentaires. L'alternative — une position par
+  élément, valable seulement tant que la liste lue n'a pas changé — est **écartée** : elle garde la
+  place dans le fichier, au prix de `ListComments`, d'une empreinte et de l'écriture TOML des listes
+  sur plusieurs lignes ; retrouver la place exacte d'origine demanderait en plus de modifier
+  l'émetteur du moteur dans le fork (research R3, « SnakeYAML Engine seul »). Son impact est chiffré
+  dans [plan.md](plan.md) § « Si les réponses changent ».
 - **Q3 — lignes vides : répondue : oui.** Le nombre de lignes vides avant chaque entrée et avant le
   pied de section est conservé (FR-015).
 - **Q4 — règle de l'en-tête : répondue : oui.** Un bloc de commentaires en tête de fichier est
@@ -186,8 +187,8 @@ reconstruite avec les mêmes clés, réécrire cette dernière et comparer au fi
 
 Un utilisateur commente les éléments d'une liste (au-dessus d'un élément, ou en fin de ligne). Le
 texte de ces commentaires survit à la réécriture, au même endroit que chez BoostedYAML : au-dessus du
-premier élément de la liste. La place par élément n'est pas conservée (recommandation Q2, **en attente
-de confirmation**).
+premier élément de la liste. La place par élément n'est pas conservée : c'est une limite de périmètre
+assumée (Q2, répondue : comme BoostedYAML), et non un point en suspens.
 
 **Why this priority**: demandé « si c'est raisonnable ». Les listes n'ont pas aujourd'hui d'endroit
 où ranger un commentaire par élément, et la référence citée n'en garde pas non plus.
@@ -288,11 +289,11 @@ comparer au comportement de BoostedYAML décrit dans [research.md](research.md) 
 - **FR-013**: Une lecture suivie d'une écriture, puis d'une nouvelle lecture et d'une nouvelle
   écriture, DOIT produire deux fois exactement le même texte (stabilité).
 - **FR-014**: Les commentaires des éléments d'une liste DOIVENT être conservés comme le fait
-  BoostedYAML (recommandation, Q2 **en attente de confirmation**) : leur texte est gardé, ils sont
-  attachés à la position « avant la valeur » de l'entrée qui porte la liste, écrits au-dessus du
-  premier élément, dans l'ordre du fichier lu. Aucune position par élément n'est conservée, et ils
-  suivent l'entrée quand la liste change. L'alternative — une position par élément, valable seulement
-  tant que la liste lue n'a pas changé — est chiffrée dans le plan.
+  BoostedYAML (Q2, répondue) : leur texte est gardé, ils sont attachés à la position « avant la
+  valeur » de l'entrée qui porte la liste, écrits au-dessus du premier élément, dans l'ordre du
+  fichier lu. Aucune position par élément n'est conservée, et ils suivent l'entrée quand la liste
+  change. L'alternative — une position par élément, valable seulement tant que la liste lue n'a pas
+  changé — est écartée, et son coût est chiffré dans le plan.
 - **FR-015**: Le nombre de lignes vides avant chaque entrée et avant chaque pied de section DOIT être
   conservé (Q3, répondue), y compris quand l'entrée porte des commentaires ; une entrée ajoutée par
   programme n'en a aucune, sauf les règles de mise en page actuelles de l'écrivain.
@@ -328,7 +329,7 @@ comparer au comportement de BoostedYAML décrit dans [research.md](research.md) 
 - **Commentaire après la clé** : lignes de commentaire rangées après le nœud de la clé.
 - **Commentaire avant la valeur** : lignes de commentaire placées entre la ligne de la clé et la
   valeur. C'est là que vont, chez BoostedYAML comme ici, les commentaires des éléments de liste
-  (Q2, recommandation).
+  (Q2, répondue).
 - **Commentaire en fin de ligne de la valeur** : commentaire placé après la valeur sur la même ligne
   (`port: 80 # …`).
 - **Commentaire après la valeur** : lignes de commentaire rangées après le nœud de la valeur ; pour
@@ -345,8 +346,9 @@ comparer au comportement de BoostedYAML décrit dans [research.md](research.md) 
 
 - **SC-001**: Sur un corpus de fichiers de référence YAML et TOML qui contient chaque position de
   commentaire, 100 % des commentaires sont présents après lecture puis réécriture, avec le même
-  texte et la même position. Les commentaires d'éléments de liste font exception, dans la mesure où
-  Q2 reste en attente : leur texte est vérifié, leur place par élément ne l'est pas.
+  texte et la même position. Les commentaires d'éléments de liste sortent de cette mesure par choix
+  de périmètre (Q2, répondue : comme BoostedYAML) : leur texte est vérifié, leur place par élément ne
+  l'est jamais.
 - **SC-002**: Sur ce corpus, la deuxième réécriture est identique, caractère pour caractère, à la
   première.
 - **SC-003**: L'en-tête apparaît exactement une fois dans 100 % des fichiers réécrits du corpus.
@@ -370,7 +372,7 @@ comparer au comportement de BoostedYAML décrit dans [research.md](research.md) 
 - TOML n'a pas de nœud de clé distinct du nœud de valeur : il ne porte que trois des six positions, et
   deux positions jumelles y sont écrites l'une après l'autre puis relues fusionnées
   ([data-model.md](data-model.md) § 6).
-- Avec la recommandation de Q2, les commentaires d'éléments de liste deviennent des commentaires
+- Avec la décision Q2, les commentaires d'éléments de liste deviennent des commentaires
   avant la valeur : plus besoin d'écrire les listes TOML sur plusieurs lignes, et la forme actuelle
   (`x = [1, 2]`) est conservée.
 
@@ -380,6 +382,8 @@ comparer au comportement de BoostedYAML décrit dans [research.md](research.md) 
   tables TOML.
 - Les commentaires à l'intérieur des valeurs en ligne (tables en ligne TOML, collections en ligne
   YAML).
+- La place par élément des commentaires de liste : leur texte est conservé, groupé au-dessus du
+  premier élément, et non leur index (Q2, répondue : comme BoostedYAML, FR-014).
 - HOCON et JSON.
 - La fusion avec un fichier de valeurs par défaut (l'« updater » de BoostedYAML) : c'est le rôle de
   NTConfig.

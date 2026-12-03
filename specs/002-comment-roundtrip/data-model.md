@@ -48,22 +48,22 @@ Cycle de vie :
 - une sous-section créée par `createSubConfig()` a sa propre `CommentLayout`, vide ;
 - les positions de valeur ne sont écrites que si la valeur est un scalaire ou une collection (FR-005).
 
-## 3. Éléments de liste (Q2, en attente de confirmation)
+## 3. Éléments de liste (Q2, répondue : comme BoostedYAML)
 
-**Recommandation, suivie par le plan** : faire comme BoostedYAML. Aucun type dédié. À la lecture, les
-commentaires des nœuds d'éléments d'une séquence sont repliés dans `beforeValue` de l'entrée, dans
-l'ordre du fichier : ils s'écrivent donc au-dessus du premier élément, et ils suivent l'entrée quand
-la liste change. La distinction fin de ligne / bloc et l'index de l'élément sont perdus, le texte est
-conservé ([research.md](research.md) R3, avec les citations du code de BoostedYAML).
+**Décision** : faire comme BoostedYAML. Aucun type dédié. À la lecture, les commentaires des nœuds
+d'éléments d'une séquence sont repliés dans `beforeValue` de l'entrée, dans l'ordre du fichier : ils
+s'écrivent donc au-dessus du premier élément, et ils suivent l'entrée quand la liste change. La
+distinction fin de ligne / bloc et l'index de l'élément sont perdus, le texte est conservé
+([research.md](research.md) R3, avec les citations du code de BoostedYAML et l'essai du moteur seul).
 
-**Si l'alternative est retenue** (une position par élément, valable seulement tant que la liste lue
-n'a pas changé) : `CommentLayout` gagne `listComments`, de clé directe → `ListComments`, avec
-`above` (index → texte), `inline` (index → texte) et `fingerprint` (taille + `hashCode` de chaque
-élément au moment de la lecture). À l'écriture, les commentaires ne sont écrits que si la liste
-courante a la même empreinte ; sinon ils sont ignorés, jamais transférés à un autre élément.
+**Alternative écartée** (une position par élément, valable seulement tant que la liste lue n'a pas
+changé) : `CommentLayout` gagnerait `listComments`, de clé directe → `ListComments`, avec `above`
+(index → texte), `inline` (index → texte) et `fingerprint` (taille + `hashCode` de chaque élément au
+moment de la lecture). À l'écriture, les commentaires ne seraient écrits que si la liste courante a la
+même empreinte ; sinon ils seraient ignorés, jamais transférés à un autre élément.
 
-Dans les deux cas, les listes de sections (liste de tables en YAML, `[[array]]` en TOML) ne sont pas
-concernées : leurs éléments sont des sections, qui ont leur propre mise en page.
+Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[array]]` en TOML) : leurs
+éléments sont des sections, qui ont leur propre mise en page.
 
 ## 4. Règles d'attribution à la lecture (communes aux deux formats)
 

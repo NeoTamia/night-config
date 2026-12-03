@@ -10,9 +10,9 @@ citations `chemin/fichier.java:ligne` ci-dessous sont celles de cette étiquette
 défaut du dépôt a le même code, à une vingtaine de lignes près dans `Block.java` et
 `ExtendedRepresenter.java`, et les essais donnent le même résultat sur les deux.
 
-Q1, Q3 et Q4 sont **répondues** (session 2026-12-03) et appliquées dans tous les documents. Q2 reste
-**en attente de confirmation** : R3 porte la comparaison avec BoostedYAML et la recommandation suivie
-par le plan ; la section « Si la réponse change » de chaque décision dit ce qui bouge.
+Q1 à Q4 sont **répondues** (session 2026-12-03) et appliquées dans tous les documents. R3 porte la
+comparaison avec BoostedYAML qui a fondé la réponse de Q2 — faire comme BoostedYAML — et garde
+l'alternative écartée ; la section « Si la réponse change » de chaque décision dit ce qui bougerait.
 
 ---
 
@@ -62,13 +62,13 @@ lecteurs et écrivains par position sur la mise en page.
   implémentations tierces, et japicmp échoue (`failOnSourceIncompatibility`).
 - *Encoder la position dans le texte du commentaire existant* : cela change le sens de
   `getComment`, et NTConfig lirait des marqueurs.
-- *Positions par entrée sans rôle de nœud*, l'ancienne réponse provisoire (un seul « en fin de
+- *Positions par entrée sans rôle de nœud*, l'ancienne réponse à Q1, depuis remplacée (un seul « en fin de
   ligne », pas d'« après ») : écartée par Q1, qui retient le modèle complet.
 
 **Q1 est répondue** : les six positions sont retenues. Le plan, [data-model.md](data-model.md) § 2,
-et le contrat [comment-layout-api](contracts/comment-layout-api.md) § 3 les décrivent ; la seule
-question qui reste est de savoir si les commentaires d'éléments de liste ont leur propre stockage
-(R3, Q2).
+et le contrat [comment-layout-api](contracts/comment-layout-api.md) § 3 les décrivent. Q2, répondue
+elle aussi, tranche le seul cas qui aurait demandé un stockage à part : les commentaires d'éléments de
+liste n'en ont pas (R3).
 
 ## R2. Accès pour l'intégrateur (US4)
 
@@ -88,7 +88,7 @@ copier que les commentaires avant la clé.
 nouveau. NTConfig remplace sa copie manuelle (`UserComments.copy`) et sa relecture du texte du
 fichier par `ConfigComments.copyAll`.
 
-## R3. Commentaires des éléments de liste : comparaison avec BoostedYAML (Q2, en attente)
+## R3. Commentaires des éléments de liste : comparaison avec BoostedYAML (Q2, répondue : comme BoostedYAML)
 
 ### Le moteur les garde
 
@@ -144,7 +144,41 @@ Deux conséquences pour cette spec :
 - c'est gratuit dans le modèle de Q1 : ces commentaires sont exactement la position « avant la
   valeur » de l'entrée, qui existe déjà (FR-001).
 
-### Recommandation (Q2, en attente de confirmation)
+### SnakeYAML Engine seul (vérifié, 2.10)
+
+Essai complémentaire, fait avec snakeyaml-engine 2.10 seul (`Parse`, `Compose`, `Dump.dumpNode` avec
+`setDumpComments(true)`), sans BoostedYAML : jusqu'où le moteur va-t-il de lui-même ?
+
+**Lecture** : il garde la place de chaque commentaire d'élément. Pour une séquence, les événements
+sont `=COM BLOCK above 1`, `=VAL 1`, `=COM IN_LINE inline 1`, … ; après `Compose`, chaque
+`ScalarNode` d'élément porte ses propres `blockComments` et `inLineComments`, et le `SequenceNode`
+lui-même n'en porte aucun.
+
+**Écriture** : `Dump.dumpNode` écrit le commentaire de fin de ligne à sa place, mais un commentaire de
+bloc au-dessus d'un élément sort **après** l'indicateur `- `, la valeur passant à la ligne suivante :
+
+```yaml
+list:
+  - # above 1
+    1 # inline 1
+  - # above 2
+    2 # inline 2
+```
+
+C'est du YAML valide, et une seconde écriture est identique (stable). Les réglages d'indentation
+(`setIndicatorIndent`, `setIndentWithIndicator`) ne changent pas cette place ; réémettre tels quels les
+événements lus donne la même sortie (avec, en plus, le premier commentaire mal placé). Retirer un
+élément retire ses commentaires et laisse les autres en place.
+
+**Conséquence pour cette spec** : le chargement de haut niveau (`Load`) rend la séquence sous forme de
+`ArrayList` Java et perd tous les commentaires d'éléments. night-config stocke ses listes comme des
+`List` Java : garder un commentaire par élément demanderait donc un stockage par index, invalidé dès
+que la liste change — c'est l'alternative écartée —, et le replacer exactement où il était demanderait
+de corriger l'émetteur du moteur dans le fork. Le moteur seul garde donc l'association à l'élément,
+pas la mise en page d'origine. D'où la réponse retenue : le comportement de BoostedYAML, pour son coût
+nul et parce que les commentaires survivent aux modifications de la liste.
+
+### Décision (Q2, répondue : comme BoostedYAML)
 
 **Faire comme BoostedYAML** : les commentaires d'éléments de liste sont lus dans la position « avant
 la valeur » de l'entrée qui porte la liste, sans type `ListComments`, sans empreinte, et ils suivent
@@ -153,7 +187,7 @@ des éléments (mesuré ci-dessus). En TOML, ils s'écrivent au-dessus de la lig
 autres commentaires « avant », et la liste garde sa forme en ligne (`x = [1, 2]`) : pas besoin
 d'écrire les listes sur plusieurs lignes.
 
-### Si la réponse retient l'alternative
+### Alternative écartée : une position par élément
 
 *Une position par élément, valable seulement tant que la liste lue n'a pas changé* : `CommentLayout`
 gagne `listComments`, un type `ListComments` (au-dessus et en fin de ligne par index, plus une
@@ -217,8 +251,8 @@ Constats sur l'émetteur de SnakeYAML Engine (`Dump.dumpNode` avec `setDumpComme
   valeur et celui d'une clé (section), les lignes vides (`BLANK_LINE`), et le pied de la racine ;
 - **élément de liste commenté** : un `blockComments` posé sur le nœud de la **séquence** est écrit
   au-dessus du premier élément, à l'indentation des éléments (vérifié sur BoostedYAML, R3 : les trois
-  lignes de commentaire sortent avant `- 1`). C'est la forme que la recommandation de Q2 produira, et
-  elle se relit comme « avant la valeur » de l'entrée : stable ;
+  lignes de commentaire sortent avant `- 1`). C'est la forme que la décision Q2 produit, et elle se
+  relit comme « avant la valeur » de l'entrée : stable ;
 - **pied d'une section imbriquée**, placé dans les `endComments` du `MappingNode` : il est écrit en
   **colonne 0**, puis relu comme commentaire de la clé suivante de niveau supérieur. C'est une perte
   de place, donc FR-002 n'est pas tenu.
@@ -281,7 +315,7 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
   - commentaires restant à la fin du fichier : pied de la racine (fin de fichier) ;
   - en-tête : il n'est plus aussi attribué à la première entrée (Q4).
 - `ArrayParser` : il garde le texte des commentaires d'éléments, replié dans la position « avant la
-  valeur » de l'entrée (R3, recommandation Q2).
+  valeur » de l'entrée (R3, décision Q2).
 - Le texte d'une ligne est conservé après `#` et une espace facultative. L'espace parasite
   (`#  above a`) est corrigée.
 
@@ -309,9 +343,9 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
   - le pied de la racine en fin de fichier, après toutes les tables ;
   - les lignes vides mémorisées (Q3, répondue).
 - `ArrayWriter` ne change pas la forme des listes : la forme actuelle (`x = [1, 2]`) reste, et les
-  commentaires d'éléments s'écrivent au-dessus de la ligne de la clé (R3, recommandation Q2). Si
-  l'alternative par élément était retenue, il écrirait les listes sur plusieurs lignes dès qu'un
-  élément est commenté.
+  commentaires d'éléments s'écrivent au-dessus de la ligne de la clé (R3, décision Q2). L'alternative
+  écartée, une position par élément, aurait écrit les listes sur plusieurs lignes dès qu'un élément
+  est commenté.
 - Pas de commentaire dans une table en ligne (comportement actuel).
 
 ## R8. Recouvrement avec la spec 001

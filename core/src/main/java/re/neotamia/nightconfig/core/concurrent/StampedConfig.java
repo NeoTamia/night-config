@@ -341,11 +341,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             stamp = config.lock.writeLock();
         }
         try {
-            CommentLayout layout = config.peekCommentLayout();
-            if (layout != null) {
-                layout.removeEntry(key);
-            }
-            return config.values.remove(key);
+            return removeEntryAndLayout(config, key);
         } finally {
             config.lock.unlockWrite(stamp);
         }
@@ -706,7 +702,14 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     /** Performs {@code this.removeAll(other)}, assuming that the proper lock is held. */
     private void unsafeRemoveAll(UnmodifiableConfig other) {
         if (other == this) {
-            throw new IllegalArgumentException("I cannot removeAll() from myself.");
+            checkStateForNormalOp(); // using the config inside its own bulk operation is wrong
+            // it removes every entry, like the default implementation of Config
+            this.values.clear();
+            CommentLayout layout = peekCommentLayout();
+            if (layout != null) {
+                layout.clearEntries();
+            }
+            return;
         }
         if (other instanceof StampedConfig stamped) {
             long stamp = stamped.lock.tryReadLock();
@@ -724,7 +727,9 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 Set<String> values = other.valueMap().keySet();
                 removeEntriesAndLayout(values);
             } catch (UnsupportedOperationException ex) {
-                other.entrySet().forEach(entry -> values.remove(entry.getKey()));
+                for (UnmodifiableConfig.Entry entry : other.entrySet()) {
+                    removeEntriesAndLayout(Collections.singletonList(entry.getKey()));
+                }
             }
         }
     }
@@ -733,15 +738,22 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
      * Removes the given keys from this configuration, with the layout stored for them.
      */
     private void removeEntriesAndLayout(Collection<String> keys) {
-        CommentLayout layout = peekCommentLayout();
         for (String key : keys) {
             if (this.values.containsKey(key)) {
-                this.values.remove(key);
-                if (layout != null) {
-                    layout.removeEntry(key);
-                }
+                removeEntryAndLayout(this, key);
             }
         }
+    }
+
+    /**
+     * Removes an entry and the layout stored for it, assuming that the proper lock is held.
+     */
+    private static Object removeEntryAndLayout(StampedConfig config, String key) {
+        CommentLayout layout = config.peekCommentLayout();
+        if (layout != null) {
+            layout.removeEntry(key);
+        }
+        return config.values.remove(key);
     }
 
     @Override
@@ -1744,7 +1756,6 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         public void clear() {
             checkValid();
             StampedConfig.this.values.clear();
-            StampedConfig.this.comments.clear();
             CommentLayout layout = peekCommentLayout();
             if (layout != null) {
                 layout.clearEntries();
@@ -1842,14 +1853,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     throw new IllegalArgumentException("empty entry path");
                 case 1: {
                     String key = path.getFirst();
-                    return (T) values.remove(key);
+                    return (T) removeEntryAndLayout(StampedConfig.this, key);
                 }
                 default: {
                     int lastIndex = path.size() - 1;
                     Object maybeParent = getRaw(path.subList(0, lastIndex));
                     if (maybeParent instanceof StampedConfig parent) {
-                        String key = path.get(lastIndex);
-                        return (T) parent.values.remove(key);
+                        return (T) removeEntryAndLayout(parent, path.get(lastIndex));
                     } else {
                         return null;
                     }

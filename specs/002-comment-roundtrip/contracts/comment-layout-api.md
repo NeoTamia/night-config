@@ -174,6 +174,11 @@ l'entrée survit jusqu'au prochain `remove`, `clear` ou `removeAll`. Les méthod
 (`remove`, `clear`, `removeAll`) et de `CommentLayout` (`removeEntry`, `clearEntries`, `clear`) la
 tiennent à jour ; dans `core`, `removeAll` passe par `remove`.
 
+Autre limite : `unmodifiable()` et les vues rendues par les opérations bulk d'une
+`SynchronizedConfig` exposent une mise en page en lecture seule (`UnmodifiableCommentLayout.view`),
+mais sans tenir son moniteur racine : elle n'est pas modifiable par ces vues, et une lecture
+concurrente peut être périmée. `getCommentLayout()` de la configuration, lui, tient le moniteur.
+
 ## 4. `ConfigComments` (fichier nouveau, classe utilitaire)
 
 ```java

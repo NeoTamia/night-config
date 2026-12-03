@@ -412,6 +412,99 @@ class CommentLayoutTest {
 			layout.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
 	}
 
+	/** A config of core that records the calls to clearComments. */
+	private static final class RecordingConfig extends AbstractCommentedConfig {
+		private boolean clearCommentsCalled;
+
+		private RecordingConfig() {
+			super(false);
+		}
+
+		@Override
+		public void clearComments() {
+			clearCommentsCalled = true;
+			super.clearComments();
+		}
+
+		@Override
+		public ConfigFormat<?> configFormat() {
+			return InMemoryCommentedFormat.defaultInstance();
+		}
+
+		@Override
+		public CommentedConfig createSubConfig() {
+			return new RecordingConfig();
+		}
+
+		@Override
+		public RecordingConfig clone() {
+			return new RecordingConfig();
+		}
+	}
+
+	@Test
+	public void testClearKeepsTheFooterAndCallsClearComments() {
+		RecordingConfig config = new RecordingConfig();
+		config.set("a", 1);
+		config.setComment("a", "before a");
+		config.getCommentLayout().setComment("a", CommentTarget.VALUE, CommentPosition.INLINE,
+				"inline a");
+		config.getCommentLayout().setFooterComment("footer");
+
+		config.clear();
+
+		assertTrue(config.clearCommentsCalled);
+		assertNull(config.getCommentLayout().getComment("a", CommentTarget.VALUE,
+				CommentPosition.INLINE));
+		assertEquals("footer", config.getCommentLayout().getFooterComment());
+	}
+
+	@Test
+	public void testRemoveAllWithItselfClearsTheConfig() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.getCommentLayout().setComment("a", CommentTarget.VALUE, CommentPosition.INLINE,
+				"inline a");
+
+		config.removeAll(config);
+
+		assertTrue(config.isEmpty());
+		assertNull(config.getCommentLayout().getComment("a", CommentTarget.VALUE,
+				CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testStampedConfigRemoveInsideABulkUpdateDropsTheLayout() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+		config.setComment("a", "before a");
+		config.getCommentLayout().setComment("a", CommentTarget.VALUE, CommentPosition.INLINE,
+				"inline a");
+
+		config.bulkCommentedUpdate(view -> {
+			view.remove("a");
+		});
+
+		assertFalse(config.contains("a"));
+		assertNull(config.getCommentLayout().getComment("a", CommentTarget.VALUE,
+				CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testStampedConfigBulkClearKeepsTheCommentsBeforeTheKeys() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+		config.setComment("a", "before a");
+
+		config.bulkCommentedUpdate(view -> {
+			view.clear();
+		});
+
+		assertTrue(config.isEmpty());
+		// the comments before the keys belong to the commentMap, like clear(): they stay
+		assertEquals("before a", config.getComment("a"));
+	}
+
 	@Test
 	public void testInMemoryRemoveAllDropsTheLayout() {
 		CommentedConfig config = CommentedConfig.inMemory();

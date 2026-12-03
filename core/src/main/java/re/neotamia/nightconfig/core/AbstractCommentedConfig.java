@@ -181,7 +181,9 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	@Override
 	public void removeAll(UnmodifiableConfig toRemove) {
 		if (toRemove == this) {
-			throw new IllegalArgumentException("I cannot removeAll() from myself.");
+			// it removes every entry, like the default implementation of Config
+			clear();
+			return;
 		}
 		// removing the entries one by one drops their layout with them, which keySet().removeAll
 		// does not
@@ -372,10 +374,16 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	@Override
 	public void clear() {
 		super.clear();
-		commentMap.clear();
+		// clearComments() is overridden by some implementations: calling it keeps their behaviour
+		String footer = (commentLayout == null) ? null : commentLayout.getFooterComment();
+		int blankLinesBeforeFooter = (commentLayout == null)
+				? 0
+				: commentLayout.getBlankLinesBeforeFooter();
+		clearComments();
 		// The footer belongs to the section, not to its entries: it survives the removal (L2)
 		if (commentLayout != null) {
-			commentLayout.clearEntries();
+			commentLayout.setFooterComment(footer);
+			commentLayout.setBlankLinesBeforeFooter(blankLinesBeforeFooter);
 		}
 	}
 

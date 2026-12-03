@@ -1,6 +1,6 @@
 #| The writer writes the folded block as a literal block: '>' becomes '|'. It
-#| writes flow collections as block collections, and folds the end-of-line
-#| comment of a value that is not a scalar above the line of the key.
+#| writes flow collections as block collections, so the end-of-line comment of the
+#| value moves to the line of the key.
 # above the block
 block: |
   line one
@@ -15,8 +15,7 @@ list:
   - 2
 
 # above the list with a trailing comment
-# inline tags
-tags:
+tags: # inline tags
   - 1
   - 2
 

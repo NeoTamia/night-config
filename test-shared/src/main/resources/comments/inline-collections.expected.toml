@@ -1,9 +1,9 @@
-#| An end-of-line comment on a value that is not a scalar is folded above the line.
+#| An end-of-line comment on a value stays on its line when the writer writes the
+#| value there: an array stays inline, and a table becomes a [table] header that
+#| carries the comment.
 # above the inline array
-# inline array
-sequence = [1, 2]
+sequence = [1, 2] # inline array
 
 # above the inline table
-# inline table
-[mapping]
+[mapping] # inline table
 	a = 1

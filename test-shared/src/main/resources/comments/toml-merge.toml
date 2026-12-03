@@ -1,13 +1,13 @@
 # above the simple key
 key = "value" # inline value
-# after the key and the value, separated from the next entry by a blank line
+# footer of the root, separated from the first table by a blank line
 
 [table] # inline table header
 # above the entry of the table
 entry = 1 # inline entry
-# footer of the table, separated from the next header by a blank line
+# footer of the table, separated from the next table by a blank line
 
 # above the next table, glued to its header
 [next]
 a = 1
-# end of file
+# footer of the last table: the end of the file is not a footer of the root

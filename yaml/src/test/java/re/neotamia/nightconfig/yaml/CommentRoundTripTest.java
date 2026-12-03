@@ -11,6 +11,7 @@ import re.neotamia.sharedtests.CommentCorpus;
 
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,6 +29,12 @@ public class CommentRoundTripTest {
 	private static final List<String> CASES = List.of("header", "above-inline",
 			"key-value-positions", "multiline-values", "inline-collections", "footers",
 			"blank-lines", "lists");
+
+	/**
+	 * The cases whose list is changed by the test before writing: the input is the one of
+	 * {@code lists}, so they are only stable once written.
+	 */
+	private static final List<String> CHANGED_CASES = List.of("lists-changed");
 
 	private static CommentedConfig read(String text) {
 		return new YamlParser().parse(new StringReader(text));
@@ -69,7 +76,9 @@ public class CommentRoundTripTest {
 
 	@Test
 	public void testWritingTheExpectedFileGivesItBack() {
-		for (String caseName : CASES) {
+		List<String> stableCases = new ArrayList<>(CASES);
+		stableCases.addAll(CHANGED_CASES);
+		for (String caseName : stableCases) {
 			String expected = CommentCorpus.expected(caseName, EXTENSION);
 			assertEquals(expected,
 				write(read(expected)), "writing the expected file of " + caseName);
@@ -103,6 +112,13 @@ public class CommentRoundTripTest {
 	@Test
 	public void testWritingAChangedListFoldsTheItemComments() {
 		assertEquals(CommentCorpus.expected("lists-changed", EXTENSION), write(readChangedList()));
+	}
+
+	@Test
+	public void testTheFoldedListIsStable() {
+		String written = write(readChangedList());
+
+		assertEquals(written, write(read(written)));
 	}
 
 	@Test

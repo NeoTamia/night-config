@@ -11,6 +11,7 @@ import re.neotamia.sharedtests.CommentCorpus;
 
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,6 +31,12 @@ public class CommentRoundTripTest {
 	private static final List<String> CASES = List.of("header", "above-inline",
 			"key-value-positions", "multiline-values", "inline-collections", "footers",
 			"blank-lines", "lists", "toml-merge");
+
+	/**
+	 * The cases whose list is changed by the test before writing: the input is the one of
+	 * {@code lists}, so they are only stable once written.
+	 */
+	private static final List<String> CHANGED_CASES = List.of("lists-changed");
 
 	private static CommentedConfig read(String text) {
 		return new TomlParser().parse(new StringReader(text));
@@ -71,7 +78,9 @@ public class CommentRoundTripTest {
 
 	@Test
 	public void testWritingTheExpectedFileGivesItBack() {
-		for (String caseName : CASES) {
+		List<String> stableCases = new ArrayList<>(CASES);
+		stableCases.addAll(CHANGED_CASES);
+		for (String caseName : stableCases) {
 			String expected = CommentCorpus.expected(caseName, EXTENSION);
 			assertEquals(expected,
 				write(read(expected)), "writing the expected file of " + caseName);
@@ -102,6 +111,13 @@ public class CommentRoundTripTest {
 	}
 
 	@Test
+	public void testTheFoldedListIsStable() {
+		String written = write(readChangedList());
+
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
 	public void testTheTwinPositionsAreReadBackMerged() {
 		CommentedConfig config = read(CommentCorpus.input("key-value-positions", EXTENSION));
 
@@ -117,18 +133,39 @@ public class CommentRoundTripTest {
 	public void testTheTwoTwinPositionsAreWrittenOneAfterTheOther() {
 		CommentedConfig config = CommentedConfig.inMemory();
 		config.set("scalar", 1);
+		// the comment before the key stays in the configuration, not in the layout
+		config.setComment("scalar", "before the key");
 		CommentLayout layout = config.getCommentLayout();
 		assertNotNull(layout);
-		layout.setComment("scalar", CommentTarget.KEY, CommentPosition.BEFORE, "before the key");
 		layout.setComment("scalar", CommentTarget.VALUE, CommentPosition.BEFORE,
 				"before the value");
 
 		String written = write(config);
 
-		assertEquals("before the key\nbefore the value\nscalar = 1\n", written);
+		assertEquals("# before the key\n# before the value\nscalar = 1\n", written);
 		// read back, the two lines are one comment before the key
 		assertEquals("before the key\nbefore the value",
 				read(written).getComment("scalar"));
+	}
+
+	@Test
+	public void testTheTwoEndOfLineTwinPositionsAreWrittenOneAfterTheOther() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("scalar", 1);
+		CommentLayout layout = config.getCommentLayout();
+		assertNotNull(layout);
+		layout.setComment("scalar", CommentTarget.KEY, CommentPosition.INLINE, "inline key");
+		layout.setComment("scalar", CommentTarget.VALUE, CommentPosition.INLINE, "inline value");
+
+		String written = write(config);
+
+		assertEquals("scalar = 1 # inline key # inline value\n", written);
+		// TOML has one end-of-line place: the two twins are read back merged in the value one
+		CommentedConfig read = read(written);
+		assertEquals("inline key # inline value", ConfigComments.getComment(read, "scalar",
+				CommentTarget.VALUE, CommentPosition.INLINE));
+		assertNull(ConfigComments.getComment(read, "scalar", CommentTarget.KEY,
+				CommentPosition.INLINE));
 	}
 
 	@Test

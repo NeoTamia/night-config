@@ -1,11 +1,9 @@
-#| The writer writes flow collections as block collections, and folds the
-#| end-of-line comment of a value that is not a scalar above the line of the key.
+#| The writer writes a flow collection as a block collection, so the end-of-line
+#| comment of the value moves to the line of the key, the only line left.
 # above the mapping
-# inline mapping
-mapping:
+mapping: # inline mapping
   a: 1
 # above the sequence
-# inline sequence
-sequence:
+sequence: # inline sequence
   - 1
   - 2

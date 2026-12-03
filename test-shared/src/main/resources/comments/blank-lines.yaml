@@ -1,0 +1,13 @@
+first: 1
+# above second
+second: 2
+
+# above third, after a blank line
+third: 3
+
+
+section:
+  a: 1
+
+  # above b
+  b: 2

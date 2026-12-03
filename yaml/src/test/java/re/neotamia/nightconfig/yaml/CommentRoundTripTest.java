@@ -1,0 +1,116 @@
+package re.neotamia.nightconfig.yaml;
+
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentNode;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.CommentedConfig;
+import re.neotamia.sharedtests.CommentCorpus;
+
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+/**
+ * Round-trip of the comment corpus, in YAML: writing what was read gives the expected file, and
+ * writing that expected file gives it back unchanged.
+ *
+ * @author NeoTamia
+ */
+@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+public class CommentRoundTripTest {
+	private static final String EXTENSION = "yaml";
+	private static final List<String> CASES = List.of("header", "above-inline",
+			"key-value-positions", "multiline-values", "inline-collections", "footers",
+			"blank-lines", "lists", "lists-changed");
+
+	private static CommentedConfig read(String text) {
+		return new YamlParser().parse(new StringReader(text));
+	}
+
+	private static String write(CommentedConfig config) {
+		StringWriter out = new StringWriter();
+		new YamlWriter().write(config, out);
+		return out.toString();
+	}
+
+	private static int count(String text, String line) {
+		int count = 0;
+		int index = text.indexOf(line);
+		while (index >= 0) {
+			count++;
+			index = text.indexOf(line, index + line.length());
+		}
+		return count;
+	}
+
+	@Test
+	public void testWritingWhatWasReadGivesTheExpectedFile() {
+		for (String caseName : CASES) {
+			String input = CommentCorpus.input(caseName, EXTENSION);
+			String expected = CommentCorpus.expected(caseName, EXTENSION);
+			assertEquals(expected, write(read(input)), "writing the read input of " + caseName);
+		}
+	}
+
+	@Test
+	public void testWritingTheExpectedFileGivesItBack() {
+		for (String caseName : CASES) {
+			String expected = CommentCorpus.expected(caseName, EXTENSION);
+			assertEquals(expected, write(read(expected)), "writing the expected file of " + caseName);
+		}
+	}
+
+	@Test
+	public void testTheHeaderIsWrittenOnce() {
+		String written = write(read(CommentCorpus.input("header", EXTENSION)));
+		assertEquals(1, count(written, "# file header"));
+		assertEquals(1, count(written, "# second header line"));
+	}
+
+	@Test
+	public void testEveryPositionIsReadBack() {
+		CommentedConfig config = read(CommentCorpus.input("above-inline", EXTENSION));
+		CommentLayout layout = config.getCommentLayout();
+		assertNotNull(layout);
+
+		assertEquals("before the first key", config.getComment("first"));
+		assertEquals("inline first",
+				layout.getComment("first", CommentNode.VALUE, CommentPosition.INLINE));
+		assertEquals("above the section", config.getComment("server"));
+		assertEquals("inline section",
+				layout.getComment("server", CommentNode.KEY, CommentPosition.INLINE));
+		assertEquals("above the host", config.getComment("server.host"));
+		assertEquals("inline host",
+				layout.getComment("host", CommentNode.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testTheFooterIsReadBack() {
+		CommentedConfig config = read(CommentCorpus.input("footers", EXTENSION));
+		CommentLayout layout = config.getCommentLayout();
+		assertNotNull(layout);
+
+		assertEquals("end of file", layout.getFooterComment());
+		CommentedConfig section = config.getRaw(List.of("section"));
+		assertEquals("end of section", section.getCommentLayout().getFooterComment());
+		CommentedConfig nested = section.getRaw(List.of("nested"));
+		assertEquals("end of nested", nested.getCommentLayout().getFooterComment());
+	}
+
+	@Test
+	public void testTheBlankLinesAreCounted() {
+		CommentedConfig config = read(CommentCorpus.input("blank-lines", EXTENSION));
+		CommentLayout layout = config.getCommentLayout();
+		assertNotNull(layout);
+
+		assertEquals(0, layout.getBlankLinesBefore("first"));
+		assertEquals(0, layout.getBlankLinesBefore("second"));
+		assertEquals(1, layout.getBlankLinesBefore("third"));
+		assertEquals(2, layout.getBlankLinesBefore("section"));
+	}
+}

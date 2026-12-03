@@ -1,0 +1,14 @@
+# above the block
+block: |
+  line one
+  line two
+# above the folded block
+folded: >
+  folded line
+
+# above the list on several lines
+list:
+  - 1
+  - 2
+
+after: 1 # inline after

@@ -82,12 +82,12 @@ l'API.
 
 > **NOTE: écrire ces tests d'abord, les vérifier rouges avant toute implémentation**
 
-- [ ] T017 [P] [US1] Ajouter les entrées et fichiers attendus YAML du corpus pour `above-inline`, `key-value-positions`, `multiline-values` et `inline-collections` dans `test-shared/src/main/resources/comments/` (`above-inline.yaml`, `above-inline.expected.yaml`, idem pour les trois autres) ; `above-inline` commence par un bloc collé à la première clé, sans ligne vide (Q4, ce n'est pas un en-tête) ; multi-lignes, `#` et espaces intérieures inclus ([contracts/format-rules.md](contracts/format-rules.md) § 1)
+- [X] T017 [P] [US1] Ajouter les entrées et fichiers attendus YAML du corpus pour `above-inline`, `key-value-positions`, `multiline-values` et `inline-collections` dans `test-shared/src/main/resources/comments/` (`above-inline.yaml`, `above-inline.expected.yaml`, idem pour les trois autres) ; `above-inline` commence par un bloc collé à la première clé, sans ligne vide (Q4, ce n'est pas un en-tête) ; multi-lignes, `#` et espaces intérieures inclus ([contracts/format-rules.md](contracts/format-rules.md) § 1)
 - [ ] T018 [P] [US1] Ajouter les entrées et fichiers attendus TOML des quatre mêmes cas dans `test-shared/src/main/resources/comments/` (`*.toml`, `*.expected.toml`), le fichier attendu de `key-value-positions` montrant la fusion des positions jumelles ([contracts/format-rules.md](contracts/format-rules.md) § 1 et § 4)
-- [ ] T019 [US1] Écrire `CommentRoundTripTest` YAML (rouge) dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/CommentRoundTripTest.java` : `écrire(lire(X)) == X.expected` caractère par caractère, `écrire(lire(X.expected)) == X.expected` (FR-013), présence de chaque position vérifiée par l'API de la mise en page, en-tête compté une seule fois (SC-001 à SC-003)
+- [X] T019 [US1] Écrire `CommentRoundTripTest` YAML (rouge) dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/CommentRoundTripTest.java` : `écrire(lire(X)) == X.expected` caractère par caractère, `écrire(lire(X.expected)) == X.expected` (FR-013), présence de chaque position vérifiée par l'API de la mise en page, en-tête compté une seule fois (SC-001 à SC-003)
 - [ ] T020 [US1] Écrire `CommentRoundTripTest` TOML (rouge) dans `toml/src/test/java/re/neotamia/nightconfig/toml/CommentRoundTripTest.java` avec les mêmes assertions, plus celle de la relecture fusionnée des positions jumelles
 - [ ] T021 [P] [US1] Ajouter les tests de régression TOML dans `toml/src/test/java/re/neotamia/nightconfig/toml/TomlParserTest.java` et `toml/src/test/java/re/neotamia/nightconfig/toml/TomlWriterTest.java` : le commentaire de fin de ligne n'est plus fusionné avec celui du dessus, l'espace parasite `#  above a` disparaît (FR-012), les caractères de contrôle restent refusés par `TomlParser.setComment` (`data-model.md` § 5)
-- [ ] T022 [P] [US1] Ajouter le test de régression YAML du commentaire de fin de ligne perdu dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlWriterCommentsTest.java`
+- [X] T022 [P] [US1] Ajouter le test de régression YAML du commentaire de fin de ligne perdu dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlWriterCommentsTest.java`
 
 ### Implementation for User Story 1
 
@@ -112,9 +112,9 @@ apparaît exactement une fois et le commentaire de la première clé reste le si
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T028 [P] [US2] Ajouter les entrées et fichiers attendus YAML du cas `header` dans `test-shared/src/main/resources/comments/` (`header.yaml`, `header.expected.yaml` : en-tête, ligne vide, clé commentée ; le bloc collé sans ligne vide est dans `above-inline`, T017, [contracts/format-rules.md](contracts/format-rules.md) § 1)
+- [X] T028 [P] [US2] Ajouter les entrées et fichiers attendus YAML du cas `header` dans `test-shared/src/main/resources/comments/` (`header.yaml`, `header.expected.yaml` : en-tête, ligne vide, clé commentée ; le bloc collé sans ligne vide est dans `above-inline`, T017, [contracts/format-rules.md](contracts/format-rules.md) § 1)
 - [ ] T029 [P] [US2] Ajouter les entrées et fichiers attendus TOML du cas `header` dans `test-shared/src/main/resources/comments/` (`header.toml`, `header.expected.toml`)
-- [ ] T030 [US2] Étendre `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlHeaderCommentTest.java` (rouge) : en-tête et commentaire de la première clé distincts à la lecture, en-tête écrit une seule fois suivi d'une ligne vide, bloc sans ligne vide = commentaire de la première clé et pas d'en-tête
+- [X] T030 [US2] Étendre `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlHeaderCommentTest.java` (rouge) : en-tête et commentaire de la première clé distincts à la lecture, en-tête écrit une seule fois suivi d'une ligne vide, bloc sans ligne vide = commentaire de la première clé et pas d'en-tête
 - [ ] T031 [US2] Étendre `toml/src/test/java/re/neotamia/nightconfig/toml/TomlHeaderCommentTest.java` (rouge) avec les mêmes trois cas
 
 ### Implementation for User Story 2
@@ -139,11 +139,11 @@ vide départage un pied de table de l'en-tête suivant.
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T034 [P] [US3] Ajouter les entrées et fichiers attendus YAML du cas `footers` dans `test-shared/src/main/resources/comments/` (`footers.yaml`, `footers.expected.yaml`) : pieds de sections imbriquées sur deux niveaux, pied de racine, section dont le pied suit des sous-sections
-- [ ] T035 [P] [US3] Ajouter les entrées et fichiers attendus YAML du cas `blank-lines` dans `test-shared/src/main/resources/comments/` (`blank-lines.yaml`, `blank-lines.expected.yaml`, Q3)
+- [X] T034 [P] [US3] Ajouter les entrées et fichiers attendus YAML du cas `footers` dans `test-shared/src/main/resources/comments/` (`footers.yaml`, `footers.expected.yaml`) : pieds de sections imbriquées sur deux niveaux, pied de racine, section dont le pied suit des sous-sections
+- [X] T035 [P] [US3] Ajouter les entrées et fichiers attendus YAML du cas `blank-lines` dans `test-shared/src/main/resources/comments/` (`blank-lines.yaml`, `blank-lines.expected.yaml`, Q3)
 - [ ] T036 [P] [US3] Ajouter les entrées et fichiers attendus TOML des cas `footers` et `blank-lines` dans `test-shared/src/main/resources/comments/` (`footers.toml`, `footers.expected.toml`, `blank-lines.toml`, `blank-lines.expected.toml`)
 - [ ] T037 [P] [US3] Ajouter les entrées et fichiers attendus TOML du cas `toml-merge` dans `test-shared/src/main/resources/comments/` (`toml-merge.toml`, `toml-merge.expected.toml`) : `key = value # …`, `[table] # …`, commentaires après une entrée séparés ou non de l'en-tête suivant par une ligne vide (`data-model.md` § 6)
-- [ ] T038 [US3] Étendre les tests de pied et de lignes vides (rouge) dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/CommentRoundTripTest.java` et `toml/src/test/java/re/neotamia/nightconfig/toml/CommentRoundTripTest.java`, et ajouter dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlParserTest.java` le cas d'une section dont toutes les entrées ont été supprimées par programme et dont le pied est toujours écrit (US3 scénario 3)
+- [X] T038 [US3] Étendre les tests de pied et de lignes vides (rouge) dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/CommentRoundTripTest.java` et `toml/src/test/java/re/neotamia/nightconfig/toml/CommentRoundTripTest.java`, et ajouter dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlParserTest.java` le cas d'une section dont toutes les entrées ont été supprimées par programme et dont le pied est toujours écrit (US3 scénario 3)
 
 ### Implementation for User Story 3
 
@@ -198,9 +198,9 @@ sans perte de texte sinon, seconde écriture identique.
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T049 [P] [US5] Ajouter les entrées et fichiers attendus YAML du cas `lists` dans `test-shared/src/main/resources/comments/` (`lists.yaml`, `lists.expected.yaml`) : le fichier attendu garde les commentaires **par élément** dans la mise en page du moteur (`- # …`, valeur sur la ligne suivante, [contracts/format-rules.md](contracts/format-rules.md) § 1)
+- [X] T049 [P] [US5] Ajouter les entrées et fichiers attendus YAML du cas `lists` dans `test-shared/src/main/resources/comments/` (`lists.yaml`, `lists.expected.yaml`) : le fichier attendu garde les commentaires **par élément** dans la mise en page du moteur (`- # …`, valeur sur la ligne suivante, [contracts/format-rules.md](contracts/format-rules.md) § 1)
 - [ ] T050 [P] [US5] Ajouter les entrées et fichiers attendus TOML du cas `lists` dans `test-shared/src/main/resources/comments/` (`lists.toml`, `lists.expected.toml`) : commentaires repliés au-dessus de la ligne de la clé, liste en ligne (`x = [1, 2]`)
-- [ ] T051 [P] [US5] Ajouter les entrées et fichiers attendus YAML du cas `lists-changed` dans `test-shared/src/main/resources/comments/` (`lists-changed.yaml`, `lists-changed.expected.yaml`) : tous les commentaires d'éléments repliés au-dessus du premier élément, dans l'ordre du fichier, ceux de fin de ligne en lignes de bloc (FR-014)
+- [X] T051 [P] [US5] Ajouter les entrées et fichiers attendus YAML du cas `lists-changed` dans `test-shared/src/main/resources/comments/` (`lists-changed.yaml`, `lists-changed.expected.yaml`) : tous les commentaires d'éléments repliés au-dessus du premier élément, dans l'ordre du fichier, ceux de fin de ligne en lignes de bloc (FR-014)
 - [ ] T052 [P] [US5] Ajouter les entrées et fichiers attendus TOML du cas `lists-changed` dans `test-shared/src/main/resources/comments/` (`lists-changed.toml`, `lists-changed.expected.toml`), identique à celui de `lists` par décision Q2
 - [X] T053 [US5] Écrire `ListCommentsTest` (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/ListCommentsTest.java` : `ListFingerprint.of` / `matches` sur une liste de même taille et de même contenu, sur un élément remplacé et sur une taille différente ; `setAbove` / `setInline` par index ; un index au-delà de la taille de l'empreinte n'est jamais écrit par élément (L7)
 

@@ -1,0 +1,7 @@
+list:
+  # above 1
+  # inline 1
+  # above 2
+  - 1
+  - 2
+other: 1

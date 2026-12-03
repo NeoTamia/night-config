@@ -8,6 +8,7 @@ import java.io.StringWriter;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Disabled;
 
 /**
  * Test class to verify YamlWriter and YamlParser correctly handle header comments
@@ -266,5 +267,38 @@ public class YamlHeaderCommentTest {
                 copyComments(subSource, subDestination);
             }
         }
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testTheHeaderIsDistinctFromTheCommentOfTheFirstKey() {
+        CommentedConfig config = new YamlParser()
+                .parse(new StringReader("# header\n\n# above a\na: 1\n"));
+
+        assertEquals("header", config.getHeaderComment());
+        assertEquals("above a", config.getComment("a"));
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testTheHeaderIsWrittenOnceFollowedByABlankLine() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.setHeaderComment("header");
+        config.set("a", 1);
+
+        StringWriter stringWriter = new StringWriter();
+        new YamlWriter().write(config, stringWriter);
+
+        assertEquals("# header\n\na: 1\n", stringWriter.toString());
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testABlockWithoutABlankLineIsTheCommentOfTheFirstKey() {
+        CommentedConfig config = new YamlParser()
+                .parse(new StringReader("# above a\na: 1\n"));
+
+        assertNull(config.getHeaderComment());
+        assertEquals("above a", config.getComment("a"));
     }
 }

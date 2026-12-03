@@ -14,6 +14,10 @@ import java.io.File;
 import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Disabled;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.List;
 
 public class YamlParserTest {
     @Test
@@ -75,5 +79,19 @@ logging:
         assertEquals("Logging configuration", config.getComment("logging"));
         assertEquals("Log level: DEBUG, INFO, WARN, ERROR", config.getComment("logging.level"));
         assertEquals("INFO", config.get("logging.level"));
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testTheFooterSurvivesTheRemovalOfEveryEntry() {
+        CommentedConfig config = new YamlParser().parse(new StringReader(
+                "section:\n  a: 1\n  # end of section\ntop: 2\n"));
+        CommentedConfig section = config.getRaw(List.of("section"));
+        section.remove("a");
+
+        StringWriter stringWriter = new StringWriter();
+        new YamlWriter().write(config, stringWriter);
+
+        assertEquals("section:\n  # end of section\ntop: 2\n", stringWriter.toString());
     }
 }

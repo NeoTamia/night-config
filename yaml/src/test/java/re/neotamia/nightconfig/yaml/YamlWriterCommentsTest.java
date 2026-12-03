@@ -7,6 +7,10 @@ import java.io.StringWriter;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Disabled;
+import re.neotamia.nightconfig.core.CommentNode;
+import re.neotamia.nightconfig.core.CommentPosition;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Test class to verify YamlWriter correctly handles comments from UnmodifiableCommentedConfig
@@ -103,5 +107,19 @@ public class YamlWriterCommentsTest {
         assertTrue(result.contains("value"), "Should contain simple value");
         assertTrue(result.contains("42"), "Should contain number value");
         assertFalse(result.contains("#"), "Should not contain any comment markers");
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testTheEndOfLineCommentIsNotLost() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("a", 1);
+        config.getCommentLayout()
+                .setComment("a", CommentNode.VALUE, CommentPosition.INLINE, "inline a");
+
+        StringWriter stringWriter = new StringWriter();
+        new YamlWriter().write(config, stringWriter);
+
+        assertEquals("a: 1 # inline a\n", stringWriter.toString());
     }
 }

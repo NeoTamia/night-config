@@ -1,0 +1,6 @@
+# before the key
+scalar: # inline key
+  # before the value
+  1 # inline value
+  # after the value
+other: 2

@@ -1,0 +1,4 @@
+# above the mapping
+mapping: {a: 1} # inline mapping
+# above the sequence
+sequence: [1, 2] # inline sequence

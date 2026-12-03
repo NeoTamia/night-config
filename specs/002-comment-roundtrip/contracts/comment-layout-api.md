@@ -42,7 +42,10 @@ public enum CommentNode { KEY, VALUE }
 ```
 
 Les six positions de FR-001 sont donc les six couples `(CommentNode, CommentPosition)`. « Avant la
-clé » n'est pas dans la mise en page : c'est le commentaire de `getComment` (§ 1).
+clé » n'est pas dans la mise en page : c'est le commentaire de `getComment` (§ 1). Les méthodes de
+`UnmodifiableCommentLayout` et `CommentLayout` qui prennent un couple refusent donc `(KEY, BEFORE)`
+avec `IllegalArgumentException` ; `ConfigComments` (§ 4), qui a accès à la configuration, le traduit
+en `getComment` / `setComment` de la configuration.
 
 ```java
 public interface UnmodifiableCommentLayout {

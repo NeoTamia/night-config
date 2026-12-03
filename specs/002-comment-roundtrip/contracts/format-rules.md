@@ -6,12 +6,12 @@
 ## 1. Corpus de référence
 
 Les fichiers vivent dans `test-shared/src/main/resources/comments/` (lisibles par les modules `yaml`,
-`toml` et `test-multiple`). Chaque cas existe en YAML et en TOML :
+`toml` et `test-multiple`). Chaque cas existe en YAML et en TOML, sauf `toml-merge.*`, propre à TOML :
 
 | Fichier | Contenu |
 |---|---|
-| `header.*` | en-tête + ligne vide + clé commentée ; puis bloc collé à la première clé, sans ligne vide |
-| `above-inline.*` | commentaires avant la clé et en fin de ligne, sur des clés simples et des sections, multi-lignes, avec `#` et espaces intérieures |
+| `header.*` | en-tête + ligne vide + clé commentée (Q4). Le cas inverse, un bloc collé à la première clé sans ligne vide, ouvre `above-inline.*` : c'est un commentaire avant la clé |
+| `above-inline.*` | le fichier commence par un bloc collé à la première clé (sans ligne vide, donc pas un en-tête) ; commentaires avant la clé et en fin de ligne, sur des clés simples et des sections, multi-lignes, avec `#` et espaces intérieures |
 | `key-value-positions.*` | les six positions du modèle sur une même entrée : avant la clé, en fin de ligne de la clé, après la clé, avant la valeur, en fin de ligne de la valeur, après la valeur (Q1) ; en TOML, le fichier attendu montre la fusion des positions jumelles |
 | `footers.*` | pieds de sections imbriquées (2 niveaux), pied de racine (fin de fichier), section dont le pied suit des sous-sections |
 | `blank-lines.*` | lignes vides entre entrées, entre groupes, avant un pied (Q3, répondue) |
@@ -19,9 +19,9 @@ Les fichiers vivent dans `test-shared/src/main/resources/comments/` (lisibles pa
 | `lists-changed.*` | même fichier que `lists.*`, lu puis modifié par programme (un élément ajouté, un retiré) avant l'écriture ; le fichier attendu YAML replie tous les commentaires d'éléments au-dessus du premier élément, dans l'ordre du fichier, les commentaires de fin de ligne en lignes de bloc ; le fichier attendu TOML est celui de `lists.*` (Q2, repli) |
 | `multiline-values.*` | blocs YAML `\|`, chaînes multi-lignes TOML et listes multi-lignes suivies d'un commentaire de fin de ligne |
 | `inline-collections.*` | `{a: 1} # …`, `[1, 2] # …` ; commentaires à l'intérieur (non conservés, documenté) |
-| `toml-merge.*` | les positions que TOML ne distingue pas : `key = value # …`, `[table] # …`, commentaires après une entrée séparés ou non par une ligne vide ([data-model.md](../data-model.md) § 6) |
+| `toml-merge.*` | TOML seulement : les positions que TOML ne distingue pas : `key = value # …`, `[table] # …`, commentaires après une entrée séparés ou non par une ligne vide ([data-model.md](../data-model.md) § 6) |
 
-Pour chaque fichier `X`, `X.expected` est le résultat attendu de la lecture suivie de l'écriture.
+Pour chaque fichier `X.<ext>` (`yaml` ou `toml`), `X.expected.<ext>` est le résultat attendu de la lecture suivie de l'écriture.
 Il est identique à `X` sauf pour la mise en page que l'écrivain impose déjà aujourd'hui (indentation,
 guillemets) et pour les positions que le format ne peut pas porter (TOML, § 4). Ces différences sont
 listées en tête de chaque fichier attendu.

@@ -53,53 +53,55 @@ public final class SimpleCommentLayout implements CommentLayout {
 	}
 
 	/**
-	 * Returns a copy of the given layout, possibly null.
+	 * Returns a copy of the layout of the given configuration, possibly null.
 	 * <p>
-	 * Only a {@link SimpleCommentLayout} can be copied: another implementation cannot be
-	 * enumerated without its configuration, and is not copied.
+	 * The layout is read through {@link UnmodifiableCommentLayout}, entry by entry from the keys of
+	 * the configuration: a synchronized delegate, a read-only view, the layout of an autosaving
+	 * configuration and any other implementation are copied like a {@code SimpleCommentLayout}.
 	 *
-	 * @param layout     the layout to copy, possibly null
+	 * @param source     the configuration to read, possibly null
 	 * @param concurrent {@code true} to back the copy with {@link ConcurrentHashMap}s
-	 * @return the copy, or {@code null} if the given layout is null or of another implementation
+	 * @return the copy, or {@code null} if the configuration has no layout
 	 */
-	public static @Nullable CommentLayout copyOf(@Nullable UnmodifiableCommentLayout layout,
+	public static @Nullable CommentLayout copyOf(@Nullable UnmodifiableCommentedConfig source,
 												 boolean concurrent) {
-		if (!(layout instanceof SimpleCommentLayout)) {
+		UnmodifiableCommentLayout layout = (source == null) ? null : source.getCommentLayout();
+		if (layout == null) {
 			return null;
 		}
 		SimpleCommentLayout copy = new SimpleCommentLayout(concurrent);
-		copy.copyFrom((SimpleCommentLayout) layout);
+		for (UnmodifiableCommentedConfig.Entry entry : source.entrySet()) {
+			copy.copyEntry(entry.getKey(), layout);
+		}
+		copy.footerComment = layout.getFooterComment();
+		copy.blankLinesBeforeFooter = layout.getBlankLinesBeforeFooter();
 		return copy;
 	}
 
-	/**
-	 * Copies the content of the given layout into this one, replacing what this one holds.
-	 *
-	 * @param other the layout to read from
-	 */
-	void copyFrom(@NotNull SimpleCommentLayout other) {
-		inlineKeys.clear();
-		inlineKeys.putAll(other.inlineKeys);
-		afterKeys.clear();
-		afterKeys.putAll(other.afterKeys);
-		beforeValues.clear();
-		beforeValues.putAll(other.beforeValues);
-		inlineValues.clear();
-		inlineValues.putAll(other.inlineValues);
-		afterValues.clear();
-		afterValues.putAll(other.afterValues);
-		blankLinesBefore.clear();
-		blankLinesBefore.putAll(other.blankLinesBefore);
-		listComments.clear();
-		for (Map.Entry<String, ListComments> entry : other.listComments.entrySet()) {
-			if (entry.getValue() instanceof SimpleListComments otherComments) {
-				SimpleListComments comments = new SimpleListComments(concurrent);
-				comments.copyFrom(otherComments);
-				listComments.put(entry.getKey(), comments);
-			}
+	/** Copies the five positions of one entry, its blank lines and its list comments. */
+	private void copyEntry(@NotNull String key, @NotNull UnmodifiableCommentLayout layout) {
+		put(inlineKeys, key, layout.getComment(key, CommentTarget.KEY, CommentPosition.INLINE));
+		put(afterKeys, key, layout.getComment(key, CommentTarget.KEY, CommentPosition.AFTER));
+		put(beforeValues, key, layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE));
+		put(inlineValues, key, layout.getComment(key, CommentTarget.VALUE, CommentPosition.INLINE));
+		put(afterValues, key, layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER));
+		int blankLines = layout.getBlankLinesBefore(key);
+		if (blankLines > 0) {
+			blankLinesBefore.put(key, blankLines);
 		}
-		footerComment = other.footerComment;
-		blankLinesBeforeFooter = other.blankLinesBeforeFooter;
+		UnmodifiableListComments comments = layout.getListComments(key);
+		if (comments != null && !comments.isEmpty()) {
+			SimpleListComments copy = new SimpleListComments(concurrent);
+			copy.copyFrom(comments);
+			listComments.put(key, copy);
+		}
+	}
+
+	private static void put(@NotNull Map<String, String> map, @NotNull String key,
+							@Nullable String comment) {
+		if (comment != null && !comment.isEmpty()) {
+			map.put(key, comment);
+		}
 	}
 
 	@Override
@@ -331,6 +333,22 @@ public final class SimpleCommentLayout implements CommentLayout {
 			inline.clear();
 			inline.putAll(other.inline);
 			fingerprint = other.fingerprint;
+		}
+
+		void copyFrom(@NotNull UnmodifiableListComments other) {
+			above.clear();
+			inline.clear();
+			for (int index : other.indices()) {
+				String aboveComment = other.getAbove(index);
+				if (aboveComment != null && !aboveComment.isEmpty()) {
+					above.put(index, aboveComment);
+				}
+				String inlineComment = other.getInline(index);
+				if (inlineComment != null && !inlineComment.isEmpty()) {
+					inline.put(index, inlineComment);
+				}
+			}
+			fingerprint = other.getFingerprint();
 		}
 
 		@Override

@@ -19,15 +19,20 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
     protected @Nullable String headerComment = null;
 	private volatile @Nullable CommentLayout commentLayout = null;
 
+	/** {@code true} if the backing maps of this configuration, and its layout, are thread-safe. */
+	private final boolean concurrent;
+
 	@Deprecated
 	public AbstractCommentedConfig(boolean concurrent) {
 		super(concurrent);
 		this.commentMap = getDefaultCommentMap(concurrent);
+		this.concurrent = concurrent;
 	}
 
 	public AbstractCommentedConfig(Supplier<Map<String, Object>> mapCreator) {
 		super(mapCreator);
 		this.commentMap = AbstractConfig.<String>getWildcardMapCreator(mapCreator).get();
+		this.concurrent = isConcurrent(mapCreator, commentMap);
 	}
 
 	/**
@@ -38,6 +43,7 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(Map<String, Object> valuesMap) {
 		super(valuesMap);
 		this.commentMap = getDefaultCommentMap(valuesMap instanceof ConcurrentMap);
+		this.concurrent = isConcurrent(null, valuesMap);
 	}
 
 	/**
@@ -49,6 +55,7 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(Map<String, Object> valuesMap, Map<String, String> commentMap) {
 		super(valuesMap);
 		this.commentMap = commentMap;
+		this.concurrent = isConcurrent(null, commentMap);
 	}
 
 	/**
@@ -60,11 +67,13 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(UnmodifiableConfig toCopy, boolean concurrent) {
 		super(toCopy, concurrent);
 		this.commentMap = getDefaultCommentMap(concurrent);
+		this.concurrent = concurrent;
 	}
 
 	public AbstractCommentedConfig(UnmodifiableConfig toCopy, Supplier<Map<String, Object>> mapCreator) {
 		super(toCopy, mapCreator);
 		this.commentMap = AbstractConfig.<String>getWildcardMapCreator(mapCreator).get();
+		this.concurrent = isConcurrent(mapCreator, commentMap);
 	}
 
 	/**
@@ -76,6 +85,7 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(UnmodifiableCommentedConfig toCopy, boolean concurrent) {
 		super(toCopy, concurrent);
 		this.commentMap = getDefaultCommentMap(concurrent);
+		this.concurrent = concurrent;
 		copyCommentsFrom(toCopy);
 	}
 
@@ -96,35 +106,41 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 			}
 		}
 		this.headerComment = source.getHeaderComment();
-		replaceCommentLayout(source.getCommentLayout());
+		replaceCommentLayout(source);
 	}
 
 	/**
-	 * Replaces the layout of this section by a copy of the given one.
+	 * Replaces the layout of this section by a copy of the layout of the given configuration.
 	 *
-	 * @param layout the layout to copy, possibly null
+	 * @param source the configuration to read the layout from, possibly null
 	 */
-	protected final void replaceCommentLayout(@Nullable UnmodifiableCommentLayout layout) {
-		this.commentLayout = SimpleCommentLayout.copyOf(layout, isConcurrent(commentMap));
+	protected final void replaceCommentLayout(@Nullable UnmodifiableCommentedConfig source) {
+		this.commentLayout = SimpleCommentLayout.copyOf(source, concurrent);
 	}
 
 	/**
-	 * Checks if the given map is thread-safe.
+	 * Checks if the given map creator makes thread-safe maps, or if the given map is itself
+	 * thread-safe.
 	 * <p>
-	 * {@link Config#getDefaultMapCreator(boolean)} makes a {@link ConcurrentMap}, or a
-	 * synchronized {@link java.util.LinkedHashMap} when the insertion order is preserved.
+	 * {@link Config#getDefaultMapCreator(boolean)} returns a creator that knows its answer; a map
+	 * that did not come from it is thread-safe when it is a {@link ConcurrentMap}.
 	 *
-	 * @param map the map to check
-	 * @return {@code true} if the map can be used from several threads, {@code false} otherwise
+	 * @param mapCreator the creator of the maps, possibly null
+	 * @param map        a map to examine when the creator does not know, possibly null
+	 * @return {@code true} if the maps can be used from several threads, {@code false} otherwise
 	 */
-	private static boolean isConcurrent(@NotNull Map<?, ?> map) {
-		return map instanceof ConcurrentMap
-				|| map.getClass().getName().startsWith("java.util.Collections$Synchronized");
+	private static boolean isConcurrent(@Nullable Supplier<?> mapCreator,
+										@Nullable Map<?, ?> map) {
+		if (mapCreator instanceof Config.BackingMapCreator<?> creator) {
+			return creator.concurrent();
+		}
+		return map instanceof ConcurrentMap;
 	}
 
 	public AbstractCommentedConfig(UnmodifiableCommentedConfig toCopy, Supplier<Map<String, Object>> mapCreator) {
 		super(toCopy, mapCreator);
 		this.commentMap = AbstractConfig.<String>getWildcardMapCreator(mapCreator).get();
+		this.concurrent = isConcurrent(mapCreator, commentMap);
 	}
 
 	@Deprecated
@@ -141,7 +157,7 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 			synchronized (this) {
 				layout = commentLayout;
 				if (layout == null) {
-					layout = new SimpleCommentLayout(isConcurrent(commentMap));
+					layout = new SimpleCommentLayout(concurrent);
 					commentLayout = layout;
 				}
 			}

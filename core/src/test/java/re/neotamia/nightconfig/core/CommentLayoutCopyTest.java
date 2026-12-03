@@ -103,6 +103,38 @@ class CommentLayoutCopyTest {
 	}
 
 	@Test
+	public void testCopyOfASynchronizedConfigKeepsTheLayout() {
+		// the layout of a SynchronizedConfig is a delegate, not a SimpleCommentLayout
+		assertSourceComments(CommentedConfig.copy(SynchronizedConfig.convert(commentedSource())));
+	}
+
+	@Test
+	public void testCopyOfAnUnmodifiableViewKeepsTheLayout() {
+		assertSourceComments(CommentedConfig.copy(commentedSource().unmodifiable()));
+	}
+
+	@Test
+	public void testStampedConversionOfASynchronizedSubConfigKeepsTheFooter() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		SynchronizedConfig sub = SynchronizedConfig.convert(CommentedConfig.inMemory());
+		sub.set("b", 2);
+		sub.getCommentLayout().setComment("b", CommentTarget.VALUE, CommentPosition.INLINE,
+				"inline b");
+		sub.getCommentLayout().setFooterComment("footer of the sub-section");
+		source.set("sub", sub);
+
+		StampedConfig config = new StampedConfig();
+		config.putAll(source);
+
+		CommentedConfig converted = config.getRaw(List.of("sub"));
+		CommentLayout layout = converted.getCommentLayout();
+		assertNotNull(layout);
+		assertEquals("inline b", layout.getComment("b", CommentTarget.VALUE,
+				CommentPosition.INLINE));
+		assertEquals("footer of the sub-section", layout.getFooterComment());
+	}
+
+	@Test
 	public void testStampedConversionOfASubConfigKeepsTheLayout() {
 		StampedConfig config = new StampedConfig();
 

@@ -115,7 +115,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             this.comments = newContent.comments();
             this.headerComment = newContent.getHeaderComment();
             // the accumulator is not thread-safe: its layout is copied into concurrent maps
-            this.commentLayout.set(SimpleCommentLayout.copyOf(newContent.getCommentLayout(), true));
+            this.commentLayout.set(SimpleCommentLayout.copyOf(newContent, true));
             newContent.invalidate();
         } finally {
             lock.unlockWrite(stamp);
@@ -239,7 +239,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
         /** Copies the comment layout of the given configuration into this accumulator. */
         void copyCommentLayoutFrom(UnmodifiableCommentedConfig source) {
-            replaceCommentLayout(source.getCommentLayout());
+            replaceCommentLayout(source);
         }
 
         Supplier<Map<String, Object>> mapSupplier() {
@@ -256,8 +256,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             if (v instanceof Accumulator acc) {
                 acc.prepareReplacement();
                 // the accumulator is not thread-safe: its layout is copied into concurrent maps
-                acc.mirror.commentLayout
-                        .set(SimpleCommentLayout.copyOf(acc.getCommentLayout(), true));
+                acc.mirror.commentLayout.set(SimpleCommentLayout.copyOf(acc, true));
                 return acc.mirror;
             } else if (v instanceof UnmodifiableConfig) {
                 throw new IllegalStateException("Invalid sub-configuration of type "
@@ -654,8 +653,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             converted.putAll(c);
 			if (c instanceof CommentedConfig) {
 				converted.putAllComments((CommentedConfig)c);
-				converted.commentLayout.set(SimpleCommentLayout.copyOf(
-						((CommentedConfig) c).getCommentLayout(), true));
+				converted.commentLayout.set(SimpleCommentLayout.copyOf((CommentedConfig) c,
+						true));
 			}
             return converted;
         } else if (v instanceof List) {

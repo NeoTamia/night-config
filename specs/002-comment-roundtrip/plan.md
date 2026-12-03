@@ -4,10 +4,9 @@
 
 **Input**: Feature specification from `specs/002-comment-roundtrip/spec.md`
 
-> **Questions ouvertes** : Q1, Q3 et Q4 ont reçu la réponse de l'utilisateur (session 2026-12-03) et
-> sont appliquées ici. Q2 (commentaires des éléments de liste) reste **en attente de confirmation** :
-> ce plan suit la recommandation — faire comme BoostedYAML — et la section « Si les réponses
-> changent » chiffre l'alternative.
+> **Questions tranchées** : Q1 à Q4 ont reçu la réponse de l'utilisateur (session 2026-12-03) et
+> sont appliquées ici. Q2 (commentaires des éléments de liste) est répondue : comme BoostedYAML. La
+> section « Si les réponses changent » garde l'alternative écartée, chiffrée.
 
 ## Summary
 
@@ -58,8 +57,8 @@ texte ; l'en-tête, aujourd'hui relu par `parseHeaderComment`, garde son coût a
 délèguent une méthode. 9 cas de corpus, chacun en deux formats.
 
 Aucun point technique n'est laissé « NEEDS CLARIFICATION » : les inconnues techniques sont levées
-dans [research.md](research.md). Q1, Q3 et Q4 sont répondues et appliquées ; seule Q2 (commentaires
-des éléments de liste) reste en attente, avec une recommandation suivie par ce plan.
+dans [research.md](research.md). Q1 à Q4 sont répondues et appliquées, y compris Q2 (commentaires des
+éléments de liste : comme BoostedYAML).
 
 ## Constitution Check
 
@@ -100,8 +99,6 @@ core/src/main/java/re/neotamia/nightconfig/core/
 ├── CommentLayout.java                    # NOUVEAU
 ├── CommentPosition.java                  # NOUVEAU : BEFORE, INLINE, AFTER
 ├── CommentNode.java                      # NOUVEAU : KEY, VALUE
-├── UnmodifiableListComments.java         # seulement si Q2 retient l'alternative (stockage par élément)
-├── ListComments.java                     # seulement si Q2 retient l'alternative (stockage par élément)
 ├── SimpleCommentLayout.java              # NOUVEAU : implémentation (cartes concurrentes si la config l'est)
 ├── ConfigComments.java                   # NOUVEAU : copyAll, move, raccourcis par chemin
 ├── UnmodifiableCommentedConfig.java      # origine : + getCommentLayout() par défaut
@@ -151,22 +148,23 @@ utilisateurs. Le corpus va dans `test-shared` pour être partagé par les module
 
 | Question | Réponse retenue | Si la réponse est autre |
 |---|---|---|
-| Q1 Granularité | **répondue** : modèle BoostedYAML complet, avant / en fin de ligne / après × clé / valeur (six positions), plus lignes vides, pied et en-tête. Appliqué dans la spec, le modèle de données, les contrats et R1, R4 à R7. | Revenir à des positions par entrée sans rôle de nœud (l'ancienne réponse provisoire) : `CommentLayout` perd `afterKey`, `afterValue`, `beforeValue`, `inlineKey` et garde un seul `inlineValue` ; l'attribution YAML ne distingue plus la clé de la valeur ; le corpus `key-value-positions.*` disparaît. Environ deux positions sur six en moins, donc deux à trois fois moins de tests de corpus, mais un déplacement visible des commentaires de section (`server: # …` deviendrait un commentaire avant la valeur) et TOML n'aurait plus rien à fusionner. |
-| Q2 Éléments de liste | **en attente de confirmation**, recommandation : comme BoostedYAML (R3) — le texte est conservé, replié dans « avant la valeur » de l'entrée, sans stockage par élément ni empreinte. | *Alternative, une position par élément valable tant que la liste lue n'a pas changé* : `CommentLayout` gagne `listComments`, deux types `ListComments` / `UnmodifiableListComments`, une empreinte (taille + `hashCode` par élément), la lecture des commentaires des nœuds d'éléments YAML, un `CommentEvent` par élément à l'écriture, et l'écriture TOML des listes sur plusieurs lignes dès qu'un élément est commenté. C'est environ un quart des tâches de format, et le corpus `lists.*` demande alors des fichiers attendus par format. *Hors périmètre* : retirer la lecture des commentaires d'éléments ; le corpus `lists.*` vérifie seulement que rien n'est déplacé. |
+| Q1 Granularité | **répondue** : modèle BoostedYAML complet, avant / en fin de ligne / après × clé / valeur (six positions), plus lignes vides, pied et en-tête. Appliqué dans la spec, le modèle de données, les contrats et R1, R4 à R7. | Revenir à des positions par entrée sans rôle de nœud (l'ancienne réponse à Q1, depuis remplacée) : `CommentLayout` perd `afterKey`, `afterValue`, `beforeValue`, `inlineKey` et garde un seul `inlineValue` ; l'attribution YAML ne distingue plus la clé de la valeur ; le corpus `key-value-positions.*` disparaît. Environ deux positions sur six en moins, donc deux à trois fois moins de tests de corpus, mais un déplacement visible des commentaires de section (`server: # …` deviendrait un commentaire avant la valeur) et TOML n'aurait plus rien à fusionner. |
+| Q2 Éléments de liste | **répondue** : comme BoostedYAML (R3) — le texte est conservé, replié dans « avant la valeur » de l'entrée, sans stockage par élément ni empreinte. Appliqué dans la spec (FR-014), le modèle de données § 3, les contrats et R3, R6, R7. | *Alternative écartée, une position par élément valable tant que la liste lue n'a pas changé* : `CommentLayout` gagne `listComments`, deux types `ListComments` / `UnmodifiableListComments`, une empreinte (taille + `hashCode` par élément), la lecture des commentaires des nœuds d'éléments YAML, un `CommentEvent` par élément à l'écriture, et l'écriture TOML des listes sur plusieurs lignes dès qu'un élément est commenté. C'est environ un quart des tâches de format, le corpus `lists.*` demanderait des fichiers attendus par format, et retrouver la place d'origine demanderait de modifier l'émetteur du moteur dans le fork (R3, « SnakeYAML Engine seul »). |
 | Q3 Lignes vides | **répondue** : oui, nombre de lignes vides avant chaque entrée et avant chaque pied de section (FR-015). | Non conservées : retirer `blankLinesBefore` et `blankLinesBeforeFooter` ; les écrivains gardent leur mise en page actuelle. La règle « ligne vide » de l'en-tête et des pieds TOML reste à la lecture. |
 | Q4 Règle de l'en-tête | **répondue** : oui, un bloc suivi d'une ligne vide est l'en-tête, sinon il appartient à la première clé (FR-003). | « Tout bloc en tête » : le premier commentaire d'un fichier n'appartient jamais à la première clé. « Jamais à la lecture » : l'en-tête n'est plus lu (changement de comportement, à annoncer). La règle TOML des pieds devra être revue, car elle s'appuie sur la même règle. |
 
 ## Points ouverts
 
-- **Q2** seulement : commentaires des éléments de liste. Le plan suit la recommandation (comme
-  BoostedYAML) ; l'alternative est chiffrée dans le tableau ci-dessus.
+- **Aucune question de clarification** : Q1 à Q4 sont répondues. Les risques qui restent sont ceux
+  du découpage, listés ci-dessous.
 - **Recouvrement avec la spec 001** : il faut la fusionner d'abord (research R8). Si elle prend du
   retard, seules les étapes 1 et 2 avancent.
-- **Forme YAML des commentaires d'éléments de liste** : avec la recommandation, ils sont posés sur le
-  nœud de la séquence et `Emitter` les écrit sur leurs propres lignes, au-dessus du premier élément
-  (vérifié sur BoostedYAML, research R3). Si l'alternative est retenue, `Emitter` écrit le
-  commentaire d'un élément sur la ligne du tiret (`- # …`), forme stable mais inhabituelle : il
-  faudra alors émettre le `CommentEvent` avant le tiret, si l'`Emitter` le permet.
+- **Forme YAML des commentaires d'éléments de liste** : avec la décision Q2, ils sont écrits sur
+  leurs propres lignes, groupés au-dessus du premier élément, à l'indentation des éléments — c'est ce
+  que produit BoostedYAML en les posant sur le nœud de la séquence (vérifié, research R3). La forme
+  que donne le moteur seul, un commentaire de bloc écrit après le tiret avec la valeur rejetée à la
+  ligne suivante, est écartée avec l'alternative : elle garde l'association par élément, pas la mise
+  en page d'origine (research R3, « SnakeYAML Engine seul »).
 - **NTConfig** : le remplacement de `UserComments.copy` et de la relecture du texte par
   `ConfigComments.copyAll` se fait dans le dépôt NTConfig, hors de cette spec.
 

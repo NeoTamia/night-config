@@ -69,10 +69,9 @@ public interface CommentLayout extends UnmodifiableCommentLayout {
 }
 ```
 
-`UnmodifiableListComments` / `ListComments` sont ajoutés **seulement si Q2 retient l'alternative**
-(une position par élément) : `getAbove(int)`, `getInline(int)`, `setAbove(int, String)`,
-`setInline(int, String)`, `size()`, `capture(List<?> readList)`, `appliesTo(List<?> currentList)`.
-La recommandation suivie par le plan n'en a pas besoin ([data-model.md](../data-model.md) § 3).
+Les types `UnmodifiableListComments` / `ListComments` ne sont **pas** ajoutés : la décision Q2 (comme
+BoostedYAML) replie les commentaires d'éléments de liste dans « avant la valeur » de l'entrée
+([data-model.md](../data-model.md) § 3, [research.md](../research.md) R3).
 
 Règles :
 - L1. Les clés sont celles des entrées **directes** de la section. Le chemin complet passe par

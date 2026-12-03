@@ -15,7 +15,7 @@ Les fichiers vivent dans `test-shared/src/main/resources/comments/` (lisibles pa
 | `key-value-positions.*` | les six positions du modèle sur une même entrée : avant la clé, en fin de ligne de la clé, après la clé, avant la valeur, en fin de ligne de la valeur, après la valeur (Q1) ; en TOML, le fichier attendu montre la fusion des positions jumelles |
 | `footers.*` | pieds de sections imbriquées (2 niveaux), pied de racine (fin de fichier), section dont le pied suit des sous-sections |
 | `blank-lines.*` | lignes vides entre entrées, entre groupes, avant un pied (Q3, répondue) |
-| `lists.*` | listes multi-lignes avec commentaires d'éléments ; le fichier attendu YAML les groupe au-dessus du premier élément, comme BoostedYAML (R3, recommandation Q2) |
+| `lists.*` | listes multi-lignes avec commentaires d'éléments ; le fichier attendu YAML les groupe au-dessus du premier élément, comme BoostedYAML (R3, décision Q2) |
 | `multiline-values.*` | blocs YAML `\|`, chaînes multi-lignes TOML et listes multi-lignes suivies d'un commentaire de fin de ligne |
 | `inline-collections.*` | `{a: 1} # …`, `[1, 2] # …` ; commentaires à l'intérieur (non conservés, documenté) |
 | `toml-merge.*` | les positions que TOML ne distingue pas : `key = value # …`, `[table] # …`, commentaires après une entrée séparés ou non par une ligne vide ([data-model.md](../data-model.md) § 6) |
@@ -31,8 +31,8 @@ Pour chaque format et chaque fichier :
 1. `écrire(lire(X)) == X.expected`, comparé caractère par caractère ;
 2. `écrire(lire(X.expected)) == X.expected` (stabilité, FR-013) ;
 3. chaque commentaire de `X` est présent dans le résultat, avec la même position : vérification par
-   l'API (contrat comment-layout-api). Exception, tant que Q2 est en attente : pour les commentaires
-   d'éléments de liste, seul le texte est vérifié ;
+   l'API (contrat comment-layout-api). Les commentaires d'éléments de liste font exception, par choix
+   de périmètre (décision Q2) : seul leur texte est vérifié ;
 4. l'en-tête apparaît une seule fois.
 
 ## 3. YAML : correspondance avec SnakeYAML Engine
@@ -66,7 +66,7 @@ scalaire) est repliée en commentaire de bloc au-dessus : rien n'est perdu (rese
 | Pied d'une table | lignes `#` après la dernière entrée, séparées de l'en-tête suivant par une ligne vide | après la dernière entrée simple, puis une ligne vide obligatoire avant l'en-tête suivant | pied de table |
 | Fin de fichier | lignes `#` restantes à la fin | après toutes les tables | pied de la racine |
 | Lignes vides (Q3) | lignes vides comptées avant l'entrée ou le bloc de commentaires | même nombre de lignes vides | idem |
-| Élément de liste | `#` au-dessus d'un élément ou après sa virgule, dans une liste multi-ligne | au-dessus de la ligne de la clé (R3, recommandation Q2) | avant la valeur, puis avant la clé |
+| Élément de liste | `#` au-dessus d'un élément ou après sa virgule, dans une liste multi-ligne | au-dessus de la ligne de la clé (R3, décision Q2) | avant la valeur, puis avant la clé |
 
 Les positions que TOML **ne peut pas** porter, et qui ne survivent qu'en YAML, sont listées dans
 [data-model.md](../data-model.md) § 6 : avant la valeur face à avant la clé, en fin de ligne de la clé

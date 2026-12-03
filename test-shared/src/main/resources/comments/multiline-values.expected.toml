@@ -1,0 +1,9 @@
+# TOML cannot separate the twin positions, and lists stay inline:
+# the expected file is the input with the list written on one line.
+# above the multi-line string
+block = """
+line one
+line two"""
+# above the list
+list = [1, 2]
+after = 1 # inline after

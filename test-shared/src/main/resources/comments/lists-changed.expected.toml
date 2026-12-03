@@ -1,0 +1,6 @@
+# TOML folds the comments of the items above the line of the key.
+# above 1
+# inline 1
+# above 2
+list = [1, 2]
+other = 1

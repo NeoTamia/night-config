@@ -1,0 +1,10 @@
+# above the multi-line string
+block = """
+line one
+line two"""
+# above the list
+list = [
+  1,
+  2,
+]
+after = 1 # inline after

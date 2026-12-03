@@ -24,6 +24,9 @@ import java.util.HashMap;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
+	import org.junit.jupiter.api.Disabled;
+	import re.neotamia.nightconfig.core.CommentNode;
+	import re.neotamia.nightconfig.core.CommentPosition;
 
 /**
  * @author TheElectronWill
@@ -372,5 +375,31 @@ public class TomlParserTest {
 	public void testValidTrailingHexE() {
 		var config = new TomlParser().parse("mask = 0x0000000E");
 		assertEquals(14, config.getInt("mask"));
+	}
+
+	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+	@Test
+	public void testTheEndOfLineCommentIsNotMergedWithTheOneAbove() {
+		CommentedConfig config = new TomlParser().parse("# above a\na = 1 # inline a\n");
+
+		assertEquals("above a", config.getComment("a"));
+		assertEquals("inline a", config.getCommentLayout()
+				.getComment("a", CommentNode.VALUE, CommentPosition.INLINE));
+	}
+
+	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+	@Test
+	public void testTheTextIsKeptAfterTheMarkerAndOneSpace() {
+		CommentedConfig config = new TomlParser().parse("#  above a\na = 1\n");
+
+		// the marker and a single space are removed, the rest is kept as it is
+		assertEquals(" above a", config.getComment("a"));
+	}
+
+	@Test
+	public void testControlCharactersInCommentsAreRefused() {
+		String toml = "# comment with " + (char) 1 + " control\na = 1\n";
+
+		assertThrows(ParsingException.class, () -> new TomlParser().parse(toml));
 	}
 }

@@ -1,0 +1,5 @@
+# before the key
+scalar = 1 # inline value
+# after the entry, followed by a blank line
+
+other = 2

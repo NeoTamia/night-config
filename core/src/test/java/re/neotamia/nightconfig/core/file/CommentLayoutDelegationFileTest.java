@@ -11,6 +11,7 @@ import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -109,6 +110,63 @@ public class CommentLayoutDelegationFileTest {
 			// the comments are written in one go: one save, not one per comment
 			assertEquals(before + 1, autosaves.get());
 			assertEquals("footer", config.getCommentLayout().getFooterComment());
+		}
+	}
+
+	@Test
+	public void testCopyAllFromAViewOfTheSameFileConfig() {
+		try (CommentedFileConfig config = CommentedFileConfig.builder(
+						tmp.resolve("async-copy.txt"), new Util.TestFormat(true))
+				.async().build()) {
+			config.set("a", 1);
+			config.setComment("a", "before a");
+			config.getCommentLayout().setComment("a", CommentTarget.VALUE, CommentPosition.INLINE,
+					"inline a");
+			config.getCommentLayout().setFooterComment("footer");
+
+			// copying a view of the configuration onto itself changes nothing, and must not throw:
+			// the view reads the storage the copy writes to
+			ConfigComments.copyAll(config.unmodifiable(), config);
+
+			assertEquals("before a", config.getComment("a"));
+			assertEquals("inline a", config.getCommentLayout()
+					.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+			assertEquals("footer", config.getCommentLayout().getFooterComment());
+		}
+	}
+
+	@Test
+	public void testCopyAllFromACheckedViewOfTheSameFileConfig() {
+		try (CommentedFileConfig config = CommentedFileConfig.builder(
+						tmp.resolve("async-checked-copy.txt"), new Util.TestFormat(true))
+				.async().build().checked()) {
+			config.set("a", 1);
+			config.setComment("a", "before a");
+			config.getCommentLayout().setFooterComment("footer");
+
+			ConfigComments.copyAll(config.unmodifiable(), config);
+
+			assertEquals("before a", config.getComment("a"));
+			assertEquals("footer", config.getCommentLayout().getFooterComment());
+		}
+	}
+
+	@Test
+	public void testMoveInsideAnAsyncFileConfig() {
+		try (CommentedFileConfig config = CommentedFileConfig.builder(
+						tmp.resolve("async-move.txt"), new Util.TestFormat(true))
+				.async().build()) {
+			config.set("a", 1);
+			config.set("b", 2);
+			config.setComment("a", "before a");
+			config.getCommentLayout().setComment("a", CommentTarget.VALUE, CommentPosition.INLINE,
+					"inline a");
+
+			ConfigComments.move(config, List.of("a"), List.of("b"));
+
+			assertEquals("before a", config.getComment("b"));
+			assertEquals("inline a", config.getCommentLayout()
+					.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
 		}
 	}
 

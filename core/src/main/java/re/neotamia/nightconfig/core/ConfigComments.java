@@ -4,6 +4,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import re.neotamia.nightconfig.core.file.CommentedFileConfig;
+import re.neotamia.nightconfig.core.file.FileConfig;
 
 import java.util.Collections;
 import java.util.List;
@@ -49,15 +50,33 @@ public final class ConfigComments {
 		if (source == target) {
 			return;
 		}
-		if (target instanceof CommentedFileConfig fileConfig) {
+		if (canBatch(source, target)) {
 			// the copy writes many comments: an autosaving file configuration must save once
-			fileConfig.bulkCommentedUpdate(view -> {
+			((CommentedFileConfig) target).bulkCommentedUpdate(view -> {
 				copyInto(source, view);
 				return null;
 			});
 			return;
 		}
 		copyInto(source, target);
+	}
+
+	/**
+	 * Checks if the copy can run inside one bulk update of the target.
+	 * <p>
+	 * The bulk update batches the writes, so that an autosaving file configuration saves once. It
+	 * also forbids reading the storage it holds: a read-only view, a wrapper or another file
+	 * configuration may be backed by the target's own storage, so the copy is not batched for them.
+	 *
+	 * @param source the configuration to read the comments from
+	 * @param target the configuration to write the comments to
+	 * @return {@code true} if the copy can run in one bulk update, {@code false} otherwise
+	 */
+	private static boolean canBatch(@NotNull UnmodifiableCommentedConfig source,
+									@NotNull CommentedConfig target) {
+		return target instanceof CommentedFileConfig
+				&& source instanceof CommentedConfig
+				&& !(source instanceof FileConfig);
 	}
 
 	private static void copyInto(UnmodifiableCommentedConfig source, CommentedConfig target) {

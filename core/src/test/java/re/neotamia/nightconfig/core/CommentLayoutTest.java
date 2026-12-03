@@ -1,0 +1,199 @@
+package re.neotamia.nightconfig.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Contract of the comment layout: the six positions, their independence, the blank lines, the
+ * footer and the list comments.
+ *
+ * @author NeoTamia
+ */
+class CommentLayoutTest {
+
+	@Test
+	public void testSixPositionsAreIndependent() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		assertNull(layout.setComment("key", CommentNode.KEY, CommentPosition.INLINE, "inline key"));
+		assertNull(layout.setComment("key", CommentNode.KEY, CommentPosition.AFTER, "after key"));
+		assertNull(layout.setComment("key", CommentNode.VALUE, CommentPosition.BEFORE, "before value"));
+		assertNull(layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, "inline value"));
+		assertNull(layout.setComment("key", CommentNode.VALUE, CommentPosition.AFTER, "after value"));
+
+		assertEquals("inline key", layout.getComment("key", CommentNode.KEY, CommentPosition.INLINE));
+		assertEquals("after key", layout.getComment("key", CommentNode.KEY, CommentPosition.AFTER));
+		assertEquals("before value", layout.getComment("key", CommentNode.VALUE, CommentPosition.BEFORE));
+		assertEquals("inline value", layout.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+		assertEquals("after value", layout.getComment("key", CommentNode.VALUE, CommentPosition.AFTER));
+
+		// writing one position changes neither the four others of the entry nor another entry
+		assertEquals("inline key",
+				layout.setComment("key", CommentNode.KEY, CommentPosition.INLINE, "other inline key"));
+		assertEquals("other inline key", layout.getComment("key", CommentNode.KEY, CommentPosition.INLINE));
+		assertEquals("after key", layout.getComment("key", CommentNode.KEY, CommentPosition.AFTER));
+		assertEquals("before value", layout.getComment("key", CommentNode.VALUE, CommentPosition.BEFORE));
+		assertEquals("inline value", layout.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+		assertEquals("after value", layout.getComment("key", CommentNode.VALUE, CommentPosition.AFTER));
+	}
+
+	@Test
+	public void testInlineRefusesSeveralLines() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		assertThrows(IllegalArgumentException.class,
+				() -> layout.setComment("key", CommentNode.KEY, CommentPosition.INLINE, "one\ntwo"));
+		assertThrows(IllegalArgumentException.class,
+				() -> layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, "one\ntwo"));
+
+		// before and after accept several lines
+		layout.setComment("key", CommentNode.KEY, CommentPosition.AFTER, "one\ntwo");
+		layout.setComment("key", CommentNode.VALUE, CommentPosition.BEFORE, "one\ntwo");
+		layout.setComment("key", CommentNode.VALUE, CommentPosition.AFTER, "one\ntwo");
+
+		assertEquals("one\ntwo", layout.getComment("key", CommentNode.KEY, CommentPosition.AFTER));
+		assertEquals("one\ntwo", layout.getComment("key", CommentNode.VALUE, CommentPosition.BEFORE));
+		assertEquals("one\ntwo", layout.getComment("key", CommentNode.VALUE, CommentPosition.AFTER));
+	}
+
+	@Test
+	public void testBeforeAKeyIsRefused() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		assertThrows(IllegalArgumentException.class,
+				() -> layout.setComment("key", CommentNode.KEY, CommentPosition.BEFORE, "comment"));
+		assertThrows(IllegalArgumentException.class,
+				() -> layout.getComment("key", CommentNode.KEY, CommentPosition.BEFORE));
+
+		// the comment before the key is the comment of the entry, and it is not stored here
+		assertTrue(layout.isEmpty());
+	}
+
+	@Test
+	public void testEmptyCommentRemovesAndReturnsThePreviousOne() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, "comment");
+		assertEquals("comment",
+				layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, ""));
+		assertNull(layout.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+		assertTrue(layout.isEmpty());
+
+		layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, "comment");
+		assertEquals("comment",
+				layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, null));
+		assertNull(layout.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testBlankLinesBeforeZeroIsNotStored() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		assertTrue(layout.isEmpty());
+		assertEquals(0, layout.getBlankLinesBefore("key"));
+
+		layout.setBlankLinesBefore("key", 2);
+		assertEquals(2, layout.getBlankLinesBefore("key"));
+		assertFalse(layout.isEmpty());
+
+		layout.setBlankLinesBefore("key", 0);
+		assertEquals(0, layout.getBlankLinesBefore("key"));
+		assertTrue(layout.isEmpty());
+
+		assertThrows(IllegalArgumentException.class, () -> layout.setBlankLinesBefore("key", -1));
+	}
+
+	@Test
+	public void testFooter() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		assertNull(layout.getFooterComment());
+		assertEquals(0, layout.getBlankLinesBeforeFooter());
+
+		assertNull(layout.setFooterComment("end of section"));
+		assertEquals("end of section", layout.getFooterComment());
+		assertFalse(layout.isEmpty());
+
+		layout.setBlankLinesBeforeFooter(1);
+		assertEquals(1, layout.getBlankLinesBeforeFooter());
+		layout.setBlankLinesBeforeFooter(0);
+		assertEquals(0, layout.getBlankLinesBeforeFooter());
+		assertThrows(IllegalArgumentException.class, () -> layout.setBlankLinesBeforeFooter(-1));
+
+		assertEquals("end of section", layout.setFooterComment(""));
+		assertNull(layout.getFooterComment());
+		assertTrue(layout.isEmpty());
+	}
+
+	@Test
+	public void testListComments() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		// the modifiable layout creates the per-item comments on the first access
+		ListComments comments = layout.getListComments("list");
+		assertNotNull(comments);
+		assertTrue(comments.isEmpty());
+		assertNull(comments.getAbove(0));
+		assertNull(comments.getInline(0));
+		assertNull(comments.getFingerprint());
+
+		comments.setAbove(0, "above 1");
+		comments.setInline(0, "inline 1");
+		comments.setAbove(1, "above 2");
+		assertEquals("above 1", comments.getAbove(0));
+		assertEquals("inline 1", comments.getInline(0));
+		assertEquals("above 2", comments.getAbove(1));
+		assertNull(comments.getAbove(2));
+
+		assertEquals("above 1", comments.setAbove(0, ""));
+		assertNull(comments.getAbove(0));
+		assertFalse(comments.isEmpty());
+
+		assertThrows(IllegalArgumentException.class, () -> comments.setAbove(-1, "comment"));
+		assertThrows(IllegalArgumentException.class, () -> comments.setInline(0, "one\ntwo"));
+
+		List<Object> list = List.of("a", "b");
+		UnmodifiableListComments.ListFingerprint fingerprint =
+				UnmodifiableListComments.ListFingerprint.of(list);
+		comments.setFingerprint(fingerprint);
+		assertEquals(fingerprint, comments.getFingerprint());
+
+		assertEquals(comments, layout.removeListComments("list"));
+		assertNull(layout.removeListComments("list"));
+		assertTrue(layout.getListComments("list").isEmpty());
+	}
+
+	@Test
+	public void testRemoveEntryAndClear() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, "inline value");
+		layout.setComment("key", CommentNode.KEY, CommentPosition.AFTER, "after key");
+		layout.setComment("other", CommentNode.VALUE, CommentPosition.BEFORE, "before value");
+		layout.setBlankLinesBefore("key", 1);
+		layout.getListComments("key").setAbove(0, "above 1");
+		layout.setFooterComment("footer");
+
+		layout.removeEntry("key");
+		assertNull(layout.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+		assertNull(layout.getComment("key", CommentNode.KEY, CommentPosition.AFTER));
+		assertEquals(0, layout.getBlankLinesBefore("key"));
+		assertTrue(layout.getListComments("key").isEmpty());
+		// other entries are untouched
+		assertEquals("before value", layout.getComment("other", CommentNode.VALUE, CommentPosition.BEFORE));
+		assertEquals("footer", layout.getFooterComment());
+
+		layout.clear();
+		assertTrue(layout.isEmpty());
+		assertNull(layout.getComment("other", CommentNode.VALUE, CommentPosition.BEFORE));
+		assertNull(layout.getFooterComment());
+	}
+}

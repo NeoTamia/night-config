@@ -114,7 +114,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             this.values = newContent.values();
             this.comments = newContent.comments();
             this.headerComment = newContent.getHeaderComment();
-            this.commentLayout.set(newContent.getCommentLayout());
+            // the accumulator is not thread-safe: its layout is copied into concurrent maps
+            this.commentLayout.set(SimpleCommentLayout.copyOf(newContent.getCommentLayout(), true));
             newContent.invalidate();
         } finally {
             lock.unlockWrite(stamp);
@@ -254,7 +255,9 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         private Object replaceValue(Object v) {
             if (v instanceof Accumulator acc) {
                 acc.prepareReplacement();
-                acc.mirror.commentLayout.set(acc.getCommentLayout());
+                // the accumulator is not thread-safe: its layout is copied into concurrent maps
+                acc.mirror.commentLayout
+                        .set(SimpleCommentLayout.copyOf(acc.getCommentLayout(), true));
                 return acc.mirror;
             } else if (v instanceof UnmodifiableConfig) {
                 throw new IllegalStateException("Invalid sub-configuration of type "

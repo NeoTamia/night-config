@@ -213,6 +213,10 @@ doit passer sans exclusion nouvelle. Une implémentation tierce compile sans cha
   clé.
 - Chaque implémentation et enveloppe de `core` (liste dans [plan.md](../plan.md)) rend une mise en
   page qui reflète les écritures faites par une autre vue sur la même configuration.
+- La mise en page est publiée une seule fois, et ses écritures sont sûres quand la configuration
+  l'est : `SynchronizedConfig` rend un délégué qui tient son moniteur racine, `StampedConfig`
+  publie la sienne par `AtomicReference`, et la mise en page d'un accumulateur est copiée dans des
+  maps concurrentes au `replaceContentBy` (`CommentLayoutConcurrencyTest`).
 - Les six positions sont indépendantes deux à deux : écrire l'une ne change pas les cinq autres.
 - Une position écrite en TOML puis relue revient dans la position jumelle documentée (§ 3, L5).
 - `remove`, `clear` et `clearComments` suivent L2.

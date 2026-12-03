@@ -17,7 +17,7 @@ import java.util.function.Supplier;
 public abstract class AbstractCommentedConfig extends AbstractConfig implements CommentedConfig {
 	protected final Map<String, String> commentMap;
     protected @Nullable String headerComment = null;
-	private @Nullable CommentLayout commentLayout = null;
+	private volatile @Nullable CommentLayout commentLayout = null;
 
 	@Deprecated
 	public AbstractCommentedConfig(boolean concurrent) {
@@ -105,7 +105,21 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	 * @param layout the layout to copy, possibly null
 	 */
 	protected final void replaceCommentLayout(@Nullable UnmodifiableCommentLayout layout) {
-		this.commentLayout = SimpleCommentLayout.copyOf(layout, commentMap instanceof ConcurrentMap);
+		this.commentLayout = SimpleCommentLayout.copyOf(layout, isConcurrent(commentMap));
+	}
+
+	/**
+	 * Checks if the given map is thread-safe.
+	 * <p>
+	 * {@link Config#getDefaultMapCreator(boolean)} makes a {@link ConcurrentMap}, or a
+	 * synchronized {@link java.util.LinkedHashMap} when the insertion order is preserved.
+	 *
+	 * @param map the map to check
+	 * @return {@code true} if the map can be used from several threads, {@code false} otherwise
+	 */
+	private static boolean isConcurrent(@NotNull Map<?, ?> map) {
+		return map instanceof ConcurrentMap
+				|| map.getClass().getName().startsWith("java.util.Collections$Synchronized");
 	}
 
 	public AbstractCommentedConfig(UnmodifiableCommentedConfig toCopy, Supplier<Map<String, Object>> mapCreator) {
@@ -122,8 +136,15 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public @NotNull CommentLayout getCommentLayout() {
 		CommentLayout layout = commentLayout;
 		if (layout == null) {
-			layout = new SimpleCommentLayout(commentMap instanceof ConcurrentMap);
-			commentLayout = layout;
+			// the layout has to be published safely: two threads reading it for the first time must
+			// get the same instance, and see its content
+			synchronized (this) {
+				layout = commentLayout;
+				if (layout == null) {
+					layout = new SimpleCommentLayout(isConcurrent(commentMap));
+					commentLayout = layout;
+				}
+			}
 		}
 		return layout;
 	}

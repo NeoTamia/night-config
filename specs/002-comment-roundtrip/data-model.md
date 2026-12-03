@@ -79,6 +79,11 @@ par élément ne sont pas perdus. Ils sont écrits dans `beforeValue` de l'entr�
 fichier — index croissant, `above` puis `inline` — et les `inline` deviennent des lignes de bloc. Le
 texte est conservé, la place par élément ne l'est pas : c'est le comportement de BoostedYAML (R3).
 
+La forme repliée est stable : les commentaires de bloc au-dessus d'une séquence appartiennent au nœud
+de la **valeur**, pas au premier élément. Relire l'attendu replié rend donc `beforeValue`, et
+`écrire(lire(attendu)) == attendu` se vérifie sur cette forme repliée elle-même — c'est là que porte
+l'assertion de stabilité (FR-013) pour `lists-changed.*`.
+
 **TOML** : rien n'est lu par élément. Les commentaires des éléments sont repliés dans les
 commentaires « avant » de l'entrée, et la liste garde sa forme en ligne (`x = [1, 2]`, jamais sur
 plusieurs lignes). Les commentaires à l'intérieur d'un tableau entre crochets sont rares en TOML,
@@ -125,6 +130,10 @@ TOML n'a **pas** de nœud de clé distinct du nœud de valeur : `key = value` es
 | lignes au-dessus de `key =` ou `[table]` | avant la clé + avant la valeur | lignes de la clé, puis lignes de la valeur | avant la clé (la séparation est perdue) |
 | ` # …` en fin de ligne | en fin de ligne de la clé + en fin de ligne de la valeur | clé puis valeur sur la même ligne, séparées par une espace | en fin de ligne de la valeur (entrée simple), en fin de ligne de la clé (`[table] # …`) |
 | lignes après l'entrée | après la clé + après la valeur + pied de section | clé puis valeur, suivies d'une ligne vide si une entrée suit | pied de section, ou avant la clé de l'entrée suivante si la ligne vide manque |
+
+Un commentaire de fin de ligne posé sur une valeur qui n'est **pas** un scalaire (`x = [1, 2] # …`,
+`t = { a = 1 } # …`) ne tient pas sur la ligne : il est replié au-dessus de la ligne de la clé, comme
+en YAML (R5), et relu « avant la clé ».
 
 Ce que TOML **ne peut pas** porter, et que seul YAML distingue :
 

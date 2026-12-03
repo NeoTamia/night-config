@@ -1,11 +1,14 @@
+#| TOML has no place for the footer of a section that has sub-sections: it is
+#| written above the first sub-section, and read back as the comment before the
+#| key of that sub-section.
 top = 1
 
 [section]
-first = 1
-# end of section
+	first = 1
 
-[nested]
-inner = 1
+# end of section
+[section.nested]
+	inner = 1
 # end of nested
 
 # end of file

@@ -396,11 +396,11 @@ public class TomlWriterTest {
 		String written = new TomlWriter().writeToString(config);
 
 		assertEquals("[first]\n"
-				+ "a = 1\n"
-				+ "# end of first\n"
+				+ "\ta = 1\n"
+				+ "\t# end of first\n"
 				+ "\n"
 				+ "[second]\n"
-				+ "b = 2\n", written);
+				+ "\tb = 2\n", written);
 		// the second write is identical to the first
 		assertEquals(written, new TomlWriter().writeToString(new TomlParser().parse(written)));
 	}

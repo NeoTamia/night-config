@@ -3,11 +3,11 @@ key = "value" # inline value
 # after the key and the value, separated from the next entry by a blank line
 
 [table] # inline table header
-# above the entry of the table
-entry = 1 # inline entry
-# footer of the table, separated from the next header by a blank line
+	# above the entry of the table
+	entry = 1 # inline entry
+	# footer of the table, separated from the next header by a blank line
 
 # above the next table, glued to its header
 [next]
-a = 1
+	a = 1
 # end of file

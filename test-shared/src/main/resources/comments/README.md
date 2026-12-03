@@ -6,4 +6,7 @@ Every case exists as a pair of files, per format (`yaml`, `toml`):
 - `case.expected.<ext>`: the text expected after reading `case.<ext>` and writing it back.
 
 A case that the format cannot carry as written lists its differences at the top of its expected
-file. Read the files with `re.neotamia.sharedtests.CommentCorpus`.
+file, with lines prefixed by `#| `. `CommentCorpus.expected` removes them before comparing.
+
+Read the files with `re.neotamia.sharedtests.CommentCorpus`: `input(case, extension)` and
+`expected(case, extension)`.

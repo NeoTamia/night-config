@@ -165,7 +165,9 @@ et en fin de fichier ; vérifier leur place.
 2. **Given** des commentaires après la dernière clé du fichier, **When** le fichier est lu puis
    réécrit, **Then** ils restent en fin de fichier.
 3. **Given** une section dont toutes les clés ont été supprimées par programme, **When** elle est
-   réécrite, **Then** ses commentaires de fin de section sont toujours écrits dans la section vide.
+   réécrite, **Then** son pied de section reste dans sa mise en page, et il est écrit quand le format
+   garde une ligne pour la section vide (TOML). En YAML, une section vide s'écrit `section: { }` : il
+   n'y a pas de ligne où poser le pied, qui reste en mémoire sans être écrit.
 
 ---
 
@@ -232,12 +234,16 @@ liste et vérifier le repli, sans perte de texte.
 
 - Valeur sur plusieurs lignes (bloc YAML `|`, chaîne multi-ligne TOML, liste multi-ligne) suivie
   d'un commentaire en fin de ligne : le commentaire reste après la fin de la valeur.
-- Commentaire en fin de ligne sur une table en ligne TOML ou une collection en ligne YAML
-  (`{a: 1}`, `[1, 2]`) : il reste en fin de ligne ; les commentaires **à l'intérieur** de ces
-  valeurs ne sont pas conservés (les formats ne les écrivent pas aujourd'hui).
+- Commentaire en fin de ligne sur une collection en ligne YAML ou une collection ou table en ligne
+  TOML (`{a: 1}`, `[1, 2]`) : il ne peut pas rester sur la ligne quand la valeur n'est pas un
+  scalaire, il est replié au-dessus de la ligne de la clé, sans perte de texte. Les commentaires
+  **à l'intérieur** de ces valeurs ne sont pas conservés (les formats ne les écrivent pas
+  aujourd'hui).
 - Texte de commentaire contenant `#` ou des espaces significatives : conservé tel quel.
-- Clé supprimée par programme : ses commentaires disparaissent avec elle ; aucun commentaire orphelin
-  n'est écrit à sa place.
+- Clé supprimée par programme : ses positions de mise en page (les cinq autres, ses lignes vides et
+  ses commentaires d'éléments de liste) disparaissent avec elle, et aucun commentaire orphelin n'est
+  écrit à sa place. Le commentaire **avant la clé** suit le comportement existant de `commentMap` :
+  il peut y rester, et il ne revient qu'avec une clé de même nom.
 - Valeur remplacée par un autre type (scalaire → section) : les commentaires de l'entrée restent.
 - Liste YAML commentée dont la valeur change (élément ajouté, retiré ou remplacé) : l'empreinte de la
   liste ne correspond plus, ses commentaires d'éléments sont repliés au-dessus du premier élément,

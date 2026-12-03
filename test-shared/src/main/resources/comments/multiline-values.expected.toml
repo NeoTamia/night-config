@@ -1,9 +1,12 @@
-# TOML cannot separate the twin positions, and lists stay inline:
-# the expected file is the input with the list written on one line.
+#| TOML cannot separate the twin positions, and lists stay inline: the lists are
+#| written on one line, and the end-of-line comment of the second one is folded above.
 # above the multi-line string
 block = """
 line one
 line two"""
 # above the list
 list = [1, 2]
+# above the list with a trailing comment
+# inline tags
+tags = [1, 2]
 after = 1 # inline after

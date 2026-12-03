@@ -20,6 +20,11 @@ public final class CommentCorpus {
 	 */
 	public static final String DIRECTORY = "/comments/";
 
+	/**
+	 * Prefix of the explanatory note lines at the top of an expected file.
+	 */
+	public static final String NOTE = "#| ";
+
 	private CommentCorpus() {
 	}
 
@@ -36,13 +41,35 @@ public final class CommentCorpus {
 
 	/**
 	 * Reads the text expected after reading the input of a case and writing it back.
+	 * <p>
+	 * Explanatory notes at the top of the file, each line starting with the {@link #NOTE} prefix,
+	 * are removed: they document the differences with the input, and are not part of the text the
+	 * writer has to produce.
 	 *
 	 * @param caseName  the name of the case, for example {@code above-inline}
 	 * @param extension the file extension, for example {@code yaml}
 	 * @return the text of the file {@code caseName.expected.extension}, never null
 	 */
 	public static String expected(String caseName, String extension) {
-		return read(caseName + ".expected." + extension);
+		return stripNotes(read(caseName + ".expected." + extension));
+	}
+
+	/**
+	 * Removes the note lines at the top of the given text.
+	 *
+	 * @param text the text to read
+	 * @return the text without its leading notes
+	 */
+	public static String stripNotes(String text) {
+		int start = 0;
+		while (text.startsWith(NOTE, start)) {
+			int end = text.indexOf('\n', start);
+			if (end < 0) {
+				return "";
+			}
+			start = end + 1;
+		}
+		return text.substring(start);
 	}
 
 	private static String read(String fileName) {

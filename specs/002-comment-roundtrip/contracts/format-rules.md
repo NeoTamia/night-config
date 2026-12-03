@@ -23,8 +23,10 @@ Les fichiers vivent dans `test-shared/src/main/resources/comments/` (lisibles pa
 
 Pour chaque fichier `X.<ext>` (`yaml` ou `toml`), `X.expected.<ext>` est le résultat attendu de la lecture suivie de l'écriture.
 Il est identique à `X` sauf pour la mise en page que l'écrivain impose déjà aujourd'hui (indentation,
-guillemets) et pour les positions que le format ne peut pas porter (TOML, § 4). Ces différences sont
-listées en tête de chaque fichier attendu.
+guillemets, style des collections) et pour les positions que le format ne peut pas porter (§ 3, § 4).
+Quand un fichier attendu doit expliquer une différence, il le fait en tête, avec des lignes préfixées
+par `#| ` ; `CommentCorpus.expected` les retire avant la comparaison, si bien qu'elles ne font jamais
+partie du texte attendu de l'écrivain.
 
 ## 2. Assertions sur le corpus (SC-001 à SC-003)
 
@@ -79,6 +81,9 @@ fichier d'origine n'est pas retrouvée, et c'est accepté.
 | Fin de fichier | lignes `#` restantes à la fin | après toutes les tables | pied de la racine |
 | Lignes vides (Q3) | lignes vides comptées avant l'entrée ou le bloc de commentaires | même nombre de lignes vides | idem |
 | Élément de liste | `#` au-dessus d'un élément ou après sa virgule, dans une liste multi-ligne : lu, mais **replié** dans les commentaires « avant » de l'entrée (aucune lecture par élément) | au-dessus de la ligne de la clé, la liste gardant sa forme en ligne (`x = [1, 2]`) | avant la valeur, puis avant la clé (Q2, décision TOML inchangée) |
+
+Un commentaire de fin de ligne posé sur une valeur qui n'est pas un scalaire est replié au-dessus de
+la ligne de la clé, comme en YAML (R5).
 
 Les positions que TOML **ne peut pas** porter, et qui ne survivent qu'en YAML, sont listées dans
 [data-model.md](../data-model.md) § 6 : avant la valeur face à avant la clé, en fin de ligne de la clé

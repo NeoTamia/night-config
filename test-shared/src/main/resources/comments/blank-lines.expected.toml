@@ -7,7 +7,10 @@ third = 3
 
 
 [section]
-a = 1
+	a = 1
 
-# above b
-b = 2
+	# above b
+	b = 2
+
+
+	# end of section

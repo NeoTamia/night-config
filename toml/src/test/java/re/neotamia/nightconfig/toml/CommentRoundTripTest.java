@@ -6,6 +6,7 @@ import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
 import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
+import re.neotamia.nightconfig.core.ConfigComments;
 import re.neotamia.sharedtests.CommentCorpus;
 
 import java.io.StringReader;
@@ -14,6 +15,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Round-trip of the comment corpus, in TOML: writing what was read gives the expected file, and
@@ -27,7 +29,7 @@ public class CommentRoundTripTest {
 	private static final String EXTENSION = "toml";
 	private static final List<String> CASES = List.of("header", "above-inline",
 			"key-value-positions", "multiline-values", "inline-collections", "footers",
-			"blank-lines", "lists", "lists-changed", "toml-merge");
+			"blank-lines", "lists", "toml-merge");
 
 	private static CommentedConfig read(String text) {
 		return new TomlParser().parse(new StringReader(text));
@@ -37,6 +39,15 @@ public class CommentRoundTripTest {
 		StringWriter out = new StringWriter();
 		new TomlWriter().write(config, out);
 		return out.toString();
+	}
+
+	/** Reads the case of the list that was changed since it was read. */
+	private static CommentedConfig readChangedList() {
+		CommentedConfig config = read(CommentCorpus.input("lists-changed", EXTENSION));
+		List<Object> list = config.get("list");
+		list.remove(0);
+		list.add(3);
+		return config;
 	}
 
 	private static int count(String text, String line) {
@@ -76,14 +87,17 @@ public class CommentRoundTripTest {
 	@Test
 	public void testTheEndOfLineCommentIsNotMergedWithTheOneAbove() {
 		CommentedConfig config = read(CommentCorpus.input("above-inline", EXTENSION));
-		CommentLayout layout = config.getCommentLayout();
-		assertNotNull(layout);
 
 		assertEquals("above the host", config.getComment("server.host"));
-		assertEquals("inline host",
-				layout.getComment("host", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline host", ConfigComments.getComment(config, "server.host",
+				CommentTarget.VALUE, CommentPosition.INLINE));
 		// the text is kept after the "#" and the single optional space
 		assertEquals("two # hashes and  inner spaces", config.getComment("server.port"));
+	}
+
+	@Test
+	public void testWritingAChangedListFoldsTheItemComments() {
+		assertEquals(CommentCorpus.expected("lists-changed", EXTENSION), write(readChangedList()));
 	}
 
 	@Test
@@ -91,11 +105,29 @@ public class CommentRoundTripTest {
 		CommentedConfig config = read(CommentCorpus.input("key-value-positions", EXTENSION));
 
 		assertEquals("before the key", config.getComment("scalar"));
-		assertEquals("inline value", config.getCommentLayout()
-				.getComment("scalar", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline value", ConfigComments.getComment(config, "scalar",
+				CommentTarget.VALUE, CommentPosition.INLINE));
 		// TOML has no distinct key node: the key's own position stays empty
-		assertEquals(null, config.getCommentLayout()
-				.getComment("scalar", CommentTarget.KEY, CommentPosition.INLINE));
+		assertNull(ConfigComments.getComment(config, "scalar", CommentTarget.KEY,
+				CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testTheTwoTwinPositionsAreWrittenOneAfterTheOther() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("scalar", 1);
+		CommentLayout layout = config.getCommentLayout();
+		assertNotNull(layout);
+		layout.setComment("scalar", CommentTarget.KEY, CommentPosition.BEFORE, "before the key");
+		layout.setComment("scalar", CommentTarget.VALUE, CommentPosition.BEFORE,
+				"before the value");
+
+		String written = write(config);
+
+		assertEquals("before the key\nbefore the value\nscalar = 1\n", written);
+		// read back, the two lines are one comment before the key
+		assertEquals("before the key\nbefore the value",
+				read(written).getComment("scalar"));
 	}
 
 	@Test

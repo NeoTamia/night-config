@@ -4,7 +4,7 @@ top = 1
 first = 1
 # end of section
 
-[nested]
+[section.nested]
 inner = 1
 # end of nested
 

@@ -6,6 +6,7 @@ import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
 import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
+import re.neotamia.nightconfig.core.ConfigComments;
 import re.neotamia.sharedtests.CommentCorpus;
 
 import java.io.StringReader;
@@ -26,7 +27,7 @@ public class CommentRoundTripTest {
 	private static final String EXTENSION = "yaml";
 	private static final List<String> CASES = List.of("header", "above-inline",
 			"key-value-positions", "multiline-values", "inline-collections", "footers",
-			"blank-lines", "lists", "lists-changed");
+			"blank-lines", "lists");
 
 	private static CommentedConfig read(String text) {
 		return new YamlParser().parse(new StringReader(text));
@@ -36,6 +37,15 @@ public class CommentRoundTripTest {
 		StringWriter out = new StringWriter();
 		new YamlWriter().write(config, out);
 		return out.toString();
+	}
+
+	/** Reads the case of the list that was changed since it was read. */
+	private static CommentedConfig readChangedList() {
+		CommentedConfig config = read(CommentCorpus.input("lists-changed", EXTENSION));
+		List<Object> list = config.get("list");
+		list.remove(0);
+		list.add(3);
+		return config;
 	}
 
 	private static int count(String text, String line) {
@@ -85,8 +95,13 @@ public class CommentRoundTripTest {
 		assertEquals("inline section",
 				layout.getComment("server", CommentTarget.KEY, CommentPosition.INLINE));
 		assertEquals("above the host", config.getComment("server.host"));
-		assertEquals("inline host",
-				layout.getComment("host", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline host", ConfigComments.getComment(config, "server.host",
+				CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testWritingAChangedListFoldsTheItemComments() {
+		assertEquals(CommentCorpus.expected("lists-changed", EXTENSION), write(readChangedList()));
 	}
 
 	@Test

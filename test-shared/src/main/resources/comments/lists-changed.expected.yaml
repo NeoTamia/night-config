@@ -1,7 +1,10 @@
+#| YAML folds the item comments above the first item of the list, in file order,
+#| while the list has changed since it was read; the list was shortened by one
+#| item and lengthened by one before writing.
 list:
   # above 1
   # inline 1
   # above 2
-  - 1
   - 2
+  - 3
 other: 1

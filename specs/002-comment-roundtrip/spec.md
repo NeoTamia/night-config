@@ -42,7 +42,7 @@ confirmation** et porte une recommandation, que le plan suit.
   positions par entrée, plus les lignes vides, le pied de section et l'en-tête. C'est exactement le
   modèle de la référence : `Comments.Position` (`BEFORE`, `INLINE`, `AFTER`) croisé avec `NodeRole`
   (`KEY`, `VALUE`), et six listes de commentaires par bloc (research R1 et R3,
-  `Block.java:46-48`). Voir FR-001 à FR-005, le contrat
+  `Block.java:42-44` de l'étiquette `v1.3.8`). Voir FR-001 à FR-005, le contrat
   [comment-layout-api](contracts/comment-layout-api.md) § 3, et [data-model.md](data-model.md) § 6
   pour la correspondance TOML : TOML n'a pas de nœuds distincts pour la clé et la valeur, il ne
   porte donc que trois de ces six positions.

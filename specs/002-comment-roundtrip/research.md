@@ -3,10 +3,12 @@
 **Date** : 2026-12-03 · **Spec** : [spec.md](spec.md) · **Plan** : [plan.md](plan.md)
 
 Les constats « vérifiés » ont été reproduits sur `dev` (`ab68f27`), avec SnakeYAML Engine 2.10 et
-les jars construits du fork. Ceux sur BoostedYAML viennent de son code et de son exécution : dépôt
-cloné (`git clone --depth 1 https://github.com/dejvokep/boostedyaml`, HEAD du 2026-12-03, `pom.xml` :
-version 1.3.8), compilé contre SnakeYAML Engine 2.10, puis exécuté sur des fichiers de référence. Les
-citations `chemin/fichier.java:ligne` et les sorties d'essai ci-dessous viennent de là.
+les jars construits du fork. Ceux sur BoostedYAML viennent de son code et de son exécution : dépôt cloné
+(`git clone --depth 1 https://github.com/dejvokep/boostedyaml`), **étiquette `v1.3.8`**, la dernière
+publiée, compilée contre SnakeYAML Engine 2.10, puis exécutée sur des fichiers de référence. Les
+citations `chemin/fichier.java:ligne` ci-dessous sont celles de cette étiquette ; la branche par
+défaut du dépôt a le même code, à une vingtaine de lignes près dans `Block.java` et
+`ExtendedRepresenter.java`, et les essais donnent le même résultat sur les deux.
 
 Q1, Q3 et Q4 sont **répondues** (session 2026-12-03) et appliquées dans tous les documents. Q2 reste
 **en attente de confirmation** : R3 porte la comparaison avec BoostedYAML et la recommandation suivie
@@ -20,8 +22,8 @@ par le plan ; la section « Si la réponse change » de chaque décision dit ce 
 fork). Il porte le modèle de commentaires de BoostedYAML, c'est-à-dire `Comments.Position`
 (`BEFORE`, `INLINE`, `AFTER`) croisé avec `NodeRole` (`KEY`, `VALUE`)
 (`src/main/java/dev/dejvokep/boostedyaml/block/Comments.java:46-93`,
-`src/main/java/dev/dejvokep/boostedyaml/utils/format/NodeRole.java:21-30`), que `Block` stocke en six
-listes (`src/main/java/dev/dejvokep/boostedyaml/block/Block.java:46-48`). Pour les entrées
+`src/main/java/dev/dejvokep/boostedyaml/utils/format/NodeRole.java:21-29`), que `Block` stocke en six
+listes (`src/main/java/dev/dejvokep/boostedyaml/block/Block.java:42-44`). Pour les entrées
 **directes** de la section, `CommentLayout` contient donc :
 
 - six positions par entrée : avant la clé, en fin de ligne de la clé, après la clé, avant la valeur,
@@ -110,17 +112,18 @@ BoostedYAML, pas de SnakeYAML Engine.
 
 1. Une liste n'a pas de blocs par élément : `Section.init` ne crée un `Section` que si la valeur
    construite est une `Map`, sinon un `TerminatedBlock(keyNode, valueNode, value)` — une séquence
-   entière est **un** bloc (`src/main/java/dev/dejvokep/boostedyaml/block/implementation/Section.java:213-220`).
+   entière est **un** bloc (`src/main/java/dev/dejvokep/boostedyaml/block/implementation/Section.java:213-219`).
 2. `Block.init` prend les commentaires du nœud de valeur
-   (`src/main/java/dev/dejvokep/boostedyaml/block/Block.java:139-152`, appel ligne 145), puis
-   `collectComments` descend dans chaque élément de la séquence et ajoute ses commentaires à la
-   **même** liste, celle du « avant la valeur » du bloc
-   (`src/main/java/dev/dejvokep/boostedyaml/block/Block.java:212-241`) ; les `IN_LINE` y sont
-   convertis en `BLOCK` (`src/main/java/dev/dejvokep/boostedyaml/block/Block.java:252-260`).
+   (`src/main/java/dev/dejvokep/boostedyaml/block/Block.java:118-124`), puis `collectComments`
+   descend dans chaque élément de la séquence et ajoute ses commentaires à la **même** liste, celle
+   du « avant la valeur » du bloc
+   (`src/main/java/dev/dejvokep/boostedyaml/block/Block.java:136-165`, boucle des éléments lignes
+   147-154) ; les `IN_LINE` y sont convertis en `BLOCK`
+   (`src/main/java/dev/dejvokep/boostedyaml/block/Block.java:176-184`).
 3. À l'écriture, `ExtendedRepresenter.applyComments` pose cette liste en `blockComments` du nœud de la
-   séquence (`src/main/java/dev/dejvokep/boostedyaml/engine/ExtendedRepresenter.java:218-245`), et
+   séquence (`src/main/java/dev/dejvokep/boostedyaml/engine/ExtendedRepresenter.java:183-206`), et
    n'accepte un `IN_LINE` que sur un scalaire en style bloc
-   (`src/main/java/dev/dejvokep/boostedyaml/engine/ExtendedRepresenter.java:297-299`).
+   (`src/main/java/dev/dejvokep/boostedyaml/engine/ExtendedRepresenter.java:240-242`).
 
 ### Résultat mesuré
 
@@ -184,7 +187,7 @@ de deux espaces).
 positions de la spec :
 - **avant la clé** : le reste des `blockComments` de la clé (ce que `getComment` renvoie déjà) ;
 - **en fin de ligne de la clé** : `inLineComments` du nœud de la clé — c'est `t: # …`, et c'est aussi
-  ce que la référence y range (`Block.java:127`) ;
+  ce que la référence y range (`Block.java:111`) ;
 - **après la clé** : `endComments` du nœud de la clé ;
 - **avant la valeur** : `blockComments` du nœud de la valeur, plus, pour une liste, les commentaires
   des nœuds d'éléments repliés ici (R3) ;
@@ -229,12 +232,12 @@ configuration, et les passe à `org.snakeyaml.engine.v2.emitter.Emitter`. Il ne 
 de `Node` pour `Dump`. Les styles et réglages (`DumpSettings`) sont les mêmes qu'aujourd'hui.
 
 Les six positions se traduisent ainsi, dans l'ordre de la référence
-(`ExtendedRepresenter.java:218-245`) : « avant la clé » et « avant la valeur » en
+(`ExtendedRepresenter.java:183-206`) : « avant la clé » et « avant la valeur » en
 `CommentEvent(BLOCK)` avant le `ScalarEvent` correspondant, « après la clé » et « après la valeur » en
 `CommentEvent(BLOCK)` après lui, « en fin de ligne » en `CommentEvent(IN_LINE)` après le `ScalarEvent`.
 Quand une position ne peut pas être écrite à sa place — un `IN_LINE` sur une valeur qui n'est pas un
 scalaire, par exemple une liste — `YamlWriter` la replie en commentaire de bloc juste au-dessus, comme
-le fait la référence (`ExtendedRepresenter.java:229-242`) : rien n'est perdu, la position retombe sur
+le fait la référence (`ExtendedRepresenter.java:194-205`) : rien n'est perdu, la position retombe sur
 « avant ».
 
 **Alternatives écartées** :

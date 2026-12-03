@@ -22,9 +22,11 @@ vides, le pied de section et l'en-tête.
 | Lignes vides avant une entrée (Q3) | section parente, clé de l'entrée | `CommentLayout.blankLinesBefore` | nouveau |
 | Pied de section | la section elle-même | `CommentLayout.footer` | nouveau |
 | Lignes vides avant le pied (Q3) | la section elle-même | `CommentLayout.blankLinesBeforeFooter` | nouveau |
+| Commentaires d'éléments de liste, YAML (Q2) | section parente, clé de l'entrée | `CommentLayout.listComments` | nouveau |
 
 Le pied de la configuration racine est la **fin du fichier**. Les commentaires des éléments de liste
-ne sont pas une position à part : ils tombent dans « avant la valeur » (§ 3).
+ont, en YAML, un stockage **par élément** (§ 3) ; en TOML, et en YAML quand la liste a changé depuis
+la lecture, ils tombent dans « avant la valeur ».
 
 ## 2. `CommentLayout` (une par section)
 
@@ -32,35 +34,56 @@ ne sont pas une position à part : ils tombent dans « avant la valeur » (§ 3)
 |---|---|---|
 | `inlineKey` | clé directe → texte | une seule ligne ; `null` ou vide revient à supprimer |
 | `afterKey` | clé directe → texte | multi-ligne, lignes séparées par `\n` |
-| `beforeValue` | clé directe → texte | multi-ligne ; c'est là que vont les commentaires d'éléments de liste (Q2) |
+| `beforeValue` | clé directe → texte | multi-ligne ; c'est là que se replient les commentaires d'éléments de liste quand leur place par élément ne s'applique pas (Q2) |
 | `inlineValue` | clé directe → texte | une seule ligne |
 | `afterValue` | clé directe → texte | multi-ligne |
+| `listComments` | clé directe → `ListComments` | YAML seulement ; commentaires par index d'élément, plus l'empreinte de la liste lue (§ 3) |
 | `blankLinesBefore` | clé directe → entier | ≥ 0 ; 0 n'est pas stocké |
 | `footer` | texte | multi-ligne ; `null` ou vide revient à supprimer |
 | `blankLinesBeforeFooter` | entier | ≥ 0 |
 
 Cycle de vie :
-- une entrée supprimée (`remove`, `clear`) perd ses données de mise en page ;
+- une entrée supprimée (`remove`, `clear`) perd ses données de mise en page, commentaires d'éléments
+  de liste compris ;
 - `clearComments()` vide aussi la mise en page ;
 - remplacer la valeur d'une entrée (`set`) garde la mise en page, y compris `beforeValue` : les
   commentaires appartiennent à l'entrée, pas à la valeur (c'est le comportement mesuré de
-  BoostedYAML, [research.md](research.md) R3) ;
+  BoostedYAML, [research.md](research.md) R3). Les `listComments` sont gardés aussi, mais l'empreinte
+  ne correspond plus dès que la liste change : ils se replient alors dans `beforeValue` (§ 3) ;
 - une sous-section créée par `createSubConfig()` a sa propre `CommentLayout`, vide ;
 - les positions de valeur ne sont écrites que si la valeur est un scalaire ou une collection (FR-005).
 
-## 3. Éléments de liste (Q2, répondue : comme BoostedYAML)
+## 3. Éléments de liste (Q2, répondue : YAML par élément, TOML replié)
 
-**Décision** : faire comme BoostedYAML. Aucun type dédié. À la lecture, les commentaires des nœuds
-d'éléments d'une séquence sont repliés dans `beforeValue` de l'entrée, dans l'ordre du fichier : ils
-s'écrivent donc au-dessus du premier élément, et ils suivent l'entrée quand la liste change. La
-distinction fin de ligne / bloc et l'index de l'élément sont perdus, le texte est conservé
-([research.md](research.md) R3, avec les citations du code de BoostedYAML et l'essai du moteur seul).
+**Décision** : un stockage par élément en YAML, rien par élément en TOML.
 
-**Alternative écartée** (une position par élément, valable seulement tant que la liste lue n'a pas
-changé) : `CommentLayout` gagnerait `listComments`, de clé directe → `ListComments`, avec `above`
-(index → texte), `inline` (index → texte) et `fingerprint` (taille + `hashCode` de chaque élément au
-moment de la lecture). À l'écriture, les commentaires ne seraient écrits que si la liste courante a la
-même empreinte ; sinon ils seraient ignorés, jamais transférés à un autre élément.
+**YAML, liste inchangée depuis la lecture.** `CommentLayout` gagne `listComments`, de clé directe →
+`UnmodifiableListComments` / `ListComments` :
+
+| Champ | Type | Règles |
+|---|---|---|
+| `above` | index → texte | commentaire de bloc au-dessus de l'élément ; une ou plusieurs lignes (`\n`) |
+| `inline` | index → texte | commentaire de fin de ligne de l'élément ; une seule ligne |
+| `fingerprint` | taille + hachage de chaque élément | notée à la lecture, recopiée telle quelle, jamais recalculée par la bibliothèque |
+
+Lecture : les `blockComments` et les `inLineComments` du nœud de **chaque** élément d'une séquence
+sont rangés par index ([research.md](research.md) R4). Écriture : un `CommentEvent(BLOCK)` avant
+l'élément et un `CommentEvent(IN_LINE)` après lui, et seulement si la liste courante a la même
+empreinte que celle notée à la lecture. Le moteur écrit alors `- # au-dessus 1` puis la valeur sur la
+ligne suivante (R3, « SnakeYAML Engine seul ») : la mise en page d'origine n'est pas retrouvée, et
+c'est accepté, l'émetteur du moteur n'est pas corrigé dans le fork. Une seconde écriture est
+identique à la première.
+
+**YAML, liste modifiée** (empreinte différente : taille, ou hachage d'un élément) : les commentaires
+par élément ne sont pas perdus. Ils sont écrits dans `beforeValue` de l'entrée, dans l'ordre du
+fichier — index croissant, `above` puis `inline` — et les `inline` deviennent des lignes de bloc. Le
+texte est conservé, la place par élément ne l'est pas : c'est le comportement de BoostedYAML (R3).
+
+**TOML** : rien n'est lu par élément. Les commentaires des éléments sont repliés dans les
+commentaires « avant » de l'entrée, et la liste garde sa forme en ligne (`x = [1, 2]`, jamais sur
+plusieurs lignes). Les commentaires à l'intérieur d'un tableau entre crochets sont rares en TOML,
+surtout dans des configurations de mod, et night-config d'origine (utilisé par NeoForge) ne les a
+jamais pris en charge.
 
 Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[array]]` en TOML) : leurs
 éléments sont des sections, qui ont leur propre mise en page.
@@ -78,7 +101,9 @@ Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[arr
    l'indentation désigne la section. En TOML, seule la partie séparée de l'en-tête de table suivant
    par une ligne vide est un pied ; la partie collée est au-dessus de la table suivante (research R6).
 4. Tout autre commentaire est le commentaire **avant la clé** de l'entrée qui le suit (FR-004).
-5. Les commentaires des éléments d'une liste sont repliés dans **avant la valeur** de l'entrée (§ 3).
+5. Les commentaires des éléments d'une liste YAML sont mémorisés **par élément** (§ 3) ; en TOML, et
+   en YAML quand l'empreinte de la liste ne correspond plus, ils sont repliés dans **avant la
+   valeur** de l'entrée.
 6. Les lignes vides avant un bloc (commentaire et entrée) sont comptées dans `blankLinesBefore`
    (Q3, répondue).
 

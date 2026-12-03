@@ -38,7 +38,8 @@ class CommentLayoutTest {
 		// writing one position changes neither the four others of the entry nor another entry
 		assertEquals("inline key",
 				layout.setComment("key", CommentNode.KEY, CommentPosition.INLINE, "other inline key"));
-		assertEquals("other inline key", layout.getComment("key", CommentNode.KEY, CommentPosition.INLINE));
+		assertEquals("other inline key",
+				layout.getComment("key", CommentNode.KEY, CommentPosition.INLINE));
 		assertEquals("after key", layout.getComment("key", CommentNode.KEY, CommentPosition.AFTER));
 		assertEquals("before value", layout.getComment("key", CommentNode.VALUE, CommentPosition.BEFORE));
 		assertEquals("inline value", layout.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
@@ -188,7 +189,8 @@ class CommentLayoutTest {
 		assertEquals(0, layout.getBlankLinesBefore("key"));
 		assertTrue(layout.getListComments("key").isEmpty());
 		// other entries are untouched
-		assertEquals("before value", layout.getComment("other", CommentNode.VALUE, CommentPosition.BEFORE));
+		assertEquals("before value",
+				layout.getComment("other", CommentNode.VALUE, CommentPosition.BEFORE));
 		assertEquals("footer", layout.getFooterComment());
 
 		layout.clear();

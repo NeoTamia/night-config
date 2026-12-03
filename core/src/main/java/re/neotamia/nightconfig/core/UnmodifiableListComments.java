@@ -12,7 +12,7 @@ import java.util.SortedSet;
  * Comments of the items of one list, by index.
  * <p>
  * Only YAML keeps them per item. In TOML, and in YAML once the list has changed since it was read,
- * the comments of the items are folded into the comments before the value of the entry.
+ * the comments of the items are folded above the key of the entry.
  *
  * @author NeoTamia
  */

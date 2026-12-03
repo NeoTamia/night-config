@@ -161,7 +161,8 @@ Règles :
   l'écriture.
 - L8. À l'écriture YAML, les commentaires par élément ne sont écrits pour leur index que si
   `getFingerprint()` n'est pas `null` et `matches(liste courante)` est vrai ; sinon `above` puis
-  `inline` (en lignes de bloc) sont repliés dans `beforeValue` de l'entrée, par index croissant, sans
+  `inline` (en lignes de bloc) sont repliés au-dessus de la clé de l'entrée, à la suite de son
+  commentaire avant la clé, par index croissant, sans
   perte de texte. L'écrivain TOML replie toujours, et ne lit jamais `listComments`.
 - L9. La copie d'une mise en page recopie `listComments` **tel quel** — empreinte et **tous** les
   index rangés (`indices()`, y compris au-delà de la taille de l'empreinte) — (`ConfigComments.copyAll`,
@@ -207,7 +208,7 @@ public final class ConfigComments {
   l'utilisateur. `copyAll(c, c)` et `copyAll(c.unmodifiable(), c)` sont sans effet de bord : la
   source et la cible égales ne font rien.
 - C5. `move` exige que les deux entrées existent, sinon `IllegalArgumentException`. `setComment`
-  n'crée jamais les sections intermédiaires du chemin, et un commentaire vide sur `(KEY, BEFORE)`
+  ne crée jamais les sections intermédiaires du chemin, et un commentaire vide sur `(KEY, BEFORE)`
   supprime le commentaire avant la clé comme les autres positions.
 
 ## 5. Compatibilité (FR-023)
@@ -232,6 +233,6 @@ doit passer sans exclusion nouvelle. Une implémentation tierce compile sans cha
 - Une position écrite en TOML puis relue revient dans la position jumelle documentée (§ 3, L5).
 - `remove`, `clear` et `clearComments` suivent L2.
 - Commentaires par élément : rangés puis relus avec la même liste, ils reviennent par index (L8) ;
-  une fois la liste modifiée (taille ou élément), l'écriture les replie dans `beforeValue` sans en
+  une fois la liste modifiée (taille ou élément), l'écriture les replie au-dessus de la clé sans en
   perdre aucun ; `copyAll` les copie avec leur empreinte et la cible écrit toujours par élément
   (L9).

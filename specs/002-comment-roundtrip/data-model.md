@@ -75,14 +75,18 @@ c'est accepté, l'émetteur du moteur n'est pas corrigé dans le fork. Une secon
 identique à la première.
 
 **YAML, liste modifiée** (empreinte différente : taille, ou hachage d'un élément) : les commentaires
-par élément ne sont pas perdus. Ils sont écrits dans `beforeValue` de l'entrée, dans l'ordre du
-fichier — index croissant, `above` puis `inline` — et les `inline` deviennent des lignes de bloc. Le
-texte est conservé, la place par élément ne l'est pas : c'est le comportement de BoostedYAML (R3).
+par élément ne sont pas perdus. Ils sont écrits dans le commentaire **avant la clé** de l'entrée, à
+la suite de celui qu'elle porte déjà, dans l'ordre du fichier — index croissant, `above` puis
+`inline` — et les `inline` deviennent des lignes de bloc. Le texte est conservé, la place par élément
+ne l'est pas : c'est le comportement de BoostedYAML (R3). Écrire au-dessus de la clé, et non
+au-dessus du premier élément, est ce qui rend le repli stable : les lignes y sont relues comme le
+commentaire avant la clé (SnakeYAML Engine rattacherait des lignes au-dessus du premier `- ` à
+l'élément 0, et la seconde écriture différerait).
 
-La forme repliée est stable : les commentaires de bloc au-dessus d'une séquence appartiennent au nœud
-de la **valeur**, pas au premier élément. Relire l'attendu replié rend donc `beforeValue`, et
-`écrire(lire(attendu)) == attendu` se vérifie sur cette forme repliée elle-même — c'est là que porte
-l'assertion de stabilité (FR-013) pour `lists-changed.*`.
+La forme repliée est stable : elle est écrite au-dessus de la ligne de la clé, donc relue comme le
+commentaire avant la clé, et `écrire(lire(attendu)) == attendu` se vérifie sur cette forme repliée
+elle-même — c'est là que porte l'assertion de stabilité (FR-013) pour `lists-changed.*`, dont le
+fichier d'entrée est celui de `lists`, avec une liste que le test modifie.
 
 **TOML** : rien n'est lu par élément. Les commentaires des éléments sont repliés dans les
 commentaires « avant » de l'entrée, et la liste garde sa forme en ligne (`x = [1, 2]`, jamais sur
@@ -134,6 +138,20 @@ TOML n'a **pas** de nœud de clé distinct du nœud de valeur : `key = value` es
 Un commentaire de fin de ligne posé sur une valeur qui n'est **pas** un scalaire (`x = [1, 2] # …`,
 `t = { a = 1 } # …`) ne tient pas sur la ligne : il est replié au-dessus de la ligne de la clé, comme
 en YAML (R5), et relu « avant la clé ».
+
+## 6 bis. Correspondance YAML : cinq places physiques pour six positions
+
+YAML distingue la clé de la valeur, mais **pas** « après la clé » de « avant la valeur » : les deux
+sont les lignes de commentaire comprises entre la ligne de la clé et la valeur (`server:` puis
+`# …`, puis les clés de la section). Un lecteur les range dans l'une des deux, jamais dans les deux,
+et un écrivain les écrit à la suite l'une de l'autre dans cet ordre. Les quatre autres positions ont
+chacune leur place (avant la clé, en fin de ligne de la clé, en fin de ligne de la valeur, après la
+valeur), plus le pied, l'en-tête et les lignes vides.
+
+Conséquence pour une configuration lue puis écrite : rien ne se perd en texte, une position se
+simplifie, et la seconde écriture est identique à la première (FR-013). Une entrée dont la valeur
+est une section ne reçoit aucune position de valeur (FR-005) : le commentaire placé entre `section:`
+et sa première clé est le commentaire avant la clé de cette première clé.
 
 Ce que TOML **ne peut pas** porter, et que seul YAML distingue :
 

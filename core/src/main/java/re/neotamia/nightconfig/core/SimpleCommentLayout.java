@@ -134,7 +134,7 @@ public final class SimpleCommentLayout implements CommentLayout {
 	}
 
 	@Override
-	public void clear() {
+	public void clearEntries() {
 		inlineKeys.clear();
 		afterKeys.clear();
 		beforeValues.clear();
@@ -142,6 +142,11 @@ public final class SimpleCommentLayout implements CommentLayout {
 		afterValues.clear();
 		listComments.clear();
 		blankLinesBefore.clear();
+	}
+
+	@Override
+	public void clear() {
+		clearEntries();
 		footerComment = null;
 		blankLinesBeforeFooter = 0;
 	}

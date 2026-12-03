@@ -84,6 +84,9 @@ public interface CommentLayout extends UnmodifiableCommentLayout {
     void setBlankLinesBeforeFooter(int count);
     /** Removes everything stored for the direct entry key. */
     void removeEntry(@NotNull String key);
+    /** Removes the layout of every entry, keeping the footer and its blank lines. */
+    void clearEntries();
+    /** Removes everything, the footer included. */
     void clear();
 }
 ```

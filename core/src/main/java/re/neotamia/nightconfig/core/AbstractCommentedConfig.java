@@ -109,16 +109,30 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	@Override
 	public <T> T remove(List<String> path) {
 		// The layout of an entry belongs to the section that holds it: it must be dropped before
-		// the entry disappears.
+		// the entry disappears, and reading it must not create a layout that does not exist.
 		final int lastIndex = path.size() - 1;
 		final Object parent = (lastIndex == 0) ? this : getRaw(path.subList(0, lastIndex));
-		if (parent instanceof CommentedConfig) {
-			CommentLayout layout = ((CommentedConfig) parent).getCommentLayout();
-			if (layout != null) {
-				layout.removeEntry(path.get(lastIndex));
-			}
+		CommentLayout layout = peekCommentLayout(parent);
+		if (layout != null) {
+			layout.removeEntry(path.get(lastIndex));
 		}
 		return super.remove(path);
+	}
+
+	/**
+	 * Returns the layout of the given section when it exists already, without creating one.
+	 *
+	 * @param section the section to read from, possibly not a commented config
+	 * @return the layout, or {@code null} if there is none
+	 */
+	private static @Nullable CommentLayout peekCommentLayout(@Nullable Object section) {
+		if (section instanceof AbstractCommentedConfig) {
+			return ((AbstractCommentedConfig) section).commentLayout;
+		}
+		if (section instanceof CommentedConfig) {
+			return ((CommentedConfig) section).getCommentLayout();
+		}
+		return null;
 	}
 
     @Override
@@ -287,7 +301,11 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	@Override
 	public void clear() {
 		super.clear();
-		clearComments();
+		commentMap.clear();
+		// The footer belongs to the section, not to its entries: it survives the removal (L2)
+		if (commentLayout != null) {
+			commentLayout.clearEntries();
+		}
 	}
 
 	@Override

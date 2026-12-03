@@ -91,6 +91,12 @@ public interface CommentLayout extends UnmodifiableCommentLayout {
 	void removeEntry(@NotNull String key);
 
 	/**
+	 * Removes everything stored for the entries: their positions, their list comments and their
+	 * blank lines. The footer of the section and the blank lines before it are kept.
+	 */
+	void clearEntries();
+
+	/**
 	 * Removes everything stored: all the entries, the footer and the blank lines.
 	 */
 	void clear();

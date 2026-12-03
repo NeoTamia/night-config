@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.core;
 
 import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.concurrent.StampedConfig;
 
 import java.util.List;
 
@@ -286,5 +287,118 @@ class CommentLayoutTest {
 
 		assertTrue(config.getCommentLayout().isEmpty());
 		assertEquals(0, config.size());
+	}
+
+	@Test
+	public void testClearKeepsTheFooterAndItsBlankLines() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.setComment("a", "before a");
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		layout.setFooterComment("end of section");
+		layout.setBlankLinesBeforeFooter(2);
+
+		config.clear();
+
+		// the entries are gone, with their layout
+		assertEquals(0, config.size());
+		assertNull(config.getComment("a"));
+		assertNull(layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		// the footer belongs to the section, not to its entries
+		assertEquals("end of section", layout.getFooterComment());
+		assertEquals(2, layout.getBlankLinesBeforeFooter());
+	}
+
+	@Test
+	public void testClearCommentsDropsTheFooter() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.getCommentLayout().setFooterComment("end of section");
+
+		config.clearComments();
+
+		assertNull(config.getCommentLayout().getFooterComment());
+		assertTrue(config.getCommentLayout().isEmpty());
+	}
+
+	@Test
+	public void testStampedConfigClearKeepsTheFooter() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		layout.setFooterComment("end of section");
+
+		config.clear();
+
+		assertEquals(0, config.size());
+		assertNull(layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("end of section", layout.getFooterComment());
+	}
+
+	@Test
+	public void testStampedConfigClearCommentsDropsTheLayout() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		layout.setFooterComment("end of section");
+
+		config.clearComments();
+
+		assertNull(config.getComment("a"));
+		assertNull(layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertNull(layout.getFooterComment());
+	}
+
+	@Test
+	public void testStampedConfigBulkClearDropsTheLayoutOfTheVanishedEntries() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "old inline a");
+		layout.setFooterComment("end of section");
+
+		// a reparsing in REPLACE mode goes through the bulk view
+		config.bulkCommentedUpdate(view -> {
+			view.clear();
+		});
+
+		assertNull(layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("end of section", layout.getFooterComment());
+	}
+
+	@Test
+	public void testStampedConfigRemoveAllDropsTheLayout() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+		config.set("b", 2);
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		layout.setComment("b", CommentTarget.VALUE, CommentPosition.INLINE, "inline b");
+
+		CommentedConfig other = CommentedConfig.inMemory();
+		other.set("a", 1);
+		config.removeAll(other);
+
+		assertNull(layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline b", layout.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testStampedConfigReplaceContentByAccumulatorKeepsTheComments() {
+		StampedConfig config = new StampedConfig();
+		StampedConfig.Accumulator accumulator = config.newAccumulator();
+		accumulator.set("a", 1);
+		CommentLayout accumulatorLayout = accumulator.getCommentLayout();
+		accumulatorLayout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		accumulatorLayout.setFooterComment("end of section");
+
+		config.replaceContentBy(accumulator);
+
+		CommentLayout layout = config.getCommentLayout();
+		assertEquals("inline a", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("end of section", layout.getFooterComment());
 	}
 }

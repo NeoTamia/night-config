@@ -168,6 +168,12 @@ Règles :
   C1), de sorte qu'une configuration reconstruite avec la même liste écrit toujours par élément.
   Déplacer une entrée (`ConfigComments.move`) déplace aussi ses commentaires par élément.
 
+Limite connue : les vues brutes `valueMap()` et l'itérateur de `entrySet()` de `core` exposent les
+maps d'origine, et une suppression faite par ces chemins ne touche pas la mise en page : celle de
+l'entrée survit jusqu'au prochain `remove`, `clear` ou `removeAll`. Les méthodes de `Config`
+(`remove`, `clear`, `removeAll`) et de `CommentLayout` (`removeEntry`, `clearEntries`, `clear`) la
+tiennent à jour ; dans `core`, `removeAll` passe par `remove`.
+
 ## 4. `ConfigComments` (fichier nouveau, classe utilitaire)
 
 ```java

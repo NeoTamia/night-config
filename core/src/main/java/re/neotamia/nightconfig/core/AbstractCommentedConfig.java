@@ -162,6 +162,18 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 		return super.remove(path);
 	}
 
+	@Override
+	public void removeAll(UnmodifiableConfig toRemove) {
+		if (toRemove == this) {
+			throw new IllegalArgumentException("I cannot removeAll() from myself.");
+		}
+		// removing the entries one by one drops their layout with them, which keySet().removeAll
+		// does not
+		for (String key : new ArrayList<>(toRemove.valueMap().keySet())) {
+			remove(Collections.singletonList(key));
+		}
+	}
+
 	/**
 	 * Returns the layout of the given section when it exists already, without creating one.
 	 *

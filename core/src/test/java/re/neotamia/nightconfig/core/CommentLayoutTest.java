@@ -387,6 +387,26 @@ class CommentLayoutTest {
 	}
 
 	@Test
+	public void testInMemoryRemoveAllDropsTheLayout() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.set("b", 2);
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		layout.setComment("b", CommentTarget.VALUE, CommentPosition.INLINE, "inline b");
+		layout.setBlankLinesBefore("a", 1);
+
+		CommentedConfig other = CommentedConfig.inMemory();
+		other.set("a", 1);
+		config.removeAll(other);
+
+		assertFalse(config.contains("a"));
+		assertNull(layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals(0, layout.getBlankLinesBefore("a"));
+		assertEquals("inline b", layout.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
 	public void testStampedConfigReplaceContentByAccumulatorKeepsTheComments() {
 		StampedConfig config = new StampedConfig();
 		StampedConfig.Accumulator accumulator = config.newAccumulator();

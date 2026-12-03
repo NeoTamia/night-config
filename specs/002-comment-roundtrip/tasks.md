@@ -36,7 +36,6 @@ Dépôt Gradle multi-module (`settings.gradle.kts`) : `core/`, `yaml/`, `toml/`,
 
 - [ ] T001 Vérifier la base de travail avant toute modification : JDK 21 actif, `./gradlew test-everything` et `./gradlew japicmp` verts sur la branche courante, tâche `japicmp` présente dans `build.gradle.kts` (prérequis de [quickstart.md](quickstart.md) et de SC-004)
   - _Note : la base n'est pas verte avant modification, et ce n'est pas dû à cette spec : `TomlWriterTest.writeCategoryAndValueComments` échoue (espacement des en-têtes, PR amont #20 / US1), `:test-multiple:test` a 12 échecs `StandardTomlTests` (`invalid/…`) et `japicmp` ne peut pas tourner sans le correctif de la spec 001. Mesuré avant toute modification ; voir T048._
-  - Base rouge avant toute modification, préexistante et hors périmètre : `:toml:test` 1 échec (`TomlWriterTest.writeCategoryAndValueComments`), `:test-multiple:test` 12 échecs `StandardTomlTests` (cas `invalid/…`), `japicmp` sans jar de version précédente ; `:core:test`, `:yaml:test`, `:hocon:test` et `:json:test` verts.
 - [X] T002 Créer l'échafaudage du corpus : répertoire `test-shared/src/main/resources/comments/` et chargeur `test-shared/src/main/java/re/neotamia/sharedtests/CommentCorpus.java` rendant, pour un nom de cas et une extension, le texte d'entrée et le texte attendu (convention `X.<ext>` / `X.expected.<ext>` de [contracts/format-rules.md](contracts/format-rules.md) § 1) ; aucune dépendance JUnit dans ce module
 
 ---

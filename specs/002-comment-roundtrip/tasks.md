@@ -202,7 +202,7 @@ sans perte de texte sinon, seconde écriture identique.
 - [ ] T050 [P] [US5] Ajouter les entrées et fichiers attendus TOML du cas `lists` dans `test-shared/src/main/resources/comments/` (`lists.toml`, `lists.expected.toml`) : commentaires repliés au-dessus de la ligne de la clé, liste en ligne (`x = [1, 2]`)
 - [ ] T051 [P] [US5] Ajouter les entrées et fichiers attendus YAML du cas `lists-changed` dans `test-shared/src/main/resources/comments/` (`lists-changed.yaml`, `lists-changed.expected.yaml`) : tous les commentaires d'éléments repliés au-dessus du premier élément, dans l'ordre du fichier, ceux de fin de ligne en lignes de bloc (FR-014)
 - [ ] T052 [P] [US5] Ajouter les entrées et fichiers attendus TOML du cas `lists-changed` dans `test-shared/src/main/resources/comments/` (`lists-changed.toml`, `lists-changed.expected.toml`), identique à celui de `lists` par décision Q2
-- [ ] T053 [US5] Écrire `ListCommentsTest` (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/ListCommentsTest.java` : `ListFingerprint.of` / `matches` sur une liste de même taille et de même contenu, sur un élément remplacé et sur une taille différente ; `setAbove` / `setInline` par index ; un index au-delà de la taille de l'empreinte n'est jamais écrit par élément (L7)
+- [X] T053 [US5] Écrire `ListCommentsTest` (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/ListCommentsTest.java` : `ListFingerprint.of` / `matches` sur une liste de même taille et de même contenu, sur un élément remplacé et sur une taille différente ; `setAbove` / `setInline` par index ; un index au-delà de la taille de l'empreinte n'est jamais écrit par élément (L7)
 
 ### Implementation for User Story 5
 

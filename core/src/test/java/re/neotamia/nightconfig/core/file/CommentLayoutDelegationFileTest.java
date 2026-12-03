@@ -5,15 +5,18 @@ import org.junit.jupiter.api.io.TempDir;
 import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.ConfigComments;
 import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The file configurations delegate the comment layout to the configuration they wrap: a write
@@ -45,6 +48,37 @@ public class CommentLayoutDelegationFileTest {
 		testFileConfig(CommentedFileConfig.builder(tmp.resolve("autosave.txt"),
 						new Util.TestFormat(true))
 				.sync().autosave().build());
+	}
+
+	@Test
+	public void testAutosaveLayoutWrite() {
+		AtomicInteger autosaves = new AtomicInteger();
+		try (CommentedFileConfig config = CommentedFileConfig.builder(
+						tmp.resolve("autosave-layout.txt"), new Util.TestFormat(true))
+				.sync().autosave().onAutoSave(autosaves::incrementAndGet).build()) {
+			CommentLayout layout = config.getCommentLayout();
+			assertNotNull(layout);
+
+			config.set("key", "value");
+			int beforeLayout = autosaves.get();
+			assertTrue(beforeLayout >= 1);
+
+			layout.setComment("key", CommentTarget.VALUE, CommentPosition.INLINE, INLINE);
+			assertEquals(beforeLayout + 1, autosaves.get());
+
+			layout.setBlankLinesBefore("key", 2);
+			assertEquals(beforeLayout + 2, autosaves.get());
+
+			layout.setFooterComment(INLINE);
+			assertEquals(beforeLayout + 3, autosaves.get());
+
+			ConfigComments.setComment(config, "key", CommentTarget.VALUE,
+					CommentPosition.AFTER, AFTER);
+			assertEquals(beforeLayout + 4, autosaves.get());
+
+			layout.getOrCreateListComments("key").setAbove(0, INLINE);
+			assertEquals(beforeLayout + 5, autosaves.get());
+		}
 	}
 
 	@Test

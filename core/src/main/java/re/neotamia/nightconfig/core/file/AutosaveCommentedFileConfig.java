@@ -1,5 +1,7 @@
 package re.neotamia.nightconfig.core.file;
 
+import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
@@ -104,6 +106,12 @@ final class AutosaveCommentedFileConfig extends ConcurrentCommentedConfigWrapper
 	public void putAllComments(Map<String, CommentNode> comments) {
 		super.putAllComments(comments);
 		autoSave();
+	}
+
+	@Override
+	public @Nullable CommentLayout getCommentLayout() {
+		CommentLayout layout = config.getCommentLayout();
+		return layout == null ? null : new AutosaveCommentLayout(layout, this::autoSave);
 	}
 
 	@Override

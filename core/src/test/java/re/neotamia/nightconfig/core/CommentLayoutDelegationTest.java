@@ -79,7 +79,8 @@ class CommentLayoutDelegationTest {
 		assertNotNull(layout);
 
 		// the locked read view reflects the writes of the config
-		assertShared(layout, config.bulkCommentedRead(UnmodifiableCommentedConfig::getCommentLayout));
+		assertShared(layout,
+			config.bulkCommentedRead(UnmodifiableCommentedConfig::getCommentLayout));
 
 		// the unmodifiable view is not writable
 		UnmodifiableCommentLayout readOnlyView =
@@ -111,7 +112,8 @@ class CommentLayoutDelegationTest {
 		CommentLayout layout = config.getCommentLayout();
 		assertNotNull(layout);
 
-		assertShared(layout, config.bulkCommentedRead(UnmodifiableCommentedConfig::getCommentLayout));
+		assertShared(layout,
+			config.bulkCommentedRead(UnmodifiableCommentedConfig::getCommentLayout));
 
 		config.bulkCommentedUpdate(view -> {
 			view.getCommentLayout()
@@ -132,7 +134,8 @@ class CommentLayoutDelegationTest {
 		assertShared(convertedLayout,
 				(UnmodifiableCommentLayout) config.getCommentLayout());
 
-		config.getCommentLayout().setComment("other", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
+		config.getCommentLayout().setComment("other",
+			CommentTarget.KEY, CommentPosition.AFTER, AFTER);
 		assertEquals(AFTER,
 				convertedLayout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
 	}

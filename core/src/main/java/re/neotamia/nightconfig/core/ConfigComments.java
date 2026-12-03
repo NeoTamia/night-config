@@ -87,7 +87,8 @@ public final class ConfigComments {
 		String toKey = to.get(to.size() - 1);
 		Object sourceParent = section(config, from);
 		Object targetParent = section(config, to);
-		if (!(sourceParent instanceof CommentedConfig) || !(targetParent instanceof CommentedConfig)) {
+		if (!(sourceParent instanceof CommentedConfig)
+				|| !(targetParent instanceof CommentedConfig)) {
 			return;
 		}
 		CommentLayout sourceLayout = ((CommentedConfig) sourceParent).getCommentLayout();
@@ -131,7 +132,8 @@ public final class ConfigComments {
 	 * @return the comment, or {@code null} if there is none
 	 */
 	public static @Nullable String getComment(@NotNull UnmodifiableCommentedConfig config,
-											  @NotNull List<String> path, @NotNull CommentTarget node,
+											  @NotNull List<String> path,
+											  @NotNull CommentTarget node,
 											  @NotNull CommentPosition position) {
 		checkNotEmpty(path);
 		if (isBeforeKey(node, position)) {
@@ -179,7 +181,8 @@ public final class ConfigComments {
 	 * @return the previous comment, or {@code null} if there was none
 	 */
 	public static @Nullable String setComment(@NotNull CommentedConfig config,
-											  @NotNull List<String> path, @NotNull CommentTarget node,
+											  @NotNull List<String> path,
+											  @NotNull CommentTarget node,
 											  @NotNull CommentPosition position,
 											  @Nullable String comment) {
 		checkNotEmpty(path);

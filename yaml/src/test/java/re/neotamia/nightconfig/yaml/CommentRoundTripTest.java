@@ -71,7 +71,8 @@ public class CommentRoundTripTest {
 	public void testWritingTheExpectedFileGivesItBack() {
 		for (String caseName : CASES) {
 			String expected = CommentCorpus.expected(caseName, EXTENSION);
-			assertEquals(expected, write(read(expected)), "writing the expected file of " + caseName);
+			assertEquals(expected,
+				write(read(expected)), "writing the expected file of " + caseName);
 		}
 	}
 

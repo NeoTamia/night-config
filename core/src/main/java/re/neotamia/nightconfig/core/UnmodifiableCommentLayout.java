@@ -24,9 +24,9 @@ public interface UnmodifiableCommentLayout {
 	 * @param node     the node of the entry the comment is attached to
 	 * @param position the place of the comment relative to that node
 	 * @return the comment, or {@code null} if there is none
-	 * @throws IllegalArgumentException if the node is {@link CommentTarget#KEY KEY} and the position
-	 *                                  is {@link CommentPosition#BEFORE BEFORE}, which stays the
-	 *                                  comment of {@code getComment}
+	 * @throws IllegalArgumentException if the node is {@link CommentTarget#KEY KEY} and the
+	 *                                  position is {@link CommentPosition#BEFORE BEFORE}, which
+	 *                                  stays the comment of {@code getComment}
 	 */
 	@Nullable String getComment(@NotNull String key, @NotNull CommentTarget node,
 								@NotNull CommentPosition position);

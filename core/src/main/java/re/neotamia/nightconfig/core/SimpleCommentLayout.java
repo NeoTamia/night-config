@@ -110,7 +110,8 @@ public final class SimpleCommentLayout implements CommentLayout {
 
 	@Override
 	public @Nullable String setComment(@NotNull String key, @NotNull CommentTarget node,
-									   @NotNull CommentPosition position, @Nullable String comment) {
+									   @NotNull CommentPosition position,
+									   @Nullable String comment) {
 		Map<String, String> map = mapFor(node, position);
 		String newComment = singleLine(position, comment);
 		if (newComment == null) {

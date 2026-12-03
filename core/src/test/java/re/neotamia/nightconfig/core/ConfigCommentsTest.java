@@ -50,8 +50,10 @@ class ConfigCommentsTest {
 	private static void fillSixPositions(CommentLayout layout, String key, String suffix) {
 		layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE, "inline key " + suffix);
 		layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, "after key " + suffix);
-		layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, "before value " + suffix);
-		layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, "inline value " + suffix);
+		layout.setComment(key,
+			CommentTarget.VALUE, CommentPosition.BEFORE, "before value " + suffix);
+		layout.setComment(key,
+			CommentTarget.VALUE, CommentPosition.INLINE, "inline value " + suffix);
 		layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER, "after value " + suffix);
 	}
 
@@ -210,11 +212,16 @@ class ConfigCommentsTest {
 
 		assertNull(config.getComment("a"));
 		assertEquals("before a", config.getComment("b"));
-		assertEquals("inline key a", layout.getComment("b", CommentTarget.KEY, CommentPosition.INLINE));
-		assertEquals("after key a", layout.getComment("b", CommentTarget.KEY, CommentPosition.AFTER));
-		assertEquals("before value a", layout.getComment("b", CommentTarget.VALUE, CommentPosition.BEFORE));
-		assertEquals("inline value a", layout.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
-		assertEquals("after value a", layout.getComment("b", CommentTarget.VALUE, CommentPosition.AFTER));
+		assertEquals("inline key a",
+			layout.getComment("b", CommentTarget.KEY, CommentPosition.INLINE));
+		assertEquals("after key a",
+			layout.getComment("b", CommentTarget.KEY, CommentPosition.AFTER));
+		assertEquals("before value a",
+			layout.getComment("b", CommentTarget.VALUE, CommentPosition.BEFORE));
+		assertEquals("inline value a",
+			layout.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("after value a",
+			layout.getComment("b", CommentTarget.VALUE, CommentPosition.AFTER));
 		assertEquals(1, layout.getBlankLinesBefore("b"));
 		assertEquals("above 1", layout.getListComments("b").getAbove(0));
 
@@ -282,8 +289,10 @@ class ConfigCommentsTest {
 		target.setHeaderComment("schema header");
 		target.setComment("a", "schema before a");
 		CommentLayout targetLayout = target.getCommentLayout();
-		targetLayout.setComment("a", CommentTarget.KEY, CommentPosition.AFTER, "schema after key a");
-		targetLayout.setComment("a", CommentTarget.VALUE, CommentPosition.BEFORE, "schema before value a");
+		targetLayout.setComment("a",
+			CommentTarget.KEY, CommentPosition.AFTER, "schema after key a");
+		targetLayout.setComment("a",
+			CommentTarget.VALUE, CommentPosition.BEFORE, "schema before value a");
 		targetSub(target).getCommentLayout()
 				.setComment("b", CommentTarget.VALUE, CommentPosition.INLINE, "schema inline b");
 
@@ -324,7 +333,8 @@ class ConfigCommentsTest {
 
 		assertEquals("header", config.getHeaderComment());
 		assertEquals("before a", config.getComment("a"));
-		assertEquals("inline a", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline a",
+			layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals("footer", layout.getFooterComment());
 		assertEquals("above 1", layout.getListComments("a").getAbove(0));
 		assertEquals("inline 2", layout.getListComments("a").getInline(1));
@@ -345,7 +355,8 @@ class ConfigCommentsTest {
 
 		assertEquals("header", config.getHeaderComment());
 		assertEquals("before a", config.getComment("a"));
-		assertEquals("inline a", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline a",
+			layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals("above 1", layout.getListComments("a").getAbove(0));
 	}
 

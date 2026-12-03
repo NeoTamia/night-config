@@ -654,7 +654,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             converted.putAll(c);
 			if (c instanceof CommentedConfig) {
 				converted.putAllComments((CommentedConfig)c);
-				converted.commentLayout.set(SimpleCommentLayout.copyOf(((CommentedConfig) c).getCommentLayout(), true));
+				converted.commentLayout.set(SimpleCommentLayout.copyOf(
+						((CommentedConfig) c).getCommentLayout(), true));
 			}
             return converted;
         } else if (v instanceof List) {

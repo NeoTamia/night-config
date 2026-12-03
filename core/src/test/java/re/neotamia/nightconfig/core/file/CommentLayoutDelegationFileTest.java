@@ -33,14 +33,14 @@ public class CommentLayoutDelegationFileTest {
 
 	@Test
 	public void testSyncFileConfig() {
-		testFileConfig(CommentedFileConfig.builder(tmp.resolve("sync.txt"), new Util.TestFormat(true))
-				.sync().build());
+		testFileConfig(CommentedFileConfig.builder(tmp.resolve("sync.txt"),
+				new Util.TestFormat(true)).sync().build());
 	}
 
 	@Test
 	public void testAsyncFileConfig() {
-		testFileConfig(CommentedFileConfig.builder(tmp.resolve("async.txt"), new Util.TestFormat(true))
-				.async().build());
+		testFileConfig(CommentedFileConfig.builder(tmp.resolve("async.txt"),
+				new Util.TestFormat(true)).async().build());
 	}
 
 	@Test
@@ -104,7 +104,8 @@ public class CommentLayoutDelegationFileTest {
 				view.getCommentLayout()
 						.setComment("other", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
 			});
-			assertEquals(AFTER, layout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
+			assertEquals(AFTER,
+				layout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
 
 			UnmodifiableCommentLayout readOnlyView = fileConfig.bulkCommentedRead(layoutOf);
 			assertEquals(INLINE, readOnlyView.getComment("key", CommentTarget.VALUE,

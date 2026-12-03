@@ -41,7 +41,8 @@ class CommentLayoutCopyTest {
 		assertEquals("before a", copy.getComment("a"));
 		CommentLayout layout = (CommentLayout) copy.getCommentLayout();
 		assertNotNull(layout);
-		assertEquals("inline a", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline a",
+			layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals(1, layout.getBlankLinesBefore("a"));
 		assertEquals("footer", layout.getFooterComment());
 		assertEquals("above 1", layout.getListComments("a").getAbove(0));
@@ -96,7 +97,8 @@ class CommentLayoutCopyTest {
 		StampedConfig.Accumulator copy = config.newAccumulatorCopy();
 
 		CommentLayout layout = copy.getCommentLayout();
-		assertEquals("inline a", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline a",
+			layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals("footer", layout.getFooterComment());
 	}
 

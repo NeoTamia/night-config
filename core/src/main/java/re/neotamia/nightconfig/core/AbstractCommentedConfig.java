@@ -119,6 +119,20 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	}
 
 	/**
+	 * Replaces the layout of this section by a copy of the given layout, for the given keys.
+	 * <p>
+	 * For the callers that already hold a lock the configuration would take again when it is read
+	 * entry by entry.
+	 *
+	 * @param layout the layout to copy, possibly null
+	 * @param keys   the keys of the direct entries to copy
+	 */
+	protected final void replaceCommentLayout(@Nullable UnmodifiableCommentLayout layout,
+											  @NotNull Collection<String> keys) {
+		this.commentLayout = SimpleCommentLayout.copyOf(layout, keys, concurrent);
+	}
+
+	/**
 	 * Checks if the given map creator makes thread-safe maps, or if the given map is itself
 	 * thread-safe.
 	 * <p>

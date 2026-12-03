@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.concurrent.StampedConfig;
 import re.neotamia.nightconfig.core.concurrent.SynchronizedConfig;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,10 +13,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * The comment layout of a configuration that is used from several threads is published once, and
@@ -116,6 +119,58 @@ class CommentLayoutConcurrencyTest {
 	public void testTheLayoutOfASynchronizedConfigTakesConcurrentWrites() throws Exception {
 		writeFromSeveralThreads(SynchronizedConfig.convert(CommentedConfig.inMemory())
 				.getCommentLayout());
+	}
+
+	/**
+	 * The copy of an accumulator takes the read lock of the configuration, then reads the layout of
+	 * that configuration. A StampedLock is not reentrant: reading the entries of the configuration
+	 * there would take the lock a second time, and wait on itself as soon as a writer is queued.
+	 */
+	@Test
+	public void testACopyUnderTheLockDoesNotHang() {
+		assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+			StampedConfig config = new StampedConfig();
+			for (int index = 0; index < 20; index++) {
+				config.set("k" + index, index);
+			}
+			AtomicBoolean stop = new AtomicBoolean();
+			List<Future<?>> futures = new ArrayList<>();
+			try (ExecutorService executor = Executors.newFixedThreadPool(11, runnable -> {
+				Thread thread = new Thread(runnable);
+				thread.setDaemon(true); // a hang must not keep the test JVM alive
+				return thread;
+			})) {
+				for (int thread = 0; thread < 4; thread++) {
+					int index = thread;
+					futures.add(executor.submit(() -> {
+						while (!stop.get()) {
+							config.set("w" + index, index);
+							config.setComment("w" + index, "comment " + index);
+						}
+					}));
+				}
+				for (int thread = 0; thread < 4; thread++) {
+					futures.add(executor.submit(() -> {
+						while (!stop.get()) {
+							config.bulkCommentedRead(view -> view.size() + view.getComment("w0"));
+						}
+					}));
+				}
+				for (int thread = 0; thread < 3; thread++) {
+					futures.add(executor.submit(() -> {
+						while (!stop.get()) {
+							config.newAccumulatorCopy();
+						}
+					}));
+				}
+
+				Thread.sleep(2000);
+				stop.set(true);
+				for (Future<?> future : futures) {
+					future.get(5, TimeUnit.SECONDS);
+				}
+			}
+		});
 	}
 
 	@Test

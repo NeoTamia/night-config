@@ -239,7 +239,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
         /** Copies the comment layout of the given configuration into this accumulator. */
         void copyCommentLayoutFrom(UnmodifiableCommentedConfig source) {
-            replaceCommentLayout(source);
+            if (source instanceof StampedConfig stamped) {
+                // the caller holds the read lock of the source: entrySet() would take it again, and
+                // a StampedLock is not reentrant
+                replaceCommentLayout(stamped.getCommentLayout(), stamped.values.keySet());
+            } else {
+                replaceCommentLayout(source);
+            }
         }
 
         Supplier<Map<String, Object>> mapSupplier() {

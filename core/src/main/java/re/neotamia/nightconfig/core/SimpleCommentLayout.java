@@ -3,7 +3,10 @@ package re.neotamia.nightconfig.core;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -69,9 +72,34 @@ public final class SimpleCommentLayout implements CommentLayout {
 		if (layout == null) {
 			return null;
 		}
-		SimpleCommentLayout copy = new SimpleCommentLayout(concurrent);
+		List<String> keys = new ArrayList<>();
 		for (UnmodifiableCommentedConfig.Entry entry : source.entrySet()) {
-			copy.copyEntry(entry.getKey(), layout);
+			keys.add(entry.getKey());
+		}
+		return copyOf(layout, keys, concurrent);
+	}
+
+	/**
+	 * Returns a copy of the given layout, for the given keys, possibly null.
+	 * <p>
+	 * The keys are supplied by the caller for the cases where the configuration cannot be read
+	 * entry by entry: a {@code StampedConfig} takes its lock in {@code entrySet()}, and taking it
+	 * twice on the same thread waits forever.
+	 *
+	 * @param layout     the layout to read, possibly null
+	 * @param keys       the keys of the direct entries to copy
+	 * @param concurrent {@code true} to back the copy with {@link ConcurrentHashMap}s
+	 * @return the copy, or {@code null} if the given layout is null
+	 */
+	public static @Nullable CommentLayout copyOf(@Nullable UnmodifiableCommentLayout layout,
+												 @NotNull Collection<String> keys,
+												 boolean concurrent) {
+		if (layout == null) {
+			return null;
+		}
+		SimpleCommentLayout copy = new SimpleCommentLayout(concurrent);
+		for (String key : keys) {
+			copy.copyEntry(key, layout);
 		}
 		copy.footerComment = layout.getFooterComment();
 		copy.blankLinesBeforeFooter = layout.getBlankLinesBeforeFooter();

@@ -152,11 +152,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
                 Map<String, String> commentsCopy = (Map) mapSupplier.get();
                 commentsCopy.putAll(stamped.comments);
-                Accumulator copy = new Accumulator(valuesCopy, commentsCopy, mapSupplier, configFormat);
+                Accumulator accumulator = new Accumulator(valuesCopy, commentsCopy, mapSupplier,
+                        configFormat);
                 if (stamped.headerComment != null) {
-                    copy.setHeaderComment(stamped.headerComment);
+                    accumulator.setHeaderComment(stamped.headerComment);
                 }
-                return copy;
+                accumulator.copyCommentLayoutFrom(stamped);
+                return accumulator;
             } finally {
                 stamped.lock.unlockRead(stamp);
             }
@@ -234,6 +236,11 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             return mirror;
         }
 
+        /** Copies the comment layout of the given configuration into this accumulator. */
+        void copyCommentLayoutFrom(UnmodifiableCommentedConfig source) {
+            replaceCommentLayout(source.getCommentLayout());
+        }
+
         Supplier<Map<String, Object>> mapSupplier() {
             return mapCreator;
         }
@@ -266,7 +273,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         public AbstractCommentedConfig clone() {
             Accumulator copy = new Accumulator(configFormat(), mapCreator);
             copy.map.putAll(this.map);
-            copy.commentMap.putAll(this.commentMap);
+            copy.copyCommentsFrom(this);
             return copy;
         }
 
@@ -644,6 +651,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             converted.putAll(c);
 			if (c instanceof CommentedConfig) {
 				converted.putAllComments((CommentedConfig)c);
+				converted.commentLayout.set(SimpleCommentLayout.copyOf(((CommentedConfig) c).getCommentLayout(), true));
 			}
             return converted;
         } else if (v instanceof List) {

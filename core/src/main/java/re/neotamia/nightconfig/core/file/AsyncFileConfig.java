@@ -200,7 +200,8 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 				if (headerComment != null) {
 					newSafeContent.setHeaderComment(headerComment);
 				}
-				config.replaceContentBy(newSafeContent); // replaces the header too, under the same lock
+				ConfigComments.copyAll(newCC, newSafeContent);
+				config.replaceContentBy(newSafeContent); // replaces the header and the layout too, under the same lock
 				// It could work with SynchronizedConfig too:
 				// if (config instanceof SynchronizedConfig) {
 				// 		SynchronizedConfig real = (SynchronizedConfig) config;

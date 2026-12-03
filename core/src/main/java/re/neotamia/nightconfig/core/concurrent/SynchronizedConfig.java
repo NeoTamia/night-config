@@ -18,6 +18,7 @@ import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.AbstractCommentedConfig;
 import re.neotamia.nightconfig.core.AbstractConfig;
 import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.ConfigComments;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
@@ -52,6 +53,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
 
             result.putAll(cc);
             result.putAllComments(cc);
+            ConfigComments.copyAll(cc, result);
             return result;
         }
     }
@@ -175,6 +177,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
                     dataHolder.setHeaderComment(headerComment);
                 }
                 convertSubConfigs(dataHolder, this);
+                ConfigComments.copyAll(cc, dataHolder);
                 this.dataHolder = dataHolder;
             }
         }

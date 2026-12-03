@@ -76,14 +76,36 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(UnmodifiableCommentedConfig toCopy, boolean concurrent) {
 		super(toCopy, concurrent);
 		this.commentMap = getDefaultCommentMap(concurrent);
+		copyCommentsFrom(toCopy);
+	}
+
+	/**
+	 * Copies the comments of the given configuration into this one: the header, the comments
+	 * before the keys and the comment layout (its positions, its blank lines, its list comments
+	 * and its footer).
+	 *
+	 * @param source the configuration to read the comments from
+	 */
+	protected void copyCommentsFrom(@NotNull UnmodifiableCommentedConfig source) {
 		try {
-			this.commentMap.putAll(toCopy.commentMap());
+			this.commentMap.putAll(source.commentMap());
 		} catch (UnsupportedOperationException ex) {
 			// Some types of config don't support commentMap(), but they do support entrySet()
-			for (UnmodifiableCommentedConfig.Entry entry : toCopy.entrySet()) {
+			for (UnmodifiableCommentedConfig.Entry entry : source.entrySet()) {
 				this.commentMap.put(entry.getKey(), entry.getComment());
 			}
 		}
+		this.headerComment = source.getHeaderComment();
+		replaceCommentLayout(source.getCommentLayout());
+	}
+
+	/**
+	 * Replaces the layout of this section by a copy of the given one.
+	 *
+	 * @param layout the layout to copy, possibly null
+	 */
+	protected final void replaceCommentLayout(@Nullable UnmodifiableCommentLayout layout) {
+		this.commentLayout = SimpleCommentLayout.copyOf(layout, commentMap instanceof ConcurrentMap);
 	}
 
 	public AbstractCommentedConfig(UnmodifiableCommentedConfig toCopy, Supplier<Map<String, Object>> mapCreator) {

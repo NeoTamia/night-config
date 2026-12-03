@@ -52,6 +52,56 @@ public final class SimpleCommentLayout implements CommentLayout {
 		return concurrent ? new ConcurrentHashMap<>() : new HashMap<>();
 	}
 
+	/**
+	 * Returns a copy of the given layout, possibly null.
+	 * <p>
+	 * Only a {@link SimpleCommentLayout} can be copied: another implementation cannot be
+	 * enumerated without its configuration, and is not copied.
+	 *
+	 * @param layout     the layout to copy, possibly null
+	 * @param concurrent {@code true} to back the copy with {@link ConcurrentHashMap}s
+	 * @return the copy, or {@code null} if the given layout is null or of another implementation
+	 */
+	public static @Nullable CommentLayout copyOf(@Nullable UnmodifiableCommentLayout layout,
+												 boolean concurrent) {
+		if (!(layout instanceof SimpleCommentLayout)) {
+			return null;
+		}
+		SimpleCommentLayout copy = new SimpleCommentLayout(concurrent);
+		copy.copyFrom((SimpleCommentLayout) layout);
+		return copy;
+	}
+
+	/**
+	 * Copies the content of the given layout into this one, replacing what this one holds.
+	 *
+	 * @param other the layout to read from
+	 */
+	void copyFrom(@NotNull SimpleCommentLayout other) {
+		inlineKeys.clear();
+		inlineKeys.putAll(other.inlineKeys);
+		afterKeys.clear();
+		afterKeys.putAll(other.afterKeys);
+		beforeValues.clear();
+		beforeValues.putAll(other.beforeValues);
+		inlineValues.clear();
+		inlineValues.putAll(other.inlineValues);
+		afterValues.clear();
+		afterValues.putAll(other.afterValues);
+		blankLinesBefore.clear();
+		blankLinesBefore.putAll(other.blankLinesBefore);
+		listComments.clear();
+		for (Map.Entry<String, ListComments> entry : other.listComments.entrySet()) {
+			if (entry.getValue() instanceof SimpleListComments otherComments) {
+				SimpleListComments comments = new SimpleListComments(concurrent);
+				comments.copyFrom(otherComments);
+				listComments.put(entry.getKey(), comments);
+			}
+		}
+		footerComment = other.footerComment;
+		blankLinesBeforeFooter = other.blankLinesBeforeFooter;
+	}
+
 	@Override
 	public @Nullable String getComment(@NotNull String key, @NotNull CommentTarget node,
 									   @NotNull CommentPosition position) {
@@ -272,6 +322,14 @@ public final class SimpleCommentLayout implements CommentLayout {
 		@Override
 		public boolean isEmpty() {
 			return above.isEmpty() && inline.isEmpty();
+		}
+
+		void copyFrom(@NotNull SimpleListComments other) {
+			above.clear();
+			above.putAll(other.above);
+			inline.clear();
+			inline.putAll(other.inline);
+			fingerprint = other.fingerprint;
 		}
 
 		@Override

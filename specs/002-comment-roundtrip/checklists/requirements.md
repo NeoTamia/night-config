@@ -32,8 +32,14 @@
 ## Notes
 
 - Itération 1 : tous les items passent.
-- Quatre questions restent ouvertes (section Clarifications, Q1 à Q4). La spec porte pour chacune
-  une réponse provisoire marquée comme telle ; elle reste testable quelle que soit la réponse finale,
-  seul le périmètre de FR-003, FR-014 et FR-015 changerait.
+- Itération 2 (2026-12-03, après réponses) : les quatre questions de la section Clarifications ont
+  une réponse sauf **Q2**, qui reste en attente de confirmation. Q1 (modèle complet de BoostedYAML :
+  avant / en fin de ligne / après, séparément pour la clé et pour la valeur), Q3 (lignes vides
+  conservées) et Q4 (en-tête = bloc suivi d'une ligne vide) sont tranchées et appliquées dans FR-001
+  à FR-005, FR-014, FR-015, les scénarios d'acceptation, le modèle de données et les contrats.
+- Q2 porte une **recommandation** (faire comme BoostedYAML : le texte des commentaires d'éléments de
+  liste est conservé, replié dans la position « avant la valeur » de l'entrée) et l'alternative est
+  chiffrée dans le plan. La spec reste testable dans les deux cas : seul le périmètre de FR-014
+  change, et SC-001 exclut la position des commentaires d'éléments tant que Q2 est ouverte.
 - Les noms de formats (YAML, TOML, JSON, HOCON) et de projets (NTConfig, BoostedYAML) sont des faits
   du domaine, pas des choix d'implémentation.

@@ -23,7 +23,7 @@ import re.neotamia.nightconfig.core.io.IndentStyle;
 import re.neotamia.nightconfig.core.io.WritingException;
 import re.neotamia.nightconfig.core.utils.StringUtils;
 	import org.junit.jupiter.api.Disabled;
-	import re.neotamia.nightconfig.core.CommentNode;
+	import re.neotamia.nightconfig.core.CommentTarget;
 	import re.neotamia.nightconfig.core.CommentPosition;
 
 /**
@@ -379,7 +379,7 @@ public class TomlWriterTest {
 		CommentedConfig config = CommentedConfig.inMemory();
 		config.set("a", 1);
 		config.getCommentLayout()
-				.setComment("a", CommentNode.VALUE, CommentPosition.INLINE, "inline a");
+				.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
 
 		assertEquals("a = 1 # inline a\n", new TomlWriter().writeToString(config));
 	}

@@ -27,11 +27,11 @@ class CommentLayoutDelegationTest {
 	 * Writes through the writable view, reads through the other one.
 	 */
 	private static void assertShared(CommentLayout writer, UnmodifiableCommentLayout reader) {
-		writer.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, INLINE);
-		assertEquals(INLINE, reader.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+		writer.setComment("key", CommentTarget.VALUE, CommentPosition.INLINE, INLINE);
+		assertEquals(INLINE, reader.getComment("key", CommentTarget.VALUE, CommentPosition.INLINE));
 
-		writer.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, null);
-		assertNull(reader.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+		writer.setComment("key", CommentTarget.VALUE, CommentPosition.INLINE, null);
+		assertNull(reader.getComment("key", CommentTarget.VALUE, CommentPosition.INLINE));
 	}
 
 	@Test
@@ -45,8 +45,8 @@ class CommentLayoutDelegationTest {
 		assertNotNull(checked.getCommentLayout());
 		assertShared(layout, checked.getCommentLayout());
 		checked.getCommentLayout()
-				.setComment("other", CommentNode.KEY, CommentPosition.AFTER, AFTER);
-		assertEquals(AFTER, layout.getComment("other", CommentNode.KEY, CommentPosition.AFTER));
+				.setComment("other", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
+		assertEquals(AFTER, layout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
 	}
 
 	@Test
@@ -61,8 +61,8 @@ class CommentLayoutDelegationTest {
 
 		assertShared(layout, viewLayout);
 
-		layout.setComment("key", CommentNode.KEY, CommentPosition.AFTER, AFTER);
-		assertEquals(AFTER, viewLayout.getComment("key", CommentNode.KEY, CommentPosition.AFTER));
+		layout.setComment("key", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
+		assertEquals(AFTER, viewLayout.getComment("key", CommentTarget.KEY, CommentPosition.AFTER));
 	}
 
 	@Test
@@ -89,20 +89,20 @@ class CommentLayoutDelegationTest {
 		// the writable view writes to the same layout
 		config.bulkCommentedUpdate(view -> {
 			view.getCommentLayout()
-					.setComment("other", CommentNode.KEY, CommentPosition.AFTER, AFTER);
+					.setComment("other", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
 		});
-		assertEquals(AFTER, layout.getComment("other", CommentNode.KEY, CommentPosition.AFTER));
+		assertEquals(AFTER, layout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
 
 		// removing an entry drops its layout
 		config.set("key", 1);
-		layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, INLINE);
+		layout.setComment("key", CommentTarget.VALUE, CommentPosition.INLINE, INLINE);
 		config.remove("key");
-		assertNull(layout.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+		assertNull(layout.getComment("key", CommentTarget.VALUE, CommentPosition.INLINE));
 
 		// clearing the config clears the layout
-		layout.setComment("other", CommentNode.KEY, CommentPosition.AFTER, AFTER);
+		layout.setComment("other", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
 		config.clear();
-		assertNull(layout.getComment("other", CommentNode.KEY, CommentPosition.AFTER));
+		assertNull(layout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
 	}
 
 	@Test
@@ -115,9 +115,9 @@ class CommentLayoutDelegationTest {
 
 		config.bulkCommentedUpdate(view -> {
 			view.getCommentLayout()
-					.setComment("other", CommentNode.KEY, CommentPosition.AFTER, AFTER);
+					.setComment("other", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
 		});
-		assertEquals(AFTER, layout.getComment("other", CommentNode.KEY, CommentPosition.AFTER));
+		assertEquals(AFTER, layout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
 	}
 
 	@Test
@@ -132,8 +132,8 @@ class CommentLayoutDelegationTest {
 		assertShared(convertedLayout,
 				(UnmodifiableCommentLayout) config.getCommentLayout());
 
-		config.getCommentLayout().setComment("other", CommentNode.KEY, CommentPosition.AFTER, AFTER);
+		config.getCommentLayout().setComment("other", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
 		assertEquals(AFTER,
-				convertedLayout.getComment("other", CommentNode.KEY, CommentPosition.AFTER));
+				convertedLayout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
 	}
 }

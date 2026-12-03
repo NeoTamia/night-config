@@ -8,7 +8,7 @@ package re.neotamia.nightconfig.core;
  *
  * @author NeoTamia
  */
-public enum CommentNode {
+public enum CommentTarget {
 	/**
 	 * The key of the entry.
 	 */

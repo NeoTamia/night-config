@@ -3,7 +3,7 @@ package re.neotamia.nightconfig.core.file;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import re.neotamia.nightconfig.core.CommentLayout;
-import re.neotamia.nightconfig.core.CommentNode;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
 import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
@@ -62,22 +62,22 @@ public class CommentLayoutDelegationFileTest {
 			Function<UnmodifiableCommentedConfig, UnmodifiableCommentLayout> layoutOf =
 					UnmodifiableCommentedConfig::getCommentLayout;
 
-			layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, INLINE);
+			layout.setComment("key", CommentTarget.VALUE, CommentPosition.INLINE, INLINE);
 			assertEquals(INLINE, fileConfig.bulkCommentedRead(layoutOf)
-					.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+					.getComment("key", CommentTarget.VALUE, CommentPosition.INLINE));
 
 			fileConfig.bulkCommentedUpdate(view -> {
 				view.getCommentLayout()
-						.setComment("other", CommentNode.KEY, CommentPosition.AFTER, AFTER);
+						.setComment("other", CommentTarget.KEY, CommentPosition.AFTER, AFTER);
 			});
-			assertEquals(AFTER, layout.getComment("other", CommentNode.KEY, CommentPosition.AFTER));
+			assertEquals(AFTER, layout.getComment("other", CommentTarget.KEY, CommentPosition.AFTER));
 
 			UnmodifiableCommentLayout readOnlyView = fileConfig.bulkCommentedRead(layoutOf);
-			assertEquals(INLINE, readOnlyView.getComment("key", CommentNode.VALUE,
+			assertEquals(INLINE, readOnlyView.getComment("key", CommentTarget.VALUE,
 					CommentPosition.INLINE));
 
-			layout.setComment("key", CommentNode.VALUE, CommentPosition.INLINE, null);
-			assertNull(readOnlyView.getComment("key", CommentNode.VALUE, CommentPosition.INLINE));
+			layout.setComment("key", CommentTarget.VALUE, CommentPosition.INLINE, null);
+			assertNull(readOnlyView.getComment("key", CommentTarget.VALUE, CommentPosition.INLINE));
 		}
 	}
 }

@@ -38,10 +38,15 @@ Deux énumérations nouvelles, calquées sur celles de BoostedYAML (`Comments.Po
 public enum CommentPosition { BEFORE, INLINE, AFTER }
 
 /** Which node of the entry the comment is attached to. */
-public enum CommentNode { KEY, VALUE }
+public enum CommentTarget { KEY, VALUE }
 ```
 
-Les six positions de FR-001 sont donc les six couples `(CommentNode, CommentPosition)`. « Avant la
+L'énumération s'appelle `CommentTarget` et non `CommentNode` : le record imbriqué
+`UnmodifiableCommentedConfig.CommentNode` existe déjà, il masque un type du même paquet dans toute
+classe qui implémente `UnmodifiableCommentedConfig`, et `import re.neotamia.nightconfig.core.*`
+combiné à l'import du record imbriqué rendrait le nom ambigu.
+
+Les six positions de FR-001 sont donc les six couples `(CommentTarget, CommentPosition)`. « Avant la
 clé » n'est pas dans la mise en page : c'est le commentaire de `getComment` (§ 1). Les méthodes de
 `UnmodifiableCommentLayout` et `CommentLayout` qui prennent un couple refusent donc `(KEY, BEFORE)`
 avec `IllegalArgumentException` ; `ConfigComments` (§ 4), qui a accès à la configuration, le traduit
@@ -50,7 +55,7 @@ en `getComment` / `setComment` de la configuration.
 ```java
 public interface UnmodifiableCommentLayout {
     /** Comment of the entry key at the given node and position, or null. */
-    @Nullable String getComment(@NotNull String key, @NotNull CommentNode node, @NotNull CommentPosition position);
+    @Nullable String getComment(@NotNull String key, @NotNull CommentTarget node, @NotNull CommentPosition position);
     /** Comments of the items of the list stored at the direct entry key, or null. */
     @Nullable UnmodifiableListComments getListComments(@NotNull String key);
     /** Number of blank lines before the direct entry key (its comment included). */
@@ -64,7 +69,7 @@ public interface UnmodifiableCommentLayout {
 
 public interface CommentLayout extends UnmodifiableCommentLayout {
     /** null or empty removes; returns the previous value. */
-    @Nullable String setComment(@NotNull String key, @NotNull CommentNode node, @NotNull CommentPosition position, @Nullable String comment);
+    @Nullable String setComment(@NotNull String key, @NotNull CommentTarget node, @NotNull CommentPosition position, @Nullable String comment);
     /** Comments of the items of the list at the direct entry key; created on first access, never null. */
     @Override
     @NotNull ListComments getListComments(@NotNull String key);
@@ -153,8 +158,8 @@ public final class ConfigComments {
     public static void copyAll(@NotNull UnmodifiableCommentedConfig source, @NotNull CommentedConfig target);
     /** Moves every comment kind of the entry at from to the entry at to (both must exist in config). */
     public static void move(@NotNull CommentedConfig config, @NotNull List<String> from, @NotNull List<String> to);
-    public static @Nullable String getComment(@NotNull UnmodifiableCommentedConfig config, @NotNull List<String> path, @NotNull CommentNode node, @NotNull CommentPosition position);
-    public static @Nullable String setComment(@NotNull CommentedConfig config, @NotNull List<String> path, @NotNull CommentNode node, @NotNull CommentPosition position, @Nullable String comment);
+    public static @Nullable String getComment(@NotNull UnmodifiableCommentedConfig config, @NotNull List<String> path, @NotNull CommentTarget node, @NotNull CommentPosition position);
+    public static @Nullable String setComment(@NotNull CommentedConfig config, @NotNull List<String> path, @NotNull CommentTarget node, @NotNull CommentPosition position, @Nullable String comment);
     // + String-path overloads ("a.b.c")
 }
 ```

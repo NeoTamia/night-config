@@ -47,11 +47,11 @@ class ConfigCommentsTest {
 	}
 
 	private static void fillSixPositions(CommentLayout layout, String key, String suffix) {
-		layout.setComment(key, CommentNode.KEY, CommentPosition.INLINE, "inline key " + suffix);
-		layout.setComment(key, CommentNode.KEY, CommentPosition.AFTER, "after key " + suffix);
-		layout.setComment(key, CommentNode.VALUE, CommentPosition.BEFORE, "before value " + suffix);
-		layout.setComment(key, CommentNode.VALUE, CommentPosition.INLINE, "inline value " + suffix);
-		layout.setComment(key, CommentNode.VALUE, CommentPosition.AFTER, "after value " + suffix);
+		layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE, "inline key " + suffix);
+		layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, "after key " + suffix);
+		layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, "before value " + suffix);
+		layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, "inline value " + suffix);
+		layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER, "after value " + suffix);
 	}
 
 	@Test
@@ -86,15 +86,15 @@ class ConfigCommentsTest {
 
 		CommentLayout targetLayout = target.getCommentLayout();
 		assertEquals("inline key a",
-				targetLayout.getComment("a", CommentNode.KEY, CommentPosition.INLINE));
+				targetLayout.getComment("a", CommentTarget.KEY, CommentPosition.INLINE));
 		assertEquals("after key a",
-				targetLayout.getComment("a", CommentNode.KEY, CommentPosition.AFTER));
+				targetLayout.getComment("a", CommentTarget.KEY, CommentPosition.AFTER));
 		assertEquals("before value a",
-				targetLayout.getComment("a", CommentNode.VALUE, CommentPosition.BEFORE));
+				targetLayout.getComment("a", CommentTarget.VALUE, CommentPosition.BEFORE));
 		assertEquals("inline value a",
-				targetLayout.getComment("a", CommentNode.VALUE, CommentPosition.INLINE));
+				targetLayout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals("after value a",
-				targetLayout.getComment("a", CommentNode.VALUE, CommentPosition.AFTER));
+				targetLayout.getComment("a", CommentTarget.VALUE, CommentPosition.AFTER));
 		assertEquals(2, targetLayout.getBlankLinesBefore("a"));
 		assertEquals("footer of the root", targetLayout.getFooterComment());
 		assertEquals(1, targetLayout.getBlankLinesBeforeFooter());
@@ -102,9 +102,9 @@ class ConfigCommentsTest {
 		CommentedConfig targetSub = target.getRaw(List.of("sub"));
 		CommentLayout targetSubLayout = targetSub.getCommentLayout();
 		assertEquals("inline key b",
-				targetSubLayout.getComment("b", CommentNode.KEY, CommentPosition.INLINE));
+				targetSubLayout.getComment("b", CommentTarget.KEY, CommentPosition.INLINE));
 		assertEquals("after value b",
-				targetSubLayout.getComment("b", CommentNode.VALUE, CommentPosition.AFTER));
+				targetSubLayout.getComment("b", CommentTarget.VALUE, CommentPosition.AFTER));
 
 		// C2: no value is replaced and no entry is created
 		assertEquals(42, target.getInt("a"));
@@ -150,7 +150,7 @@ class ConfigCommentsTest {
 		source.set("extra", 2);
 		source.setComment("extra", "before extra");
 		source.getCommentLayout()
-				.setComment("extra", CommentNode.VALUE, CommentPosition.INLINE, "inline extra");
+				.setComment("extra", CommentTarget.VALUE, CommentPosition.INLINE, "inline extra");
 
 		CommentedConfig target = CommentedConfig.inMemory();
 		target.set("a", 1);
@@ -182,7 +182,7 @@ class ConfigCommentsTest {
 		sourceWithLayout.set("a", 1);
 		sourceWithLayout.setComment("a", "before a");
 		sourceWithLayout.getCommentLayout()
-				.setComment("a", CommentNode.VALUE, CommentPosition.INLINE, "inline a");
+				.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
 
 		CommentedConfig targetWithoutLayout = configWithoutLayout();
 		targetWithoutLayout.set("a", 1);
@@ -209,17 +209,17 @@ class ConfigCommentsTest {
 
 		assertNull(config.getComment("a"));
 		assertEquals("before a", config.getComment("b"));
-		assertEquals("inline key a", layout.getComment("b", CommentNode.KEY, CommentPosition.INLINE));
-		assertEquals("after key a", layout.getComment("b", CommentNode.KEY, CommentPosition.AFTER));
-		assertEquals("before value a", layout.getComment("b", CommentNode.VALUE, CommentPosition.BEFORE));
-		assertEquals("inline value a", layout.getComment("b", CommentNode.VALUE, CommentPosition.INLINE));
-		assertEquals("after value a", layout.getComment("b", CommentNode.VALUE, CommentPosition.AFTER));
+		assertEquals("inline key a", layout.getComment("b", CommentTarget.KEY, CommentPosition.INLINE));
+		assertEquals("after key a", layout.getComment("b", CommentTarget.KEY, CommentPosition.AFTER));
+		assertEquals("before value a", layout.getComment("b", CommentTarget.VALUE, CommentPosition.BEFORE));
+		assertEquals("inline value a", layout.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("after value a", layout.getComment("b", CommentTarget.VALUE, CommentPosition.AFTER));
 		assertEquals(1, layout.getBlankLinesBefore("b"));
 		assertEquals("above 1", layout.getListComments("b").getAbove(0));
 
 		// nothing is left on the source entry
-		assertNull(layout.getComment("a", CommentNode.KEY, CommentPosition.INLINE));
-		assertNull(layout.getComment("a", CommentNode.VALUE, CommentPosition.BEFORE));
+		assertNull(layout.getComment("a", CommentTarget.KEY, CommentPosition.INLINE));
+		assertNull(layout.getComment("a", CommentTarget.VALUE, CommentPosition.BEFORE));
 		assertEquals(0, layout.getBlankLinesBefore("a"));
 		assertTrue(layout.getListComments("a").isEmpty());
 	}
@@ -233,21 +233,21 @@ class ConfigCommentsTest {
 		config.set("a.b", sub);
 
 		assertNull(ConfigComments.setComment(config, List.of("a", "b", "c"),
-				CommentNode.VALUE, CommentPosition.INLINE, "inline c"));
+				CommentTarget.VALUE, CommentPosition.INLINE, "inline c"));
 		assertEquals("inline c", ConfigComments.getComment(config, List.of("a", "b", "c"),
-				CommentNode.VALUE, CommentPosition.INLINE));
+				CommentTarget.VALUE, CommentPosition.INLINE));
 
 		// the string-path overload does the same
 		assertEquals("inline c", ConfigComments.getComment(config, "a.b.c",
-				CommentNode.VALUE, CommentPosition.INLINE));
+				CommentTarget.VALUE, CommentPosition.INLINE));
 		ConfigComments.setComment(config, "a.b.c",
-				CommentNode.VALUE, CommentPosition.INLINE, "inline c2");
+				CommentTarget.VALUE, CommentPosition.INLINE, "inline c2");
 		assertEquals("inline c2", ConfigComments.getComment(config, List.of("a", "b", "c"),
-				CommentNode.VALUE, CommentPosition.INLINE));
+				CommentTarget.VALUE, CommentPosition.INLINE));
 
 		// an unknown section gives no comment, without failing
 		assertNull(ConfigComments.getComment(config, "x.y.z",
-				CommentNode.VALUE, CommentPosition.INLINE));
+				CommentTarget.VALUE, CommentPosition.INLINE));
 	}
 
 	@Test
@@ -256,11 +256,11 @@ class ConfigCommentsTest {
 		config.set("a", 1);
 
 		assertNull(ConfigComments.setComment(config, List.of("a"),
-				CommentNode.KEY, CommentPosition.BEFORE, "before a"));
+				CommentTarget.KEY, CommentPosition.BEFORE, "before a"));
 
 		assertEquals("before a", config.getComment("a"));
 		assertEquals("before a", ConfigComments.getComment(config, List.of("a"),
-				CommentNode.KEY, CommentPosition.BEFORE));
+				CommentTarget.KEY, CommentPosition.BEFORE));
 		assertTrue(config.getCommentLayout().isEmpty());
 	}
 }

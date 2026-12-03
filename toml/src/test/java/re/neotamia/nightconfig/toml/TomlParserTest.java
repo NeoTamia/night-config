@@ -25,7 +25,7 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 	import org.junit.jupiter.api.Disabled;
-	import re.neotamia.nightconfig.core.CommentNode;
+	import re.neotamia.nightconfig.core.CommentTarget;
 	import re.neotamia.nightconfig.core.CommentPosition;
 
 /**
@@ -384,7 +384,7 @@ public class TomlParserTest {
 
 		assertEquals("above a", config.getComment("a"));
 		assertEquals("inline a", config.getCommentLayout()
-				.getComment("a", CommentNode.VALUE, CommentPosition.INLINE));
+				.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
 	}
 
 	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")

@@ -77,7 +77,7 @@ public final class ConfigComments {
 			return;
 		}
 
-		for (CommentNode node : CommentNode.values()) {
+		for (CommentTarget node : CommentTarget.values()) {
 			for (CommentPosition position : CommentPosition.values()) {
 				if (isBeforeKey(node, position)) {
 					continue;
@@ -107,7 +107,7 @@ public final class ConfigComments {
 	 * @return the comment, or {@code null} if there is none
 	 */
 	public static @Nullable String getComment(@NotNull UnmodifiableCommentedConfig config,
-											  @NotNull List<String> path, @NotNull CommentNode node,
+											  @NotNull List<String> path, @NotNull CommentTarget node,
 											  @NotNull CommentPosition position) {
 		checkNotEmpty(path);
 		if (isBeforeKey(node, position)) {
@@ -135,7 +135,7 @@ public final class ConfigComments {
 	 * @return the comment, or {@code null} if there is none
 	 */
 	public static @Nullable String getComment(@NotNull UnmodifiableCommentedConfig config,
-											  @NotNull String path, @NotNull CommentNode node,
+											  @NotNull String path, @NotNull CommentTarget node,
 											  @NotNull CommentPosition position) {
 		return getComment(config, split(path, '.'), node, position);
 	}
@@ -154,7 +154,7 @@ public final class ConfigComments {
 	 * @return the previous comment, or {@code null} if there was none
 	 */
 	public static @Nullable String setComment(@NotNull CommentedConfig config,
-											  @NotNull List<String> path, @NotNull CommentNode node,
+											  @NotNull List<String> path, @NotNull CommentTarget node,
 											  @NotNull CommentPosition position,
 											  @Nullable String comment) {
 		checkNotEmpty(path);
@@ -183,7 +183,7 @@ public final class ConfigComments {
 	 * @return the previous comment, or {@code null} if there was none
 	 */
 	public static @Nullable String setComment(@NotNull CommentedConfig config,
-											  @NotNull String path, @NotNull CommentNode node,
+											  @NotNull String path, @NotNull CommentTarget node,
 											  @NotNull CommentPosition position,
 											  @Nullable String comment) {
 		return setComment(config, split(path, '.'), node, position, comment);
@@ -224,7 +224,7 @@ public final class ConfigComments {
 
 	private static void copyEntryLayout(UnmodifiableCommentLayout source, CommentLayout target,
 										String key) {
-		for (CommentNode node : CommentNode.values()) {
+		for (CommentTarget node : CommentTarget.values()) {
 			for (CommentPosition position : CommentPosition.values()) {
 				if (isBeforeKey(node, position)) {
 					continue;
@@ -266,8 +266,8 @@ public final class ConfigComments {
 		return config.getRaw(path.subList(0, path.size() - 1));
 	}
 
-	private static boolean isBeforeKey(CommentNode node, CommentPosition position) {
-		return node == CommentNode.KEY && position == CommentPosition.BEFORE;
+	private static boolean isBeforeKey(CommentTarget node, CommentPosition position) {
+		return node == CommentTarget.KEY && position == CommentPosition.BEFORE;
 	}
 
 	private static void checkNotEmpty(List<String> path) {

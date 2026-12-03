@@ -158,7 +158,7 @@ class ThirdPartyCommentedConfigTest {
 		sub.setComment("b", "before b");
 		source.set("sub", sub);
 		source.getCommentLayout()
-				.setComment("a", CommentNode.VALUE, CommentPosition.INLINE, "inline a");
+				.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
 
 		ThirdPartyCommentedConfig target = new ThirdPartyCommentedConfig();
 		target.set("a", 1);

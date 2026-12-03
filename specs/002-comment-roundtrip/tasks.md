@@ -47,7 +47,7 @@ Dépôt Gradle multi-module (`settings.gradle.kts`) : `core/`, `yaml/`, `toml/`,
 **⚠️ CRITICAL** : aucune histoire utilisateur ne commence avant la fin de cette phase.
 
 - [X] T003 [P] Créer l'énumération `CommentPosition` (`BEFORE`, `INLINE`, `AFTER`) dans `core/src/main/java/re/neotamia/nightconfig/core/CommentPosition.java`
-- [X] T004 [P] Créer l'énumération `CommentNode` (`KEY`, `VALUE`) dans `core/src/main/java/re/neotamia/nightconfig/core/CommentNode.java`
+- [X] T004 [P] Créer l'énumération `CommentTarget` (`KEY`, `VALUE`) dans `core/src/main/java/re/neotamia/nightconfig/core/CommentTarget.java`
 - [X] T005 Créer `UnmodifiableListComments` avec son record imbriqué `ListFingerprint` (`of(List<?>)`, `matches(List<?>)`) dans `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableListComments.java`, en implémentant les champs contraints `data-model.md` § 3 `UnmodifiableListComments.above` (multi-ligne), `data-model.md` § 3 `UnmodifiableListComments.inline` (une ligne) et `data-model.md` § 3 `UnmodifiableListComments.fingerprint` (notée à la lecture, recopiée telle quelle, jamais recalculée par la bibliothèque)
 - [X] T006 Créer `ListComments` dans `core/src/main/java/re/neotamia/nightconfig/core/ListComments.java` (`setAbove`, `setInline`, `setFingerprint`, `clear` ; `null` ou vide supprime et rend l'ancienne valeur, contrat [comment-layout-api](contracts/comment-layout-api.md) § 3)
 - [X] T007 Créer `UnmodifiableCommentLayout` dans `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableCommentLayout.java`, en respectant `data-model.md` § 1 (l'en-tête et le commentaire avant la clé ne sont **pas** dans la mise en page : ils restent `getHeaderComment` et `commentMap`), `data-model.md` § 2 `CommentLayout.footer` (lu par `getFooterComment`) et `data-model.md` § 2 `CommentLayout.blankLinesBeforeFooter`
@@ -174,7 +174,7 @@ nouvelle.
 
 ### Implementation for User Story 4
 
-- [X] T046 [US4] Implémenter `core/src/main/java/re/neotamia/nightconfig/core/ConfigComments.java` : `copyAll`, `move`, `getComment` / `setComment` par chemin (`List<String>` et `"a.b.c"`), récursifs, avec les surcharges `(CommentNode, CommentPosition)` du contrat § 4 (FR-021, FR-022, R2) ; `(KEY, BEFORE)` est traduit en `getComment` / `setComment` de la configuration ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
+- [X] T046 [US4] Implémenter `core/src/main/java/re/neotamia/nightconfig/core/ConfigComments.java` : `copyAll`, `move`, `getComment` / `setComment` par chemin (`List<String>` et `"a.b.c"`), récursifs, avec les surcharges `(CommentTarget, CommentPosition)` du contrat § 4 (FR-021, FR-022, R2) ; `(KEY, BEFORE)` est traduit en `getComment` / `setComment` de la configuration ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
 - [ ] T047 [US4] Écrire `test-multiple/src/test/java/CommentCopyTest.java` : lire un fichier du corpus, reconstruire une configuration vide de même forme, `ConfigComments.copyAll`, réécrire, comparer au fichier attendu, sans jamais relire le texte du fichier (SC-005, [quickstart.md](quickstart.md) § 2)
 - [ ] T048 [US4] Lancer `./gradlew japicmp` et n'ajouter aucune exclusion dans `build.gradle.kts` : uniquement des ajouts (méthodes par défaut, types nouveaux) et le cas `METHOD_NEW_DEFAULT` déjà exclu (FR-023, [comment-layout-api](contracts/comment-layout-api.md) § 5)
   - Non vérifiable ici : `japicmp` ne démarre pas sans le jar de la version précédente et sans `snakeyaml-engine` dans son classpath (`Class not found: org.snakeyaml.engine.v2.api.StreamDataWriter`) ; la réparation appartient à la spec 001. Aucune exclusion n'a été ajoutée à `build.gradle.kts`.
@@ -289,7 +289,7 @@ Task: "Écrire les positions jumelles dans TableWriter.java et TomlWriter.java"
 ```bash
 # Les types de base, fichiers neufs et indépendants :
 Task: "Créer l'énumération CommentPosition dans CommentPosition.java"
-Task: "Créer l'énumération CommentNode dans CommentNode.java"
+Task: "Créer l'énumération CommentTarget dans CommentTarget.java"
 
 # Les enveloppes, un répertoire par tâche :
 Task: "Déléguer getCommentLayout() dans concurrent/ et conversion/"

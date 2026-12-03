@@ -8,7 +8,7 @@ import java.io.StringWriter;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Disabled;
-import re.neotamia.nightconfig.core.CommentNode;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -115,7 +115,7 @@ public class YamlWriterCommentsTest {
         CommentedConfig config = CommentedConfig.inMemory();
         config.set("a", 1);
         config.getCommentLayout()
-                .setComment("a", CommentNode.VALUE, CommentPosition.INLINE, "inline a");
+                .setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
 
         StringWriter stringWriter = new StringWriter();
         new YamlWriter().write(config, stringWriter);

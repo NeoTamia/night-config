@@ -49,13 +49,13 @@ public final class SimpleCommentLayout implements CommentLayout {
 	}
 
 	@Override
-	public @Nullable String getComment(@NotNull String key, @NotNull CommentNode node,
+	public @Nullable String getComment(@NotNull String key, @NotNull CommentTarget node,
 									   @NotNull CommentPosition position) {
 		return mapFor(node, position).get(key);
 	}
 
 	@Override
-	public @Nullable String setComment(@NotNull String key, @NotNull CommentNode node,
+	public @Nullable String setComment(@NotNull String key, @NotNull CommentTarget node,
 									   @NotNull CommentPosition position, @Nullable String comment) {
 		Map<String, String> map = mapFor(node, position);
 		String newComment = singleLine(position, comment);
@@ -158,14 +158,14 @@ public final class SimpleCommentLayout implements CommentLayout {
 		return true;
 	}
 
-	private Map<String, String> mapFor(CommentNode node, CommentPosition position) {
+	private Map<String, String> mapFor(CommentTarget node, CommentPosition position) {
 		switch (position) {
 			case INLINE:
-				return (node == CommentNode.KEY) ? inlineKeys : inlineValues;
+				return (node == CommentTarget.KEY) ? inlineKeys : inlineValues;
 			case AFTER:
-				return (node == CommentNode.KEY) ? afterKeys : afterValues;
+				return (node == CommentTarget.KEY) ? afterKeys : afterValues;
 			case BEFORE:
-				if (node == CommentNode.KEY) {
+				if (node == CommentTarget.KEY) {
 					throw new IllegalArgumentException("The comment before a key is the comment of "
 							+ "the entry: use getComment/setComment of the configuration, not the "
 							+ "comment layout.");

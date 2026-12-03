@@ -19,13 +19,13 @@ public interface CommentLayout extends UnmodifiableCommentLayout {
 	 * @param position the place of the comment relative to that node
 	 * @param comment  the new comment, {@code null} or empty to remove it
 	 * @return the previous comment, or {@code null} if there was none
-	 * @throws IllegalArgumentException if the node is {@link CommentNode#KEY KEY} and the position
+	 * @throws IllegalArgumentException if the node is {@link CommentTarget#KEY KEY} and the position
 	 *                                  is {@link CommentPosition#BEFORE BEFORE}, which stays the
 	 *                                  comment of {@code setComment}; or if the position is
 	 *                                  {@link CommentPosition#INLINE INLINE} and the comment
 	 *                                  contains a line break
 	 */
-	@Nullable String setComment(@NotNull String key, @NotNull CommentNode node,
+	@Nullable String setComment(@NotNull String key, @NotNull CommentTarget node,
 								@NotNull CommentPosition position, @Nullable String comment);
 
 	/**

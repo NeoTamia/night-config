@@ -3,7 +3,7 @@ package re.neotamia.nightconfig.core;
 /**
  * Place of a comment relative to the node it is attached to.
  * <p>
- * Crossed with {@link CommentNode}, it gives the six comment positions stored in a
+ * Crossed with {@link CommentTarget}, it gives the six comment positions stored in a
  * {@link CommentLayout}.
  *
  * @author NeoTamia

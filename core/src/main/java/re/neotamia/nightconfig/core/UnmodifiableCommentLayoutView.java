@@ -29,7 +29,7 @@ public final class UnmodifiableCommentLayoutView implements UnmodifiableCommentL
 	}
 
 	@Override
-	public @Nullable String getComment(@NotNull String key, @NotNull CommentNode node,
+	public @Nullable String getComment(@NotNull String key, @NotNull CommentTarget node,
 									   @NotNull CommentPosition position) {
 		return layout.getComment(key, node, position);
 	}

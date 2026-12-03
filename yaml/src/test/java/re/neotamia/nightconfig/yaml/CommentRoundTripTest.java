@@ -2,7 +2,7 @@ package re.neotamia.nightconfig.yaml;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import re.neotamia.nightconfig.core.CommentNode;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
 import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
@@ -80,13 +80,13 @@ public class CommentRoundTripTest {
 
 		assertEquals("before the first key", config.getComment("first"));
 		assertEquals("inline first",
-				layout.getComment("first", CommentNode.VALUE, CommentPosition.INLINE));
+				layout.getComment("first", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals("above the section", config.getComment("server"));
 		assertEquals("inline section",
-				layout.getComment("server", CommentNode.KEY, CommentPosition.INLINE));
+				layout.getComment("server", CommentTarget.KEY, CommentPosition.INLINE));
 		assertEquals("above the host", config.getComment("server.host"));
 		assertEquals("inline host",
-				layout.getComment("host", CommentNode.VALUE, CommentPosition.INLINE));
+				layout.getComment("host", CommentTarget.VALUE, CommentPosition.INLINE));
 	}
 
 	@Test

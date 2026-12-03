@@ -74,7 +74,7 @@ dans [research.md](research.md). Q1 à Q4 sont répondues et appliquées, y comp
 
 | Principe | Vérification | Avant Phase 0 | Après Phase 1 |
 |---|---|---|---|
-| I. Divergence minimale | Types nouveaux dans des fichiers nouveaux (`CommentLayout`, `UnmodifiableCommentLayout`, `ListComments`, `UnmodifiableListComments`, `CommentPosition`, `CommentNode`, `ConfigComments`, l'implémentation `SimpleCommentLayout`). Fichiers d'origine : une méthode par défaut dans deux interfaces, une délégation d'une ligne dans chaque enveloppe, la gestion de la mise en page dans `AbstractCommentedConfig`, et les parseurs et écrivains TOML (attribution, inévitable). YAML : fichiers du fork. Liste complète ci-dessous. | ✅ | ✅ |
+| I. Divergence minimale | Types nouveaux dans des fichiers nouveaux (`CommentLayout`, `UnmodifiableCommentLayout`, `ListComments`, `UnmodifiableListComments`, `CommentPosition`, `CommentTarget`, `ConfigComments`, l'implémentation `SimpleCommentLayout`). Fichiers d'origine : une méthode par défaut dans deux interfaces, une délégation d'une ligne dans chaque enveloppe, la gestion de la mise en page dans `AbstractCommentedConfig`, et les parseurs et écrivains TOML (attribution, inévitable). YAML : fichiers du fork. Liste complète ci-dessous. | ✅ | ✅ |
 | II. Registre | Cette spec ne reprend rien de l'origine. Les fichiers d'origine qu'elle modifie sont listés pour que la synchronisation (spec 001) sache où chercher les conflits. | ✅ | ✅ |
 | III. Compatibilité | Ajouts seulement : méthodes par défaut et types nouveaux. Implémentations tierces : elles compilent et rendent `null`. japicmp contre la dernière release. | ✅ | ✅ ([contrat API](contracts/comment-layout-api.md) § 5) |
 | IV. Lecture sûre | Les chemins de lecture YAML (`Compose` et chargement simple) gardent les contrôles de sûreté de la spec 001. L'attribution des commentaires ne crée aucun objet à partir du contenu. Les règles TOML sur les caractères de contrôle sont conservées. | ✅ | ✅ |
@@ -108,7 +108,7 @@ core/src/main/java/re/neotamia/nightconfig/core/
 ├── UnmodifiableListComments.java         # NOUVEAU : commentaires par élément, + record ListFingerprint (imbriqué)
 ├── ListComments.java                     # NOUVEAU : vue modifiable (above / inline par index, empreinte)
 ├── CommentPosition.java                  # NOUVEAU : BEFORE, INLINE, AFTER
-├── CommentNode.java                      # NOUVEAU : KEY, VALUE
+├── CommentTarget.java                      # NOUVEAU : KEY, VALUE
 ├── SimpleCommentLayout.java              # NOUVEAU : implémentation (cartes concurrentes si la config l'est)
 ├── ConfigComments.java                   # NOUVEAU : copyAll, move, raccourcis par chemin
 ├── UnmodifiableCommentedConfig.java      # origine : + getCommentLayout() par défaut

@@ -2,7 +2,7 @@ package re.neotamia.nightconfig.toml;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import re.neotamia.nightconfig.core.CommentNode;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
 import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
@@ -81,7 +81,7 @@ public class CommentRoundTripTest {
 
 		assertEquals("above the host", config.getComment("server.host"));
 		assertEquals("inline host",
-				layout.getComment("host", CommentNode.VALUE, CommentPosition.INLINE));
+				layout.getComment("host", CommentTarget.VALUE, CommentPosition.INLINE));
 		// the text is kept after the "#" and the single optional space
 		assertEquals("two # hashes and  inner spaces", config.getComment("server.port"));
 	}
@@ -92,10 +92,10 @@ public class CommentRoundTripTest {
 
 		assertEquals("before the key", config.getComment("scalar"));
 		assertEquals("inline value", config.getCommentLayout()
-				.getComment("scalar", CommentNode.VALUE, CommentPosition.INLINE));
+				.getComment("scalar", CommentTarget.VALUE, CommentPosition.INLINE));
 		// TOML has no distinct key node: the key's own position stays empty
 		assertEquals(null, config.getCommentLayout()
-				.getComment("scalar", CommentNode.KEY, CommentPosition.INLINE));
+				.getComment("scalar", CommentTarget.KEY, CommentPosition.INLINE));
 	}
 
 	@Test

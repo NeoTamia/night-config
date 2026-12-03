@@ -6,6 +6,7 @@ import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
 import re.neotamia.nightconfig.core.ConfigComments;
+import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 
@@ -78,6 +79,36 @@ public class CommentLayoutDelegationFileTest {
 
 			layout.getOrCreateListComments("key").setAbove(0, INLINE);
 			assertEquals(beforeLayout + 5, autosaves.get());
+		}
+	}
+
+	@Test
+	public void testAutosaveCopyAllSavesOnce() {
+		AtomicInteger autosaves = new AtomicInteger();
+		try (CommentedFileConfig config = CommentedFileConfig.builder(
+						tmp.resolve("autosave-copy.txt"), new Util.TestFormat(true))
+				.sync().autosave().onAutoSave(autosaves::incrementAndGet).build()) {
+			config.set("a", 1);
+			config.set("b", 2);
+			config.set("c", 3);
+
+			CommentedConfig source = CommentedConfig.inMemory();
+			source.set("a", 1);
+			source.set("b", 2);
+			source.set("c", 3);
+			source.setComment("a", "before a");
+			source.getCommentLayout().setComment("a", CommentTarget.VALUE, CommentPosition.INLINE,
+					"inline a");
+			source.getCommentLayout().setComment("b", CommentTarget.KEY, CommentPosition.AFTER,
+					"after b");
+			source.getCommentLayout().setFooterComment("footer");
+
+			int before = autosaves.get();
+			ConfigComments.copyAll(source, config);
+
+			// the comments are written in one go: one save, not one per comment
+			assertEquals(before + 1, autosaves.get());
+			assertEquals("footer", config.getCommentLayout().getFooterComment());
 		}
 	}
 

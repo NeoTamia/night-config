@@ -3,6 +3,8 @@ package re.neotamia.nightconfig.core;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import re.neotamia.nightconfig.core.file.CommentedFileConfig;
+
 import java.util.Collections;
 import java.util.List;
 
@@ -47,6 +49,18 @@ public final class ConfigComments {
 		if (source == target) {
 			return;
 		}
+		if (target instanceof CommentedFileConfig fileConfig) {
+			// the copy writes many comments: an autosaving file configuration must save once
+			fileConfig.bulkCommentedUpdate(view -> {
+				copyInto(source, view);
+				return null;
+			});
+			return;
+		}
+		copyInto(source, target);
+	}
+
+	private static void copyInto(UnmodifiableCommentedConfig source, CommentedConfig target) {
 		String header = source.getHeaderComment();
 		if (header != null && !header.isEmpty()) {
 			target.setHeaderComment(header);
@@ -77,6 +91,20 @@ public final class ConfigComments {
 		if (from.equals(to)) {
 			return;
 		}
+		if (config instanceof CommentedFileConfig fileConfig) {
+			// the move writes many comments: an autosaving file configuration must save once
+			fileConfig.bulkCommentedUpdate(view -> {
+				moveComments(view, from, to);
+				return null;
+			});
+			return;
+		}
+		moveComments(config, from, to);
+	}
+
+	/** Moves the comments of an entry to another, the entries are known to exist. */
+	private static void moveComments(@NotNull CommentedConfig config, @NotNull List<String> from,
+									 @NotNull List<String> to) {
 		String comment = config.getComment(from);
 		if (comment != null) {
 			config.setComment(to, comment);

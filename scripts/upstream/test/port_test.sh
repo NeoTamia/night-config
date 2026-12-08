@@ -49,6 +49,16 @@ printf 'package re.neotamia.nightconfig.core;\n\npublic final class A {\n\tint v
 git -C "$repo" add -A
 git -C "$repo" commit -q -m "Add A for the fork"
 
+# A history larger than the pipe buffer, so the "already ported" check is exercised against the
+# SIGPIPE that piping git log into "grep -q" causes once the match comes before the end.
+: > "$work/long-body.txt"
+i=0
+while [ "$i" -lt 6000 ]; do
+	printf 'filler line %s of a history larger than the pipe buffer\n' "$i" >> "$work/long-body.txt"
+	i=$((i + 1))
+done
+git -C "$repo" commit -q --allow-empty -F "$work/long-body.txt"
+
 # 1. Porting the commit rewrites the subject, adds the trailer and applies the change.
 (cd "$repo" && "$port" --type 'fix(core)' "$upstream_sha")
 

@@ -87,7 +87,11 @@ for sha in "${shas[@]}"; do
 	fi
 	full_sha="$(git rev-parse "${sha}^{commit}")"
 
-	if git log --format=%B HEAD | grep -qx "Upstream-Commit: $full_sha"; then
+	# The history is captured first: piping git log into "grep -q" makes grep exit at the first
+	# match, so git log dies of SIGPIPE and pipefail turns that into a failed condition. The
+	# bug only shows up on a history larger than the pipe buffer.
+	history="$(git log --format=%B HEAD)"
+	if grep -qx "Upstream-Commit: $full_sha" <<<"$history"; then
 		echo "error: commit $sha is already ported" >&2
 		exit 2
 	fi
@@ -121,6 +125,7 @@ for sha in "${shas[@]}"; do
 	cat "$work/message.txt" "$work/rest.txt" > "$work/port.patch"
 	rebuild_merge_base "$work/port.patch" "$work/port.fixed.patch"
 
+	head_before="$(git rev-parse HEAD)"
 	if ! git am -3 "$work/port.fixed.patch"; then
 		{
 			echo ""
@@ -140,6 +145,12 @@ for sha in "${shas[@]}"; do
 			echo "     citing the SHA of the commit created in the fork"
 		} >&2
 		exit 1
+	fi
+
+	# git am succeeds without committing when the patch is already applied ("No changes").
+	if [ "$(git rev-parse HEAD)" = "$head_before" ]; then
+		echo "error: commit $sha changed nothing; it is already ported" >&2
+		exit 2
 	fi
 
 	echo "ported $sha as $(git rev-parse --short HEAD): $type: $subject"

@@ -7,12 +7,10 @@ import re.neotamia.nightconfig.core.concurrent.ConcurrentConfig;
 import re.neotamia.nightconfig.core.io.ConfigParser;
 import re.neotamia.nightconfig.core.io.ParsingException;
 import re.neotamia.nightconfig.core.io.ParsingMode;
-import org.snakeyaml.engine.v2.api.Load;
 import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.api.lowlevel.Compose;
 import org.snakeyaml.engine.v2.comments.CommentLine;
 import org.snakeyaml.engine.v2.comments.CommentType;
-import org.snakeyaml.engine.v2.constructor.BaseConstructor;
 import org.snakeyaml.engine.v2.constructor.StandardConstructor;
 import org.snakeyaml.engine.v2.nodes.*;
 
@@ -32,7 +30,6 @@ import java.util.Set;
  * @author TheElectronWill
  */
 public final class YamlParser implements ConfigParser<CommentedConfig> {
-    private final Load yaml;
     private final LoadSettings loadSettings;
     private final ConfigFormat<CommentedConfig> configFormat;
     private final UnknownTagPolicy unknownTagPolicy;
@@ -42,14 +39,12 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     public YamlParser(YamlFormat configFormat) {
-        this.yaml = configFormat.getYaml();
         this.loadSettings = configFormat.getLoadSettings();
         this.configFormat = configFormat;
         this.unknownTagPolicy = configFormat.getUnknownTagPolicy();
     }
 
     public YamlParser(LoadSettings loadSettings) {
-        this.yaml = new Load(loadSettings);
         this.loadSettings = loadSettings;
         this.configFormat = YamlFormat.configuredInstance(loadSettings);
         this.unknownTagPolicy = UnknownTagPolicy.REJECT;
@@ -79,13 +74,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         // Use Node-based parsing for CommentedConfig to preserve comments
         if (destination instanceof CommentedConfig commentedConfig) {
             try {
-                Compose compose = new Compose(loadSettings);
-                var optionalNode = compose.composeReader(reader);
+                Optional<Node> optionalNode = composeChecked(reader);
                 if (optionalNode.isEmpty()) return;
 
-
                 Node rootNode = optionalNode.get();
-                checkNoRecursion(rootNode);
                 parsingMode.prepareParsing(destination);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(), parsingMode);
@@ -98,19 +90,14 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         }
 
         // Fallback to regular parsing for non-commented configs.
-        // The document is composed first, so that the checks apply to this path too, then it is
-        // constructed with a constructor that follows the unknown tag policy.
+        // The document is composed and checked exactly like the commented path, then constructed:
+        // the same tags are refused, so no class is built from a tag (contract § 2, rule Y2).
         try {
-            Compose compose = new Compose(loadSettings);
-            Optional<Node> optionalNode = compose.composeReader(reader);
+            Optional<Node> optionalNode = composeChecked(reader);
             if (optionalNode.isEmpty()) return;
 
             Node rootNode = optionalNode.get();
-            checkNoRecursion(rootNode);
-            BaseConstructor constructor = unknownTagPolicy == UnknownTagPolicy.KEEP_RAW
-                    ? new KeepRawTagConstructor(loadSettings)
-                    : new StandardConstructor(loadSettings);
-            Object loadedData = constructor.constructSingleDocument(Optional.of(rootNode));
+            Object loadedData = new StandardConstructor(loadSettings).constructSingleDocument(Optional.of(rootNode));
             if (loadedData == null) return;
 
             @SuppressWarnings("unchecked")
@@ -127,17 +114,29 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
+     * Composes the document and applies the checks and the tag policy of the format, so that both
+     * reading paths see the same node graph.
+     */
+    private Optional<Node> composeChecked(Reader reader) {
+        Optional<Node> optionalNode = new Compose(loadSettings).composeReader(reader);
+        if (optionalNode.isEmpty()) return optionalNode;
+
+        Node rootNode = optionalNode.get();
+        checkNoRecursion(rootNode);
+        applyTagPolicy(rootNode);
+        return optionalNode;
+    }
+
+    /**
      * Parses a YAML node with comments, extracting both data and comments.
      */
     private void parseNodeWithComments(Node node, CommentedConfig config, List<String> path, ParsingMode parsingMode) {
-        checkTag(node);
         if (node instanceof MappingNode mappingNode) {
             Set<String> seenKeys = new HashSet<>();
             for (NodeTuple tuple : mappingNode.getValue()) {
                 Node keyNode = tuple.getKeyNode();
                 Node valueNode = tuple.getValueNode();
 
-                checkTag(keyNode);
                 if (keyNode instanceof ScalarNode scalarKeyNode) {
                     String key = scalarKeyNode.getValue();
                     if (!seenKeys.add(key) && !loadSettings.getAllowDuplicateKeys()) {
@@ -253,7 +252,6 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * Parses a value node, handling different node types.
      */
     private Object parseNodeValue(Node valueNode, CommentedConfig parentConfig, List<String> path) {
-        checkTag(valueNode);
         if (valueNode instanceof MappingNode) {
             CommentedConfig subConfig = parentConfig.createSubConfig();
             parseNodeWithComments(valueNode, subConfig, Collections.emptyList(), ParsingMode.MERGE);
@@ -273,19 +271,20 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Converts a scalar string value to appropriate Java type.
+     * Converts a scalar string value to appropriate Java type, according to its tag.
      * <p>
-     * An unknown tag has already been accepted by {@link #checkTag}, in {@code KEEP_RAW} mode only,
-     * so its text is used as a plain string. A node is never returned: no SnakeYAML Engine object
-     * may end up in a configuration. The tag is compared by value: the engine returns the shared
-     * {@code Tag} constants only for implicit tags, an explicit {@code !!str} is a new instance.
+     * The tag is one of the standard tags: {@link #applyTagPolicy} has already accepted or
+     * neutralised the others, so an unknown tag is read as a plain string. A node is never
+     * returned: no SnakeYAML Engine object may end up in a configuration.
      */
     private Object convertScalarValue(ScalarNode value) {
-        if (value == null || Tag.NULL.equals(value.getTag()))
+        if (value == null) return null;
+        Tag tag = value.getTag();
+        if (Tag.NULL.equals(tag))
             return null;
-        if (Tag.BOOL.equals(value.getTag()))
+        if (Tag.BOOL.equals(tag))
             return Boolean.parseBoolean(value.getValue());
-        if (Tag.INT.equals(value.getTag())) {
+        if (Tag.INT.equals(tag)) {
             try {
                 return Integer.parseInt(value.getValue());
             } catch (NumberFormatException e) {
@@ -293,23 +292,60 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 return Long.parseLong(value.getValue());
             }
         }
-        if (Tag.FLOAT.equals(value.getTag()))
+        if (Tag.FLOAT.equals(tag))
             return Double.parseDouble(value.getValue());
         return value.getValue();
     }
 
     /**
-     * Refuses a tag that is not a standard YAML tag, according to the policy of the format.
+     * Applies the unknown tag policy to a whole node graph, before anything is constructed: a tag
+     * that is not a standard YAML tag is refused in {@code REJECT} mode, and neutralised into the
+     * tag of its node type in {@code KEEP_RAW} mode. The same checks therefore apply to both
+     * reading paths, and a tag never reaches a constructor.
      */
-    private void checkTag(Node node) {
+    private void applyTagPolicy(Node node) {
         Tag tag = node.getTag();
-        if (isStandardTag(tag)) return;
-        if (unknownTagPolicy == UnknownTagPolicy.REJECT) {
-            throw new ParsingException("unknown YAML tag " + tag.getValue() + " at " + position(node));
+        if (!isStandardTag(tag)) {
+            if (unknownTagPolicy == UnknownTagPolicy.REJECT) {
+                throw new ParsingException("unknown YAML tag " + tag.getValue() + " at " + position(node));
+            }
+            node.setTag(rawTagFor(node.getNodeType()));
         }
-        // KEEP_RAW: the tag is ignored, the node is read as a plain scalar, sequence or mapping.
+        if (node instanceof MappingNode mappingNode) {
+            for (NodeTuple tuple : mappingNode.getValue()) {
+                Node keyNode = tuple.getKeyNode();
+                if (!(keyNode instanceof ScalarNode)) {
+                    throw new ParsingException("a YAML key must be a scalar, found " + keyNode.getNodeType()
+                            + " at " + position(keyNode));
+                }
+                applyTagPolicy(keyNode);
+                applyTagPolicy(tuple.getValueNode());
+            }
+        } else if (node instanceof SequenceNode sequenceNode) {
+            for (Node itemNode : sequenceNode.getValue()) {
+                applyTagPolicy(itemNode);
+            }
+        }
     }
 
+    /**
+     * @return the standard tag that reads a node of this type as raw data: String, List or Config
+     */
+    private static Tag rawTagFor(NodeType nodeType) {
+        return switch (nodeType) {
+            case SEQUENCE -> Tag.SEQ;
+            case MAPPING -> Tag.MAP;
+            default -> Tag.STR;
+        };
+    }
+
+    /**
+     * A tag is standard when it is one of the seven tags of the contract ({@code !!str}, {@code
+     * !!int}, {@code !!float}, {@code !!bool}, {@code !!null}, {@code !!seq}, {@code !!map}) or an
+     * implicit tag, which the resolver turns into one of them. The comparison is by value: the
+     * engine returns the shared constants only for implicit tags, an explicit {@code !!str} is a
+     * new instance.
+     */
     private static boolean isStandardTag(Tag tag) {
         return Tag.STR.equals(tag) || Tag.INT.equals(tag) || Tag.FLOAT.equals(tag) || Tag.BOOL.equals(tag)
                 || Tag.NULL.equals(tag) || Tag.SEQ.equals(tag) || Tag.MAP.equals(tag);

@@ -3,7 +3,10 @@ package re.neotamia.nightconfig.yaml;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.nodes.Node;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
@@ -14,10 +17,12 @@ import re.neotamia.nightconfig.core.io.ParsingMode;
 import java.io.File;
 import java.io.StringReader;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -63,8 +68,13 @@ class YamlSafetyTest {
     }
 
     private static Config parse(String yaml, ParsingPath path, UnknownTagPolicy policy) {
+        return parse(yaml, path, policy, YamlFormat.LOAD_SETTINGS);
+    }
+
+    private static Config parse(String yaml, ParsingPath path, UnknownTagPolicy policy,
+                                LoadSettings settings) {
         YamlFormat format = YamlFormat.configuredInstance(
-                YamlFormat.LOAD_SETTINGS, YamlFormat.DUMP_SETTINGS, policy);
+                settings, YamlFormat.DUMP_SETTINGS, policy);
         Config destination = destination(path);
         format.createParser().parse(new StringReader(yaml), destination, ParsingMode.REPLACE);
         assertNoEngineNode(destination);
@@ -72,17 +82,26 @@ class YamlSafetyTest {
     }
 
     private static void assertRejected(String yaml, ParsingPath path, UnknownTagPolicy policy) {
-        Config destination = destination(path);
+        assertRejected(yaml, path, policy, YamlFormat.LOAD_SETTINGS);
+    }
+
+    private static void assertRejected(String yaml, ParsingPath path, UnknownTagPolicy policy,
+                                       LoadSettings settings) {
         ParsingException exception = assertThrows(ParsingException.class,
-                () -> parse(yaml, path, policy), "the document must be rejected");
+                () -> parse(yaml, path, policy, settings), "the document must be rejected");
         assertNotNullMessage(exception);
     }
 
     private static ParsingException assertRejectedWith(String yaml, ParsingPath path,
                                                        UnknownTagPolicy policy, String... needles) {
-        Config destination = destination(path);
+        return assertRejectedWith(yaml, path, policy, YamlFormat.LOAD_SETTINGS, needles);
+    }
+
+    private static ParsingException assertRejectedWith(String yaml, ParsingPath path,
+                                                       UnknownTagPolicy policy, LoadSettings settings,
+                                                       String... needles) {
         ParsingException exception = assertThrows(ParsingException.class,
-                () -> parse(yaml, path, policy), "the document must be rejected");
+                () -> parse(yaml, path, policy, settings), "the document must be rejected");
         for (String needle : needles) {
             if (!causeChainMentions(exception, needle)) {
                 fail("no message of the cause chain contains '" + needle + "': " + describe(exception));
@@ -216,6 +235,60 @@ class YamlSafetyTest {
         Object value = entry(parse("a: !!map {b: 1}\n", path, UnknownTagPolicy.REJECT), "a");
         assertInstanceOf(UnmodifiableConfig.class, value);
         assertEquals(1, ((Number) entry((UnmodifiableConfig) value, "b")).intValue());
+    }
+
+    /**
+     * The tags the engine has a constructor for, but that the contract does not list as standard:
+     * {@code !!binary}, {@code !!timestamp}, {@code !!java.util.UUID}… They are unknown, on both
+     * paths, and never build their Java type.
+     */
+    @ParameterizedTest(name = "{0} {2}")
+    @MethodSource("engineKnownTagRows")
+    void tagTheEngineKnowsIsStillUnknown(ParsingPath path, String yaml, String needle, Object raw) {
+        assertRejectedWith(yaml, path, UnknownTagPolicy.REJECT, needle, "line");
+
+        assertEquals(raw, entry(parse(yaml, path, UnknownTagPolicy.KEEP_RAW), "a"));
+    }
+
+    static Stream<Arguments> engineKnownTagRows() {
+        List<String[]> rows = List.of(
+                new String[]{"a: !!binary \"aGk=\"\n", "binary", "aGk="},
+                new String[]{"a: !!timestamp 2001-12-15T02:59:43.1Z\n", "timestamp",
+                        "2001-12-15T02:59:43.1Z"},
+                new String[]{"a: !!java.util.UUID '123e4567-e89b-12d3-a456-426614174000'\n", "java.util.UUID",
+                        "123e4567-e89b-12d3-a456-426614174000"});
+        return Stream.of(ParsingPath.values())
+                .flatMap(path -> rows.stream().map(row -> Arguments.of(path, row[0], row[1], row[2])));
+    }
+
+    /** A {@code !!set} is a mapping with an unknown tag: it is kept raw as a configuration. */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void setTag(ParsingPath path) {
+        String yaml = "a: !!set {b: null}\n";
+
+        assertRejectedWith(yaml, path, UnknownTagPolicy.REJECT, "set", "line");
+
+        Object value = entry(parse(yaml, path, UnknownTagPolicy.KEEP_RAW), "a");
+        assertInstanceOf(UnmodifiableConfig.class, value);
+        assertNull(entry((UnmodifiableConfig) value, "b"));
+        assertFalse(value instanceof java.util.Set, "a Set was built from a tag");
+    }
+
+    /**
+     * A tag constructor that the caller registered in {@code LoadSettings} is ignored: its tag is
+     * unknown, like any other tag outside the contract. The counters of {@link SafetyCounters}
+     * prove that the constructor was never called (Y2).
+     */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void registeredTagConstructorIsIgnored(ParsingPath path) {
+        LoadSettings settings = SafetyCounters.settingsWithSentinelConstructor();
+        String yaml = "a: " + SENTINEL_TAG + " x\n";
+
+        assertRejectedWith(yaml, path, UnknownTagPolicy.REJECT, settings, "SafetySentinel", "line");
+
+        assertEquals("x", entry(parse(yaml, path, UnknownTagPolicy.KEEP_RAW, settings), "a"));
     }
 
     /** A tag that names a Java class: never instantiated, whatever the policy. */

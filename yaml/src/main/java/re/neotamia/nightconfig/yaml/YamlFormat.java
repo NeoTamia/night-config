@@ -117,9 +117,7 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
     private final UnknownTagPolicy unknownTagPolicy;
 
     private YamlFormat(LoadSettings loadSettings, DumpSettings dumpSettings, UnknownTagPolicy unknownTagPolicy) {
-        this.yaml = unknownTagPolicy == UnknownTagPolicy.KEEP_RAW
-                ? new Load(loadSettings, new KeepRawTagConstructor(loadSettings))
-                : new Load(loadSettings);
+        this.yaml = new Load(loadSettings);
         this.yamlDump = new Dump(dumpSettings);
         this.loadSettings = loadSettings;
         this.dumpSettings = dumpSettings;

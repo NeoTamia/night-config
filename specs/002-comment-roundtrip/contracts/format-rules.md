@@ -7,7 +7,7 @@
 
 Les fichiers vivent dans `test-shared/src/main/resources/comments/` (lisibles par les modules `yaml`,
 `toml` et `test-multiple`). Chaque cas existe en YAML et en TOML, sauf `toml-merge.*`, propre à TOML,
-et `list-positions.*`, propre à YAML :
+`list-positions.*` et `section-positions.*`, propres à YAML :
 
 | Fichier | Contenu |
 |---|---|
@@ -19,6 +19,7 @@ et `list-positions.*`, propre à YAML :
 | `lists.*` | listes multi-lignes avec commentaires d'éléments (au-dessus, en fin de ligne), listes inchangées ; c'est le cas du **fichier écrit à la main** : un commentaire placé entre `items:` et le premier `- ` est lu par le moteur comme le commentaire de l'**élément 0**, pas de l'entrée, et il le reste à l'écriture (§ 3) ; le fichier attendu YAML garde les commentaires **par élément**, avec la mise en page du moteur (`- # …`, valeur sur la ligne suivante) ; le fichier attendu TOML les replie au-dessus de la ligne de la clé, liste en ligne (Q2, répondue, R3) |
 | `lists-changed.*` | même fichier que `lists.*`, lu puis modifié par programme (un élément ajouté, un retiré) avant l'écriture ; le fichier attendu YAML replie tous les commentaires d'éléments au-dessus de la **ligne de la clé**, dans l'ordre du fichier, les commentaires de fin de ligne en lignes de bloc ; le fichier attendu TOML est celui de `lists.*` (Q2, repli) |
 | `list-positions.*` | YAML seulement : une entrée dont la valeur est une séquence de bloc porte « après la clé » et « avant la valeur ». Aucun fichier YAML ne porte ces deux positions (le moteur attache la ligne à l'élément 0), donc le test les pose par programme sur la configuration lue, comme `lists-changed.*` modifie la liste ; le fichier attendu les écrit **au-dessus de la clé**, après son commentaire avant la clé (§ 3, limite du format) |
+| `section-positions.*` | YAML seulement : une entrée dont la valeur est une section porte « après la clé », posé par programme pour la même raison. Le fichier attendu l'écrit **au-dessus de la clé**, après son commentaire avant la clé, et garde tel quel le commentaire écrit à la main au-dessus de la première clé de la section (§ 3, limite du format) |
 | `multiline-values.*` | blocs YAML `\|`, chaînes multi-lignes TOML et listes multi-lignes suivies d'un commentaire de fin de ligne |
 | `inline-collections.*` | `{a: 1} # …`, `[1, 2] # …` ; commentaires à l'intérieur (non conservés, documenté) |
 | `toml-merge.*` | TOML seulement : les positions que TOML ne distingue pas : `key = value # …`, `[table] # …`, commentaires après une entrée séparés ou non par une ligne vide ([data-model.md](../data-model.md) § 6) |
@@ -35,9 +36,9 @@ partie du texte attendu de l'écrivain.
 Pour chaque format et chaque fichier :
 1. `écrire(lire(X)) == X.expected`, comparé caractère par caractère. Les cas **posés par
    programme** font exception, parce que leur fichier d'entrée ne suffit pas à décrire la mise en
-   page à écrire : `*-changed.*`, dont le test modifie la liste, et `list-positions.*`, dont le test
-   pose « après la clé » et « avant la valeur » sur la configuration lue. Ils ne sont comparés qu'à
-   l'assertion 2, plus leur test dédié ;
+   page à écrire : `*-changed.*`, dont le test modifie la liste, et `list-positions.*` et
+   `section-positions.*`, dont le test pose les positions sur la configuration lue. Ils ne sont
+   comparés qu'à l'assertion 2, plus leur test dédié ;
 2. `écrire(lire(X.expected)) == X.expected` (stabilité, FR-013), y compris pour les cas posés par
    programme : le repli s'écrit au-dessus de la clé, donc il est relu comme le commentaire avant
    la clé et la seconde écriture est identique ;
@@ -56,7 +57,7 @@ Pour chaque format et chaque fichier :
 | En-tête | `BLOCK` en tête de la première clé, avant le premier `BLANK_LINE` | `CommentEvent(BLOCK)` avant la première clé, puis `CommentEvent(BLANK_LINE)` |
 | Avant la clé | `blockComments` de la clé, hors en-tête, lignes vides et pied | `CommentEvent(BLOCK)` avant le `ScalarEvent` de la clé |
 | En fin de ligne de la clé | `inLineComments` du nœud de la clé (`server: # …`) | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la clé |
-| Après la clé | `endComments` du nœud de la clé | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé ; au-dessus de la clé quand la valeur est une séquence écrite en bloc (§ 3, repli) |
+| Après la clé | `endComments` du nœud de la clé | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé ; au-dessus de la clé, après son commentaire avant la clé, quand la valeur est une séquence écrite en bloc ou une section (§ 3, repli) |
 | Avant la valeur | `blockComments` du nœud de la valeur, plus les commentaires des éléments d'une séquence repliés ici quand la liste a changé (Q2, R3) ; pour une entrée dont la valeur est une séquence de bloc, rien n'y est jamais lu : le moteur attache la ligne placée entre la clé et le premier `- ` à l'**élément 0** (R3) | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé, avant le nœud de la valeur ; au-dessus de la clé quand la valeur est une séquence écrite en bloc (§ 3, repli) |
 | En fin de ligne de la valeur | `inLineComments` du nœud de la valeur (`port: 80 # …`) | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la valeur |
 | Après la valeur | `endComments` du nœud de la valeur | `CommentEvent(BLOCK)` après le `ScalarEvent` de la valeur |
@@ -91,6 +92,16 @@ commentaire qu'un utilisateur écrit lui-même entre la clé et le premier `- ` 
 l'**élément 0** : cette règle ne change pas, et `lists.*` en est le cas (`- # …`, valeur sur la ligne
 suivante). Le cas `list-positions.*` montre la forme repliée ; il est posé par programme, puisque
 aucun texte YAML ne porte ces deux positions.
+
+Une entrée dont la valeur est une **section** ne peut pas porter « après la clé » après le nœud de la
+clé non plus : le moteur écrit une ligne placée entre `section:` et sa première clé à l'indentation de
+la section, et la relit dans les `blockComments` de cette première clé (R4, mesuré), qui l'emporterait
+avec elle. L'écrivain la replie donc **au-dessus de la ligne de la clé**, juste après le commentaire
+avant la clé de l'entrée, comme pour une séquence de bloc : la relecture rend les deux lignes comme le
+commentaire avant la clé de `section`, à l'indentation de cette clé, et la seconde écriture est
+identique (FR-013). Un commentaire qu'un utilisateur écrit lui-même entre `section:` et sa première
+clé reste celui de cette clé : cette règle ne change pas. Le cas `section-positions.*` montre les
+deux ensemble ; il est posé par programme, la position étant écrite par l'API.
 
 ## 4. TOML : trois places pour six positions
 

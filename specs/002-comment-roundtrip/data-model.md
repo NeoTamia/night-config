@@ -158,7 +158,11 @@ Deux autres limites, propres à YAML :
 
 - **valeur écrite comme une section** : l'entrée ne reçoit aucune position de valeur (FR-005) ; le
   commentaire placé entre `section:` et sa première clé est le commentaire avant la clé de cette
-  première clé — le moteur le range sur le nœud de cette clé (mesuré sur SnakeYAML Engine 2.10) ;
+  première clé — le moteur le range sur le nœud de cette clé (mesuré sur SnakeYAML Engine 2.10). Son
+  « après la clé » n'a donc pas de place après le nœud de la clé : l'écrivain le replie **au-dessus
+  de la ligne de la clé**, après le commentaire avant la clé de l'entrée, et la relecture le rend avec
+  lui — la position change une fois, puis le fichier est stable (FR-013). C'est le même repli que
+  pour une séquence de bloc ; le cas `section-positions.*` du corpus le montre, posé par programme ;
 - **valeur écrite comme une séquence de bloc** : « après la clé » et « avant la valeur » n'ont pas de
   place à eux, parce que le moteur attache toute ligne comprise entre la clé et le premier `- ` à
   l'**élément 0**. L'écrivain les replie **au-dessus de la ligne de la clé**, après le commentaire

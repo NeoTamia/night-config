@@ -249,8 +249,9 @@ liste et vérifier le repli, sans perte de texte.
   liste ne correspond plus, ses commentaires d'éléments sont repliés au-dessus de la clé de l'entrée,
   sans perte de texte (FR-014).
 - Entrée dont la valeur devient une section : les positions « valeur » ne sont plus écrites pour
-  cette entrée (FR-005) ; le commentaire placé entre `section:` et sa première clé est celui de cette
-  clé, à la lecture comme à l'écriture.
+  cette entrée (FR-005) ; le « après la clé » est replié au-dessus de la ligne de la clé, après son
+  commentaire avant la clé, et relu avec lui ; le commentaire placé entre `section:` et sa première
+  clé est celui de cette clé, à la lecture comme à l'écriture.
 - Entrée dont la valeur est une séquence écrite en bloc : « après la clé » et « avant la valeur » n'y
   ont pas de place à eux, car le moteur rattache toute ligne comprise entre la clé et le premier `- `
   à l'élément 0 (limite du format). L'écrivain les replie au-dessus de la ligne de la clé, juste
@@ -314,6 +315,12 @@ liste et vérifier le repli, sans perte de texte.
   remplissent pas et les écrivains n'écrivent rien à ces positions ; le commentaire placé entre
   `section:` et sa première clé reste le commentaire au-dessus de cette clé, et le « après la
   valeur » de la dernière entrée est le pied de section.
+  En YAML, le « après la clé » d'une entrée dont la valeur est une section est replié **au-dessus de
+  la ligne de la clé**, juste après le commentaire avant la clé de l'entrée : écrit après le nœud de
+  la clé, il tomberait entre `section:` et sa première clé, où le moteur le relit comme le
+  commentaire avant la clé de cette première clé, et il se déplacerait avec elle. La relecture rend
+  le bloc entier comme commentaire avant la clé de `section` : la position change une fois, puis le
+  fichier est stable (FR-013).
   Un commentaire de fin de ligne posé sur une valeur que l'écrivain n'écrit pas sur la ligne de la
   valeur — une collection YAML, écrite en bloc — ou sur une entrée devenue `[table]` en TOML est
   écrit sur la ligne de la clé, à la position « en fin de ligne de la clé », et relu là : il reste

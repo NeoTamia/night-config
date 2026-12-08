@@ -304,6 +304,15 @@ avant la clé, « après la clé », « avant la valeur », puis les commentaire
 liste a changé. La relecture rend le bloc entier comme commentaire avant la clé : la position change
 une fois, puis la seconde écriture est identique (FR-013). Le cas `list-positions.*` en donne le
 texte, les deux positions étant posées par programme.
+
+Une entrée dont la valeur est une **section** ne peut pas porter « après la clé » après le nœud de la
+clé pour la même raison : mesuré, un `CommentEvent(BLOCK)` émis après le `ScalarEvent` de la clé et
+avant le `MappingStartEvent` de la section sort à l'indentation de la section, entre `section:` et sa
+première clé, et se relit dans les `blockComments` de cette première clé (R4). `YamlWriter` le replie
+donc au-dessus de la ligne de la clé, juste après le commentaire avant la clé : les deux lignes
+sortent à l'indentation de la clé, se relisent comme un seul commentaire avant la clé de `section`,
+et la seconde écriture est identique (FR-013). Le cas `section-positions.*` en donne le texte, la
+position étant posée par programme.
 Quand une position ne peut pas être écrite à sa place — un `IN_LINE` sur une valeur qui n'est pas un
 scalaire, par exemple une table en ligne — `YamlWriter` la replie en commentaire de bloc juste
 au-dessus, comme le fait la référence (`ExtendedRepresenter.java:194-205`) : rien n'est perdu, la

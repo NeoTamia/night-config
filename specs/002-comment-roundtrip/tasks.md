@@ -208,9 +208,9 @@ au-dessus de la clé de l'entrée, sans perte de texte ; en TOML, ils sont toujo
 restent en ligne.
 
 **Independent Test** : `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` et
-`./gradlew :toml:test --tests '*CommentRoundTripTest*'` sur les cas `lists`, `lists-changed` et
-`list-positions`, plus `core` sur `ListCommentsTest` : commentaires par index retrouvés quand la liste
-n'a pas changé, repli sans perte de texte sinon, seconde écriture identique.
+`./gradlew :toml:test --tests '*CommentRoundTripTest*'` sur les cas `lists`, `lists-changed`,
+`list-positions` et `section-positions`, plus `core` sur `ListCommentsTest` : commentaires par index
+retrouvés quand la liste n'a pas changé, repli sans perte de texte sinon, seconde écriture identique.
 
 ### Tests for User Story 5 ⚠️
 
@@ -224,13 +224,15 @@ n'a pas changé, repli sans perte de texte sinon, seconde écriture identique.
   - _Note : le fichier attendu est écrit (liste `[2, 3]`), mais le repli TOML ne peut pas être vérifié avant T056._
 - [ ] T052a [P] [US5] Ajouter l'entrée et le fichier attendu YAML du cas `list-positions` dans `test-shared/src/main/resources/comments/` (`list-positions.yaml`, `list-positions.expected.yaml`) : une entrée dont la valeur est une séquence de bloc, portant « après la clé » et « avant la valeur », que l'écrivain replie **au-dessus de la ligne de la clé**, après le commentaire avant la clé ; aucun fichier YAML ne porte ces deux positions, donc le test les pose par programme sur la configuration lue, comme `lists-changed` modifie la liste ([contracts/format-rules.md](contracts/format-rules.md) § 1 et § 3)
   - _Note : les fichiers sont écrits, et le test `@Disabled` les couvre (assertion de stabilité et test dédié) ; la forme attendue ne peut pas être vérifiée avant T055._
+- [ ] T052b [P] [US5] Ajouter l'entrée et le fichier attendu YAML du cas `section-positions` dans `test-shared/src/main/resources/comments/` (`section-positions.yaml`, `section-positions.expected.yaml`) : une entrée dont la valeur est une **section**, dont le « après la clé » est posé par programme et replié **au-dessus de la ligne de la clé**, après le commentaire avant la clé ; le commentaire écrit à la main entre `section:` et sa première clé reste celui de cette clé ([contracts/format-rules.md](contracts/format-rules.md) § 1 et § 3, même repli que T052a)
+  - _Note : les fichiers sont écrits, et le test `@Disabled` les couvre (assertion de stabilité et test dédié) ; la forme attendue ne peut pas être vérifiée avant T055._
 - [ ] T053 [US5] Écrire `ListCommentsTest` (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/ListCommentsTest.java` : `ListFingerprint.of` / `matches` sur une liste de même taille et de même contenu, sur un élément remplacé et sur une taille différente ; `setAbove` / `setInline` par index ; un index au-delà de la taille de l'empreinte n'est jamais écrit par élément (L7)
   - _Note : `ListCommentsTest` couvre `ListFingerprint` et les index, y compris au-delà de la taille de l'empreinte, mais la partie écriture par élément (L7/L8) reste dans le YAML (`@Disabled`, T055). À re-cocher avec T055._
 
 ### Implementation for User Story 5
 
 - [ ] T054 [US5] Lire les commentaires d'éléments YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` : `blockComments` et `inLineComments` du nœud de chaque élément rangés par index dans `data-model.md` § 3 `UnmodifiableListComments.above` et `data-model.md` § 3 `UnmodifiableListComments.inline`, avec `data-model.md` § 3 `UnmodifiableListComments.fingerprint` prise sur la liste lue (R4, L6, L7)
-- [ ] T055 [US5] Écrire les commentaires d'éléments YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java` et `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlCommentEvents.java` : `CommentEvent(BLOCK)` avant l'élément et `CommentEvent(IN_LINE)` après lui tant que l'empreinte correspond ; sinon repli en `CommentEvent(BLOCK)` au-dessus de la **ligne de la clé**, par index croissant, `above` puis `inline` en lignes de bloc (L8, FR-014, research R3). Dans le même passage, quand la valeur est écrite en séquence de bloc, « après la clé » et « avant la valeur » sont repliés au-dessus de la ligne de la clé, juste après le commentaire avant la clé, dans cet ordre : avant la clé, « après la clé », « avant la valeur », puis les commentaires d'éléments repliés — le moteur rattacherait la ligne à l'élément 0 ([contracts/format-rules.md](contracts/format-rules.md) § 3, research R5)
+- [ ] T055 [US5] Écrire les commentaires d'éléments YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java` et `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlCommentEvents.java` : `CommentEvent(BLOCK)` avant l'élément et `CommentEvent(IN_LINE)` après lui tant que l'empreinte correspond ; sinon repli en `CommentEvent(BLOCK)` au-dessus de la **ligne de la clé**, par index croissant, `above` puis `inline` en lignes de bloc (L8, FR-014, research R3). Dans le même passage, quand la valeur est écrite en séquence de bloc, « après la clé » et « avant la valeur » sont repliés au-dessus de la ligne de la clé, juste après le commentaire avant la clé, dans cet ordre : avant la clé, « après la clé », « avant la valeur », puis les commentaires d'éléments repliés — le moteur rattacherait la ligne à l'élément 0. Le même repli s'applique au « après la clé » d'une entrée dont la valeur est une **section** : au-dessus de la ligne de la clé, après le commentaire avant la clé, puisque le moteur relit la ligne placée entre `section:` et sa première clé comme le commentaire avant la clé de celle-ci ([contracts/format-rules.md](contracts/format-rules.md) § 3, research R5)
 - [ ] T056 [US5] Replier les commentaires d'éléments en TOML dans `toml/src/main/java/re/neotamia/nightconfig/toml/ArrayParser.java` (lecture du texte, replié dans « avant la valeur », aucune lecture par index) et laisser la forme des listes inchangée dans `toml/src/main/java/re/neotamia/nightconfig/toml/ArrayWriter.java` (`x = [1, 2]`, R7, FR-014)
 
 **Checkpoint** : toutes les histoires sont fonctionnelles et testables indépendamment.
@@ -364,6 +366,10 @@ Task: "Déléguer getCommentLayout() dans utils/"
 - Les positions `(VALUE, *)` ne s'écrivent pas pour une entrée dont la valeur est une section (FR-005).
 - Une entrée dont la valeur est une séquence de bloc voit « après la clé » et « avant la valeur »
   repliés au-dessus de la ligne de la clé : le moteur rattacherait la ligne à l'élément 0
+  ([contracts/format-rules.md](contracts/format-rules.md) § 3).
+- Une entrée dont la valeur est une section voit son « après la clé » replié au-dessus de la ligne de
+  la clé, après son commentaire avant la clé : le moteur relit la ligne placée entre `section:` et sa
+  première clé comme le commentaire avant la clé de celle-ci
   ([contracts/format-rules.md](contracts/format-rules.md) § 3).
 - Le pied de la racine est la **fin du fichier** dans les deux formats : en TOML il suit toutes les
   tables, en colonne 0, et le pied d'une table reste indenté

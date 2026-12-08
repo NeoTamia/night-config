@@ -9,14 +9,22 @@ permissions:
   contents: read
   issues: write
 
+# A manual run and the weekly run must never open two issues: they queue instead of cancelling.
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
 jobs:
   check:
     name: Check the upstream registry
     runs-on: ubuntu-latest
     steps:
+      # The default branch only carries this file; the ports land on dev, and check.sh reads the
+      # Upstream-Commit trailers of the history it checks out.
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: dev
           fetch-depth: 0
 
       - name: Fetch the origin project

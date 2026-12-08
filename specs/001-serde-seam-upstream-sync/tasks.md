@@ -469,7 +469,7 @@ yaml-unknown-tags.
 - [X] T033 [US3] `./gradlew japicmp`. **Fait quand** : code de sortie 0.
   **Commit** : `test(core): cover record component keys with naming strategy`. Ce commit contient
   T031 seul. Dépend de T032.
-- [ ] T034 [US3] Annoncer le changement de clés des records (FR-024) dans le changelog.
+- [X] T034 [US3] Annoncer le changement de clés des records (FR-024) dans le changelog.
   release-please construit le changelog à partir des sujets de commit. Un commit `test(core)` n'apparaît
   que dans « Tests », et un pied `BREAKING CHANGE` ferait passer la version en majeure : on n'utilise
   ni l'un ni l'autre.
@@ -497,7 +497,7 @@ yaml-unknown-tags.
 > US3 et US4 touchent des fichiers différents, mais `port.sh` travaille sur la branche courante.
 > Elles ne peuvent avancer en parallèle que dans deux worktrees, rebasés l'un sur l'autre à la fin.
 
-- [ ] T035 [US4] Écrire la garde de non-régression TOML 1.0 (US4, scénario 2), **avant** toute
+- [X] T035 [US4] Écrire la garde de non-régression TOML 1.0 (US4, scénario 2), **avant** toute
   reprise.
   - `toml/src/test/resources/roundtrip-v1.0.toml` : tables, tableaux de tables, chaînes littérales
     multilignes, dates, entiers hexadécimaux, commentaires.

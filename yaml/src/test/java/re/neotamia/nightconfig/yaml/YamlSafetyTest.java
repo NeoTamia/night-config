@@ -416,6 +416,22 @@ class YamlSafetyTest {
                 .flatMap(path -> rows.stream().map(row -> Arguments.of(path, row[0], row[1])));
     }
 
+    /**
+     * A key that is not a string is read as its string form, on both paths: the plain path builds
+     * the key with {@code StandardConstructor}, the commented one reads the text of the key node.
+     */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void nonStringKey(ParsingPath path) {
+        Config root = parse("1: x\ntrue: y\n", path, UnknownTagPolicy.REJECT);
+        assertEquals("x", entry(root, "1"));
+        assertEquals("y", entry(root, "true"));
+
+        Object value = entry(parse("m: {1: x}\n", path, UnknownTagPolicy.REJECT), "m");
+        assertInstanceOf(UnmodifiableConfig.class, value);
+        assertEquals("x", entry((UnmodifiableConfig) value, "1"));
+    }
+
     /** A key that is not a scalar is refused by both policies. */
     @ParameterizedTest
     @EnumSource(ParsingPath.class)

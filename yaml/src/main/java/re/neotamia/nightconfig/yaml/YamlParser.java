@@ -101,10 +101,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             if (loadedData == null) return;
 
             @SuppressWarnings("unchecked")
-            Map<String, Object> map = (Map<String, Object>) loadedData;
+            Map<Object, Object> map = (Map<Object, Object>) loadedData;
             parsingMode.prepareParsing(destination);
-            for (Map.Entry<String, Object> entry : map.entrySet()) {
-                parsingMode.put(destination, Collections.singletonList(entry.getKey()), convertValue(entry.getValue(), destination));
+            for (Map.Entry<Object, Object> entry : map.entrySet()) {
+                parsingMode.put(destination, Collections.singletonList(String.valueOf(entry.getKey())), convertValue(entry.getValue(), destination));
             }
         } catch (ParsingException e) {
             throw e;
@@ -420,11 +420,13 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
     @SuppressWarnings("unchecked")
     private static Object convertValue(Object v, Config parentConfig) {
-        if (v instanceof Map) {
-            Map<String, Object> map = (Map<String, Object>) v;
+        if (v instanceof Map<?, ?> map) {
             Config sub = parentConfig.createSubConfig();
-            for (Map.Entry<String, Object> entry : map.entrySet()) {
-                sub.set(Collections.singletonList(entry.getKey()), convertValue(entry.getValue(), sub));
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                // A key is read as its string form, like the text of a key node on the commented path:
+                // StandardConstructor builds an Integer key for "1", a Boolean one for "true".
+                sub.set(Collections.singletonList(String.valueOf(entry.getKey())),
+                        convertValue(entry.getValue(), sub));
             }
             return sub;
         } else if (v instanceof List) {

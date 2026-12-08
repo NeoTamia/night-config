@@ -256,8 +256,10 @@ positions de la spec :
   sont répartis de la même manière.
 
 Les positions « valeur » ne sont pas remplies pour une entrée dont la valeur est une section (FR-005) :
-ce que le moteur met dans les `blockComments` du `MappingNode` d'une section est le commentaire de sa
-première entrée, et le reste part au pied.
+une ligne placée entre `section:` et sa première clé est rangée par le moteur dans les
+`blockComments` du nœud de **cette clé**, pas sur le `MappingNode` de la section, dont la liste reste
+vide (mesuré sur SnakeYAML Engine 2.10, ligne indentée ou en colonne 0) : c'est le commentaire avant
+la clé de cette première entrée.
 
 Le texte d'une ligne est la valeur de la `CommentLine`, privée d'une seule espace initiale. Le
 découpage actuel (`trim()`) est retiré (FR-012).

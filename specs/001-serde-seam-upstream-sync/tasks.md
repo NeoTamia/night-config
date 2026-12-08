@@ -659,16 +659,32 @@ amène le workflow sur `main` (décision du plan).
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T050 Vérification complète : `./gradlew test-everything japicmp`. **Fait quand** : code de
+- [X] T050 Vérification complète : `./gradlew test-everything japicmp`. **Fait quand** : code de
   sortie 0. Dépend de toutes les phases.
-- [ ] T051 Dérouler [quickstart.md](quickstart.md), sections 1 à 6 (la section 7 attend la prochaine
+  **Écart constaté (2026-12-09)** : `--continue --rerun-tasks` exécute 2165 tests pour 1 échec,
+  `TomlWriterTest.writeCategoryAndValueComments` (rouge sur `dev` avant cette branche, voir T003) ;
+  `japicmp` passe. Le code de sortie est donc 1 et non 0 : l'échec préexistant est le seul.
+- [X] T051 Dérouler [quickstart.md](quickstart.md), sections 1 à 6 (la section 7 attend la prochaine
   release).
   **Fait quand** : chaque commande donne le résultat attendu. Noter tout écart dans la PR.
   Dépend de T050.
-- [ ] T052 Vérifier l'historique de la branche :
+  **Constat (2026-12-09)** : §2 vert avec `latest.release` et avec `3.10.5` ; §3, 9 tests ;
+  §4, 22 cas, et l'essai manuel `a: !foo bar` lève bien `ParsingException` sur les deux chemins —
+  sur le chemin `Config`, l'étiquette n'est nommée que par la cause directe (le
+  `ConstructorException` de SnakeYAML), ce qui satisfait Y3 du contrat mais pas la formulation
+  « mentioning "!foo" » du §4 ; §5, 6 tests ; §6, `check.sh` sort 0.
+  **Écart corrigé (2026-12-09)** : la reprise de `7d4b04f` n'était pas refusée comme le §6 l'annonce.
+  `port.sh` teste l'idempotence par `git log --format=%B HEAD | grep -qx` ; avec `pipefail`, `git log`
+  meurt de SIGPIPE dès que l'historique dépasse le tampon du tube, et le garde laissait passer la
+  reprise. Le test de `port.sh` ne le voyait pas (dépôt factice trop petit). Corrigé par `2786e6f` :
+  l'historique est capturé avant d'être cherché, et un `git am` qui n'a rien créé est signalé au lieu
+  de rapporter le HEAD précédent comme commit de reprise. Le cas est couvert par `port_test.sh`.
+- [X] T052 Vérifier l'historique de la branche :
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|build|ci|chore|refactor)(\([a-z0-9-]+\))?!?: '`
   ne doit rien afficher. `git log --format=%B dev..HEAD | grep -c '^Upstream-Commit:'` doit afficher
   `10`. Dépend de T050.
+  **Constat (2026-12-09)** : aucune sortie de la première commande, `10` pour la seconde, sur
+  32 commits depuis `dev`.
 
 ---
 

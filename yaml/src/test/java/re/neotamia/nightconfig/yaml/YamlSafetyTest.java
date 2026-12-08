@@ -179,6 +179,45 @@ class YamlSafetyTest {
         assertEquals(1, ((Number) entry((UnmodifiableConfig) value, "b")).intValue());
     }
 
+    /**
+     * An explicit standard tag is read like an implicit one: {@code !!str 123} is "123", {@code
+     * !!int '7'} is 7. The engine returns the shared {@code Tag} instances only for implicit tags,
+     * so a parser that compares tags by identity reads an explicit tag as an unknown one.
+     */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void explicitStandardScalarTags(ParsingPath path) {
+        assertStandardScalar(path, "a: !!str 123\n", "123");
+        assertStandardScalar(path, "a: !!str null\n", "null");
+        assertStandardScalar(path, "a: !!int '7'\n", 7);
+        assertStandardScalar(path, "a: !!int 7\n", 7);
+        assertStandardScalar(path, "a: !!bool 'true'\n", true);
+        assertStandardScalar(path, "a: !!float '1.5'\n", 1.5);
+        assertStandardScalar(path, "a: !!null ''\n", null);
+        assertStandardScalar(path, "a: !!null null\n", null);
+    }
+
+    private static void assertStandardScalar(ParsingPath path, String yaml, Object expected) {
+        assertEquals(expected, entry(parse(yaml, path, UnknownTagPolicy.REJECT), "a"),
+                "wrong value for " + yaml.trim());
+    }
+
+    /** An explicit standard tag on a sequence. */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void explicitStandardSequenceTag(ParsingPath path) {
+        assertEquals(List.of(1, 2), entry(parse("a: !!seq [1, 2]\n", path, UnknownTagPolicy.REJECT), "a"));
+    }
+
+    /** An explicit standard tag on a mapping. */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void explicitStandardMapTag(ParsingPath path) {
+        Object value = entry(parse("a: !!map {b: 1}\n", path, UnknownTagPolicy.REJECT), "a");
+        assertInstanceOf(UnmodifiableConfig.class, value);
+        assertEquals(1, ((Number) entry((UnmodifiableConfig) value, "b")).intValue());
+    }
+
     /** A tag that names a Java class: never instantiated, whatever the policy. */
     @ParameterizedTest
     @EnumSource(ParsingPath.class)

@@ -277,14 +277,15 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * <p>
      * An unknown tag has already been accepted by {@link #checkTag}, in {@code KEEP_RAW} mode only,
      * so its text is used as a plain string. A node is never returned: no SnakeYAML Engine object
-     * may end up in a configuration.
+     * may end up in a configuration. The tag is compared by value: the engine returns the shared
+     * {@code Tag} constants only for implicit tags, an explicit {@code !!str} is a new instance.
      */
     private Object convertScalarValue(ScalarNode value) {
-        if (value == null || value.getTag() == Tag.NULL || "null".equals(value.getValue()))
+        if (value == null || Tag.NULL.equals(value.getTag()))
             return null;
-        if (value.getTag() == Tag.BOOL)
+        if (Tag.BOOL.equals(value.getTag()))
             return Boolean.parseBoolean(value.getValue());
-        if (value.getTag() == Tag.INT) {
+        if (Tag.INT.equals(value.getTag())) {
             try {
                 return Integer.parseInt(value.getValue());
             } catch (NumberFormatException e) {
@@ -292,7 +293,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 return Long.parseLong(value.getValue());
             }
         }
-        if (value.getTag() == Tag.FLOAT)
+        if (Tag.FLOAT.equals(value.getTag()))
             return Double.parseDouble(value.getValue());
         return value.getValue();
     }
@@ -310,8 +311,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     private static boolean isStandardTag(Tag tag) {
-        return tag == Tag.STR || tag == Tag.INT || tag == Tag.FLOAT || tag == Tag.BOOL
-                || tag == Tag.NULL || tag == Tag.SEQ || tag == Tag.MAP;
+        return Tag.STR.equals(tag) || Tag.INT.equals(tag) || Tag.FLOAT.equals(tag) || Tag.BOOL.equals(tag)
+                || Tag.NULL.equals(tag) || Tag.SEQ.equals(tag) || Tag.MAP.equals(tag);
     }
 
     /**

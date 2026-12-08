@@ -618,6 +618,37 @@ config.save();
 config.close();
 ```
 
+### Using another serialization engine
+
+A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
+`ConfigDeserializer` - for example engines backed by Gson or Jackson - and every typed operation
+goes through them:
+
+```java
+ConfigSerializer serializer = new GsonSerializer(gson);
+ConfigDeserializer deserializer = new GsonDeserializer(gson);
+
+SerdeContext ctx = new SerdeContext(serializer, deserializer);
+Config config = Config.inMemory();
+config.setSerdeContext(ctx);
+```
+
+`getTyped` also accepts a full `java.lang.reflect.Type`, which is how a generic type is read. The
+type of a generic parameter comes from the engine you use, for example `TypeToken.getType()` with
+Gson or a `TypeReference` with Jackson:
+
+```java
+Type listOfLocations = new TypeToken<List<ResourceLocation>>() {}.getType();
+
+List<ResourceLocation> locations = config.getTyped("locations", listOfLocations);
+```
+
+The operations that belong to the default engine are only available when that engine is the one in
+use: `getSerializer()`, `getDeserializer()` and `registerTypeAdapter(...)` throw an
+`IllegalStateException` otherwise. Type adapters are registered in the external engine itself, with
+its own configuration (`GsonBuilder`, `ObjectMapper`, ...). Mixing the engines is allowed: writing
+with the default engine and reading with an external one is a valid setup.
+
 ---
 
 ## Concurrent Configurations

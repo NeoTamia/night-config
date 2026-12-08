@@ -299,7 +299,7 @@ puis `./gradlew japicmp`.
 - [X] T020 [US1] Vérifier la non-régression : `./gradlew test-everything japicmp`.
   **Fait quand** : code de sortie 0. Si japicmp échoue, corriger le code (pas les exclusions, SC-007).
   **Commit (T012 à T020)** : `feat(core): add pluggable serde engine contracts`.
-- [ ] T021 [P] [US1] Dans `README.md`, section « SerdeContext: Type-Aware Config Operations », ajouter
+- [X] T021 [P] [US1] Dans `README.md`, section « SerdeContext: Type-Aware Config Operations », ajouter
   une sous-section « Using another serialization engine ». Elle montre un `SerdeContext` construit
   avec un `ConfigSerializer` et un `ConfigDeserializer` externes, `getTyped(path, Type)` pour une
   liste générique, et rappelle que `registerTypeAdapter` ne vaut que pour le moteur par défaut.

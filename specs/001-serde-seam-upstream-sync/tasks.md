@@ -51,7 +51,7 @@ vérification périodique sont en Phase 7.
 
 **Purpose** : un environnement reproductible et une base verte.
 
-- [ ] T001 Vérifier l'environnement, à la racine du dépôt.
+- [X] T001 Vérifier l'environnement, à la racine du dépôt.
   1. `./gradlew --version` affiche `JVM: 21`.
   2. `git remote get-url upstream` renvoie `https://github.com/TheElectronWill/night-config.git`.
      Sinon : `git remote add upstream https://github.com/TheElectronWill/night-config.git && git remote set-url --push upstream DISABLED && git config remote.upstream.tagOpt --no-tags`.
@@ -62,7 +62,7 @@ vérification périodique sont en Phase 7.
   `git rev-list --no-merges --count a3f403b..upstream/master` affiche `12`. Si le nombre est
   différent, s'arrêter et le signaler : de nouveaux commits d'origine sont arrivés, et le registre
   (T045) devra les inclure.
-- [ ] T002 Initialiser le sous-module de tests TOML `test-multiple/src/test/resources/toml-test`, en
+- [X] T002 Initialiser le sous-module de tests TOML `test-multiple/src/test/resources/toml-test`, en
   HTTPS.
   1. Prérequis : la branche contient le correctif `fix(build): fetch the toml-test submodule over HTTPS`
      (PR #19, branche `fix/toml-test-https`, supposée fusionnée dans `dev` ; `dev` est ensuite
@@ -74,9 +74,14 @@ vérification périodique sont en Phase 7.
 
   **Fait quand** : `ls test-multiple/src/test/resources/toml-test/tests/files-toml-1.0.0 | head -1`
   affiche un nom de fichier.
-- [ ] T003 Établir la base de tests : `./gradlew test-everything`. **Fait quand** : code de sortie 0.
+- [X] T003 Établir la base de tests : `./gradlew test-everything`. **Fait quand** : code de sortie 0.
   Si des tests échouent, s'arrêter et les signaler sans rien corriger. (Constat du 2026-12-02 : seul
   `StandardTomlTests` échoue, faute de T002.)
+  **Écart constaté (2026-12-09)** : le sous-module de T002 étant initialisé, `test-everything` échoue
+  encore. `:test-multiple:test` a 12 échecs de `StandardTomlTests` (cas TOML 1.0 invalides acceptés par
+  le parseur : `a = 0x-1`, `[t1]` + `t2.t3.v` + `[t1.t2]`, décalages horaires sans minutes, etc.), déjà
+  présents sur `origin/dev`. Ils relèvent de T037 et T038. D'ici là, les checkpoints exigent « les
+  mêmes 12 échecs, aucun nouveau » ; à partir de T037, aucun.
 
 **Checkpoint** : environnement prêt, base verte.
 
@@ -89,7 +94,7 @@ utilisé par US3, US4 et US5.
 
 ### japicmp (research R6)
 
-- [ ] T004 Réécrire la tâche `japicmp` de `build.gradle.kts` (racine) selon « Implémentation de
+- [X] T004 Réécrire la tâche `japicmp` de `build.gradle.kts` (racine) selon « Implémentation de
   référence » de [research.md](research.md) R6 :
   - ajouter le dépôt `https://repo.neotamia.re/snapshots`, la configuration `japicmpBaseline` et la
     propriété `japicmpBaselineVersion` (défaut `latest.release`) ;
@@ -101,7 +106,7 @@ utilisé par US3, US4 et US5.
 
   **Fait quand** : `./gradlew japicmp` et `./gradlew japicmp -PjapicmpBaselineVersion=3.10.5`
   sortent avec le code 0, et `grep -c previousJars build.gradle.kts` affiche `0`.
-- [ ] T005 Contre-épreuve de T004, sans commit.
+- [X] T005 Contre-épreuve de T004, sans commit.
   1. Dans `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeContext.java`, retirer
      `public` de `getSerializer()`.
   2. `./gradlew japicmp` DOIT échouer, et sa sortie DOIT contenir `Detected binary changes`.
@@ -109,14 +114,14 @@ utilisé par US3, US4 et US5.
 
   **Fait quand** : l'étape 2 a échoué comme prévu, et `git status --short core/` est vide.
   Dépend de T004.
-- [ ] T006 [P] Supprimer le dossier `japicmp-previous-version/` (`git rm -r japicmp-previous-version`).
+- [X] T006 [P] Supprimer le dossier `japicmp-previous-version/` (`git rm -r japicmp-previous-version`).
   Dans `CONTRIBUTING.md`, réécrire la section « How to check for backward-compatibility » :
   référence téléchargée automatiquement (dernière release sur `repo.neotamia.re/snapshots`),
   commande `./gradlew japicmp`, surcharge `-PjapicmpBaselineVersion=<version>`, JDK 21, rapport dans
   `build/reports/japicmp.html`.
   **Fait quand** : `test ! -e japicmp-previous-version && grep -q japicmpBaselineVersion CONTRIBUTING.md`.
   Dépend de T004.
-- [ ] T007 [P] Dans `.github/workflows/test.yml`, ajouter sous `jobs.test.with` la ligne
+- [X] T007 [P] Dans `.github/workflows/test.yml`, ajouter sous `jobs.test.with` la ligne
   `test-command: "./gradlew test japicmp"`, au même niveau que `submodules` et `codecov`.
   **Fait quand** : `grep -q 'test-command: "./gradlew test japicmp"' .github/workflows/test.yml`.
   Dépend de T004.

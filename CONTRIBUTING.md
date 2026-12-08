@@ -42,11 +42,20 @@ The results will be in the build directory of each module, in a subdirectory per
 
 ## How to check for backward-compatibility
 
-1. Get the JAR files of the previous release and put them into [`japicmp-previous-version`](./japicmp-previous-version).
-2. Run the API compatibility check with the `japicmp` task of the root project:
+The reference is the last release published on the `snapshots` repository
+(`https://repo.neotamia.re/snapshots`). It is downloaded automatically, so there is no JAR file to
+collect by hand.
+
+Run the API compatibility check with the `japicmp` task of the root project, under JDK 21:
 
 ```sh
-gradle japicmp
+./gradlew japicmp
+```
+
+To compare against another release, pass its version:
+
+```sh
+./gradlew japicmp -PjapicmpBaselineVersion=3.10.5
 ```
 
 You will find the japicmp report in [`build/reports/japicmp.html`](./build/reports/japicmp.html).

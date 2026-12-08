@@ -40,3 +40,4 @@ jobs:
     with:
       submodules: true
       codecov: true
+      test-command: "./gradlew test japicmp"

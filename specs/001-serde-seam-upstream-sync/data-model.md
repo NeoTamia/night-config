@@ -68,7 +68,7 @@ Elle est portée par `TomlParser` (`getTomlVersion` / `setTomlVersion`).
 | Élément | Champs | Règles |
 |---|---|---|
 | En-tête | origine (URL, branche), base du fork (SHA complet, date) | une seule base |
-| Entrée | SHA d'origine (≥ 7 car.), date, sujet, lot, statut, détail | une entrée par commit d'origine hors merges postérieur à la base ; SHA unique |
+| Entrée | SHA d'origine (≥ 7 car.), date, sujet, lot, statut, détail | une entrée par commit d'origine hors merges postérieur à la base ; SHA unique ; le détail ne cite pas de SHA du fork, qu'une fusion squash réécrit |
 
 Cycle de vie d'une entrée :
 
@@ -76,7 +76,7 @@ Cycle de vie d'une entrée :
 (absente) ──check.sh──▶ signalée dans l'issue upstream-sync
     │ ajout manuel au registre
     ▼
-à reprendre ──port.sh + revue──▶ reprise (détail : SHA ou PR du fork)
+à reprendre ──port.sh + revue──▶ reprise (preuve : pied Upstream-Commit, ou PR)
     │
     └──décision motivée──▶ écartée (détail : raison [+ test])
 ```

@@ -127,8 +127,9 @@ utilisé par US3, US4 et US5.
   **Fait quand** : `test ! -e japicmp-previous-version && grep -q japicmpBaselineVersion CONTRIBUTING.md`.
   Dépend de T004.
 - [X] T007 [P] Dans `.github/workflows/test.yml`, ajouter sous `jobs.test.with` la ligne
-  `test-command: "./gradlew test japicmp"`, au même niveau que `submodules` et `codecov`.
-  **Fait quand** : `grep -q 'test-command: "./gradlew test japicmp"' .github/workflows/test.yml`.
+  `test-command: "./gradlew test japicmp --continue"`, au même niveau que `submodules` et `codecov`.
+  `--continue` est nécessaire : sans lui, un test en échec arrête Gradle avant `japicmp`.
+  **Fait quand** : `grep -q 'test-command: "./gradlew test japicmp --continue"' .github/workflows/test.yml`.
   Dépend de T004.
   **Commit (T004 à T007)** : `build(api): check API compatibility against the last published release`.
 
@@ -168,6 +169,10 @@ utilisé par US3, US4 et US5.
   `already ported`.
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `port.sh` est introuvable.
   Dépend de T009.
+  **Précision (révision 2026-12-09)** : le test couvre aussi un sujet de plus de 78 colonnes (replié
+  par `git format-patch`), un sujet qui porte déjà la portée (`core: …`), un commit dont les deux
+  variantes d'un fichier se réécrivent sur un même chemin, et le chemin de conflit (code 1, vrais
+  marqueurs de conflit, aucun commit, procédure de reprise affichée).
 - [X] T011 Créer `scripts/upstream/port.sh` (exécutable, `set -euo pipefail`), conforme au contrat § 2.
   - Il exige un worktree propre.
   - Il exige que chaque SHA existe localement (`git cat-file -e <sha>^{commit}`). Sinon, il affiche
@@ -178,6 +183,9 @@ utilisé par US3, US4 et US5.
     `git interpret-trailers`.
   - Il applique avec `git am -3`.
   - En cas de conflit, il sort avec le code 1 et affiche les fichiers en conflit et la suite à faire.
+  - Il demande `git format-patch --full-index`, retire les lignes de continuation du sujet replié,
+    retire la portée du sujet d'origine quand elle est déjà là, et refuse (code 2, rien n'est
+    appliqué) un commit dont la réécriture ferait porter deux fichiers sur un même chemin.
 
   Messages en anglais.
   **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0, et `shellcheck scripts/upstream/*.sh`
@@ -483,6 +491,9 @@ yaml-unknown-tags.
   2. Si la PR est fusionnée par squash, recopier ce message dans le corps de la PR, entre les lignes
      `BEGIN_COMMIT_OVERRIDE` et `END_COMMIT_OVERRIDE`, avec les autres entrées voulues (mécanisme de
      release-please). Le signaler dans la description de la PR.
+  3. Recopier aussi les pieds `Upstream-Commit:` des commits repris dans ce corps : une fusion squash
+     réécrit les SHA du fork, et c'est par ces pieds que `check.sh` prouve les lignes `reprise` du
+     registre (R4, contrat upstream-sync-registry § 1).
 
   **Fait quand** :
   `git log --format=%s dev..HEAD | grep -qx 'fix(core): read record components with the naming strategy'`.
@@ -593,6 +604,10 @@ yaml-unknown-tags.
     `https://github.com/TheElectronWill/night-config/commit/<sha>`.
 
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `check.sh` est introuvable.
+  **Précision (révision 2026-12-09)** : le cas R4 est vérifié dans les deux sens. Une ligne `reprise`
+  est valide quand un pied `Upstream-Commit: <sha d'origine>` de l'historique la prouve (le test le
+  pose dans le corps d'un commit de fusion, comme le fait une fusion squash), et invalide quand elle
+  ne cite qu'un SHA du fork ou une note libre.
 - [X] T044 [US5] Créer `scripts/upstream/check.sh` (exécutable, `set -euo pipefail`, messages en
   anglais), conforme au contrat § 3 et aux règles R1 à R7 du § 1, qui implémentent data-model § 7
   `En-tête.base du fork` (une seule base) et `Entrée.SHA d'origine` (au moins 7 caractères, unique),
@@ -602,9 +617,10 @@ yaml-unknown-tags.
 - [X] T045 [US5] Créer `UPSTREAM-SYNC.md` à la racine, au format du contrat § 1 (data-model § 7
   `En-tête` et `Entrée`, dont `Entrée.statut` et `Entrée.détail`).
   - Les 12 lignes reprennent le « contenu initial prévu », avec les statuts finaux.
-  - Chaque `reprise` cite le SHA court du commit du fork, trouvé par
-    `git log --format=%h --grep "Upstream-Commit: <sha complet>"`. Pour `6c02403`, c'est le commit
-    de T040.
+  - Chaque `reprise` est prouvée par le pied `Upstream-Commit: <sha d'origine>` de son commit du fork
+    (`git log --format=%B | grep "^Upstream-Commit: <sha complet>"`). La colonne Détail ne cite pas de
+    SHA du fork : une fusion squash les réécrit tous, alors qu'elle garde le corps du commit fusionné.
+    Pour `6c02403`, le pied est dans le commit de T040.
   - `9c3631b` (`écartée`) cite `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
   - Une section « Reprendre une modification » décrit la procédure : `git fetch upstream`,
     `port.sh --type …`, résolution des conflits, preuve du rouge (modèle de T032), mise à jour de la

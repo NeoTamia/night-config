@@ -16,7 +16,7 @@
 
 | SHA | Date | Sujet d'origine | Lot | Statut | Détail |
 |---|---|---|---|---|---|
-| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | reprise | <commit ou PR du fork> ; hunk de version `buildSrc` retiré |
+| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | reprise | hunk de version `buildSrc` retiré (le pied `Upstream-Commit` prouve la reprise) |
 | … | | | | | |
 
 ## Reprendre une modification
@@ -30,8 +30,10 @@
   backquotes : `` ^\| `[0-9a-f]{7,40}` \| ``. Elle correspond au commit d'origine dont le SHA commence
   par cette valeur.
 - R3. Statut (5ᵉ cellule) : `reprise`, `à reprendre` ou `écartée`.
-- R4. Pour `reprise`, la colonne Détail contient au moins un SHA du fork ou une référence de PR
-  (`#<n>`).
+- R4. Pour `reprise`, l'historique du fork contient un pied `Upstream-Commit: <sha d'origine>` dont
+  la valeur commence par le SHA de la ligne (c'est le pied écrit par `port.sh`), ou, à défaut, la
+  colonne Détail contient une référence de PR (`#<n>`). La colonne Détail ne cite pas de SHA du fork
+  (voir la règle du § 2).
 - R5. Pour `écartée`, la colonne Détail contient une raison non vide. Quand c'est vérifiable, elle
   cite aussi le test qui prouve que le fork n'est pas concerné (constitution II).
 - R6. Pour `à reprendre`, la colonne Détail peut contenir une note de conflit.
@@ -70,15 +72,30 @@ Exit codes: 0 all applied, 1 conflict (git am stopped), 2 usage error, unknown o
 
 Pour chaque SHA, dans l'ordre :
 1. Refus (code 2, message `already ported`) si le SHA figure déjà dans un trailer `Upstream-Commit:` de l'historique de `HEAD` (idempotence), ou s'il est absent localement.
-2. `git format-patch -1 --stdout <sha>`.
+2. `git format-patch -1 --full-index --stdout <sha>`. `--full-index` donne des identifiants de blob
+   complets, pour que la reconstruction du point de fusion ne travaille jamais sur un identifiant
+   court ambigu.
 3. Réécriture : `com/electronwill/nightconfig` → `re/neotamia/nightconfig` ;
    `com.electronwill.nightconfig` → `re.neotamia.nightconfig` ; `src/main/java17/` →
-   `src/main/java/` ; `src/test/java11/` et `src/test/java17/` → `src/test/java/`.
-4. Sujet : `<type>: <sujet d'origine>`. Trailer : `Upstream-Commit: <sha complet>`.
+   `src/main/java/` ; `src/test/java11/` et `src/test/java17/` → `src/test/java/`. Après réécriture,
+   le script refuse (code 2, rien n'est appliqué) un commit que ces règles feraient porter sur une
+   seule et même destination (les deux variantes d'un fichier, par exemple) : `git am` appliquerait
+   deux diffs sur un chemin.
+4. Sujet : `<type>: <sujet d'origine>`. Si le sujet d'origine commence déjà par `<portée> : `, cette
+   portée est retirée (`toml: fix` porté en `fix(toml)` donne `fix(toml): fix`, pas
+   `fix(toml): toml: fix`). `git format-patch` replie un sujet long sur des lignes de continuation :
+   elles sont supprimées, sinon la fin du sujet apparaît deux fois. Trailer :
+   `Upstream-Commit: <sha complet>`.
 5. `git am -3`. En cas de conflit : arrêt (code 1). Le script affiche les fichiers en conflit et la
-   suite à faire (résoudre, `git add`, `git am --continue`, puis mettre à jour le registre).
+   suite à faire (résoudre, `git add`, `git am --continue`, puis mettre à jour le registre). Le
+   fichier en conflit garde de vrais marqueurs de conflit et aucun commit n'est créé.
 6. Une fois tous les SHA appliqués, le script rappelle de passer leur ligne à `reprise` dans le
-   registre, avec le SHA du fork.
+   registre ; c'est le pied `Upstream-Commit` qui la prouve, pas un SHA du fork.
+
+La colonne Détail ne cite **pas** de SHA du fork : une fusion squash (T034) réécrit tous les SHA de
+la branche, alors qu'elle conserve le corps du commit fusionné, pieds compris. `check.sh` vérifie donc
+le statut `reprise` par ces pieds (R4), et une PR squashée doit garder les lignes
+`Upstream-Commit:` dans son corps (entre `BEGIN_COMMIT_OVERRIDE` et `END_COMMIT_OVERRIDE`).
 
 Les règles de réécriture vivent dans un seul fichier, `scripts/upstream/rewrite.sed`, partagé et
 testé sur un patch d'exemple.
@@ -94,6 +111,7 @@ Exit codes: 0 registry valid and complete
 ```
 
 - Liste `git rev-list --no-merges --reverse <base>..<ref>`.
+- Lit les pieds `Upstream-Commit:` de `git log --format=%B` pour vérifier R4.
 - Un commit est répertorié si une ligne du registre a un SHA qui en est un préfixe.
 - `--format issue` écrit sur la sortie standard le corps Markdown de l'issue : base, nombre de commits
   manquants, et un tableau SHA / date / auteur / sujet / lien vers le commit d'origine.
@@ -104,6 +122,8 @@ Exit codes: 0 registry valid and complete
 |---|---|
 | Déclencheurs | `schedule: cron '0 6 * * 1'` (lundi 06:00 UTC) ; `workflow_dispatch` |
 | Permissions | `contents: read`, `issues: write` |
+| Extraction | `actions/checkout` avec `ref: dev` et `fetch-depth: 0` : le fichier vit sur la branche par défaut, mais les reprises et leurs pieds sont sur `dev` |
+| Concurrence | groupe `upstream-sync`, `cancel-in-progress: false` : une exécution manuelle et l'exécution hebdomadaire font la queue au lieu de créer deux issues |
 | Source d'origine | `git fetch --no-tags https://github.com/TheElectronWill/night-config.git master` → `FETCH_HEAD` |
 | Clé d'unicité | issue **ouverte** portant le label `upstream-sync` (au plus une) |
 | Titre | `Synchronisation : <n> modification(s) d'origine non répertoriée(s)` |
@@ -131,4 +151,4 @@ Comportement selon le code de sortie de `check.sh` :
 
 Contrainte : `schedule` et `workflow_dispatch` ne s'exécutent que si le fichier existe sur la branche
 par défaut (`main`). Le workflow y arrive avec la prochaine release ; aucune fusion anticipée de `dev`
-dans `main` n'est prévue.
+dans `main` n'est prévue. Le travail se fait ensuite sur `dev`, d'où l'extraction explicite.

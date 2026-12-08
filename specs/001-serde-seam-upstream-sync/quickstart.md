@@ -85,7 +85,8 @@ scripts/upstream/check.sh --ref upstream/master; echo "exit=$?"
 ```
 
 Résultat attendu : `exit=0`, ce qui veut dire que les 12 commits hors merges sont répertoriés avec
-un statut valide.
+un statut valide. Les lignes `reprise` sont prouvées par leurs pieds `Upstream-Commit:` dans
+l'historique, pas par un SHA du fork (règle R4).
 
 Essai du script de reprise dans un worktree jetable (déjà repris : il doit refuser, par idempotence) :
 

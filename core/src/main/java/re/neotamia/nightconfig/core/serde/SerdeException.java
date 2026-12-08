@@ -6,6 +6,8 @@ package re.neotamia.nightconfig.core.serde;
  */
 public class SerdeException extends RuntimeException {
 
+    private static final long serialVersionUID = 348485339422342880L;
+
     /**
      * Throws a serialization or deserialization error.
      *

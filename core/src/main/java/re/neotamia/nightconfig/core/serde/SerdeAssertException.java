@@ -9,6 +9,8 @@ import re.neotamia.nightconfig.core.serde.annotations.SerdeAssert;
  */
 public final class SerdeAssertException extends SerdeException {
 
+    private static final long serialVersionUID = 4461530961114830047L;
+
     /**
      * Throws a failed assertion.
      *

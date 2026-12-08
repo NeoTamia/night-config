@@ -3,7 +3,7 @@
 **Date** : 2026-12-01 · **Spec** : [spec.md](spec.md) · **Plan** : [plan.md](plan.md)
 
 Chaque section donne la décision, la raison et les alternatives écartées. Les constats marqués
-« vérifié » ont été reproduits le 2026-12-01 sur `de2b520` (branche de la spec, base `dev`).
+« vérifié » ont été reproduits le 2026-12-01 sur `7ad57cb` (branche de la spec, base `dev`).
 
 ---
 
@@ -190,7 +190,7 @@ manuelle de plus à chaque release).
 
 ## R7. YAML : étiquettes inconnues et limites, sur les deux chemins (clarification Q1)
 
-**Constats (vérifiés)**, avec `YamlFormat.defaultInstance()` sur `de2b520` :
+**Constats (vérifiés)**, avec `YamlFormat.defaultInstance()` sur `7ad57cb` :
 
 | Entrée | Sans commentaires (`loadFromReader`) | Avec commentaires (`Compose`) |
 |---|---|---|

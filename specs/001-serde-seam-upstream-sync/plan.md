@@ -33,10 +33,10 @@ En parallèle :
 **Testing**: JUnit Jupiter 5.10.2 (JUnit Platform), `./gradlew test-everything` ; suite `toml-test` (sous-module) dans `test-multiple` ; japicmp (`./gradlew japicmp`).
 
 **Prérequis de build** : le sous-module `toml-test` est récupéré en HTTPS
-(`https://github.com/toml-lang/toml-test.git`, PR #19, branche `fix/toml-test-https`, commit
-`2bc8c36`, à fusionner dans `dev` avant l'implémentation). Sans lui, `StandardTomlTests` échoue
+(`https://github.com/toml-lang/toml-test.git`, PR #19, branche `fix/toml-test-https`, à fusionner
+dans `dev` avant l'implémentation). Sans lui, `StandardTomlTests` échoue
 (`NoSuchFileException …/files-toml-1.0.0`) : c'était la seule erreur de `./gradlew test-everything`
-sur `75c25ae`.
+sur `112bdd1`.
 
 **Target Platform**: bibliothèque JVM (Java 21+), publiée sur `https://repo.neotamia.re/snapshots` (dépôt `snapshots`, qui contient aussi les releases). CI GitHub Actions (workflows réutilisables `NeoTamia/actions`).
 

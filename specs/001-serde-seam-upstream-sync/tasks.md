@@ -129,7 +129,7 @@ utilisé par US3, US4 et US5.
 
 ### Outil de reprise (contrat upstream-sync-registry § 2, research R8)
 
-- [ ] T008 [P] Écrire le test de réécriture, qui doit être rouge.
+- [X] T008 [P] Écrire le test de réécriture, qui doit être rouge.
   - `scripts/upstream/test/fixtures/sample.patch` : un patch au format `git format-patch` qui contient
     des chemins `core/src/main/java/com/electronwill/nightconfig/core/A.java`,
     `core/src/main/java17/com/electronwill/nightconfig/core/serde/B.java`,
@@ -143,10 +143,10 @@ utilisé par US3, US4 et US5.
     résultat attendu, puis lance tous les fichiers `scripts/upstream/test/*_test.sh`.
 
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `rewrite.sed` est introuvable.
-- [ ] T009 Créer `scripts/upstream/rewrite.sed`, avec exactement les quatre règles du contrat § 2,
+- [X] T009 Créer `scripts/upstream/rewrite.sed`, avec exactement les quatre règles du contrat § 2,
   étape 3, une par ligne et commentées. **Fait quand** : `scripts/upstream/test/run.sh` sort avec le
   code 0. Dépend de T008.
-- [ ] T010 Écrire `scripts/upstream/test/port_test.sh`, qui doit être rouge. Le test crée un dépôt git
+- [X] T010 Écrire `scripts/upstream/test/port_test.sh`, qui doit être rouge. Le test crée un dépôt git
   jetable avec `mktemp -d` :
   - une branche `up` où vit `core/src/main/java/com/electronwill/nightconfig/core/A.java`
     (`package com.electronwill.nightconfig.core;`), avec un commit « Change A » qui modifie une ligne ;
@@ -163,7 +163,7 @@ utilisé par US3, US4 et US5.
   `already ported`.
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `port.sh` est introuvable.
   Dépend de T009.
-- [ ] T011 Créer `scripts/upstream/port.sh` (exécutable, `set -euo pipefail`), conforme au contrat § 2.
+- [X] T011 Créer `scripts/upstream/port.sh` (exécutable, `set -euo pipefail`), conforme au contrat § 2.
   - Il exige un worktree propre.
   - Il exige que chaque SHA existe localement (`git cat-file -e <sha>^{commit}`). Sinon, il affiche
     `run: git fetch upstream` et sort avec le code 2.

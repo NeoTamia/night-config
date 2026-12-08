@@ -36,6 +36,12 @@ public class CommentRoundTripTest {
 	 */
 	private static final List<String> CHANGED_CASES = List.of("lists-changed");
 
+	/**
+	 * The cases whose layout is set by the test before writing, because no file of the format states
+	 * it: the input is read, the comments are set by program, then written.
+	 */
+	private static final List<String> PROGRAM_CASES = List.of("list-positions");
+
 	private static CommentedConfig read(String text) {
 		return new YamlParser().parse(new StringReader(text));
 	}
@@ -78,6 +84,7 @@ public class CommentRoundTripTest {
 	public void testWritingTheExpectedFileGivesItBack() {
 		List<String> stableCases = new ArrayList<>(CASES);
 		stableCases.addAll(CHANGED_CASES);
+		stableCases.addAll(PROGRAM_CASES);
 		for (String caseName : stableCases) {
 			String expected = CommentCorpus.expected(caseName, EXTENSION);
 			assertEquals(expected,
@@ -119,6 +126,25 @@ public class CommentRoundTripTest {
 		String written = write(readChangedList());
 
 		assertEquals(written, write(read(written)));
+	}
+
+	/**
+	 * A comment placed between the key and the first item of a block sequence is read back on item 0,
+	 * so "after the key" and "before the value" of that entry are written above the key, after its
+	 * before-key comment: the position moves once, then the file is stable.
+	 */
+	@Test
+	public void testThePositionsOfABlockSequenceAreWrittenAboveTheKey() {
+		CommentedConfig config = read(CommentCorpus.input("list-positions", EXTENSION));
+		CommentLayout layout = config.getCommentLayout();
+		assertNotNull(layout);
+		layout.setComment("items", CommentTarget.KEY, CommentPosition.AFTER, "after the key");
+		layout.setComment("items", CommentTarget.VALUE, CommentPosition.BEFORE, "before the value");
+
+		String written = write(config);
+
+		assertEquals(CommentCorpus.expected("list-positions", EXTENSION), written);
+		assertEquals("above items\nafter the key\nbefore the value", read(written).getComment("items"));
 	}
 
 	@Test

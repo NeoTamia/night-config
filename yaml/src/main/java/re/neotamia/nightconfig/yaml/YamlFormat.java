@@ -166,6 +166,14 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
         return loadSettings;
     }
 
+    /**
+     * @return the SnakeYAML Engine loader built from the settings of this format
+     * <p>
+     * It is the raw engine: it bypasses the unknown tag policy and the safety checks of the parser.
+     * A {@code !!binary}, a {@code !!set} or a constructor registered in the settings all work
+     * through it, so it builds the Java objects a configuration must never hold. Use
+     * {@link #createParser()} to read a configuration.
+     */
     public Load getYaml() {
         return yaml;
     }

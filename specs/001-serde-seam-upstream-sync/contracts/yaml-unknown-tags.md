@@ -96,3 +96,8 @@ constituent la preuve qui classe `9c3631b` comme « écartée » dans le registr
 L'écriture YAML, les commentaires et la conversion des scalaires standard (`convertScalarValue`
 pour `!!bool`, `!!int`, `!!float`, `!!str`, `!!null`) restent inchangés ; la conversion se fait
 désormais sur la valeur de l'étiquette, y compris quand elle est écrite explicitement.
+
+Une exception : `'null'` et `"null"` entre guillemets donnent la chaîne `"null"` sur les deux
+chemins, alors que `dev` la lisait `null` sur le chemin avec commentaires et perdait la valeur à
+l'aller-retour, puisque `YamlWriter` écrit la chaîne `"null"` en `'null'`. Une étiquette `!!null`
+écrite reste `null`.

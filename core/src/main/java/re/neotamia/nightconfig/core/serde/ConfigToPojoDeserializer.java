@@ -73,7 +73,7 @@ final class ConfigToPojoDeserializer implements ValueDeserializer<UnmodifiableCo
 				// missing component!
 				// find all the missing components to emit a more helpful error message
 				List<String> missingComponents = Arrays.stream(componentKeys)
-						.filter(c -> !value.contains(c)).collect(Collectors.toList());
+						.filter(c -> !value.contains(Collections.singletonList(c))).collect(Collectors.toList());
 				var missingComponentsStr = String.join(", ", missingComponents);
 				throw new SerdeException("Could not deserialize this configuration to a record of type " + objectClass
 						+ " because the following components (entries) are missing: " + missingComponentsStr);

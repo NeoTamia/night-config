@@ -4,7 +4,10 @@ import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeKey;
 
+import java.util.Collections;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,6 +22,9 @@ class SerdeRecordKeyTest {
     }
 
     record Renamed(int id, @SerdeKey("custom") String name) {
+    }
+
+    record Dotted(int id, @SerdeKey("a.b") String tagged) {
     }
 
     record Position(int x, int y) {
@@ -85,5 +91,22 @@ class SerdeRecordKeyTest {
         String message = String.valueOf(exception.getMessage());
         assertTrue(message.contains("Settings"), "the message must name the record: " + message);
         assertTrue(message.contains("maxPlayers"), "the message must name the missing key: " + message);
+    }
+
+    /**
+     * (e) The missing report lists the components that are really absent: a key that contains a dot
+     * is one key, not a path, so a present {@code @SerdeKey("a.b")} component is not reported.
+     */
+    @Test
+    void theMissingReportDoesNotSplitAKeyOnDots() {
+        ObjectDeserializer deserializer = ObjectDeserializer.standard();
+        Config config = Config.inMemory();
+        config.set(Collections.singletonList("a.b"), "value");
+
+        SerdeException exception = assertThrows(SerdeException.class,
+                () -> deserializer.deserializeToRecord(config, Dotted.class));
+        String message = String.valueOf(exception.getMessage());
+        assertTrue(message.contains("id"), "the message must name the missing key: " + message);
+        assertFalse(message.contains("a.b"), "a key that is present must not be reported: " + message);
     }
 }

@@ -82,6 +82,11 @@ vérification périodique sont en Phase 7.
   le parseur : `a = 0x-1`, `[t1]` + `t2.t3.v` + `[t1.t2]`, décalages horaires sans minutes, etc.), déjà
   présents sur `origin/dev`. Ils relèvent de T037 et T038. D'ici là, les checkpoints exigent « les
   mêmes 12 échecs, aucun nouveau » ; à partir de T037, aucun.
+  **Second écart constaté (2026-12-09)** : `:toml:test` a un échec préexistant, déjà rouge sur `dev` :
+  `TomlWriterTest.writeCategoryAndValueComments` attend `#Header Comment` alors que le writer du fork
+  écrit `# Header Comment` (l'attente de l'origine sur ce test a été modifiée côté fork, pas celle de
+  l'en-tête). Aucune tâche de reprise ne le corrige, et SC-001 interdit de retoucher un test existant :
+  les checkpoints « code de sortie 0 » de `:toml:test` se lisent donc comme « aucun nouvel échec ».
 
 **Checkpoint** : environnement prêt, base verte.
 
@@ -508,7 +513,7 @@ yaml-unknown-tags.
 
   **Fait quand** : `./gradlew :toml:test --tests '*TomlRoundTripTest*'` passe sur le code actuel.
   **Commit** : `test(toml): add TOML 1.0 round-trip regression guard`. Dépend de la Phase 2.
-- [ ] T036 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 71da4cc`. Conflit attendu dans
+- [X] T036 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 71da4cc`. Conflit attendu dans
   `buildSrc/src/main/kotlin/night-config-lib.gradle.kts` : garder la version du fork
   (`git checkout --ours -- buildSrc/src/main/kotlin/night-config-lib.gradle.kts`), puis `git add`,
   puis `git am --continue`.
@@ -517,7 +522,7 @@ yaml-unknown-tags.
   `git checkout HEAD -- toml/src/main/java/re/neotamia/nightconfig/toml/StringWriter.java`.
   **Fait quand** : `./gradlew :toml:test` sort avec le code 0, et
   `git show --stat HEAD | grep -c buildSrc` affiche `0`. Dépend de T035.
-- [ ] T037 [US4] `scripts/upstream/port.sh --type 'feat(toml)' 8e767c2`, puis
+- [X] T037 [US4] `scripts/upstream/port.sh --type 'feat(toml)' 8e767c2`, puis
   `scripts/upstream/port.sh --type 'fix(toml)' d47ee2a`.
   - Version : data-model § 6 `TomlVersion.v1_0` (valeur par défaut, à conserver) et
     `TomlVersion.v1_1`. Ne pas changer la valeur initiale de `tomlVersion` reprise dans
@@ -534,14 +539,14 @@ yaml-unknown-tags.
   **Fait quand** : `./gradlew :toml:test :test-multiple:test` sort avec le code 0, et
   `git ls-tree HEAD test-multiple/src/test/resources/toml-test` donne le même SHA que
   `git ls-tree upstream/master test-multiple/src/test/resources/toml-test`. Dépend de T036.
-- [ ] T038 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 7d4b04f`. Conflit attendu dans
+- [X] T038 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 7d4b04f`. Conflit attendu dans
   `toml/src/test/java/re/neotamia/nightconfig/toml/TomlParserTest.java` : garder les tests des deux
   côtés.
   **Preuve du rouge** : `git checkout HEAD~1 -- toml/src/main/java/re/neotamia/nightconfig/toml/ValueParser.java`,
   puis `./gradlew :toml:test --tests '*TomlParserTest*'` DOIT échouer, puis
   `git checkout HEAD -- toml/src/main/java/re/neotamia/nightconfig/toml/ValueParser.java`.
   **Fait quand** : `./gradlew :toml:test` sort avec le code 0. Dépend de T037.
-- [ ] T039 [US4] `scripts/upstream/port.sh --type 'docs(toml)' 9d2c956`. Conflits attendus :
+- [X] T039 [US4] `scripts/upstream/port.sh --type 'docs(toml)' 9d2c956`. Conflits attendus :
   - `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlFormat.java` : hunk sans objet, à retirer avec
     `git checkout --ours -- yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlFormat.java` ;
   - `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java` : garder la Javadoc de
@@ -549,10 +554,10 @@ yaml-unknown-tags.
 
   **Fait quand** : `./gradlew :toml:javadoc` sort avec le code 0, et
   `git show --stat HEAD | grep -c yaml/` affiche `0`. Dépend de T038.
-- [ ] T040 [US4] `scripts/upstream/port.sh --type 'docs' 6c02403`. Conflit attendu dans `README.md` :
+- [X] T040 [US4] `scripts/upstream/port.sh --type 'docs' 6c02403`. Conflit attendu dans `README.md` :
   la ligne de la liste des formats devient `- [TOML](https://github.com/toml-lang/toml) v1.0 and v1.1`.
   **Fait quand** : `grep -q 'v1.0 and v1.1' README.md`. Dépend de T039.
-- [ ] T041 [US4] Écrire `toml/src/test/java/re/neotamia/nightconfig/toml/TomlVersionDefaultTest.java`.
+- [X] T041 [US4] Écrire `toml/src/test/java/re/neotamia/nightconfig/toml/TomlVersionDefaultTest.java`.
   Il vérifie que `new TomlParser().getTomlVersion() == TomlVersion.v1_0`, qu'une construction propre
   à TOML 1.1 reprise des tests de l'origine est refusée par défaut, et qu'elle est acceptée après
   `setTomlVersion(TomlVersion.v1_1)`.

@@ -395,6 +395,27 @@ class YamlSafetyTest {
         assertEquals(2, entry(parse("a: 1\na: 2\n", path, UnknownTagPolicy.REJECT, settings), "a"));
     }
 
+    /** A standard tag that does not match the kind of its node is refused, whatever the policy. */
+    @ParameterizedTest(name = "{0} {2}")
+    @MethodSource("tagOnTheWrongNodeKindRows")
+    void tagOnTheWrongNodeKind(ParsingPath path, String yaml, String tag) {
+        for (UnknownTagPolicy policy : UnknownTagPolicy.values()) {
+            assertRejectedWith(yaml, path, policy, tag, "line");
+        }
+    }
+
+    static Stream<Arguments> tagOnTheWrongNodeKindRows() {
+        List<String[]> rows = List.of(
+                new String[]{"m: !!str {b: 1}\n", "!!str"},
+                new String[]{"m: !!int [1]\n", "!!int"},
+                new String[]{"m: !!seq x\n", "!!seq"},
+                new String[]{"m: !!seq {b: 1}\n", "!!seq"},
+                new String[]{"m: !!map x\n", "!!map"},
+                new String[]{"m: !!map [1]\n", "!!map"});
+        return Stream.of(ParsingPath.values())
+                .flatMap(path -> rows.stream().map(row -> Arguments.of(path, row[0], row[1])));
+    }
+
     /** A key that is not a scalar is refused by both policies. */
     @ParameterizedTest
     @EnumSource(ParsingPath.class)

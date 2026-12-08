@@ -58,6 +58,7 @@ avec `StandardConstructor`, après les mêmes contrôles.
 | Étiquette connue du moteur mais non standard (`a: !!binary "aGk="`, `a: !!set {b: null}`, `a: !!java.util.UUID '…'`) | `ParsingException` | donnée brute : `"aGk="`, `{b = null}`, la chaîne de l'UUID |
 | Constructeur d'étiquette enregistré par l'appelant (`a: !thing x`) | `ParsingException` | `a = "x"` ; le constructeur n'est pas appelé |
 | Étiquette standard écrite (`a: !!str 123`, `a: !!int '7'`) | `a = "123"`, `a = 7` | idem |
+| Étiquette standard sur un nœud du mauvais genre (`m: !!str {b: 1}`, `m: !!int [1]`, `m: !!map x`, `m: !!seq {b: 1}`) | `ParsingException` | `ParsingException` |
 | Clé dupliquée (`a: 1` puis `a: 2`) | `ParsingException` | `ParsingException` |
 | Clé non scalaire (`{x: 1}: 2`) | `ParsingException` | `ParsingException` |
 | Clé récursive (`&k [*k]: 1`, limite `setAllowRecursiveKeys(false)`) | `ParsingException` | `ParsingException` |

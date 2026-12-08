@@ -299,9 +299,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * tag of its node type in {@code KEEP_RAW} mode. The same checks therefore apply to both
      * reading paths, and a tag never reaches a constructor.
      * <p>
-     * The walk also refuses a duplicated key, before {@code ParsingMode.prepareParsing} touches the
-     * destination: a refused document leaves the destination as it was, on both paths and whatever
-     * the policy.
+     * The walk also refuses a duplicated key and a standard tag that does not describe its node,
+     * before {@code ParsingMode.prepareParsing} touches the destination: a refused document leaves
+     * the destination as it was, on both paths and whatever the policy.
      */
     private void applyTagPolicy(Node node) {
         Tag tag = node.getTag();
@@ -310,6 +310,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 throw new ParsingException("unknown YAML tag " + tag.getValue() + " at " + position(node));
             }
             node.setTag(rawTagFor(node.getNodeType()));
+        } else if (tagDoesNotMatchTheNode(tag, node.getNodeType())) {
+            throw new ParsingException("the tag " + describeTag(tag) + " cannot be applied to a "
+                    + node.getNodeType() + " node at " + position(node));
         }
         if (node instanceof MappingNode mappingNode) {
             Set<String> seenKeys = new HashSet<>();
@@ -331,6 +334,35 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 applyTagPolicy(itemNode);
             }
         }
+    }
+
+    /**
+     * Tells whether a standard tag contradicts the kind of its node: a scalar tag on a collection,
+     * {@code !!seq} on a node that is not a sequence, {@code !!map} on a node that is not a
+     * mapping. Without this check the two paths disagree: the constructor of the plain path fails
+     * with a {@code ClassCastException}, and the commented path reads a section or a list as a
+     * string.
+     */
+    private static boolean tagDoesNotMatchTheNode(Tag tag, NodeType nodeType) {
+        return switch (nodeType) {
+            case MAPPING -> Tag.SEQ.equals(tag) || isScalarTag(tag);
+            case SEQUENCE -> Tag.MAP.equals(tag) || isScalarTag(tag);
+            default -> Tag.SEQ.equals(tag) || Tag.MAP.equals(tag);
+        };
+    }
+
+    private static boolean isScalarTag(Tag tag) {
+        return Tag.STR.equals(tag) || Tag.INT.equals(tag) || Tag.FLOAT.equals(tag) || Tag.BOOL.equals(tag)
+                || Tag.NULL.equals(tag);
+    }
+
+    /**
+     * @return the short form of a standard tag, {@code !!str} for {@code tag:yaml.org,2002:str}
+     */
+    private static String describeTag(Tag tag) {
+        String value = tag.getValue();
+        String prefix = "tag:yaml.org,2002:";
+        return value.startsWith(prefix) ? "!!" + value.substring(prefix.length()) : value;
     }
 
     /**

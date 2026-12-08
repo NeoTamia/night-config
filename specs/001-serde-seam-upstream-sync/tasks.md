@@ -433,7 +433,7 @@ yaml-unknown-tags.
 
 **Independent Test** : `./gradlew :core:test --tests '*SerdeWithRecordTest*' --tests '*SerdeRecordKeyTest*'`.
 
-- [ ] T031 [US3] Écrire `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeRecordKeyTest.java`
+- [X] T031 [US3] Écrire `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeRecordKeyTest.java`
   (test propre au fork) :
   - (a) `record Settings(int maxPlayers, String serverName)`, sérialisé puis désérialisé par
     `ObjectSerializer` et `ObjectDeserializer` construits avec
@@ -447,7 +447,7 @@ yaml-unknown-tags.
 
   **Rouge attendu** : `./gradlew :core:test --tests '*SerdeRecordKeyTest*'` échoue, au moins sur (a),
   (b) et (c). Dépend de la Phase 2.
-- [ ] T032 [US3] Reprendre les trois commits :
+- [X] T032 [US3] Reprendre les trois commits :
   `scripts/upstream/port.sh --type 'fix(core)' 77d6684 311c857 bd97c85`. Résoudre les conflits de
   `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigToPojoDeserializer.java` :
   - clé de composant : `ctx.configKey(field)`, la méthode héritée d'`AbstractDeSerializerContext`,
@@ -466,7 +466,7 @@ yaml-unknown-tags.
 
   **Fait quand** : `git log -3 --format=%B | grep -c '^Upstream-Commit:'` affiche `3`, et
   `./gradlew :core:test` sort avec le code 0 (dont T031). Dépend de T031.
-- [ ] T033 [US3] `./gradlew japicmp`. **Fait quand** : code de sortie 0.
+- [X] T033 [US3] `./gradlew japicmp`. **Fait quand** : code de sortie 0.
   **Commit** : `test(core): cover record component keys with naming strategy`. Ce commit contient
   T031 seul. Dépend de T032.
 - [ ] T034 [US3] Annoncer le changement de clés des records (FR-024) dans le changelog.

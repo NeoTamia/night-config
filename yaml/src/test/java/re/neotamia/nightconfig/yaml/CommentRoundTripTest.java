@@ -40,7 +40,7 @@ public class CommentRoundTripTest {
 	 * The cases whose layout is set by the test before writing, because no file of the format states
 	 * it: the input is read, the comments are set by program, then written.
 	 */
-	private static final List<String> PROGRAM_CASES = List.of("list-positions");
+	private static final List<String> PROGRAM_CASES = List.of("list-positions", "section-positions");
 
 	private static CommentedConfig read(String text) {
 		return new YamlParser().parse(new StringReader(text));
@@ -145,6 +145,28 @@ public class CommentRoundTripTest {
 
 		assertEquals(CommentCorpus.expected("list-positions", EXTENSION), written);
 		assertEquals("above items\nafter the key\nbefore the value", read(written).getComment("items"));
+	}
+
+	/**
+	 * A comment line placed between "section:" and its first key is read back on that first key, so
+	 * "after the key" of an entry whose value is a section is written above the key, after its
+	 * before-key comment: the position moves once, then the file is stable. The comment written by
+	 * hand above the first key of the section stays there.
+	 */
+	@Test
+	public void testTheAfterKeyOfASectionIsWrittenAboveTheKey() {
+		CommentedConfig config = read(CommentCorpus.input("section-positions", EXTENSION));
+		CommentLayout layout = config.getCommentLayout();
+		assertNotNull(layout);
+		layout.setComment("section", CommentTarget.KEY, CommentPosition.AFTER, "after the key");
+
+		String written = write(config);
+
+		assertEquals(CommentCorpus.expected("section-positions", EXTENSION), written);
+		CommentedConfig reread = read(written);
+		assertEquals("above section\nafter the key", reread.getComment("section"));
+		assertEquals("above the host", reread.getComment("section.host"));
+		assertEquals(written, write(reread));
 	}
 
 	@Test

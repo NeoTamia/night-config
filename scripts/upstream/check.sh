@@ -4,6 +4,9 @@
 # synchronization registry, with a valid status. Rules R1 to R7 come from
 # specs/001-serde-seam-upstream-sync/contracts/upstream-sync-registry.md section 1.
 #
+# A 'reprise' row is proven by the Upstream-Commit trailer that port.sh wrote and that a squash merge
+# keeps in the squashed body: the SHAs of the fork are not stable enough to be cited (R4).
+#
 set -euo pipefail
 
 ORIGIN_URL="https://github.com/TheElectronWill/night-config"
@@ -60,6 +63,22 @@ esac
 [ -f "$registry" ] || die_invalid "no such registry: $registry"
 git rev-parse --verify "$ref" >/dev/null 2>&1 || die_invalid "unknown ref: $ref (run: git fetch upstream)"
 
+# The Upstream-Commit trailers of the current history: the proof that an origin commit was ported.
+# They survive a squash merge, which rewrites the SHAs of the fork, so they are what a 'reprise'
+# row is checked against (R4).
+trailers="$(git log --format=%B | sed -n 's/^Upstream-Commit: *\([0-9a-f]\{7,40\}\)$/\1/p' | sort -u)"
+
+# Tells whether an origin SHA was ported, by finding a trailer of the history that starts with it.
+is_ported() {
+	local wanted="$1" trailer
+	while IFS= read -r trailer; do
+		case "$trailer" in
+			"$wanted"*) return 0 ;;
+		esac
+	done <<<"$trailers"
+	return 1
+}
+
 # R1: one base line, with a SHA of at least 7 characters.
 base="$(sed -n 's/.*Base du fork *: *`\([0-9a-fA-F]\{7,40\}\)`.*/\1/p' "$registry" | head -n 1)"
 [ -n "$base" ] || die_invalid "R1: no line 'Base du fork : \`<sha>\`'"
@@ -95,8 +114,9 @@ while IFS= read -r line; do
 		*) die_invalid "R3: unknown status '$status' (expected reprise, à reprendre or écartée)" ;;
 	esac
 
-	if [ "$status" = 'reprise' ] && ! printf '%s' "$detail" | grep -Eq '([0-9a-f]{7,40}|#[0-9]+)'; then
-		die_invalid "R4: a 'reprise' row needs a fork SHA or a pull request number in its detail: $line"
+	if [ "$status" = 'reprise' ] && ! is_ported "$sha" \
+		&& ! printf '%s' "$detail" | grep -Eq '#[0-9]+'; then
+		die_invalid "R4: a 'reprise' row needs an 'Upstream-Commit: $sha' trailer in the history, or a pull request number in its detail: $line"
 	fi
 	if [ "$status" = 'écartée' ] && [ -z "$detail" ]; then
 		die_invalid "R5: an 'écartée' row needs a reason in its detail: $line"

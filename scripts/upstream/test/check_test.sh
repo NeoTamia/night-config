@@ -47,7 +47,9 @@ git -C "$repo" add side.txt
 git -C "$repo" commit -q -m "Side commit"
 side="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" checkout -q main
-git -C "$repo" merge -q --no-ff -m "Merge the side branch" side
+# A squash merge of the port of commit1: the merge is not an origin commit, but its body keeps the
+# Upstream-Commit trailer that port.sh wrote, which is what R4 checks.
+git -C "$repo" merge -q --no-ff -m "Merge the side branch" -m "Upstream-Commit: $commit1" side
 merge="$(git -C "$repo" rev-parse HEAD)"
 
 row() {
@@ -137,14 +139,23 @@ expect_invalid "R3 unknown status" "$work/r3.md"
 } | write_registry "$work/r5.md"
 expect_invalid "R5 discarded without a reason" "$work/r5.md"
 
-# R4: 'reprise' without a fork SHA nor a pull request.
+# R4: 'reprise' without the trailer of the origin commit nor a pull request.
 {
-	row "$commit1" 'reprise' 'reprise plus tard'
-	row "$commit2" 'à reprendre' ''
+	row "$commit2" 'reprise' 'reprise plus tard'
+	row "$commit1" 'à reprendre' ''
 	row "$commit3" 'à reprendre' ''
 	row "$side" 'à reprendre' ''
 } | write_registry "$work/r4.md"
 expect_invalid "R4 ported without a reference" "$work/r4.md"
+
+# R4: a fork SHA is not a reference any more, a squash merge rewrites it.
+{
+	row "$commit2" 'reprise' "\`deadbee\`"
+	row "$commit1" 'à reprendre' ''
+	row "$commit3" 'à reprendre' ''
+	row "$side" 'à reprendre' ''
+} | write_registry "$work/r4sha.md"
+expect_invalid "R4 ported citing a fork SHA" "$work/r4sha.md"
 
 # R7: the same SHA twice.
 {
@@ -168,12 +179,13 @@ expect_invalid "R7 duplicate SHA" "$work/r7.md"
 } > "$work/r1.md"
 expect_invalid "R1 missing base" "$work/r1.md"
 
-# 4. Valid statuses: 'reprise' with a PR number, 'écartée' with a reason, 'à reprendre' with a note.
+# 4. Valid statuses: 'reprise' proven by an Upstream-Commit trailer, 'reprise' with a PR number,
+# 'écartée' with a reason, 'à reprendre' with a note.
 {
-	row "$commit1" 'reprise' '#12'
+	row "$commit1" 'reprise' 'hunk de version retiré'
 	row "$commit2" 'écartée' "vise une autre bibliothèque ; preuve : un test"
 	row "$commit3" 'à reprendre' 'conflit attendu'
-	row "$side" 'reprise' "$commit1"
+	row "$side" 'reprise' '#12'
 } | write_registry "$registry"
 set +e
 out="$(cd "$repo" && "$check" --registry "$registry" --ref main 2>&1)"

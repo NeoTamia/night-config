@@ -86,8 +86,19 @@ while [ "$i" -lt 6000 ]; do
 done
 git -C "$repo" commit -q --allow-empty -F "$work/long-body.txt"
 
+# A git that logs its arguments before handing them to the real one: the flags of an invocation are
+# then observable, instead of being read from the source of port.sh.
+mkdir -p "$work/bin"
+real_git="$(command -v git)"
+cat > "$work/bin/git" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$work/git-args.log"
+exec "$real_git" "\$@"
+EOF
+chmod +x "$work/bin/git"
+
 # 1. Porting the commit rewrites the subject, adds the trailer and applies the change.
-(cd "$repo" && "$port" --type 'fix(core)' "$upstream_change")
+(cd "$repo" && PATH="$work/bin:$PATH" "$port" --type 'fix(core)' "$upstream_change")
 
 subject="$(git -C "$repo" log -1 --format=%s)"
 [ "$subject" = "fix(core): Change A" ] || fail "unexpected subject: $subject"
@@ -116,8 +127,10 @@ esac
 
 # 3. The patch carries full blob ids, so rebuild_merge_base never works from an ambiguous short id.
 # The ambiguity it protects against (a short id matching several objects) cannot be built in a test
-# repository, so what is checked is the flag that removes it.
-grep -q 'format-patch -1 --full-index' "$port" || fail "port.sh must pass --full-index to format-patch"
+# repository, so what is checked is the flag that removes it: the git wrapper of test 1 recorded that
+# format-patch really received --full-index.
+grep -q '^format-patch -1 --full-index --stdout ' "$work/git-args.log" \
+	|| fail "port.sh must pass --full-index to format-patch"
 
 # 4. A long subject is not duplicated by the continuation line git format-patch folds it on.
 (cd "$repo" && "$port" --type 'fix(core)' "$upstream_long")

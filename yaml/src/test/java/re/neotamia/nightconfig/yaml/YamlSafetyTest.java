@@ -432,6 +432,25 @@ class YamlSafetyTest {
         assertEquals("x", entry((UnmodifiableConfig) value, "1"));
     }
 
+    /** A key keeps the text written in the file on both paths, whatever scalar it looks like. */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void keyKeepsItsText(ParsingPath path) {
+        Config root = parse("1e3: a\n1.50: b\n? \n: c\n", path, UnknownTagPolicy.REJECT);
+        assertEquals("a", rawEntry(root, "1e3"));
+        assertEquals("b", rawEntry(root, "1.50"));
+        assertEquals("c", rawEntry(root, ""));
+
+        Config distinct = parse("1.5: a\n1.50: b\n", path, UnknownTagPolicy.REJECT);
+        assertEquals("a", rawEntry(distinct, "1.5"));
+        assertEquals("b", rawEntry(distinct, "1.50"));
+        assertRejected("1.5: a\n\"1.5\": b\n", path, UnknownTagPolicy.REJECT);
+    }
+
+    private static Object rawEntry(UnmodifiableConfig config, String key) {
+        return config.get(List.of(key));
+    }
+
     /** A key that is not a scalar is refused by both policies. */
     @ParameterizedTest
     @EnumSource(ParsingPath.class)

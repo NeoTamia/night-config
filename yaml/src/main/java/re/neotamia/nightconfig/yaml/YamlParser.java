@@ -327,6 +327,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                     throw new ParsingException("duplicate YAML key '" + key + "' at " + position(keyNode));
                 }
                 applyTagPolicy(keyNode);
+                if (scalarKeyNode.getAnchor().isEmpty()) {
+                    // Both paths read a key from its text, as written in the file. A key that
+                    // carries an anchor may be shared with a value, so its tag is left alone.
+                    scalarKeyNode.setTag(Tag.STR);
+                }
                 applyTagPolicy(tuple.getValueNode());
             }
         } else if (node instanceof SequenceNode sequenceNode) {

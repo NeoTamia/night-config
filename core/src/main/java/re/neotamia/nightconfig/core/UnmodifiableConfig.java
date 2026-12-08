@@ -1630,10 +1630,14 @@ public interface UnmodifiableConfig {
      * SerdeContext, for a target type that may be generic.
      * <p>
      * The type is a {@link Type}, so it can be a {@code ParameterizedType} such as
-     * {@code List<ResourceLocation>}:
+     * {@code List<ResourceLocation>}. This is how a generic type is read from a field, or kept
+     * anywhere a {@link Type} is available; no wrapper class is needed:
      *
      * <pre>{@code
-     * Type type = new TypeToken<List<ResourceLocation>>() {}.getType();
+     * // in a class that holds the target type
+     * private List<ResourceLocation> locations;
+     *
+     * Type type = Holder.class.getDeclaredField("locations").getGenericType();
      * List<ResourceLocation> locations = config.getTyped("locations", type);
      * }</pre>
      *

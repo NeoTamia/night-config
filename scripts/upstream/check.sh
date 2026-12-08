@@ -5,7 +5,8 @@
 # specs/001-serde-seam-upstream-sync/contracts/upstream-sync-registry.md section 1.
 #
 # A 'reprise' row is proven by the Upstream-Commit trailer that port.sh wrote and that a squash merge
-# keeps in the squashed body: the SHAs of the fork are not stable enough to be cited (R4).
+# keeps in the squashed body: the SHAs of the fork are not stable enough to be cited, and nothing in
+# the registry itself is a proof (R4).
 #
 set -euo pipefail
 
@@ -114,9 +115,8 @@ while IFS= read -r line; do
 		*) die_invalid "R3: unknown status '$status' (expected reprise, à reprendre or écartée)" ;;
 	esac
 
-	if [ "$status" = 'reprise' ] && ! is_ported "$sha" \
-		&& ! printf '%s' "$detail" | grep -Eq '#[0-9]+'; then
-		die_invalid "R4: a 'reprise' row needs an 'Upstream-Commit: $sha' trailer in the history, or a pull request number in its detail: $line"
+	if [ "$status" = 'reprise' ] && ! is_ported "$sha"; then
+		die_invalid "R4: a 'reprise' row needs an 'Upstream-Commit: $sha' trailer in the history: $line"
 	fi
 	if [ "$status" = 'écartée' ] && [ -z "$detail" ]; then
 		die_invalid "R5: an 'écartée' row needs a reason in its detail: $line"

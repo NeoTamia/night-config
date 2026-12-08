@@ -31,9 +31,9 @@
   par cette valeur.
 - R3. Statut (5ᵉ cellule) : `reprise`, `à reprendre` ou `écartée`.
 - R4. Pour `reprise`, l'historique du fork contient un pied `Upstream-Commit: <sha d'origine>` dont
-  la valeur commence par le SHA de la ligne (c'est le pied écrit par `port.sh`), ou, à défaut, la
-  colonne Détail contient une référence de PR (`#<n>`). La colonne Détail ne cite pas de SHA du fork
-  (voir la règle du § 2).
+  la valeur commence par le SHA de la ligne (c'est le pied écrit par `port.sh`). Rien d'autre ne
+  prouve une reprise, pas même un numéro de PR dans la colonne Détail. La colonne Détail ne cite pas
+  de SHA du fork (voir la règle du § 2).
 - R5. Pour `écartée`, la colonne Détail contient une raison non vide. Quand c'est vérifiable, elle
   cite aussi le test qui prouve que le fork n'est pas concerné (constitution II).
 - R6. Pour `à reprendre`, la colonne Détail peut contenir une note de conflit.

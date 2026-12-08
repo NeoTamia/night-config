@@ -157,6 +157,15 @@ expect_invalid "R4 ported without a reference" "$work/r4.md"
 } | write_registry "$work/r4sha.md"
 expect_invalid "R4 ported citing a fork SHA" "$work/r4sha.md"
 
+# R4: a pull request number is not a reference either, only the trailer of the history is.
+{
+	row "$side" 'reprise' '#12'
+	row "$commit1" 'à reprendre' ''
+	row "$commit2" 'à reprendre' ''
+	row "$commit3" 'à reprendre' ''
+} | write_registry "$work/r4pr.md"
+expect_invalid "R4 ported citing a pull request number" "$work/r4pr.md"
+
 # R7: the same SHA twice.
 {
 	row "$commit1" 'à reprendre' ''
@@ -179,13 +188,13 @@ expect_invalid "R7 duplicate SHA" "$work/r7.md"
 } > "$work/r1.md"
 expect_invalid "R1 missing base" "$work/r1.md"
 
-# 4. Valid statuses: 'reprise' proven by an Upstream-Commit trailer, 'reprise' with a PR number,
-# 'écartée' with a reason, 'à reprendre' with a note.
+# 4. Valid statuses: 'reprise' proven by an Upstream-Commit trailer, 'écartée' with a reason,
+# 'à reprendre' with a note.
 {
 	row "$commit1" 'reprise' 'hunk de version retiré'
 	row "$commit2" 'écartée' "vise une autre bibliothèque ; preuve : un test"
 	row "$commit3" 'à reprendre' 'conflit attendu'
-	row "$side" 'reprise' '#12'
+	row "$side" 'à reprendre' ''
 } | write_registry "$registry"
 set +e
 out="$(cd "$repo" && "$check" --registry "$registry" --ref main 2>&1)"

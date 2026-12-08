@@ -6,8 +6,8 @@
 - Vérification : `scripts/upstream/check.sh --ref upstream/master` (code 0 quand ce registre couvre
   toutes les modifications d'origine postérieures à la base).
 - Une ligne « reprise » est prouvée par le pied `Upstream-Commit: <sha d'origine>` de l'historique du
-  fork, et non par un SHA du fork : une fusion squash réécrit ces SHA, alors que le pied reste dans
-  le corps du commit fusionné.
+  fork, et non par un SHA du fork ni par un numéro de PR : une fusion squash réécrit ces SHA, alors
+  que le pied reste dans le corps du commit fusionné.
 - Les commits de fusion ne sont pas listés : leur contenu est celui des commits qu'ils fusionnent.
 
 | SHA | Date | Sujet d'origine | Lot | Statut | Détail |
@@ -45,8 +45,11 @@ Les fusions `afff983`, `d91d791`, `8f47687` et `a971a95` ne sont pas listées (r
 6. Vérifier le registre : `scripts/upstream/check.sh --ref upstream/master; echo $?` doit afficher
    `0`. Une fusion squash réécrit les SHA du fork mais conserve le corps du commit fusionné : garder
    les lignes `Upstream-Commit:` dans le corps de la pull request (`BEGIN_COMMIT_OVERRIDE` de
-   release-please, tâche T034). Une reprise dont le pied a disparu se prouve par le numéro de la
-   pull request dans la colonne Détail.
+   release-please, tâche T034). Si la fusion a perdu le pied, il se rétablit sans toucher au code :
+   `git commit --allow-empty --trailer "Upstream-Commit: <sha d'origine>"` (Git 2.32 et plus ; à
+   défaut, `git commit --allow-empty -m "Record the port of <sha>" -m "Upstream-Commit: <sha>"`, le
+   pied formant son propre paragraphe). Un numéro de PR dans la colonne Détail ne prouve rien : seule
+   la trace dans l'historique compte.
 
 Une modification écartée se justifie dans la colonne Détail, et cite le test qui prouve que le fork
 n'est pas concerné quand c'est vérifiable (constitution II).

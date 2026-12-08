@@ -201,9 +201,9 @@ reconstruite avec les mêmes clés, réécrire cette dernière et comparer au fi
 
 Un utilisateur commente les éléments d'une liste (au-dessus d'un élément, ou en fin de ligne), en
 YAML. Tant qu'il ne touche pas à la liste, chaque élément garde ses propres commentaires à la
-réécriture. S'il modifie la liste, les commentaires restent, regroupés au-dessus du premier élément.
-En TOML, ils sont toujours regroupés au-dessus de l'entrée et les listes restent en ligne (Q2,
-répondue : YAML d'abord, TOML inchangé).
+réécriture. S'il modifie la liste, les commentaires restent, regroupés au-dessus de la clé de
+l'entrée. En TOML, ils sont toujours regroupés au-dessus de l'entrée et les listes restent en ligne
+(Q2, répondue : YAML d'abord, TOML inchangé).
 
 **Why this priority**: demandé « si c'est raisonnable ». Les listes n'ont aujourd'hui d'endroit où
 ranger un commentaire ni en YAML ni en TOML. Le moteur YAML les garde par élément ; TOML, qui sert
@@ -246,11 +246,18 @@ liste et vérifier le repli, sans perte de texte.
   il peut y rester, et il ne revient qu'avec une clé de même nom.
 - Valeur remplacée par un autre type (scalaire → section) : les commentaires de l'entrée restent.
 - Liste YAML commentée dont la valeur change (élément ajouté, retiré ou remplacé) : l'empreinte de la
-  liste ne correspond plus, ses commentaires d'éléments sont repliés au-dessus du premier élément,
+  liste ne correspond plus, ses commentaires d'éléments sont repliés au-dessus de la clé de l'entrée,
   sans perte de texte (FR-014).
 - Entrée dont la valeur devient une section : les positions « valeur » ne sont plus écrites pour
   cette entrée (FR-005) ; le commentaire placé entre `section:` et sa première clé est celui de cette
   clé, à la lecture comme à l'écriture.
+- Entrée dont la valeur est une séquence écrite en bloc : « après la clé » et « avant la valeur » n'y
+  ont pas de place à eux, car le moteur rattache toute ligne comprise entre la clé et le premier `- `
+  à l'élément 0 (limite du format). L'écrivain les replie au-dessus de la ligne de la clé, juste
+  après le commentaire avant la clé, dans cet ordre : avant la clé, puis « après la clé », puis
+  « avant la valeur », puis les commentaires d'éléments repliés ; la relecture rend tout le bloc
+  comme commentaire avant la clé, et une seconde écriture est identique. Un commentaire écrit à la
+  main à cet endroit reste celui de l'élément 0.
 - Configuration lue en YAML puis écrite en TOML : les six positions du modèle ne tiennent pas sur les
   trois places physiques de TOML ; les positions jumelles sont écrites l'une après l'autre et la
   relecture TOML les rend fusionnées, sans perte de texte.

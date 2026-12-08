@@ -6,17 +6,19 @@
 ## 1. Corpus de référence
 
 Les fichiers vivent dans `test-shared/src/main/resources/comments/` (lisibles par les modules `yaml`,
-`toml` et `test-multiple`). Chaque cas existe en YAML et en TOML, sauf `toml-merge.*`, propre à TOML :
+`toml` et `test-multiple`). Chaque cas existe en YAML et en TOML, sauf `toml-merge.*`, propre à TOML,
+et `list-positions.*`, propre à YAML :
 
 | Fichier | Contenu |
 |---|---|
 | `header.*` | en-tête + ligne vide + clé commentée (Q4). Le cas inverse, un bloc collé à la première clé sans ligne vide, ouvre `above-inline.*` : c'est un commentaire avant la clé |
 | `above-inline.*` | le fichier commence par un bloc collé à la première clé (sans ligne vide, donc pas un en-tête) ; commentaires avant la clé et en fin de ligne, sur des clés simples et des sections, multi-lignes, avec `#` et espaces intérieures |
 | `key-value-positions.*` | les six positions du modèle sur une même entrée : avant la clé, en fin de ligne de la clé, après la clé, avant la valeur, en fin de ligne de la valeur, après la valeur (Q1) ; en TOML, le fichier attendu montre la fusion des positions jumelles |
-| `footers.*` | pieds de sections imbriquées (2 niveaux), pied de racine (fin de fichier), section dont le pied suit des sous-sections |
+| `footers.*` | pieds de sections imbriquées (2 niveaux), pied de racine (fin de fichier : en TOML il vient après **toutes** les tables, en colonne 0), section dont le pied suit des sous-sections |
 | `blank-lines.*` | lignes vides entre entrées, entre groupes, avant un pied (Q3, répondue) |
-| `lists.*` | listes multi-lignes avec commentaires d'éléments (au-dessus, en fin de ligne), listes inchangées ; le fichier attendu YAML garde les commentaires **par élément**, avec la mise en page du moteur (`- # …`, valeur sur la ligne suivante) ; le fichier attendu TOML les replie au-dessus de la ligne de la clé, liste en ligne (Q2, répondue, R3) |
-| `lists-changed.*` | même fichier que `lists.*`, lu puis modifié par programme (un élément ajouté, un retiré) avant l'écriture ; le fichier attendu YAML replie tous les commentaires d'éléments au-dessus du premier élément, dans l'ordre du fichier, les commentaires de fin de ligne en lignes de bloc ; le fichier attendu TOML est celui de `lists.*` (Q2, repli) |
+| `lists.*` | listes multi-lignes avec commentaires d'éléments (au-dessus, en fin de ligne), listes inchangées ; c'est le cas du **fichier écrit à la main** : un commentaire placé entre `items:` et le premier `- ` est lu par le moteur comme le commentaire de l'**élément 0**, pas de l'entrée, et il le reste à l'écriture (§ 3) ; le fichier attendu YAML garde les commentaires **par élément**, avec la mise en page du moteur (`- # …`, valeur sur la ligne suivante) ; le fichier attendu TOML les replie au-dessus de la ligne de la clé, liste en ligne (Q2, répondue, R3) |
+| `lists-changed.*` | même fichier que `lists.*`, lu puis modifié par programme (un élément ajouté, un retiré) avant l'écriture ; le fichier attendu YAML replie tous les commentaires d'éléments au-dessus de la **ligne de la clé**, dans l'ordre du fichier, les commentaires de fin de ligne en lignes de bloc ; le fichier attendu TOML est celui de `lists.*` (Q2, repli) |
+| `list-positions.*` | YAML seulement : une entrée dont la valeur est une séquence de bloc porte « après la clé » et « avant la valeur ». Aucun fichier YAML ne porte ces deux positions (le moteur attache la ligne à l'élément 0), donc le test les pose par programme sur la configuration lue, comme `lists-changed.*` modifie la liste ; le fichier attendu les écrit **au-dessus de la clé**, après son commentaire avant la clé (§ 3, limite du format) |
 | `multiline-values.*` | blocs YAML `\|`, chaînes multi-lignes TOML et listes multi-lignes suivies d'un commentaire de fin de ligne |
 | `inline-collections.*` | `{a: 1} # …`, `[1, 2] # …` ; commentaires à l'intérieur (non conservés, documenté) |
 | `toml-merge.*` | TOML seulement : les positions que TOML ne distingue pas : `key = value # …`, `[table] # …`, commentaires après une entrée séparés ou non par une ligne vide ([data-model.md](../data-model.md) § 6) |
@@ -31,11 +33,13 @@ partie du texte attendu de l'écrivain.
 ## 2. Assertions sur le corpus (SC-001 à SC-003)
 
 Pour chaque format et chaque fichier :
-1. `écrire(lire(X)) == X.expected`, comparé caractère par caractère. Les cas `*-changed.*` font
-   exception : leur fichier d'entrée est celui d'un autre cas, et c'est le test qui modifie la liste
-   avant d'écrire ; ils ne sont comparés qu'à l'assertion 2 ;
-2. `écrire(lire(X.expected)) == X.expected` (stabilité, FR-013), y compris pour les cas
-   `*-changed.*` : le repli s'écrit au-dessus de la clé, donc il est relu comme le commentaire avant
+1. `écrire(lire(X)) == X.expected`, comparé caractère par caractère. Les cas **posés par
+   programme** font exception, parce que leur fichier d'entrée ne suffit pas à décrire la mise en
+   page à écrire : `*-changed.*`, dont le test modifie la liste, et `list-positions.*`, dont le test
+   pose « après la clé » et « avant la valeur » sur la configuration lue. Ils ne sont comparés qu'à
+   l'assertion 2, plus leur test dédié ;
+2. `écrire(lire(X.expected)) == X.expected` (stabilité, FR-013), y compris pour les cas posés par
+   programme : le repli s'écrit au-dessus de la clé, donc il est relu comme le commentaire avant
    la clé et la seconde écriture est identique ;
 3. chaque commentaire de `X` est présent dans le résultat, avec la même position : vérification par
    l'API (contrat comment-layout-api). Les commentaires d'éléments de liste font exception, par
@@ -52,8 +56,8 @@ Pour chaque format et chaque fichier :
 | En-tête | `BLOCK` en tête de la première clé, avant le premier `BLANK_LINE` | `CommentEvent(BLOCK)` avant la première clé, puis `CommentEvent(BLANK_LINE)` |
 | Avant la clé | `blockComments` de la clé, hors en-tête, lignes vides et pied | `CommentEvent(BLOCK)` avant le `ScalarEvent` de la clé |
 | En fin de ligne de la clé | `inLineComments` du nœud de la clé (`server: # …`) | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la clé |
-| Après la clé | `endComments` du nœud de la clé | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé |
-| Avant la valeur | `blockComments` du nœud de la valeur, plus les commentaires des éléments d'une séquence repliés ici quand la liste a changé (Q2, R3) | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé, avant le nœud de la valeur |
+| Après la clé | `endComments` du nœud de la clé | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé ; au-dessus de la clé quand la valeur est une séquence écrite en bloc (§ 3, repli) |
+| Avant la valeur | `blockComments` du nœud de la valeur, plus les commentaires des éléments d'une séquence repliés ici quand la liste a changé (Q2, R3) ; pour une entrée dont la valeur est une séquence de bloc, rien n'y est jamais lu : le moteur attache la ligne placée entre la clé et le premier `- ` à l'**élément 0** (R3) | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé, avant le nœud de la valeur ; au-dessus de la clé quand la valeur est une séquence écrite en bloc (§ 3, repli) |
 | En fin de ligne de la valeur | `inLineComments` du nœud de la valeur (`port: 80 # …`) | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la valeur |
 | Après la valeur | `endComments` du nœud de la valeur | `CommentEvent(BLOCK)` après le `ScalarEvent` de la valeur |
 | Au-dessus d'un élément de liste (Q2) | `blockComments` du nœud de l'**élément**, rangés par index | `CommentEvent(BLOCK)` avant le `ScalarEvent` de l'élément, si l'empreinte de la liste correspond ; le moteur écrit `- # …` et la valeur à la ligne suivante |
@@ -75,6 +79,19 @@ rattache ces lignes à l'élément 0, et la seconde écriture différerait (FR-0
 commentaires par élément d'une liste inchangée est celle du moteur (`- # …`, valeur sur la ligne
 suivante) ; celle du fichier d'origine n'est pas retrouvée, et c'est accepté.
 
+Une entrée dont la valeur est une **séquence écrite en bloc** ne peut pas porter « après la clé » ni
+« avant la valeur » à leur place : le moteur rattache toute ligne de commentaire comprise entre la
+ligne de la clé et le premier `- ` à l'**élément 0** (R3, mesuré). Un commentaire écrit là reviendrait
+donc au commentaire de l'élément 0, puis se déplacerait ou disparaîtrait avec lui. L'écrivain replie
+ces deux positions **au-dessus de la ligne de la clé**, juste après le commentaire avant la clé de
+l'entrée, dans cet ordre : avant la clé, après la clé, avant la valeur, puis, quand la liste a changé,
+les commentaires d'éléments repliés (paragraphe précédent). À la relecture, tout le bloc est le
+commentaire avant la clé : la position change **une fois**, puis le fichier est stable (FR-013). Un
+commentaire qu'un utilisateur écrit lui-même entre la clé et le premier `- ` reste le commentaire de
+l'**élément 0** : cette règle ne change pas, et `lists.*` en est le cas (`- # …`, valeur sur la ligne
+suivante). Le cas `list-positions.*` montre la forme repliée ; il est posé par programme, puisque
+aucun texte YAML ne porte ces deux positions.
+
 ## 4. TOML : trois places pour six positions
 
 | Position du modèle | Lecture | Écriture | Relecture |
@@ -87,9 +104,15 @@ suivante) ; celle du fichier d'origine n'est pas retrouvée, et c'est accepté.
 | Après la clé / après la valeur | lignes `#` après l'entrée et **séparées** de la suivante par une ligne vide | après l'entrée, une ligne vide avant l'entrée suivante | pied de table, ou après la clé / la valeur selon la place |
 | Pied d'une table | lignes `#` après la dernière entrée, séparées de l'en-tête suivant par une ligne vide | après la dernière entrée simple, puis une ligne vide obligatoire avant l'en-tête suivant | pied de table |
 | Pied d'une table qui a des sous-tables | aucune place propre | au-dessus du premier en-tête de sous-table, à son indentation | commentaire avant la clé de cette sous-table (limite du format) |
-| Fin de fichier | lignes `#` restantes à la fin | après toutes les tables | pied de la dernière table : la racine n'a qu'un pied, celui qui suit sa dernière entrée simple, avant la première table |
+| Fin de fichier | pied de la **racine**, comme en YAML. Après la dernière entrée de la dernière table, les lignes sont départagées par l'indentation et la ligne vide : une ligne **indentée** (plus profonde que la colonne 0) est le pied de la dernière table ; une ligne en **colonne 0 collée** à la dernière entrée (aucune ligne vide entre elles, cas des fichiers écrits à la main qui n'indentent pas les tables, comme `footers.toml`) est encore le pied de la dernière table ; le bloc en **colonne 0 qui suit une ligne vide**, jusqu'à la fin du fichier, est le pied de la racine | après toutes les tables, en colonne 0, avec ses lignes vides devant lui ; le pied d'une table reste indenté à l'indentation de cette table, après sa dernière entrée | pied de la racine |
 | Lignes vides (Q3) | lignes vides comptées avant l'entrée ou le bloc de commentaires | même nombre de lignes vides | idem |
 | Élément de liste | `#` au-dessus d'un élément ou après sa virgule, dans une liste multi-ligne : lu, mais **replié** dans les commentaires « avant » de l'entrée (aucune lecture par élément) | au-dessus de la ligne de la clé, la liste gardant sa forme en ligne (`x = [1, 2]`) | avant la valeur, puis avant la clé (Q2, décision TOML inchangée) |
+
+Le pied de la racine est donc la **fin du fichier**, en TOML comme en YAML : il est écrit après la
+dernière table, en colonne 0, avec ses lignes vides devant lui, et c'est là qu'il est relu. Rien de
+ce qui précède la première table n'est un pied : ces lignes sont le commentaire **avant la clé** de
+la première table (FR-004), et elles restent au-dessus d'elle, comme `# Database` au-dessus de
+`[database]`.
 
 Un commentaire de fin de ligne posé sur une valeur qui n'est pas un scalaire reste sur la ligne de
 la valeur quand l'écrivain l'y écrit — les listes TOML restent en ligne — et passe sur la ligne de

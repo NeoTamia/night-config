@@ -109,6 +109,9 @@ Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[arr
    dans le fichier, et le pied l'emporte, pour rester réécrivable quand la section est vidée. En YAML,
    l'indentation désigne la section. En TOML, seule la partie séparée de l'en-tête de table suivant
    par une ligne vide est un pied ; la partie collée est au-dessus de la table suivante (research R6).
+   À la fin du fichier, le pied de la racine l'emporte : une ligne indentée, ou une ligne en colonne 0
+   collée à la dernière entrée, est le pied de la dernière table, et le bloc en colonne 0 qui suit une
+   ligne vide est le pied de la racine (§ 6).
 4. Tout autre commentaire est le commentaire **avant la clé** de l'entrée qui le suit (FR-004).
 5. Les commentaires des éléments d'une liste YAML sont mémorisés **par élément** (§ 3) ; en TOML, et
    en YAML quand l'empreinte de la liste ne correspond plus, ils sont repliés dans **avant la
@@ -149,9 +152,21 @@ chacune leur place (avant la clé, en fin de ligne de la clé, en fin de ligne d
 valeur), plus le pied, l'en-tête et les lignes vides.
 
 Conséquence pour une configuration lue puis écrite : rien ne se perd en texte, une position se
-simplifie, et la seconde écriture est identique à la première (FR-013). Une entrée dont la valeur
-est une section ne reçoit aucune position de valeur (FR-005) : le commentaire placé entre `section:`
-et sa première clé est le commentaire avant la clé de cette première clé.
+simplifie, et la seconde écriture est identique à la première (FR-013).
+
+Deux autres limites, propres à YAML :
+
+- **valeur écrite comme une section** : l'entrée ne reçoit aucune position de valeur (FR-005) ; le
+  commentaire placé entre `section:` et sa première clé est le commentaire avant la clé de cette
+  première clé — le moteur le range sur le nœud de cette clé (mesuré sur SnakeYAML Engine 2.10) ;
+- **valeur écrite comme une séquence de bloc** : « après la clé » et « avant la valeur » n'ont pas de
+  place à eux, parce que le moteur attache toute ligne comprise entre la clé et le premier `- ` à
+  l'**élément 0**. L'écrivain les replie **au-dessus de la ligne de la clé**, après le commentaire
+  avant la clé de l'entrée, dans l'ordre : avant la clé, après la clé, avant la valeur, puis les
+  commentaires d'éléments repliés quand la liste a changé (§ 3). La relecture rend tout le bloc comme
+  commentaire avant la clé : la position change une fois, puis le fichier est stable (FR-013). Un
+  commentaire écrit à la main entre la clé et le premier `- ` reste celui de l'élément 0 ; le cas
+  `list-positions.*` du corpus montre la forme repliée, posée par programme.
 
 Ce que TOML **ne peut pas** porter, et que seul YAML distingue :
 

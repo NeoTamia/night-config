@@ -417,7 +417,7 @@ yaml-unknown-tags.
   Dépend de T028.
   **Commit (T022 à T029)** : `fix(yaml): apply the same safety checks on both YAML read paths`,
   avec en corps « Adds UnknownTagPolicy (REJECT by default, KEEP_RAW opt-in). »
-- [ ] T030 [P] [US2] Dans `README.md`, section YAML : le comportement par défaut face aux étiquettes
+- [X] T030 [P] [US2] Dans `README.md`, section YAML : le comportement par défaut face aux étiquettes
   inconnues, et `YamlFormat.configuredInstance(…, UnknownTagPolicy.KEEP_RAW)`.
   **Fait quand** : `grep -q UnknownTagPolicy README.md`.
   **Commit** : `docs(yaml): document unknown tag policy`. Dépend de T029.

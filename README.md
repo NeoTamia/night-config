@@ -23,6 +23,7 @@ It supports the following formats:
   - [Basic Configuration Operations](#basic-configuration-operations)
   - [FileConfig: File-Based Configuration](#fileconfig-file-based-configuration)
   - [CommentedConfig: Configuration with Comments](#commentedconfig-configuration-with-comments)
+  - [YAML: Unknown Tags](#yaml-unknown-tags)
   - [ConfigSpec: Validation & Correction](#configspec-validation--correction)
   - [Serde System: Advanced Serialization/Deserialization](#serde-system-advanced-serializationdeserialization)
   - [TypeAdapter: Custom Generic Type Handling](#typeadapter-custom-generic-type-handling)
@@ -255,6 +256,33 @@ config.removeComment("database.host");
 config.save();
 config.close();
 ```
+
+---
+
+## YAML: Unknown Tags
+
+A YAML document can carry a tag that is not part of the YAML 1.2 core schema, for example
+`a: !foo bar`. By default the parser refuses such a document with a `ParsingException` that names
+the tag and its position, on both reading paths, with and without comments:
+
+```java
+YamlFormat format = YamlFormat.defaultInstance();
+CommentedConfig config = format.createParser().parse(new StringReader("a: !foo bar"));
+// ParsingException: unknown YAML tag !foo at line 1, column 4
+```
+
+To ignore the tag and keep the data instead, opt in with `UnknownTagPolicy.KEEP_RAW`. A scalar then
+becomes a `String`, a sequence a `List`, and a mapping a `Config`:
+
+```java
+YamlFormat format = YamlFormat.configuredInstance(
+        YamlFormat.LOAD_SETTINGS, YamlFormat.DUMP_SETTINGS, UnknownTagPolicy.KEEP_RAW);
+CommentedConfig config = format.createParser().parse(new StringReader("a: !foo bar"));
+String value = config.get("a"); // "bar"
+```
+
+Whatever the policy, no class is loaded nor instantiated from a tag, and duplicate, non-scalar or
+recursive keys are refused.
 
 ---
 

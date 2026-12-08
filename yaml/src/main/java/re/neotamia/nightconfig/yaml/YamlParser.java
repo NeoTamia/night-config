@@ -12,13 +12,19 @@ import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.api.lowlevel.Compose;
 import org.snakeyaml.engine.v2.comments.CommentLine;
 import org.snakeyaml.engine.v2.comments.CommentType;
+import org.snakeyaml.engine.v2.constructor.BaseConstructor;
+import org.snakeyaml.engine.v2.constructor.StandardConstructor;
 import org.snakeyaml.engine.v2.nodes.*;
 
 import java.io.*;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * A YAML parser that uses the SnakeYaml Engine V2 library.
@@ -29,6 +35,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     private final Load yaml;
     private final LoadSettings loadSettings;
     private final ConfigFormat<CommentedConfig> configFormat;
+    private final UnknownTagPolicy unknownTagPolicy;
 
     public YamlParser() {
         this(YamlFormat.defaultInstance());
@@ -38,12 +45,14 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         this.yaml = configFormat.getYaml();
         this.loadSettings = configFormat.getLoadSettings();
         this.configFormat = configFormat;
+        this.unknownTagPolicy = configFormat.getUnknownTagPolicy();
     }
 
     public YamlParser(LoadSettings loadSettings) {
         this.yaml = new Load(loadSettings);
         this.loadSettings = loadSettings;
         this.configFormat = YamlFormat.configuredInstance(loadSettings);
+        this.unknownTagPolicy = UnknownTagPolicy.REJECT;
     }
 
     @Override
@@ -76,18 +85,32 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
 
                 Node rootNode = optionalNode.get();
+                checkNoRecursion(rootNode);
                 parsingMode.prepareParsing(destination);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(), parsingMode);
+            } catch (ParsingException e) {
+                throw e;
             } catch (Exception e) {
                 throw new ParsingException("YAML parsing with comments failed", e);
             }
             return;
         }
 
-        // Fallback to regular parsing for non-commented configs
+        // Fallback to regular parsing for non-commented configs.
+        // The document is composed first, so that the checks apply to this path too, then it is
+        // constructed with a constructor that follows the unknown tag policy.
         try {
-            Object loadedData = yaml.loadFromReader(reader);
+            Compose compose = new Compose(loadSettings);
+            Optional<Node> optionalNode = compose.composeReader(reader);
+            if (optionalNode.isEmpty()) return;
+
+            Node rootNode = optionalNode.get();
+            checkNoRecursion(rootNode);
+            BaseConstructor constructor = unknownTagPolicy == UnknownTagPolicy.KEEP_RAW
+                    ? new KeepRawTagConstructor(loadSettings)
+                    : new StandardConstructor(loadSettings);
+            Object loadedData = constructor.constructSingleDocument(Optional.of(rootNode));
             if (loadedData == null) return;
 
             @SuppressWarnings("unchecked")
@@ -96,6 +119,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             for (Map.Entry<String, Object> entry : map.entrySet()) {
                 parsingMode.put(destination, Collections.singletonList(entry.getKey()), convertValue(entry.getValue(), destination));
             }
+        } catch (ParsingException e) {
+            throw e;
         } catch (Exception e) {
             throw new ParsingException("YAML parsing failed", e);
         }
@@ -105,13 +130,19 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * Parses a YAML node with comments, extracting both data and comments.
      */
     private void parseNodeWithComments(Node node, CommentedConfig config, List<String> path, ParsingMode parsingMode) {
+        checkTag(node);
         if (node instanceof MappingNode mappingNode) {
+            Set<String> seenKeys = new HashSet<>();
             for (NodeTuple tuple : mappingNode.getValue()) {
                 Node keyNode = tuple.getKeyNode();
                 Node valueNode = tuple.getValueNode();
 
+                checkTag(keyNode);
                 if (keyNode instanceof ScalarNode scalarKeyNode) {
                     String key = scalarKeyNode.getValue();
+                    if (!seenKeys.add(key) && !loadSettings.getAllowDuplicateKeys()) {
+                        throw new ParsingException("duplicate YAML key '" + key + "' at " + position(keyNode));
+                    }
                     List<String> keyPath = new java.util.ArrayList<>(path);
                     keyPath.add(key);
 
@@ -125,6 +156,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                     parsingMode.put(config, keyPath, value);
                     if (comment != null && !comment.trim().isEmpty())
                         config.setComment(keyPath, comment);
+                } else {
+                    throw new ParsingException("a YAML key must be a scalar, found " + keyNode.getNodeType()
+                            + " at " + position(keyNode));
                 }
             }
         } else if (node instanceof ScalarNode scalarNode) {
@@ -219,6 +253,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * Parses a value node, handling different node types.
      */
     private Object parseNodeValue(Node valueNode, CommentedConfig parentConfig, List<String> path) {
+        checkTag(valueNode);
         if (valueNode instanceof MappingNode) {
             CommentedConfig subConfig = parentConfig.createSubConfig();
             parseNodeWithComments(valueNode, subConfig, Collections.emptyList(), ParsingMode.MERGE);
@@ -239,6 +274,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
     /**
      * Converts a scalar string value to appropriate Java type.
+     * <p>
+     * An unknown tag has already been accepted by {@link #checkTag}, in {@code KEEP_RAW} mode only,
+     * so its text is used as a plain string. A node is never returned: no SnakeYAML Engine object
+     * may end up in a configuration.
      */
     private Object convertScalarValue(ScalarNode value) {
         if (value == null || value.getTag() == Tag.NULL || "null".equals(value.getValue()))
@@ -255,9 +294,54 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         }
         if (value.getTag() == Tag.FLOAT)
             return Double.parseDouble(value.getValue());
-        if (value.getTag() == Tag.STR)
-            return value.getValue();
-        return value;
+        return value.getValue();
+    }
+
+    /**
+     * Refuses a tag that is not a standard YAML tag, according to the policy of the format.
+     */
+    private void checkTag(Node node) {
+        Tag tag = node.getTag();
+        if (isStandardTag(tag)) return;
+        if (unknownTagPolicy == UnknownTagPolicy.REJECT) {
+            throw new ParsingException("unknown YAML tag " + tag.getValue() + " at " + position(node));
+        }
+        // KEEP_RAW: the tag is ignored, the node is read as a plain scalar, sequence or mapping.
+    }
+
+    private static boolean isStandardTag(Tag tag) {
+        return tag == Tag.STR || tag == Tag.INT || tag == Tag.FLOAT || tag == Tag.BOOL
+                || tag == Tag.NULL || tag == Tag.SEQ || tag == Tag.MAP;
+    }
+
+    /**
+     * Refuses a structure that contains itself, on any path of the node graph.
+     */
+    private static void checkNoRecursion(Node root) {
+        collectAndCheck(root, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static void collectAndCheck(Node node, Set<Node> ancestors) {
+        if (!ancestors.add(node)) {
+            throw new ParsingException("recursive YAML structure at " + position(node));
+        }
+        if (node instanceof MappingNode mappingNode) {
+            for (NodeTuple tuple : mappingNode.getValue()) {
+                collectAndCheck(tuple.getKeyNode(), ancestors);
+                collectAndCheck(tuple.getValueNode(), ancestors);
+            }
+        } else if (node instanceof SequenceNode sequenceNode) {
+            for (Node itemNode : sequenceNode.getValue()) {
+                collectAndCheck(itemNode, ancestors);
+            }
+        }
+        ancestors.remove(node);
+    }
+
+    private static String position(Node node) {
+        return node.getStartMark()
+                .map(mark -> "line " + (mark.getLine() + 1) + ", column " + (mark.getColumn() + 1))
+                .orElse("an unknown position");
     }
 
     @SuppressWarnings("unchecked")

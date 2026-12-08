@@ -317,10 +317,10 @@ yaml-unknown-tags.
 
 **Independent Test** : `./gradlew :yaml:test --tests '*YamlSafetyTest*'`.
 
-- [ ] T022 [P] [US2] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/UnknownTagPolicy.java`
+- [X] T022 [P] [US2] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/UnknownTagPolicy.java`
   (Javadoc du contrat yaml-unknown-tags § 1). Valeurs : data-model § 5 `UnknownTagPolicy.REJECT`
   (valeur par défaut) et `UnknownTagPolicy.KEEP_RAW`. **Fait quand** : `./gradlew :yaml:compileJava`. Dépend de la Phase 2.
-- [ ] T023 [US2] Porter la politique sans changer le comportement (contrat § 1).
+- [X] T023 [US2] Porter la politique sans changer le comportement (contrat § 1).
   - `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlFormat.java` : champ `unknownTagPolicy`,
     nouvelle fabrique `configuredInstance(LoadSettings, DumpSettings, UnknownTagPolicy)` et
     accesseur `getUnknownTagPolicy()`. Les fabriques existantes et `LOCAL_DEFAULT_FORMAT` utilisent
@@ -331,7 +331,7 @@ yaml-unknown-tags.
 
   **Fait quand** : `./gradlew :yaml:test` sort avec le code 0, sans changement de comportement.
   Dépend de T022.
-- [ ] T024 [P] [US2] Créer les classes sentinelles de test.
+- [X] T024 [P] [US2] Créer les classes sentinelles de test.
   - `yaml/src/test/java/re/neotamia/nightconfig/yaml/SafetyCounters.java` : `public final class`
     avec `public static final AtomicInteger LOADS` et `INSTANCES`.
   - `yaml/src/test/java/re/neotamia/nightconfig/yaml/SafetySentinel.java` : `public class`, dont
@@ -340,7 +340,7 @@ yaml-unknown-tags.
 
   Les tests ne référencent jamais `SafetySentinel` directement, seulement par son nom en chaîne
   dans le YAML. **Fait quand** : `./gradlew :yaml:compileTestJava`.
-- [ ] T025 [US2] Écrire `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
+- [X] T025 [US2] Écrire `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
   - Tests paramétrés (JUnit `@ParameterizedTest`) sur le chemin : `PLAIN` (destination
     `Config.inMemory()`) et `COMMENTED` (destination `CommentedConfig.inMemory()`). Parseur :
     `YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, YamlFormat.DUMP_SETTINGS, policy).createParser()`,
@@ -371,7 +371,7 @@ yaml-unknown-tags.
   - tous les cas `KEEP_RAW` avec étiquette.
 
   Dépend de T023 et T024.
-- [ ] T026 [US2] Corriger le chemin commenté dans
+- [X] T026 [US2] Corriger le chemin commenté dans
   `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` (`parseNodeWithComments` et
   `convertScalarValue`), selon le contrat yaml-unknown-tags § 2 (Y1, Y3, Y5) :
   - **étiquettes** : sur chaque nœud (scalaire, séquence, table), une étiquette hors de `Tag.STR`,
@@ -384,19 +384,19 @@ yaml-unknown-tags.
 
   **Fait quand** : dans `YamlSafetyTest`, tous les cas `COMMENTED` passent, sauf la structure
   auto-référente. La clé récursive est déjà rejetée comme clé non scalaire. Dépend de T025.
-- [ ] T027 [P] [US2] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/KeepRawTagConstructor.java`
+- [X] T027 [P] [US2] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/KeepRawTagConstructor.java`
   (fichier nouveau, classe package-private `final`), qui étend
   `org.snakeyaml.engine.v2.constructor.StandardConstructor`. Surcharger
   `protected Optional<ConstructNode> findConstructorFor(Node node)` : si `super` rend un résultat
   vide, rendre `Optional.ofNullable(tagConstructors.get(t))`, où `t` vaut `Tag.STR`, `Tag.SEQ` ou
   `Tag.MAP` selon `node.getNodeType()`.
   **Fait quand** : `./gradlew :yaml:compileJava`. Dépend de T023.
-- [ ] T028 [US2] Dans `YamlFormat.java`, construire `Load` avec
+- [X] T028 [US2] Dans `YamlFormat.java`, construire `Load` avec
   `new Load(loadSettings, new KeepRawTagConstructor(loadSettings))` quand la politique est
   `KEEP_RAW`, et `new Load(loadSettings)` sinon. **Fait quand** : tous les cas `PLAIN` en
   `KEEP_RAW` de `YamlSafetyTest` passent, sauf la structure auto-référente et la clé récursive.
   Dépend de T026 et T027.
-- [ ] T029 [US2] Structures auto-référentes et clés récursives (Y4, research R7, point 5) dans
+- [X] T029 [US2] Structures auto-référentes et clés récursives (Y4, research R7, point 5) dans
   `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java`. Constats du 2026-12-02 :
   `a: &r [*r]` déborde dans `convertValue` ; `&k [*k]: 1` déborde dans SnakeYAML Engine
   (`ArrayList.hashCode` de la clé) avant tout code du fork.

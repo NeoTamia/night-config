@@ -99,9 +99,9 @@ The tooling lives in [`scripts/upstream`](./scripts/upstream):
   `reprise` row is proven by the `Upstream-Commit` trailer of the fork history, not by a fork SHA:
   a squash merge rewrites those SHAs, the trailer stays in the squashed body. Nothing written in the
   registry is a proof, a pull request number included. If a squash merge lost the trailer, restore it
-  without touching the code: `git commit --allow-empty --trailer "Upstream-Commit: <sha>"` (Git 2.32
-  and later; otherwise `git commit --allow-empty -m 'Record the port' -m 'Upstream-Commit: <sha>'`,
-  the trailer forming its own paragraph).
+  without touching the code: `git commit --allow-empty --trailer "Upstream-Commit: <sha>"`; with a git
+  that has no `--trailer`, an empty commit whose message ends with the trailer alone in its paragraph:
+  `git commit --allow-empty -m 'Record the port' -m 'Upstream-Commit: <sha>'`.
 - `scripts/upstream/port.sh --type 'fix(toml)' <sha>` ports an origin commit: it adapts the package
   names and the multi-release source paths, applies the conventional commit type, strips a subject
   that already carries that scope, and records the original commit in an `Upstream-Commit` trailer.

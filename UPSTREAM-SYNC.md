@@ -46,10 +46,10 @@ Les fusions `afff983`, `d91d791`, `8f47687` et `a971a95` ne sont pas listées (r
    `0`. Une fusion squash réécrit les SHA du fork mais conserve le corps du commit fusionné : garder
    les lignes `Upstream-Commit:` dans le corps de la pull request (`BEGIN_COMMIT_OVERRIDE` de
    release-please, tâche T034). Si la fusion a perdu le pied, il se rétablit sans toucher au code :
-   `git commit --allow-empty --trailer "Upstream-Commit: <sha d'origine>"` (Git 2.32 et plus ; à
-   défaut, `git commit --allow-empty -m "Record the port of <sha>" -m "Upstream-Commit: <sha>"`, le
-   pied formant son propre paragraphe). Un numéro de PR dans la colonne Détail ne prouve rien : seule
-   la trace dans l'historique compte.
+   `git commit --allow-empty --trailer "Upstream-Commit: <sha d'origine>"` ; avec un git qui ne prend
+   pas `--trailer`, un commit vide dont le message finit par le pied, seul dans son paragraphe :
+   `git commit --allow-empty -m "Reprise de <sha d'origine>" -m "Upstream-Commit: <sha>"`. Un numéro
+   de PR dans la colonne Détail ne prouve rien : seule la trace dans l'historique compte.
 
 Une modification écartée se justifie dans la colonne Détail, et cite le test qui prouve que le fork
 n'est pas concerné quand c'est vérifiable (constitution II).

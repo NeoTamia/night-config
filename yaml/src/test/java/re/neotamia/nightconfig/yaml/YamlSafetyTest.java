@@ -110,6 +110,26 @@ class YamlSafetyTest {
         return exception;
     }
 
+    /**
+     * Parses into a destination that already holds a value, and checks that the refused document
+     * left it unchanged.
+     */
+    private static void assertDestinationUnchanged(String yaml, ParsingPath path,
+                                                   UnknownTagPolicy policy) {
+        YamlFormat format = YamlFormat.configuredInstance(
+                YamlFormat.LOAD_SETTINGS, YamlFormat.DUMP_SETTINGS, policy);
+        Config destination = destination(path);
+        destination.set("keep", 1);
+
+        assertThrows(ParsingException.class,
+                () -> format.createParser().parse(new StringReader(yaml), destination, ParsingMode.REPLACE),
+                "the document must be rejected");
+
+        assertEquals(1, destination.size(), "the destination was modified: " + destination);
+        assertEquals(1, ((Number) entry(destination, "keep")).intValue(),
+                "the destination was modified: " + destination);
+    }
+
     private static void assertNotNullMessage(ParsingException exception) {
         if (exception.getMessage() == null && exception.getCause() == null) {
             fail("the ParsingException carries no message: " + describe(exception));
@@ -349,6 +369,30 @@ class YamlSafetyTest {
 
         assertRejected(yaml, path, UnknownTagPolicy.REJECT);
         assertRejected(yaml, path, UnknownTagPolicy.KEEP_RAW);
+    }
+
+    /**
+     * A refused duplicated key leaves the destination as it was: the check runs on the node graph,
+     * before {@code prepareParsing} empties the destination, so a nested duplicate cannot leave a
+     * half-written configuration either.
+     */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void duplicateKeyLeavesTheDestinationUnchanged(ParsingPath path) {
+        for (String yaml : List.of("a: 1\na: 2\n", "x: {a: 1, a: 2}\n")) {
+            for (UnknownTagPolicy policy : UnknownTagPolicy.values()) {
+                assertDestinationUnchanged(yaml, path, policy);
+            }
+        }
+    }
+
+    /** The caller's {@code setAllowDuplicateKeys(true)} is honoured on both paths: the last wins. */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void duplicateKeysAllowedByTheSettings(ParsingPath path) {
+        LoadSettings settings = LoadSettings.builder().setAllowDuplicateKeys(true).build();
+
+        assertEquals(2, entry(parse("a: 1\na: 2\n", path, UnknownTagPolicy.REJECT, settings), "a"));
     }
 
     /** A key that is not a scalar is refused by both policies. */

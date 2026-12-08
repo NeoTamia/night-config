@@ -132,16 +132,12 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      */
     private void parseNodeWithComments(Node node, CommentedConfig config, List<String> path, ParsingMode parsingMode) {
         if (node instanceof MappingNode mappingNode) {
-            Set<String> seenKeys = new HashSet<>();
             for (NodeTuple tuple : mappingNode.getValue()) {
                 Node keyNode = tuple.getKeyNode();
                 Node valueNode = tuple.getValueNode();
 
                 if (keyNode instanceof ScalarNode scalarKeyNode) {
                     String key = scalarKeyNode.getValue();
-                    if (!seenKeys.add(key) && !loadSettings.getAllowDuplicateKeys()) {
-                        throw new ParsingException("duplicate YAML key '" + key + "' at " + position(keyNode));
-                    }
                     List<String> keyPath = new java.util.ArrayList<>(path);
                     keyPath.add(key);
 
@@ -302,6 +298,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * that is not a standard YAML tag is refused in {@code REJECT} mode, and neutralised into the
      * tag of its node type in {@code KEEP_RAW} mode. The same checks therefore apply to both
      * reading paths, and a tag never reaches a constructor.
+     * <p>
+     * The walk also refuses a duplicated key, before {@code ParsingMode.prepareParsing} touches the
+     * destination: a refused document leaves the destination as it was, on both paths and whatever
+     * the policy.
      */
     private void applyTagPolicy(Node node) {
         Tag tag = node.getTag();
@@ -312,11 +312,16 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             node.setTag(rawTagFor(node.getNodeType()));
         }
         if (node instanceof MappingNode mappingNode) {
+            Set<String> seenKeys = new HashSet<>();
             for (NodeTuple tuple : mappingNode.getValue()) {
                 Node keyNode = tuple.getKeyNode();
-                if (!(keyNode instanceof ScalarNode)) {
+                if (!(keyNode instanceof ScalarNode scalarKeyNode)) {
                     throw new ParsingException("a YAML key must be a scalar, found " + keyNode.getNodeType()
                             + " at " + position(keyNode));
+                }
+                String key = scalarKeyNode.getValue();
+                if (!seenKeys.add(key) && !loadSettings.getAllowDuplicateKeys()) {
+                    throw new ParsingException("duplicate YAML key '" + key + "' at " + position(keyNode));
                 }
                 applyTagPolicy(keyNode);
                 applyTagPolicy(tuple.getValueNode());

@@ -692,7 +692,7 @@ amène le workflow sur `main` (décision du plan).
   **Écart corrigé (2026-12-09)** : la reprise de `7d4b04f` n'était pas refusée comme le §6 l'annonce.
   `port.sh` teste l'idempotence par `git log --format=%B HEAD | grep -qx` ; avec `pipefail`, `git log`
   meurt de SIGPIPE dès que l'historique dépasse le tampon du tube, et le garde laissait passer la
-  reprise. Le test de `port.sh` ne le voyait pas (dépôt factice trop petit). Corrigé par `2786e6f` :
+  reprise. Le test de `port.sh` ne le voyait pas (dépôt factice trop petit). Corrigé par `505faf0` :
   l'historique est capturé avant d'être cherché, et un `git am` qui n'a rien créé est signalé au lieu
   de rapporter le HEAD précédent comme commit de reprise. Le cas est couvert par `port_test.sh`.
 - [X] T052 Vérifier l'historique de la branche :

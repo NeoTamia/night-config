@@ -56,6 +56,29 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# Rewrites the "index <pre>..<post>" lines so that <pre> is the blob of the pre-image after the
+# rewriting rules. The rewriting changes the text of the patch, so the blobs recorded by
+# git format-patch no longer describe an ancestor git can merge against: without this, git am -3
+# refuses the patch instead of reporting the real conflicts.
+rebuild_merge_base() {
+	local input="$1" output="$2" line pre rest new_pre
+	: > "$output"
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+			index\ *..*)
+				pre="${line#index }"
+				pre="${pre%%..*}"
+				rest="${line#index "${pre}"}"
+				if [ "${pre}" != "0000000" ] && git cat-file -e "${pre}" 2>/dev/null; then
+					new_pre="$(git cat-file blob "${pre}" | sed -f "$rewrite_rules" | git hash-object -w --stdin)"
+					line="index ${new_pre}${rest}"
+				fi
+				;;
+		esac
+		printf '%s\n' "$line" >> "$output"
+	done < "$input"
+}
+
 for sha in "${shas[@]}"; do
 	if ! git cat-file -e "${sha}^{commit}" 2>/dev/null; then
 		echo "error: unknown commit: $sha" >&2
@@ -96,13 +119,18 @@ for sha in "${shas[@]}"; do
 	sed -n '/^---$/,$p' "$work/subject.patch" > "$work/rest.txt"
 	git interpret-trailers --in-place --trailer "Upstream-Commit: $full_sha" "$work/message.txt"
 	cat "$work/message.txt" "$work/rest.txt" > "$work/port.patch"
+	rebuild_merge_base "$work/port.patch" "$work/port.fixed.patch"
 
-	if ! git am -3 "$work/port.patch"; then
+	if ! git am -3 "$work/port.fixed.patch"; then
 		{
 			echo ""
 			echo "error: conflict while applying $full_sha"
+			conflicts="$(git diff --name-only --diff-filter=U)"
+			if [ -z "$conflicts" ]; then
+				conflicts="$(git status --porcelain)"
+			fi
 			echo "conflicting files:"
-			git diff --name-only --diff-filter=U
+			echo "$conflicts"
 			echo ""
 			echo "Next steps:"
 			echo "  1. resolve the conflicts in the files above"

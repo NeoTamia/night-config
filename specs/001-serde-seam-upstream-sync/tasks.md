@@ -577,11 +577,11 @@ yaml-unknown-tags.
 
 **Independent Test** : `scripts/upstream/check.sh --ref upstream/master; echo $?` affiche `0`.
 
-- [ ] T042 [US5] `scripts/upstream/port.sh --type 'build(deps)' 9e61e56`. Le commit s'applique
+- [X] T042 [US5] `scripts/upstream/port.sh --type 'build(deps)' 9e61e56`. Le commit s'applique
   proprement.
   **Fait quand** : `grep -q 'foojay-resolver-convention") version "1.0.0"' settings.gradle.kts` et
   `./gradlew help` sortent avec le code 0. Dépend de la Phase 2.
-- [ ] T043 [P] [US5] Écrire `scripts/upstream/test/check_test.sh`, qui doit être rouge. Le test crée
+- [X] T043 [P] [US5] Écrire `scripts/upstream/test/check_test.sh`, qui doit être rouge. Le test crée
   un dépôt jetable avec `mktemp -d` : un commit de base, trois commits ordinaires et un commit de
   fusion d'une branche latérale. Cas vérifiés :
   - registre complet → code 0 ;
@@ -593,13 +593,13 @@ yaml-unknown-tags.
     `https://github.com/TheElectronWill/night-config/commit/<sha>`.
 
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `check.sh` est introuvable.
-- [ ] T044 [US5] Créer `scripts/upstream/check.sh` (exécutable, `set -euo pipefail`, messages en
+- [X] T044 [US5] Créer `scripts/upstream/check.sh` (exécutable, `set -euo pipefail`, messages en
   anglais), conforme au contrat § 3 et aux règles R1 à R7 du § 1, qui implémentent data-model § 7
   `En-tête.base du fork` (une seule base) et `Entrée.SHA d'origine` (au moins 7 caractères, unique),
   ainsi que `Entrée.statut` (`reprise`, `à reprendre` ou `écartée`). Options `--registry` (défaut
   `UPSTREAM-SYNC.md`), `--ref` (défaut `upstream/master`) et `--format text|issue`.
   **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0. Dépend de T043.
-- [ ] T045 [US5] Créer `UPSTREAM-SYNC.md` à la racine, au format du contrat § 1 (data-model § 7
+- [X] T045 [US5] Créer `UPSTREAM-SYNC.md` à la racine, au format du contrat § 1 (data-model § 7
   `En-tête` et `Entrée`, dont `Entrée.statut` et `Entrée.détail`).
   - Les 12 lignes reprennent le « contenu initial prévu », avec les statuts finaux.
   - Chaque `reprise` cite le SHA court du commit du fork, trouvé par
@@ -612,7 +612,7 @@ yaml-unknown-tags.
 
   **Fait quand** : `scripts/upstream/check.sh --ref upstream/master; echo $?` affiche `0`, et
   `grep -c '| reprise |' UPSTREAM-SYNC.md` affiche `10`. Dépend de T029, T034, T041, T042 et T044.
-- [ ] T046 [P] [US5] Écrire `scripts/upstream/test/sync_issue_test.sh`, qui doit être rouge. Un faux
+- [X] T046 [P] [US5] Écrire `scripts/upstream/test/sync_issue_test.sh`, qui doit être rouge. Un faux
   `gh` (script temporaire passé par la variable `GH`) enregistre ses arguments dans un fichier.
   Il simule l'état « issue `upstream-sync` ouverte n° 7 » ou « aucune issue » selon une variable
   d'environnement du test. Cas, un par ligne du tableau du contrat upstream-sync-registry § 4 :
@@ -627,12 +627,12 @@ yaml-unknown-tags.
   `Notification.Clé` : au plus une issue ouverte).
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `sync-issue.sh` est introuvable.
   Dépend de T044.
-- [ ] T047 [US5] Créer `scripts/upstream/sync-issue.sh` (exécutable, `set -euo pipefail`), conforme
+- [X] T047 [US5] Créer `scripts/upstream/sync-issue.sh` (exécutable, `set -euo pipefail`), conforme
   au contrat § 4 et à data-model § 8 (`Notification.Clé`, `Notification.Contenu`,
   `Notification.Fermeture`). Le CLI GitHub est appelé par `"${GH:-gh}"`. Recherche de l'issue :
   `issue list --label upstream-sync --state open --json number --jq '.[0].number'`.
   **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0. Dépend de T046.
-- [ ] T048 [US5] Créer `.github/workflows/upstream-sync.yml`, conforme au contrat § 4 :
+- [X] T048 [US5] Créer `.github/workflows/upstream-sync.yml`, conforme au contrat § 4 :
   `schedule` `0 6 * * 1` et `workflow_dispatch` ; permissions `contents: read` et `issues: write` ;
   `actions/checkout` avec `fetch-depth: 0` ; `git fetch --no-tags https://github.com/TheElectronWill/night-config.git master`.
   Les étapes suivantes s'enchaînent :
@@ -646,7 +646,7 @@ yaml-unknown-tags.
   `grep -q "cron: '0 6 \* \* 1'" .github/workflows/upstream-sync.yml && grep -q 'issues: write' .github/workflows/upstream-sync.yml && grep -q sync-issue.sh .github/workflows/upstream-sync.yml`,
   et `actionlint .github/workflows/upstream-sync.yml` ne signale rien (si `actionlint` est
   installé). Dépend de T047.
-- [ ] T049 [P] [US5] Dans `CONTRIBUTING.md`, ajouter une section « Upstream synchronization »
+- [X] T049 [P] [US5] Dans `CONTRIBUTING.md`, ajouter une section « Upstream synchronization »
   renvoyant à `UPSTREAM-SYNC.md` et à `scripts/upstream/`.
   **Fait quand** : `grep -q UPSTREAM-SYNC.md CONTRIBUTING.md`.
   **Commit (T042 à T049 ; T042 est déjà un commit de `port.sh`)** :

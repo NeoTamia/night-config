@@ -8,11 +8,23 @@ import re.neotamia.nightconfig.core.serde.annotations.SerdeAssert;
  * is not verified during (de)serialization.
  */
 public final class SerdeAssertException extends SerdeException {
-    SerdeAssertException(String message) {
+
+    /**
+     * Throws a failed assertion.
+     *
+     * @param message description of the failure
+     */
+    public SerdeAssertException(String message) {
         super(message);
     }
 
-    SerdeAssertException(String message, Throwable cause) {
+    /**
+     * Throws a failed assertion, caused by another exception.
+     *
+     * @param message description of the failure
+     * @param cause   the exception that caused it
+     */
+    public SerdeAssertException(String message, Throwable cause) {
         super(message, cause);
     }
 }

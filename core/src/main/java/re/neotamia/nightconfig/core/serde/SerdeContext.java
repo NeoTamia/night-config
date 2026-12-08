@@ -4,12 +4,24 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
 
+import java.lang.reflect.Type;
+import java.util.Objects;
+
 /**
- * Context that holds ObjectSerializer and ObjectDeserializer for type-aware
+ * Context that holds a {@link ConfigSerializer} and a {@link ConfigDeserializer} for type-aware
  * config operations. Each instance is independent - no static state.
  * <p>
  * This allows TypeAdapters to be used with {@link Config#setTyped} and
  * {@link re.neotamia.nightconfig.core.UnmodifiableConfig#getTyped} methods.
+ * <p>
+ * The two engines are usually the default ones, built by {@link #builder()}. Another
+ * implementation of the contracts can be plugged in, for example a Gson or Jackson based engine: a
+ * context can even mix the default engine for writing with an external one for reading. The
+ * operations that only make sense for the default engine - {@link #getSerializer()},
+ * {@link #getDeserializer()} and {@link #registerTypeAdapter} - then throw an
+ * {@link IllegalStateException} naming the accessor or the feature to use instead.
+ * <p>
+ * The choice of engine is immutable: to change it, create another context.
  * <p>
  * Example usage:
  * 
@@ -24,8 +36,23 @@ import re.neotamia.nightconfig.core.Config;
  * }</pre>
  */
 public class SerdeContext {
-    private final ObjectSerializer serializer;
-    private final ObjectDeserializer deserializer;
+    private final ConfigSerializer serializer;
+    private final ConfigDeserializer deserializer;
+
+    /**
+     * Creates a new SerdeContext with the given engines.
+     * <p>
+     * Use this constructor to plug in an external serialization engine. The default engine is also
+     * accepted, through the more specific constructor.
+     *
+     * @param serializer   the engine that converts objects into config values
+     * @param deserializer the engine that converts config values into objects
+     * @throws NullPointerException if one of the engines is null
+     */
+    public SerdeContext(@NotNull ConfigSerializer serializer, @NotNull ConfigDeserializer deserializer) {
+        this.serializer = Objects.requireNonNull(serializer, "serializer");
+        this.deserializer = Objects.requireNonNull(deserializer, "deserializer");
+    }
 
     /**
      * Creates a new SerdeContext with the given serializer and deserializer.
@@ -34,8 +61,7 @@ public class SerdeContext {
      * @param deserializer the deserializer to use
      */
     public SerdeContext(@NotNull ObjectSerializer serializer, @NotNull ObjectDeserializer deserializer) {
-        this.serializer = serializer;
-        this.deserializer = deserializer;
+        this((ConfigSerializer) serializer, (ConfigDeserializer) deserializer);
     }
 
     /**
@@ -51,30 +77,72 @@ public class SerdeContext {
      * Returns the ObjectSerializer used by this context.
      *
      * @return the serializer
+     * @throws IllegalStateException if the serializer of this context is not the default engine
      */
     public ObjectSerializer getSerializer() {
-        return serializer;
+        if (serializer instanceof ObjectSerializer defaultSerializer) {
+            return defaultSerializer;
+        }
+        throw new IllegalStateException("The serializer of this SerdeContext is "
+                + serializer.getClass().getName() + ", not the default engine. Use getConfigSerializer() instead.");
     }
 
     /**
      * Returns the ObjectDeserializer used by this context.
      *
      * @return the deserializer
+     * @throws IllegalStateException if the deserializer of this context is not the default engine
      */
     public ObjectDeserializer getDeserializer() {
+        if (deserializer instanceof ObjectDeserializer defaultDeserializer) {
+            return defaultDeserializer;
+        }
+        throw new IllegalStateException("The deserializer of this SerdeContext is "
+                + deserializer.getClass().getName() + ", not the default engine. Use getConfigDeserializer() instead.");
+    }
+
+    /**
+     * Returns the serializer of this context, whatever its implementation.
+     *
+     * @return the serializer
+     */
+    public @NotNull ConfigSerializer getConfigSerializer() {
+        return serializer;
+    }
+
+    /**
+     * Returns the deserializer of this context, whatever its implementation.
+     *
+     * @return the deserializer
+     */
+    public @NotNull ConfigDeserializer getConfigDeserializer() {
         return deserializer;
     }
 
     /**
      * Registers a TypeAdapter to both the serializer and deserializer.
+     * <p>
+     * Type adapters belong to the default engine. With an external engine, they are registered in
+     * that engine itself, with its own means. Nothing is registered when this method throws.
      *
      * @param adapter the type adapter to register
      * @param <J>     the Java type the adapter handles
      * @param <C>     the config value type
+     * @throws IllegalStateException if one of the engines of this context is not the default engine
      */
     public <J, C> void registerTypeAdapter(@NotNull TypeAdapter<J, C> adapter) {
-        serializer.registerTypeAdapter(adapter);
-        deserializer.registerTypeAdapter(adapter);
+        if (!(serializer instanceof ObjectSerializer)) {
+            throw new IllegalStateException("The serializer of this SerdeContext is "
+                    + serializer.getClass().getName()
+                    + ", not the default engine. Register the type adapter in the external engine itself.");
+        }
+        if (!(deserializer instanceof ObjectDeserializer)) {
+            throw new IllegalStateException("The deserializer of this SerdeContext is "
+                    + deserializer.getClass().getName()
+                    + ", not the default engine. Register the type adapter in the external engine itself.");
+        }
+        ((ObjectSerializer) serializer).registerTypeAdapter(adapter);
+        ((ObjectDeserializer) deserializer).registerTypeAdapter(adapter);
     }
 
     /**
@@ -98,13 +166,26 @@ public class SerdeContext {
      * @param <T>      the target type
      * @return the deserialized value, or null if the raw value was null
      */
-    @SuppressWarnings("unchecked")
     public <T> @Nullable T deserialize(@Nullable Object rawValue, @NotNull Class<T> type) {
         if (rawValue == null) {
             return null;
         }
-        DeserializerContext ctx = new DeserializerContext(deserializer);
-        return (T) ctx.deserializeValue(rawValue, new TypeConstraint(type));
+        return deserializer.deserialize(rawValue, type);
+    }
+
+    /**
+     * Deserializes a raw config value to the target type, generic parameters included.
+     *
+     * @param rawValue the raw value from config
+     * @param type     the target type, for example {@code List<ResourceLocation>}
+     * @param <T>      the target type
+     * @return the deserialized value, or null if the raw value was null
+     */
+    public <T> @Nullable T deserialize(@Nullable Object rawValue, @NotNull Type type) {
+        if (rawValue == null) {
+            return null;
+        }
+        return deserializer.deserialize(rawValue, type);
     }
 
     /**

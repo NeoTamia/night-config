@@ -193,13 +193,13 @@ et utilisés par l'accès typé, y compris avec un type générique.
 **Independent Test** : `./gradlew :core:test --tests '*SerdeEngineContractTest*' --tests '*DefaultEngineContractTest*'`,
 puis `./gradlew japicmp`.
 
-- [ ] T012 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigSerializer.java`,
+- [X] T012 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigSerializer.java`,
   conforme au contrat serde-engine-api § 1 et à data-model § 1 `ConfigSerializer.Invariants`
   (sortie en types de configuration, erreurs en `SerdeException`) : signatures exactes, Javadoc des
   règles S1 à S3, méthode
   par défaut `serializeFields(Object, Supplier<C>)` implémentée. **Fait quand** :
   `./gradlew :core:compileJava`. Dépend de la Phase 2.
-- [ ] T013 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigDeserializer.java`,
+- [X] T013 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigDeserializer.java`,
   conforme au contrat serde-engine-api § 2 et à data-model § 2 `ConfigDeserializer.Invariants`
   (entrée jamais `null`, résultat assignable au type demandé, erreurs en `SerdeException` /
   `SerdeAssertException`) : signatures exactes, Javadoc des règles D1 à D3.
@@ -209,7 +209,7 @@ puis `./gradlew japicmp`.
     `!recordClass.isRecord()`, sinon rend `deserialize(source, recordClass)`.
 
   **Fait quand** : `./gradlew :core:compileJava`. Dépend de la Phase 2.
-- [ ] T014 [US1] Écrire le test de contrat
+- [X] T014 [US1] Écrire le test de contrat
   `core/src/test/java/re/neotamia/nightconfig/core/serde/external/SerdeEngineContractTest.java`,
   dans le paquet `re.neotamia.nightconfig.core.serde.external`. Le paquet différent prouve que tout
   est public (SC-002). Le fichier ne doit importer que des types publics.
@@ -246,7 +246,7 @@ puis `./gradlew japicmp`.
   **Rouge attendu** : `./gradlew :core:compileTestJava` échoue. Les erreurs concernent le
   constructeur `SerdeContext(ConfigSerializer, ConfigDeserializer)`, `getConfigSerializer`,
   `getTyped(…, Type)` et l'accès aux constructeurs de `SerdeException`. Dépend de T012 et T013.
-- [ ] T015 [P] [US1] Écrire
+- [X] T015 [P] [US1] Écrire
   `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultEngineContractTest.java` :
   - `ConfigSerializer s = ObjectSerializer.standard();` et
     `ConfigDeserializer d = ObjectDeserializer.standard();` compilent ;
@@ -260,14 +260,14 @@ puis `./gradlew japicmp`.
   **Rouge attendu** : `./gradlew :core:compileTestJava` signale des erreurs dans
   `DefaultEngineContractTest` (pas d'`implements`, pas de `deserialize(Object, Type)`). Dépend de
   T012 et T013.
-- [ ] T016 [US1] Rendre `public` les deux constructeurs de
+- [X] T016 [US1] Rendre `public` les deux constructeurs de
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeException.java` et ceux de
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeAssertException.java`, en ajoutant une
   Javadoc à chacun (contrat § 4 ; data-model § 4 `SerdeException.Création externe` et
   `SerdeAssertException.Création externe`). Rien d'autre ne change : `SerdeAssertException` reste
   `final`.
   **Fait quand** : `./gradlew :core:compileJava`.
-- [ ] T017 [US1] Faire implémenter les contrats aux deux classes du moteur par défaut (contrat § 3).
+- [X] T017 [US1] Faire implémenter les contrats aux deux classes du moteur par défaut (contrat § 3).
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java` : ajouter
     `implements ConfigSerializer`, et rien d'autre.
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java` : ajouter
@@ -277,7 +277,7 @@ puis `./gradlew japicmp`.
 
   **Fait quand** : `./gradlew :core:compileTestJava 2>&1 | grep -c DefaultEngineContractTest` affiche
   `0`. Dépend de T012, T013 et T015.
-- [ ] T018 [US1] Modifier `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeContext.java`
+- [X] T018 [US1] Modifier `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeContext.java`
   conformément au contrat serde-engine-api § 5 (C1 à C3) et à data-model § 3 :
   - champs `SerdeContext.serializer` / `SerdeContext.deserializer` typés par les contrats, non null
     (`Objects.requireNonNull` dans le nouveau constructeur) ;
@@ -290,13 +290,13 @@ puis `./gradlew japicmp`.
   - Javadoc de classe complétée (moteur externe).
 
   `Builder` ne change pas. Dépend de T016 et T017.
-- [ ] T019 [US1] Ajouter dans `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableConfig.java`,
+- [X] T019 [US1] Ajouter dans `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableConfig.java`,
   juste après les variantes `getTypedOrElse(…, Class<T>, …)` existantes, les quatre méthodes par
   défaut du contrat § 6 (`getTyped(String, Type)`, `getTyped(List<String>, Type)`,
   `getTypedOrElse(String, Type, T)`, `getTypedOrElse(List<String>, Type, T)`), avec le même message
   d'`IllegalStateException` (T1) et une Javadoc. Importer `java.lang.reflect.Type`.
   **Fait quand** : `./gradlew :core:test` sort avec le code 0 (dont T014 et T015). Dépend de T018.
-- [ ] T020 [US1] Vérifier la non-régression : `./gradlew test-everything japicmp`.
+- [X] T020 [US1] Vérifier la non-régression : `./gradlew test-everything japicmp`.
   **Fait quand** : code de sortie 0. Si japicmp échoue, corriger le code (pas les exclusions, SC-007).
   **Commit (T012 à T020)** : `feat(core): add pluggable serde engine contracts`.
 - [ ] T021 [P] [US1] Dans `README.md`, section « SerdeContext: Type-Aware Config Operations », ajouter

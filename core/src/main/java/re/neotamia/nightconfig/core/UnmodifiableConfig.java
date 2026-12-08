@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.concurrent.ConcurrentConfig;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
 
+import java.lang.reflect.Type;
 import java.util.*;
 import java.util.function.DoubleSupplier;
 import java.util.function.IntSupplier;
@@ -1622,5 +1623,85 @@ public interface UnmodifiableConfig {
             @NotNull Supplier<T> defaultValueSupplier) {
         T value = getTyped(path, type);
         return value != null ? value : defaultValueSupplier.get();
+    }
+
+    /**
+     * Gets a value from the config and deserializes it using the attached
+     * SerdeContext, for a target type that may be generic.
+     * <p>
+     * The type is a {@link Type}, so it can be a {@code ParameterizedType} such as
+     * {@code List<ResourceLocation>}:
+     *
+     * <pre>{@code
+     * Type type = new TypeToken<List<ResourceLocation>>() {}.getType();
+     * List<ResourceLocation> locations = config.getTyped("locations", type);
+     * }</pre>
+     *
+     * @param path the value's path, each part separated by a dot. Example "a.b.c"
+     * @param type the target type, generic parameters included
+     * @param <T>  the target type
+     * @return the deserialized value, or null if not found
+     * @throws IllegalStateException if no SerdeContext is attached
+     */
+    default <T> @Nullable T getTyped(@NotNull String path, @NotNull Type type) {
+        SerdeContext ctx = getSerdeContext();
+        if (ctx == null) {
+            throw new IllegalStateException("No SerdeContext attached. Call setSerdeContext() first.");
+        }
+        Object raw = get(path);
+        return ctx.deserialize(raw, type);
+    }
+
+    /**
+     * Gets a value from the config and deserializes it using the attached
+     * SerdeContext, for a target type that may be generic.
+     *
+     * @param path the value's path, each element of the list is a different part of
+     *             the path
+     * @param type the target type, generic parameters included
+     * @param <T>  the target type
+     * @return the deserialized value, or null if not found
+     * @throws IllegalStateException if no SerdeContext is attached
+     */
+    default <T> @Nullable T getTyped(@NotNull List<String> path, @NotNull Type type) {
+        SerdeContext ctx = getSerdeContext();
+        if (ctx == null) {
+            throw new IllegalStateException("No SerdeContext attached. Call setSerdeContext() first.");
+        }
+        Object raw = get(path);
+        return ctx.deserialize(raw, type);
+    }
+
+    /**
+     * Gets a value from the config and deserializes it with a generic target type,
+     * returning a default if not found.
+     *
+     * @param path         the value's path, each part separated by a dot
+     * @param type         the target type, generic parameters included
+     * @param defaultValue the default value to return if not found or null
+     * @param <T>          the target type
+     * @return the deserialized value, or the default value
+     * @throws IllegalStateException if no SerdeContext is attached
+     */
+    default <T> @NotNull T getTypedOrElse(@NotNull String path, @NotNull Type type, @NotNull T defaultValue) {
+        T value = getTyped(path, type);
+        return value != null ? value : defaultValue;
+    }
+
+    /**
+     * Gets a value from the config and deserializes it with a generic target type,
+     * returning a default if not found.
+     *
+     * @param path         the value's path, each element of the list is a different
+     *                     part of the path
+     * @param type         the target type, generic parameters included
+     * @param defaultValue the default value to return if not found or null
+     * @param <T>          the target type
+     * @return the deserialized value, or the default value
+     * @throws IllegalStateException if no SerdeContext is attached
+     */
+    default <T> @NotNull T getTypedOrElse(@NotNull List<String> path, @NotNull Type type, @NotNull T defaultValue) {
+        T value = getTyped(path, type);
+        return value != null ? value : defaultValue;
     }
 }

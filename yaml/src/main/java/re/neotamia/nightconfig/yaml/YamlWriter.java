@@ -1,7 +1,11 @@
 package re.neotamia.nightconfig.yaml;
 
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
+import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.UnmodifiableListComments;
 import re.neotamia.nightconfig.core.concurrent.StampedConfig;
 import re.neotamia.nightconfig.core.io.ConfigWriter;
 import re.neotamia.nightconfig.core.io.WritingException;
@@ -14,10 +18,21 @@ import org.snakeyaml.engine.v2.comments.CommentLine;
 import org.snakeyaml.engine.v2.comments.CommentType;
 import org.snakeyaml.engine.v2.common.FlowStyle;
 import org.snakeyaml.engine.v2.common.ScalarStyle;
+import org.snakeyaml.engine.v2.emitter.Emitter;
+import org.snakeyaml.engine.v2.events.DocumentEndEvent;
+import org.snakeyaml.engine.v2.events.DocumentStartEvent;
+import org.snakeyaml.engine.v2.events.MappingEndEvent;
+import org.snakeyaml.engine.v2.events.MappingStartEvent;
+import org.snakeyaml.engine.v2.events.ScalarEvent;
+import org.snakeyaml.engine.v2.events.SequenceEndEvent;
+import org.snakeyaml.engine.v2.events.SequenceStartEvent;
+import org.snakeyaml.engine.v2.events.StreamEndEvent;
+import org.snakeyaml.engine.v2.events.StreamStartEvent;
 import org.snakeyaml.engine.v2.nodes.*;
 
 import java.io.Writer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,22 +42,46 @@ import static re.neotamia.nightconfig.yaml.YamlFormat.DUMP_SETTINGS;
 
 /**
  * A YAML writer that uses the SnakeYaml Engine V2 library.
+ * <p>
+ * A writer built from {@link DumpSettings} produces the events itself and feeds the emitter of the
+ * engine: the comments of the layout are written at the place of the format that holds them, the
+ * footers of the sections are indented like their keys, and the comments of the items of a list stay
+ * on their item. A writer built from a {@link Dump} writes the node graph of the configuration, the
+ * way the engine does, because a {@code Dump} does not expose its settings.
  *
  * @author TheElectronWill
  */
 public final class YamlWriter implements ConfigWriter {
+    /**
+     * The writer that produces the events, or {@code null} when this writer only dumps node graphs.
+     */
+    private final DumpSettings settings;
     private final Dump yaml;
 
     public YamlWriter() {
-        this(new Dump(DUMP_SETTINGS));
+        this(DUMP_SETTINGS);
     }
 
+    /**
+     * Creates a writer that dumps a node graph, as the engine does. The comments of the layout are
+     * not written by this writer: how the engine lays them out depends on settings a {@link Dump}
+     * does not expose. Use {@link #YamlWriter(DumpSettings)} to write them.
+     *
+     * @param yaml the engine's dump to use
+     */
     public YamlWriter(Dump yaml) {
         this.yaml = yaml;
+        this.settings = null;
     }
 
+    /**
+     * Creates a writer that produces the events itself, so that it can write the comment layout.
+     *
+     * @param settings the settings of the dump, and of the events
+     */
     public YamlWriter(DumpSettings settings) {
-        this(new Dump(settings));
+        this.yaml = new Dump(settings);
+        this.settings = settings;
     }
 
     @Override
@@ -51,34 +90,19 @@ public final class YamlWriter implements ConfigWriter {
             // StampedConfig does not support valueMap(), use the accumulator
             config = stampedConfig.newAccumulatorCopy();
         }
-        StreamDataWriter streamWriter = new StreamDataWriter() {
-            @Override
-            public void write(String str) {
-                try {
-                    writer.write(str);
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            }
+        StreamDataWriter streamWriter = new StreamWriter(writer);
+        if (settings == null) {
+            writeNodes(config, writer, streamWriter);
+        } else {
+            writeEvents(config, streamWriter);
+        }
+    }
 
-            @Override
-            public void write(String str, int off, int len) {
-                try {
-                    writer.write(str, off, len);
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            }
-
-            @Override
-            public void flush() {
-                try {
-                    writer.flush();
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            }
-        };
+    /**
+     * Writes the node graph of the configuration, with the comments the engine reads from the nodes
+     * it is given.
+     */
+    private void writeNodes(UnmodifiableConfig config, Writer writer, StreamDataWriter streamWriter) {
         if (config instanceof UnmodifiableCommentedConfig commentedConfig) {
             // create yaml nodes with comments
             try {
@@ -98,6 +122,319 @@ public final class YamlWriter implements ConfigWriter {
             yaml.dump(unwrappedMap, streamWriter);
         } catch (Exception e) {
             throw new WritingException("YAML writing failed", e);
+        }
+    }
+
+    /**
+     * Writes the configuration and its comments as a stream of events, which is what lets the
+     * writer put every comment where the format can hold it.
+     */
+    private void writeEvents(UnmodifiableConfig config, StreamDataWriter streamWriter) {
+        UnmodifiableCommentedConfig commentedConfig = config instanceof UnmodifiableCommentedConfig commented
+                ? commented
+                : UnmodifiableCommentedConfig.fake(config);
+        try {
+            Emitter emitter = new Emitter(settings, streamWriter);
+            emitter.emit(new StreamStartEvent());
+            emitter.emit(new DocumentStartEvent(false, Optional.empty(), Collections.emptyMap()));
+            String header = commentedConfig.getHeaderComment();
+            if (header != null && !header.isBlank()) {
+                YamlCommentEvents.block(emitter, header);
+                YamlCommentEvents.blankLines(emitter, 1);
+            }
+            writeSection(emitter, commentedConfig, null, null);
+            emitter.emit(new DocumentEndEvent(false));
+            emitter.emit(new StreamEndEvent());
+        } catch (Exception e) {
+            throw new WritingException("YAML writing with comments failed", e);
+        }
+    }
+
+    /**
+     * Writes a section: its entries, then the comment after its last entry.
+     *
+     * @param emitter     the emitter to feed
+     * @param config      the section
+     * @param keyInline   the end of line comment of the entry this section is the value of, written
+     *                    on the line of the key; {@code null} for the root
+     */
+    private void writeSection(Emitter emitter, UnmodifiableCommentedConfig config, String keyInline,
+                              String valueInline) {
+        UnmodifiableCommentLayout layout = config.getCommentLayout();
+        emitter.emit(new MappingStartEvent(Optional.empty(), Optional.of(Tag.MAP.getValue()), true,
+                FlowStyle.BLOCK));
+        YamlCommentEvents.inline(emitter, keyInline);
+        YamlCommentEvents.inline(emitter, valueInline);
+        for (UnmodifiableCommentedConfig.Entry entry : config.entrySet()) {
+            writeEntry(emitter, entry, layout);
+        }
+        if (layout != null && !config.isEmpty()) {
+            // an empty section is written as an empty flow mapping: it has no line for a footer
+            YamlCommentEvents.blankLines(emitter, layout.getBlankLinesBeforeFooter());
+            YamlCommentEvents.block(emitter, layout.getFooterComment());
+        }
+        emitter.emit(new MappingEndEvent());
+    }
+
+    /**
+     * Writes one entry: the comments that go above its key, its key, its value, and the comments the
+     * format lets it keep around the value.
+     */
+    private void writeEntry(Emitter emitter, UnmodifiableCommentedConfig.Entry entry,
+                            UnmodifiableCommentLayout layout) {
+        String key = entry.getKey();
+        Object value = entry.getValue();
+        boolean section = isSection(value);
+        List<?> list = value instanceof List<?> items ? items : null;
+        UnmodifiableListComments itemComments = layout == null ? null : layout.getListComments(key);
+        boolean byIndex = list != null && itemComments != null && writesItemsByIndex(itemComments, list);
+
+        YamlCommentEvents.blankLines(emitter, layout == null ? 0 : layout.getBlankLinesBefore(key));
+
+        List<String> aboveTheKey = new ArrayList<>();
+        YamlCommentEvents.collect(aboveTheKey, entry.getComment());
+        if (layout != null) {
+            if (section) {
+                // a comment line between "section:" and its first key belongs to that key
+                YamlCommentEvents.collect(aboveTheKey, comment(layout, key, CommentTarget.KEY,
+                        CommentPosition.AFTER));
+            } else if (list != null) {
+                // a comment line before the first "- " belongs to item 0
+                YamlCommentEvents.collect(aboveTheKey, comment(layout, key, CommentTarget.KEY,
+                        CommentPosition.AFTER));
+                YamlCommentEvents.collect(aboveTheKey, comment(layout, key, CommentTarget.VALUE,
+                        CommentPosition.BEFORE));
+                if (!byIndex) {
+                    collectItemComments(aboveTheKey, itemComments);
+                }
+            }
+        }
+        YamlCommentEvents.block(emitter, aboveTheKey);
+        emitter.emit(scalarEvent(Tag.STR, key, ScalarStyle.PLAIN));
+
+        String keyInline = layout == null ? null
+                : comment(layout, key, CommentTarget.KEY, CommentPosition.INLINE);
+        String valueInline = layout == null ? null
+                : comment(layout, key, CommentTarget.VALUE, CommentPosition.INLINE);
+        if (section) {
+            // both end of line comments stay on the line of the key: the value has none of its own
+            writeSectionValue(emitter, value, keyInline, valueInline);
+        } else if (list != null) {
+            if (keyInline != null || valueInline != null) {
+                // written after the start of the sequence, still on the line of the key: written
+                // before it, the engine would indent the items one level too deep
+                emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()), true,
+                        FlowStyle.BLOCK));
+                YamlCommentEvents.inline(emitter, keyInline);
+                YamlCommentEvents.inline(emitter, valueInline);
+            } else {
+                emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()), true,
+                        FlowStyle.BLOCK));
+            }
+            writeItems(emitter, list, itemComments, byIndex);
+            emitter.emit(new SequenceEndEvent());
+            if (layout != null) {
+                YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
+                        CommentPosition.AFTER));
+            }
+        } else {
+            YamlCommentEvents.inline(emitter, keyInline);
+            if (layout != null) {
+                YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.KEY,
+                        CommentPosition.AFTER));
+                YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
+                        CommentPosition.BEFORE));
+            }
+            writeValue(emitter, value);
+            if (layout != null) {
+                YamlCommentEvents.inline(emitter, comment(layout, key, CommentTarget.VALUE,
+                        CommentPosition.INLINE));
+                YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
+                        CommentPosition.AFTER));
+            }
+        }
+    }
+
+    /**
+     * Writes the items of a list, with the comment of each item when the list is the one its comments
+     * were read from.
+     */
+    private void writeItems(Emitter emitter, List<?> list, UnmodifiableListComments comments, boolean byIndex) {
+        int index = 0;
+        for (Object item : list) {
+            if (byIndex) {
+                YamlCommentEvents.block(emitter, comments.getAbove(index));
+            }
+            writeValue(emitter, item);
+            if (byIndex) {
+                YamlCommentEvents.inline(emitter, comments.getInline(index));
+            }
+            index++;
+        }
+    }
+
+    /**
+     * Collects the comments of the items of a list as block lines, in the order of the file: the
+     * comment above an item, then the one at the end of its line.
+     */
+    private void collectItemComments(List<String> target, UnmodifiableListComments comments) {
+        if (comments == null) return;
+        for (int index : comments.indices()) {
+            YamlCommentEvents.collect(target, comments.getAbove(index));
+            YamlCommentEvents.collect(target, comments.getInline(index));
+        }
+    }
+
+    /**
+     * Writes a value, without the comments of an entry: the writer only writes the comments of the
+     * layout of a configuration, and the values of a plain map or list have none.
+     */
+    private void writeValue(Emitter emitter, Object value) {
+        if (value == null || value == NULL_OBJECT) {
+            emitter.emit(scalarEvent(Tag.NULL, "null", ScalarStyle.PLAIN));
+        } else if (value instanceof UnmodifiableConfig sub) {
+            writeSectionValue(emitter, sub, null, null);
+        } else if (value instanceof Map<?, ?> map) {
+            writeMap(emitter, map, null, null);
+        } else if (value instanceof List<?> list) {
+            emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()), true,
+                    FlowStyle.BLOCK));
+            for (Object item : list) {
+                writeValue(emitter, item);
+            }
+            emitter.emit(new SequenceEndEvent());
+        } else if (value instanceof Enum<?> enumValue) {
+            emitter.emit(scalarEvent(Tag.STR, enumValue.name(), ScalarStyle.PLAIN));
+        } else if (value instanceof String str) {
+            // a string on several lines is written as a literal block
+            emitter.emit(scalarEvent(Tag.STR, str,
+                    str.contains("\n") ? ScalarStyle.LITERAL : ScalarStyle.PLAIN));
+        } else if (value instanceof Float || value instanceof Double) {
+            emitter.emit(scalarEvent(Tag.FLOAT, value.toString(), ScalarStyle.PLAIN));
+        } else if (value instanceof Integer || value instanceof Long || value instanceof Short
+                || value instanceof Byte) {
+            emitter.emit(scalarEvent(Tag.INT, value.toString(), ScalarStyle.PLAIN));
+        } else if (value instanceof Boolean bool) {
+            emitter.emit(scalarEvent(Tag.BOOL, bool.toString(), ScalarStyle.PLAIN));
+        } else {
+            emitter.emit(scalarEvent(Tag.STR, String.valueOf(value), ScalarStyle.PLAIN));
+        }
+    }
+
+    /**
+     * Writes a plain map as a block mapping. It carries no comments: it is not a configuration.
+     */
+    private void writeMap(Emitter emitter, Map<?, ?> map, String keyInline, String valueInline) {
+        emitter.emit(new MappingStartEvent(Optional.empty(), Optional.of(Tag.MAP.getValue()), true,
+                FlowStyle.BLOCK));
+        YamlCommentEvents.inline(emitter, keyInline);
+        YamlCommentEvents.inline(emitter, valueInline);
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            writeValue(emitter, entry.getKey());
+            writeValue(emitter, entry.getValue());
+        }
+        emitter.emit(new MappingEndEvent());
+    }
+
+    /**
+     * Builds a scalar event whose tag is omitted exactly when the resolver of the schema detects it,
+     * which is what the representer of the engine does.
+     */
+    private ScalarEvent scalarEvent(Tag tag, String value, ScalarStyle style) {
+        Tag plainTag = settings.getSchema().getScalarResolver().resolve(value, true);
+        Tag defaultTag = settings.getSchema().getScalarResolver().resolve(value, false);
+        return new ScalarEvent(Optional.empty(), Optional.of(tag.getValue()),
+                new org.snakeyaml.engine.v2.events.ImplicitTuple(tag.equals(plainTag), tag.equals(defaultTag)),
+                value, style);
+    }
+
+    private static String comment(UnmodifiableCommentLayout layout, String key, CommentTarget node,
+                                  CommentPosition position) {
+        return layout.getComment(key, node, position);
+    }
+
+    private static boolean writesItemsByIndex(UnmodifiableListComments comments, List<?> list) {
+        UnmodifiableListComments.ListFingerprint fingerprint = comments.getFingerprint();
+        return fingerprint != null && !comments.isEmpty() && fingerprint.matches(list);
+    }
+
+    private static boolean isSection(Object value) {
+        return value instanceof UnmodifiableConfig || value instanceof Map;
+    }
+
+    /**
+     * Writes a value that is written as a block mapping: a section of the configuration, or a plain
+     * map.
+     */
+    private void writeSectionValue(Emitter emitter, Object value, String keyInline, String valueInline) {
+        if (value instanceof UnmodifiableCommentedConfig commented) {
+            writeSection(emitter, commented, keyInline, valueInline);
+        } else if (value instanceof UnmodifiableConfig config) {
+            writeSection(emitter, UnmodifiableCommentedConfig.fake(config), keyInline, valueInline);
+        } else {
+            writeMap(emitter, (Map<?, ?>) value, keyInline, valueInline);
+        }
+    }
+
+    /**
+     * A stream that never ends a line with the indentation of a blank comment line: the engine writes
+     * the indentation before it knows that the line has no comment, and the format has no trailing
+     * space. The spaces of a line that has text are kept.
+     */
+    private static final class StreamWriter implements StreamDataWriter {
+        private final Writer writer;
+        private final StringBuilder pending = new StringBuilder();
+        private boolean lineHasText;
+
+        StreamWriter(Writer writer) {
+            this.writer = writer;
+        }
+
+        @Override
+        public void write(String str) {
+            write(str, 0, str.length());
+        }
+
+        @Override
+        public void write(String str, int off, int len) {
+            for (int i = off; i < off + len; i++) {
+                char c = str.charAt(i);
+                if (c == ' ' || c == '\t') {
+                    pending.append(c);
+                } else if (c == '\n' || c == '\r') {
+                    pending.setLength(0); // a blank line keeps no indentation
+                    lineHasText = false;
+                    writeChar(c);
+                } else {
+                    flushPending();
+                    lineHasText = true;
+                    writeChar(c);
+                }
+            }
+        }
+
+        private void flushPending() {
+            for (int i = 0; i < pending.length(); i++) {
+                writeChar(pending.charAt(i));
+            }
+            pending.setLength(0);
+        }
+
+        private void writeChar(char c) {
+            try {
+                writer.write(c);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        @Override
+        public void flush() {
+            try {
+                writer.flush();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
         }
     }
 

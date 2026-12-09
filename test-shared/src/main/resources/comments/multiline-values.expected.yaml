@@ -8,7 +8,6 @@ block: |
 # above the folded block
 folded: |
   folded line
-
 # above the list on several lines
 list:
   - 1

@@ -1,6 +1,5 @@
 package re.neotamia.nightconfig.yaml;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
@@ -23,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  *
  * @author NeoTamia
  */
-@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 public class CommentRoundTripTest {
 	private static final String EXTENSION = "yaml";
 	private static final List<String> CASES = List.of("header", "above-inline",
@@ -105,7 +103,7 @@ public class CommentRoundTripTest {
 		CommentLayout layout = config.getCommentLayout();
 		assertNotNull(layout);
 
-		assertEquals("before the first key", config.getComment("first"));
+		assertEquals("before the first key\non two lines", config.getComment("first"));
 		assertEquals("inline first",
 				layout.getComment("first", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals("above the section", config.getComment("server"));

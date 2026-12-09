@@ -7,7 +7,6 @@ import java.io.StringWriter;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import org.junit.jupiter.api.Disabled;
 import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -109,7 +108,6 @@ public class YamlWriterCommentsTest {
         assertFalse(result.contains("#"), "Should not contain any comment markers");
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testTheEndOfLineCommentIsNotLost() {
         CommentedConfig config = CommentedConfig.inMemory();

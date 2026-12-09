@@ -126,7 +126,7 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
 
     @Override
     public ConfigWriter createWriter() {
-        return new YamlWriter(yamlDump);
+        return new YamlWriter(dumpSettings);
     }
 
     @Override

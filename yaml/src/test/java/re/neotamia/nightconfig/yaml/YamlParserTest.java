@@ -14,7 +14,6 @@ import java.io.File;
 import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
-import org.junit.jupiter.api.Disabled;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.List;
@@ -81,7 +80,6 @@ logging:
         assertEquals("INFO", config.get("logging.level"));
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testTheFooterOfAnEmptiedSectionIsKeptButNotWritten() {
         CommentedConfig config = new YamlParser().parse(new StringReader(

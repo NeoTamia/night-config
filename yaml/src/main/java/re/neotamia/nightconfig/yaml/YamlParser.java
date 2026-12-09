@@ -1,8 +1,13 @@
 package re.neotamia.nightconfig.yaml;
 
+import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.CommentTarget;
+import re.neotamia.nightconfig.core.CommentPosition;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
+import re.neotamia.nightconfig.core.ListComments;
+import re.neotamia.nightconfig.core.UnmodifiableListComments;
 import re.neotamia.nightconfig.core.concurrent.ConcurrentConfig;
 import re.neotamia.nightconfig.core.io.ConfigParser;
 import re.neotamia.nightconfig.core.io.ParsingException;
@@ -12,6 +17,7 @@ import org.snakeyaml.engine.v2.api.lowlevel.Compose;
 import org.snakeyaml.engine.v2.comments.CommentLine;
 import org.snakeyaml.engine.v2.comments.CommentType;
 import org.snakeyaml.engine.v2.constructor.StandardConstructor;
+import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.nodes.*;
 
 import java.io.*;
@@ -26,6 +32,11 @@ import java.util.Set;
 
 /**
  * A YAML parser that uses the SnakeYaml Engine V2 library.
+ * <p>
+ * The comments the engine reads are attributed to the position of the layout they belong to: the
+ * comment above a key, the comment at the end of the line of the key or of the value, the comment
+ * after them, the comment of each item of a list, the footer of a section and the end of the file.
+ * The indentation of a comment line tells which section it closes.
  *
  * @author TheElectronWill
  */
@@ -48,6 +59,13 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         this.loadSettings = loadSettings;
         this.configFormat = YamlFormat.configuredInstance(loadSettings);
         this.unknownTagPolicy = UnknownTagPolicy.REJECT;
+    }
+
+    /**
+     * A section of the document: the configuration it fills, and the column of its keys. A comment
+     * line whose column is that of the keys of a section is the footer of that section.
+     */
+    private record Section(CommentedConfig config, int keyColumn) {
     }
 
     @Override
@@ -80,7 +98,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 Node rootNode = optionalNode.get();
                 parsingMode.prepareParsing(destination);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
-                parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(), parsingMode);
+                List<Section> sections = new ArrayList<>();
+                parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(), parsingMode,
+                        sections);
             } catch (ParsingException e) {
                 throw e;
             } catch (Exception e) {
@@ -130,38 +150,198 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     /**
      * Parses a YAML node with comments, extracting both data and comments.
      */
-    private void parseNodeWithComments(Node node, CommentedConfig config, List<String> path, ParsingMode parsingMode) {
+    private void parseNodeWithComments(Node node, CommentedConfig config, List<String> path,
+                                       ParsingMode parsingMode, List<Section> sections) {
         if (node instanceof MappingNode mappingNode) {
-            for (NodeTuple tuple : mappingNode.getValue()) {
-                Node keyNode = tuple.getKeyNode();
-                Node valueNode = tuple.getValueNode();
-
-                if (keyNode instanceof ScalarNode scalarKeyNode) {
-                    String key = scalarKeyNode.getValue();
-                    List<String> keyPath = new java.util.ArrayList<>(path);
-                    keyPath.add(key);
-
-                    // Extract comment from key node
-                    String comment = extractCommentFromNode(keyNode);
-
-                    // Parse the value
-                    Object value = parseNodeValue(valueNode, config, keyPath);
-
-                    // Set the value and comment
-                    parsingMode.put(config, keyPath, value);
-                    if (comment != null && !comment.trim().isEmpty())
-                        config.setComment(keyPath, comment);
-                } else {
-                    throw new ParsingException("a YAML key must be a scalar, found " + keyNode.getNodeType()
-                            + " at " + position(keyNode));
-                }
-            }
+            parseMapping(mappingNode, config, path, parsingMode, sections);
         } else if (node instanceof ScalarNode scalarNode) {
             // Handle scalar root nodes
             Object value = convertScalarValue(scalarNode);
             if (!path.isEmpty())
                 parsingMode.put(config, path, value);
         }
+    }
+
+    /**
+     * Parses a section: its entries, the comments of each of them, and the comment after its last
+     * entry.
+     */
+    private void parseMapping(MappingNode mappingNode, CommentedConfig config, List<String> path,
+                              ParsingMode parsingMode, List<Section> sections) {
+        CommentLayout layout = config.getCommentLayout();
+        int keyColumn = mappingNode.getValue().isEmpty() ? -1
+                : column(mappingNode.getValue().get(0).getKeyNode());
+        Section section = new Section(config, keyColumn);
+        sections.add(section);
+        for (NodeTuple tuple : mappingNode.getValue()) {
+            Node keyNode = tuple.getKeyNode();
+            Node valueNode = tuple.getValueNode();
+
+            if (!(keyNode instanceof ScalarNode scalarKeyNode)) {
+                throw new ParsingException("a YAML key must be a scalar, found " + keyNode.getNodeType()
+                        + " at " + position(keyNode));
+            }
+            String key = scalarKeyNode.getValue();
+            List<String> keyPath = new ArrayList<>(path);
+            keyPath.add(key);
+
+            List<String> beforeKey = new ArrayList<>();
+            int blankLines = readAboveTheKey(keyNode, layout, sections, column(keyNode), beforeKey);
+
+            Object value = parseNodeValue(valueNode, config, keyPath, sections);
+            parsingMode.put(config, keyPath, value);
+            if (!beforeKey.isEmpty())
+                config.setComment(keyPath, String.join("\n", beforeKey));
+
+            if (layout != null) {
+                readEntryComments(layout, key, keyNode, valueNode, value, blankLines);
+            }
+        }
+        readEndComments(mappingNode, section, sections);
+    }
+
+    /**
+     * Reads the comment lines the engine put above a key: the blank lines, the footers of the
+     * sections some lines close, and the lines of the comment of the key.
+     *
+     * @return the number of blank lines that remain before the entry itself
+     */
+    private int readAboveTheKey(Node keyNode, CommentLayout layout, List<Section> sections, int keyColumn,
+                                List<String> beforeKey) {
+        List<CommentLine> blockComments = keyNode.getBlockComments();
+        if (blockComments == null || blockComments.isEmpty()) return 0;
+
+        int blankLines = 0;
+        for (CommentLine line : blockComments) {
+            if (line.getCommentType() == CommentType.BLANK_LINE) {
+                blankLines++;
+                continue;
+            }
+            Section footer = footerOf(sections, column(line), keyColumn);
+            if (footer != null) {
+                appendFooter(footer, line, blankLines);
+                blankLines = 0;
+            } else {
+                beforeKey.add(text(line));
+            }
+        }
+        return blankLines;
+    }
+
+    /**
+     * Reads the comments of an entry: the end of the line of the key, the comments after the key and
+     * the value, and the comments of the items of a list.
+     */
+    private void readEntryComments(CommentLayout layout, String key, Node keyNode, Node valueNode,
+                                   Object value, int blankLines) {
+        if (blankLines > 0)
+            layout.setBlankLinesBefore(key, blankLines);
+        layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE, text(keyNode.getInLineComments()));
+        layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, text(keyNode.getEndComments()));
+
+        // a comment on the line of a value that is a collection, "{a: 1} # ..." as in "server: # ...",
+        // is read on the value node: it is written back on the line of the key
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, text(valueNode.getInLineComments()));
+        if (valueNode instanceof MappingNode) {
+            // A section has no other position of its own: a line between the key and its first key is
+            // the comment before that first key.
+            return;
+        }
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, text(valueNode.getBlockComments()));
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER, text(valueNode.getEndComments()));
+
+        if (valueNode instanceof SequenceNode sequenceNode && value instanceof List<?> list) {
+            readItemComments(layout, key, sequenceNode, list);
+        }
+    }
+
+    /**
+     * Reads the comments of the items of a list, by index, with the fingerprint of the list they were
+     * read from. A list of sections has none: each of its items is a section.
+     */
+    private void readItemComments(CommentLayout layout, String key, SequenceNode sequenceNode, List<?> list) {
+        List<Node> items = sequenceNode.getValue();
+        if (items.isEmpty() || items.stream().anyMatch(node -> node instanceof MappingNode)) {
+            return;
+        }
+        ListComments comments = layout.getOrCreateListComments(key);
+        boolean hasComment = false;
+        int index = 0;
+        for (Node item : items) {
+            String above = text(item.getBlockComments());
+            String inline = text(item.getInLineComments());
+            if (above != null) {
+                comments.setAbove(index, above);
+                hasComment = true;
+            }
+            if (inline != null) {
+                comments.setInline(index, inline);
+                hasComment = true;
+            }
+            index++;
+        }
+        if (hasComment) {
+            comments.setFingerprint(UnmodifiableListComments.ListFingerprint.of(list));
+        } else {
+            layout.removeListComments(key);
+        }
+    }
+
+    /**
+     * Reads the comment lines the engine put at the end of a section: the deepest section whose keys
+     * have the column of the line takes it as its footer, and the section itself takes the others.
+     */
+    private void readEndComments(MappingNode mappingNode, Section section, List<Section> sections) {
+        List<CommentLine> endComments = mappingNode.getEndComments();
+        if (endComments == null || endComments.isEmpty()) return;
+
+        int blankLines = 0;
+        for (CommentLine line : endComments) {
+            if (line.getCommentType() == CommentType.BLANK_LINE) {
+                blankLines++;
+                continue;
+            }
+            appendFooter(footerFor(sections, column(line), section), line, blankLines);
+            blankLines = 0;
+        }
+    }
+
+    /**
+     * Finds the section a comment line closes, among the sections that are open: the innermost one
+     * whose keys have the column of the line. A line at the column of the key it is above, or above
+     * it, closes nothing.
+     *
+     * @return the section, or {@code null} if the line is not a footer
+     */
+    private static Section footerOf(List<Section> sections, int column, int keyColumn) {
+        if (column <= keyColumn) return null;
+        for (int i = sections.size() - 1; i >= 0; i--) {
+            Section section = sections.get(i);
+            if (section.keyColumn() == column) return section;
+        }
+        return null;
+    }
+
+    /**
+     * Finds the section a comment line at the end of the document closes: the deepest one whose keys
+     * have the column of the line, and the section that holds the line otherwise.
+     */
+    private static Section footerFor(List<Section> sections, int column, Section fallback) {
+        for (int i = sections.size() - 1; i >= 0; i--) {
+            Section section = sections.get(i);
+            if (section.keyColumn() == column) return section;
+        }
+        return fallback;
+    }
+
+    private static void appendFooter(Section section, CommentLine line, int blankLines) {
+        CommentLayout layout = section.config().getCommentLayout();
+        if (layout == null) return;
+        String previous = layout.getFooterComment();
+        String lineText = text(line);
+        layout.setFooterComment(previous == null || previous.isEmpty() ? lineText : previous + "\n" + lineText);
+        if (blankLines > 0)
+            layout.setBlankLinesBeforeFooter(blankLines);
     }
 
     /**
@@ -207,59 +387,61 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 new ArrayList<>(blockComments.subList(firstKeyComment, blockComments.size())));
 
         // a header made only of empty comment lines is dropped, like the TOML parser does
-        String header = extractCommentText(blockComments.subList(start, separator));
-        parsingMode.putHeaderComment(config, header.isBlank() ? null : header);
+        String header = text(blockComments.subList(start, separator));
+        parsingMode.putHeaderComment(config, header == null || header.isBlank() ? null : header);
     }
 
     /**
-     * Extracts comment from a node's block comments.
+     * Extracts the comment text from the comment lines of a node.
+     *
+     * @return the lines of the comment, separated by a line break, or {@code null} if there is none
      */
-    private String extractCommentFromNode(Node node) {
-        return extractCommentText(node.getBlockComments());
-    }
-
-    /**
-     * Extracts the comment text from a list of comment lines.
-     */
-    private String extractCommentText(List<CommentLine> blockComments) {
-        if (blockComments == null || blockComments.isEmpty()) return null;
+    private static String text(List<CommentLine> lines) {
+        if (lines == null || lines.isEmpty()) return null;
 
         StringBuilder commentBuilder = new StringBuilder();
-        for (CommentLine commentLine : blockComments) {
-            String line = commentLine.getValue();
-            // Remove leading # and whitespace but preserve the content
-            if (line.startsWith("#")) {
-                line = line.substring(1);
-                // Remove exactly one space if present, but keep other spaces
-                if (line.startsWith(" "))
-                    line = line.substring(1);
-            }
-            // Trim leading and trailing whitespace to clean up the comment
-            line = line.trim();
-            if (!commentBuilder.isEmpty())
-                commentBuilder.append("\n");
-            commentBuilder.append(line);
+        boolean hasLine = false;
+        for (CommentLine line : lines) {
+            if (line.getCommentType() == CommentType.BLANK_LINE) continue;
+            if (hasLine)
+                commentBuilder.append('\n');
+            commentBuilder.append(text(line));
+            hasLine = true;
         }
+        return hasLine ? commentBuilder.toString() : null;
+    }
 
-        return commentBuilder.toString();
+    /**
+     * Extracts the text of a comment line: the marker and the single space that may follow it are
+     * removed, and the rest is kept as it is, trailing spaces excepted.
+     */
+    private static String text(CommentLine line) {
+        String text = line.getValue();
+        if (text.startsWith("#"))
+            text = text.substring(1);
+        if (text.startsWith(" "))
+            text = text.substring(1);
+        int end = text.length();
+        while (end > 0 && (text.charAt(end - 1) == ' ' || text.charAt(end - 1) == '\t'))
+            end--;
+        return text.substring(0, end);
     }
 
     /**
      * Parses a value node, handling different node types.
      */
-    private Object parseNodeValue(Node valueNode, CommentedConfig parentConfig, List<String> path) {
-        if (valueNode instanceof MappingNode) {
+    private Object parseNodeValue(Node valueNode, CommentedConfig parentConfig, List<String> path,
+                                  List<Section> sections) {
+        if (valueNode instanceof MappingNode mappingNode) {
             CommentedConfig subConfig = parentConfig.createSubConfig();
-            parseNodeWithComments(valueNode, subConfig, Collections.emptyList(), ParsingMode.MERGE);
+            parseMapping(mappingNode, subConfig, Collections.emptyList(), ParsingMode.MERGE, sections);
             return subConfig;
         } else if (valueNode instanceof SequenceNode sequenceNode) {
-            // Use the same list type as the regular parser to maintain consistency
             List<Object> list = new ArrayList<>();
             for (Node itemNode : sequenceNode.getValue()) {
-                list.add(parseNodeValue(itemNode, parentConfig, path));
+                list.add(parseNodeValue(itemNode, parentConfig, path, sections));
             }
-            // Return List.of() to match the type used in test data
-            return List.of(list.toArray());
+            return list;
         } else if (valueNode instanceof ScalarNode scalarNode) {
             return convertScalarValue(scalarNode);
         }
@@ -415,6 +597,20 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             }
         }
         ancestors.remove(node);
+    }
+
+    /**
+     * @return the column of a node, or -1 when the engine gives no position for it
+     */
+    private static int column(Node node) {
+        return node.getStartMark().map(Mark::getColumn).orElse(-1);
+    }
+
+    /**
+     * @return the column of a comment line, or -1 when the engine gives no position for it
+     */
+    private static int column(CommentLine line) {
+        return line.getStartMark().map(Mark::getColumn).orElse(-1);
     }
 
     private static String position(Node node) {

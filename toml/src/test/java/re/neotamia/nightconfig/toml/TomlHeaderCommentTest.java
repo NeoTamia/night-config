@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import org.junit.jupiter.api.Disabled;
 
 public class TomlHeaderCommentTest {
     private static final String NL = System.lineSeparator(); // the line break used by the TOML writer
@@ -350,7 +349,6 @@ public class TomlHeaderCommentTest {
         }
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testTheHeaderIsDistinctFromTheCommentOfTheFirstKey() {
         CommentedConfig config = new TomlParser()
@@ -360,7 +358,6 @@ public class TomlHeaderCommentTest {
         assertEquals("above a", config.getComment("a"));
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testTheHeaderIsWrittenOnceFollowedByABlankLine() {
         CommentedConfig config = CommentedConfig.inMemory();
@@ -373,7 +370,6 @@ public class TomlHeaderCommentTest {
         assertEquals("# header\n\na = 1\n", stringWriter.toString());
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testABlockWithoutABlankLineIsTheCommentOfTheFirstKey() {
         CommentedConfig config = new TomlParser()

@@ -363,7 +363,6 @@ public class TomlWriterTest {
 		return w;
 	}
 
-	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 	@Test
 	public void testACommentIsWrittenWithASingleSpace() {
 		CommentedConfig config = CommentedConfig.inMemory();

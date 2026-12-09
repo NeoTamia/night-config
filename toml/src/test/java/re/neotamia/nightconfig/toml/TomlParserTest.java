@@ -387,7 +387,6 @@ public class TomlParserTest {
 				.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
 	}
 
-	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 	@Test
 	public void testTheTextIsKeptAfterTheMarkerAndOneSpace() {
 		CommentedConfig config = new TomlParser().parse("#  above a\na = 1\n");

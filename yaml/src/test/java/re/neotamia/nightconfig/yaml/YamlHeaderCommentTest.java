@@ -8,7 +8,6 @@ import java.io.StringWriter;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
-import org.junit.jupiter.api.Disabled;
 
 /**
  * Test class to verify YamlWriter and YamlParser correctly handle header comments
@@ -269,7 +268,6 @@ public class YamlHeaderCommentTest {
         }
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testTheHeaderIsDistinctFromTheCommentOfTheFirstKey() {
         CommentedConfig config = new YamlParser()
@@ -279,7 +277,6 @@ public class YamlHeaderCommentTest {
         assertEquals("above a", config.getComment("a"));
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testTheHeaderIsWrittenOnceFollowedByABlankLine() {
         CommentedConfig config = CommentedConfig.inMemory();
@@ -292,7 +289,6 @@ public class YamlHeaderCommentTest {
         assertEquals("# header\n\na: 1\n", stringWriter.toString());
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testABlockWithoutABlankLineIsTheCommentOfTheFirstKey() {
         CommentedConfig config = new YamlParser()

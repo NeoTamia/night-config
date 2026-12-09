@@ -246,21 +246,18 @@ public final class SimpleCommentLayout implements CommentLayout {
 	}
 
 	private Map<String, String> mapFor(CommentTarget node, CommentPosition position) {
-		switch (position) {
-			case INLINE:
-				return (node == CommentTarget.KEY) ? inlineKeys : inlineValues;
-			case AFTER:
-				return (node == CommentTarget.KEY) ? afterKeys : afterValues;
-			case BEFORE:
+		return switch (position) {
+			case INLINE -> (node == CommentTarget.KEY) ? inlineKeys : inlineValues;
+			case AFTER -> (node == CommentTarget.KEY) ? afterKeys : afterValues;
+			case BEFORE -> {
 				if (node == CommentTarget.KEY) {
 					throw new IllegalArgumentException("The comment before a key is the comment of "
 							+ "the entry: use getComment/setComment of the configuration, not the "
 							+ "comment layout.");
 				}
-				return beforeValues;
-			default:
-				throw new IllegalArgumentException("Unknown comment position: " + position);
-		}
+				yield beforeValues;
+			}
+		};
 	}
 
 	/**
@@ -353,14 +350,6 @@ public final class SimpleCommentLayout implements CommentLayout {
 		@Override
 		public boolean isEmpty() {
 			return above.isEmpty() && inline.isEmpty();
-		}
-
-		void copyFrom(@NotNull SimpleListComments other) {
-			above.clear();
-			above.putAll(other.above);
-			inline.clear();
-			inline.putAll(other.inline);
-			fingerprint = other.fingerprint;
 		}
 
 		void copyFrom(@NotNull UnmodifiableListComments other) {

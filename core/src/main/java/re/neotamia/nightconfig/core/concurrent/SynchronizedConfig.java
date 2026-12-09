@@ -799,7 +799,8 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
      * and the layouts and list comments it returns do the same.
      */
     private final class SynchronizedCommentLayout implements CommentLayout {
-        private @Nullable CommentLayout delegate() {
+        private @NotNull CommentLayout delegate() {
+            // the data holder is an AbstractCommentedConfig: its layout is never null
             return dataHolder.getCommentLayout();
         }
 
@@ -808,7 +809,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
                 @NotNull CommentPosition position) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                return layout == null ? null : layout.getComment(key, node, position);
+                return layout.getComment(key, node, position);
             }
         }
 
@@ -816,7 +817,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public @Nullable ListComments getListComments(@NotNull String key) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                ListComments comments = layout == null ? null : layout.getListComments(key);
+                ListComments comments = layout.getListComments(key);
                 return comments == null ? null : new SynchronizedListComments(comments);
             }
         }
@@ -825,7 +826,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public int getBlankLinesBefore(@NotNull String key) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                return layout == null ? 0 : layout.getBlankLinesBefore(key);
+                return layout.getBlankLinesBefore(key);
             }
         }
 
@@ -833,7 +834,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public @Nullable String getFooterComment() {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                return layout == null ? null : layout.getFooterComment();
+                return layout.getFooterComment();
             }
         }
 
@@ -841,7 +842,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public int getBlankLinesBeforeFooter() {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                return layout == null ? 0 : layout.getBlankLinesBeforeFooter();
+                return layout.getBlankLinesBeforeFooter();
             }
         }
 
@@ -849,7 +850,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public boolean isEmpty() {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                return layout == null || layout.isEmpty();
+                return layout.isEmpty();
             }
         }
 
@@ -858,7 +859,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
                 @NotNull CommentPosition position, @Nullable String comment) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                return layout == null ? null : layout.setComment(key, node, position, comment);
+                return layout.setComment(key, node, position, comment);
             }
         }
 
@@ -866,10 +867,6 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public @NotNull ListComments getOrCreateListComments(@NotNull String key) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                if (layout == null) {
-                    throw new UnsupportedOperationException(
-                            "This configuration has no modifiable comment layout");
-                }
                 return new SynchronizedListComments(layout.getOrCreateListComments(key));
             }
         }
@@ -878,7 +875,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public @Nullable ListComments removeListComments(@NotNull String key) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                return layout == null ? null : layout.removeListComments(key);
+                return layout.removeListComments(key);
             }
         }
 
@@ -886,9 +883,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public void setBlankLinesBefore(@NotNull String key, int count) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                if (layout != null) {
-                    layout.setBlankLinesBefore(key, count);
-                }
+                layout.setBlankLinesBefore(key, count);
             }
         }
 
@@ -896,7 +891,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public @Nullable String setFooterComment(@Nullable String comment) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                return layout == null ? null : layout.setFooterComment(comment);
+                return layout.setFooterComment(comment);
             }
         }
 
@@ -904,9 +899,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public void setBlankLinesBeforeFooter(int count) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                if (layout != null) {
-                    layout.setBlankLinesBeforeFooter(count);
-                }
+                layout.setBlankLinesBeforeFooter(count);
             }
         }
 
@@ -914,9 +907,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public void removeEntry(@NotNull String key) {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                if (layout != null) {
-                    layout.removeEntry(key);
-                }
+                layout.removeEntry(key);
             }
         }
 
@@ -924,9 +915,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public void clearEntries() {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                if (layout != null) {
-                    layout.clearEntries();
-                }
+                layout.clearEntries();
             }
         }
 
@@ -934,9 +923,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         public void clear() {
             synchronized (rootMonitor) {
                 CommentLayout layout = delegate();
-                if (layout != null) {
-                    layout.clear();
-                }
+                layout.clear();
             }
         }
     }

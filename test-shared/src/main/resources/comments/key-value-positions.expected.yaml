@@ -1,0 +1,9 @@
+#| YAML has no separate place for the two positions between the key and the value:
+#| the reader keeps the two lines in one of them.
+# before the key
+scalar: # inline key
+  # after the key
+  # before the value
+  1 # inline value
+  # after the value
+other: 2

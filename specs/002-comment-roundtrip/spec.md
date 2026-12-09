@@ -165,7 +165,9 @@ et en fin de fichier ; vérifier leur place.
 2. **Given** des commentaires après la dernière clé du fichier, **When** le fichier est lu puis
    réécrit, **Then** ils restent en fin de fichier.
 3. **Given** une section dont toutes les clés ont été supprimées par programme, **When** elle est
-   réécrite, **Then** ses commentaires de fin de section sont toujours écrits dans la section vide.
+   réécrite, **Then** son pied de section reste dans sa mise en page, et il est écrit quand le format
+   garde une ligne pour la section vide (TOML). En YAML, une section vide s'écrit `section: { }` : il
+   n'y a pas de ligne où poser le pied, qui reste en mémoire sans être écrit.
 
 ---
 
@@ -199,9 +201,9 @@ reconstruite avec les mêmes clés, réécrire cette dernière et comparer au fi
 
 Un utilisateur commente les éléments d'une liste (au-dessus d'un élément, ou en fin de ligne), en
 YAML. Tant qu'il ne touche pas à la liste, chaque élément garde ses propres commentaires à la
-réécriture. S'il modifie la liste, les commentaires restent, regroupés au-dessus du premier élément.
-En TOML, ils sont toujours regroupés au-dessus de l'entrée et les listes restent en ligne (Q2,
-répondue : YAML d'abord, TOML inchangé).
+réécriture. S'il modifie la liste, les commentaires restent, regroupés au-dessus de la clé de
+l'entrée. En TOML, ils sont toujours regroupés au-dessus de l'entrée et les listes restent en ligne
+(Q2, répondue : YAML d'abord, TOML inchangé).
 
 **Why this priority**: demandé « si c'est raisonnable ». Les listes n'ont aujourd'hui d'endroit où
 ranger un commentaire ni en YAML ni en TOML. Le moteur YAML les garde par élément ; TOML, qui sert
@@ -232,19 +234,31 @@ liste et vérifier le repli, sans perte de texte.
 
 - Valeur sur plusieurs lignes (bloc YAML `|`, chaîne multi-ligne TOML, liste multi-ligne) suivie
   d'un commentaire en fin de ligne : le commentaire reste après la fin de la valeur.
-- Commentaire en fin de ligne sur une table en ligne TOML ou une collection en ligne YAML
-  (`{a: 1}`, `[1, 2]`) : il reste en fin de ligne ; les commentaires **à l'intérieur** de ces
-  valeurs ne sont pas conservés (les formats ne les écrivent pas aujourd'hui).
+- Commentaire en fin de ligne sur une collection en ligne YAML ou une collection ou table en ligne
+  TOML (`{a: 1}`, `[1, 2]`) : il ne peut pas rester sur la ligne quand la valeur n'est pas un
+  scalaire, il est replié au-dessus de la ligne de la clé, sans perte de texte. Les commentaires
+  **à l'intérieur** de ces valeurs ne sont pas conservés (les formats ne les écrivent pas
+  aujourd'hui).
 - Texte de commentaire contenant `#` ou des espaces significatives : conservé tel quel.
-- Clé supprimée par programme : ses commentaires disparaissent avec elle ; aucun commentaire orphelin
-  n'est écrit à sa place.
+- Clé supprimée par programme : ses positions de mise en page (les cinq autres, ses lignes vides et
+  ses commentaires d'éléments de liste) disparaissent avec elle, et aucun commentaire orphelin n'est
+  écrit à sa place. Le commentaire **avant la clé** suit le comportement existant de `commentMap` :
+  il peut y rester, et il ne revient qu'avec une clé de même nom.
 - Valeur remplacée par un autre type (scalaire → section) : les commentaires de l'entrée restent.
 - Liste YAML commentée dont la valeur change (élément ajouté, retiré ou remplacé) : l'empreinte de la
-  liste ne correspond plus, ses commentaires d'éléments sont repliés au-dessus du premier élément,
+  liste ne correspond plus, ses commentaires d'éléments sont repliés au-dessus de la clé de l'entrée,
   sans perte de texte (FR-014).
 - Entrée dont la valeur devient une section : les positions « valeur » ne sont plus écrites pour
-  cette entrée (FR-005) ; le commentaire placé entre `section:` et sa première clé est celui de cette
-  clé, à la lecture comme à l'écriture.
+  cette entrée (FR-005) ; le « après la clé » est replié au-dessus de la ligne de la clé, après son
+  commentaire avant la clé, et relu avec lui ; le commentaire placé entre `section:` et sa première
+  clé est celui de cette clé, à la lecture comme à l'écriture.
+- Entrée dont la valeur est une séquence écrite en bloc : « après la clé » et « avant la valeur » n'y
+  ont pas de place à eux, car le moteur rattache toute ligne comprise entre la clé et le premier `- `
+  à l'élément 0 (limite du format). L'écrivain les replie au-dessus de la ligne de la clé, juste
+  après le commentaire avant la clé, dans cet ordre : avant la clé, puis « après la clé », puis
+  « avant la valeur », puis les commentaires d'éléments repliés ; la relecture rend tout le bloc
+  comme commentaire avant la clé, et une seconde écriture est identique. Un commentaire écrit à la
+  main à cet endroit reste celui de l'élément 0.
 - Configuration lue en YAML puis écrite en TOML : les six positions du modèle ne tiennent pas sur les
   trois places physiques de TOML ; les positions jumelles sont écrites l'une après l'autre et la
   relecture TOML les rend fusionnées, sans perte de texte.
@@ -258,6 +272,12 @@ liste et vérifier le repli, sans perte de texte.
   par rapport à aujourd'hui.
 - TOML : les caractères de contrôle restent interdits dans les commentaires, quelle que soit leur
   position.
+- Section vidée par programme en YAML : le pied reste dans la mise en page, mais une section vide
+  s'écrit `section: { }`, qui n'a pas de ligne où le poser : il n'est pas écrit, et il est perdu
+  après un enregistrement puis une relecture (limite du format).
+- TOML : une section qui a des sous-sections n'a pas de place pour son pied, qui est écrit
+  au-dessus du premier en-tête de sous-section et relu comme le commentaire avant la clé de cette
+  sous-section (limite du format).
 - TOML : rien n'indique dans le texte où finit une table. Les commentaires entre la dernière clé
   d'une table et l'en-tête de la table suivante sont un pied de section s'ils sont séparés de cet
   en-tête par une ligne vide ; sinon ils sont le commentaire au-dessus de la table suivante (même
@@ -295,11 +315,24 @@ liste et vérifier le repli, sans perte de texte.
   remplissent pas et les écrivains n'écrivent rien à ces positions ; le commentaire placé entre
   `section:` et sa première clé reste le commentaire au-dessus de cette clé, et le « après la
   valeur » de la dernière entrée est le pied de section.
+  En YAML, le « après la clé » d'une entrée dont la valeur est une section est replié **au-dessus de
+  la ligne de la clé**, juste après le commentaire avant la clé de l'entrée : écrit après le nœud de
+  la clé, il tomberait entre `section:` et sa première clé, où le moteur le relit comme le
+  commentaire avant la clé de cette première clé, et il se déplacerait avec elle. La relecture rend
+  le bloc entier comme commentaire avant la clé de `section` : la position change une fois, puis le
+  fichier est stable (FR-013).
+  Un commentaire de fin de ligne posé sur une valeur que l'écrivain n'écrit pas sur la ligne de la
+  valeur — une collection YAML, écrite en bloc — ou sur une entrée devenue `[table]` en TOML est
+  écrit sur la ligne de la clé, à la position « en fin de ligne de la clé », et relu là : il reste
+  sur une ligne, à côté de sa clé, sans perte de texte. Les positions « avant » et « après » de la
+  valeur restent au-dessus et au-dessous de la ligne de la clé.
 
 **Lecture et écriture YAML et TOML**
 
 - **FR-010**: Les lecteurs YAML et TOML DOIVENT lire chaque position définie en FR-001 à FR-005 que
-  leur format permet de porter et l'attribuer à sa place, sans fusionner deux positions.
+  leur format permet de porter et l'attribuer à sa place. Aucun des deux formats ne porte les six
+  positions : TOML en porte trois, YAML cinq — « après la clé » et « avant la valeur » y partagent
+  la même place physique, entre la ligne de la clé et la valeur ([data-model.md](data-model.md) § 6).
 - **FR-011**: Les écrivains YAML et TOML DOIVENT écrire chaque position à sa place : avant la clé,
   en fin de ligne de la clé, après la clé, avant la valeur, en fin de ligne de la valeur, après la
   valeur, plus le pied de section, l'en-tête et la fin de fichier. Dans un format qui n'a pas de
@@ -319,8 +352,10 @@ liste et vérifier le repli, sans perte de texte.
     mise en page obtenue est celle du moteur (`- # …`, valeur sur la ligne suivante) et non celle du
     fichier d'origine ; elle est stable dès la première écriture (FR-013).
   - **YAML, empreinte différente** (élément ajouté, retiré ou remplacé) : les commentaires par élément
-    NE DOIVENT PAS être perdus. Ils sont repliés dans la position « avant la valeur » de l'entrée qui
-    porte la liste, dans l'ordre du fichier lu, ceux de fin de ligne devenant des lignes de bloc.
+    NE DOIVENT PAS être perdus. Ils sont repliés dans le commentaire **avant la clé** de l'entrée qui
+    porte la liste, à la suite de celui qu'elle a déjà, dans l'ordre du fichier lu, ceux de fin de
+    ligne devenant des lignes de bloc. Cette place est relue comme le commentaire avant la clé, donc
+    une seconde écriture est identique à la première (FR-013).
   - **TOML** : aucune position par élément n'est lue et aucune n'est écrite. Les commentaires
     d'éléments sont repliés dans les commentaires « avant » de l'entrée, et les listes gardent leur
     forme en ligne (`x = [1, 2]`).
@@ -357,9 +392,12 @@ liste et vérifier le repli, sans perte de texte.
 - **FR-031**: La documentation utilisateur du fork DOIT exposer les limites de la conservation des
   commentaires et les différences entre YAML et TOML : commentaires par élément de liste en **YAML
   seulement** ; mise en page du moteur (`- # …`, valeur sur la ligne suivante) à la place de la mise
-  en page du fichier d'origine ; repli dans « avant la valeur » quand la liste a changé depuis la
-  lecture ; repli TOML des commentaires d'éléments avec des listes qui restent en ligne ; et les
-  positions jumelles de TOML ([data-model.md](data-model.md) § 6). Cette documentation est le
+  en page du fichier d'origine ; repli au-dessus de la clé quand la liste a changé depuis la
+  lecture ; repli TOML des commentaires d'éléments avec des listes qui restent en ligne ; les
+  positions jumelles de TOML et les cinq positions de YAML ([data-model.md](data-model.md) § 6) ;
+  le pied d'une section vidée en YAML, gardé en mémoire et non écrit ; et le pied d'une section TOML
+  qui a des sous-sections, écrit au-dessus de la première et relu comme son commentaire avant la
+  clé. Cette documentation est le
   `README.md` du fork, section « CommentedConfig: Configuration with Comments », là où les autres
   limites de formats sont déjà décrites ; aucun nouveau document n'est créé pour elle.
 

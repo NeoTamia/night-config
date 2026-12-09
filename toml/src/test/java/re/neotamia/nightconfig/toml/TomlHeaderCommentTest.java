@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Disabled;
 
 public class TomlHeaderCommentTest {
     private static final String NL = System.lineSeparator(); // the line break used by the TOML writer
@@ -347,5 +348,38 @@ public class TomlHeaderCommentTest {
                 copyComments(subSource, subDestination);
             }
         }
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testTheHeaderIsDistinctFromTheCommentOfTheFirstKey() {
+        CommentedConfig config = new TomlParser()
+                .parse(new StringReader("# header\n\n# above a\na = 1\n"));
+
+        assertEquals("header", config.getHeaderComment());
+        assertEquals("above a", config.getComment("a"));
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testTheHeaderIsWrittenOnceFollowedByABlankLine() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.setHeaderComment("header");
+        config.set("a", 1);
+
+        StringWriter stringWriter = new StringWriter();
+        new TomlWriter().write(config, stringWriter);
+
+        assertEquals("# header\n\na = 1\n", stringWriter.toString());
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testABlockWithoutABlankLineIsTheCommentOfTheFirstKey() {
+        CommentedConfig config = new TomlParser()
+                .parse(new StringReader("# above a\na = 1\n"));
+
+        assertNull(config.getHeaderComment());
+        assertEquals("above a", config.getComment("a"));
     }
 }

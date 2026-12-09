@@ -17,16 +17,30 @@ import java.util.function.Supplier;
 public abstract class AbstractCommentedConfig extends AbstractConfig implements CommentedConfig {
 	protected final Map<String, String> commentMap;
     protected @Nullable String headerComment = null;
+	/**
+	 * The class of {@link Collections#synchronizedMap(Map)}, which is not a {@link ConcurrentMap}
+	 * and yet is thread-safe: {@link Config#getDefaultMapCreator(boolean)} uses one when the
+	 * insertion order is preserved.
+	 */
+	private static final Class<?> SYNCHRONIZED_MAP_CLASS =
+			Collections.synchronizedMap(new HashMap<>()).getClass();
+
+	private volatile @Nullable CommentLayout commentLayout = null;
+
+	/** {@code true} if the backing maps of this configuration, and its layout, are thread-safe. */
+	private final boolean concurrent;
 
 	@Deprecated
 	public AbstractCommentedConfig(boolean concurrent) {
 		super(concurrent);
 		this.commentMap = getDefaultCommentMap(concurrent);
+		this.concurrent = concurrent;
 	}
 
 	public AbstractCommentedConfig(Supplier<Map<String, Object>> mapCreator) {
 		super(mapCreator);
 		this.commentMap = AbstractConfig.<String>getWildcardMapCreator(mapCreator).get();
+		this.concurrent = isConcurrent(mapCreator, commentMap);
 	}
 
 	/**
@@ -37,6 +51,7 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(Map<String, Object> valuesMap) {
 		super(valuesMap);
 		this.commentMap = getDefaultCommentMap(valuesMap instanceof ConcurrentMap);
+		this.concurrent = isConcurrent(null, valuesMap);
 	}
 
 	/**
@@ -48,6 +63,7 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(Map<String, Object> valuesMap, Map<String, String> commentMap) {
 		super(valuesMap);
 		this.commentMap = commentMap;
+		this.concurrent = isConcurrent(null, commentMap);
 	}
 
 	/**
@@ -59,11 +75,13 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(UnmodifiableConfig toCopy, boolean concurrent) {
 		super(toCopy, concurrent);
 		this.commentMap = getDefaultCommentMap(concurrent);
+		this.concurrent = concurrent;
 	}
 
 	public AbstractCommentedConfig(UnmodifiableConfig toCopy, Supplier<Map<String, Object>> mapCreator) {
 		super(toCopy, mapCreator);
 		this.commentMap = AbstractConfig.<String>getWildcardMapCreator(mapCreator).get();
+		this.concurrent = isConcurrent(mapCreator, commentMap);
 	}
 
 	/**
@@ -75,24 +93,151 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 	public AbstractCommentedConfig(UnmodifiableCommentedConfig toCopy, boolean concurrent) {
 		super(toCopy, concurrent);
 		this.commentMap = getDefaultCommentMap(concurrent);
+		this.concurrent = concurrent;
+		copyCommentsFrom(toCopy);
+	}
+
+	/**
+	 * Copies the comments of the given configuration into this one: the header, the comments
+	 * before the keys and the comment layout (its positions, its blank lines, its list comments
+	 * and its footer).
+	 *
+	 * @param source the configuration to read the comments from
+	 */
+	protected void copyCommentsFrom(@NotNull UnmodifiableCommentedConfig source) {
 		try {
-			this.commentMap.putAll(toCopy.commentMap());
+			this.commentMap.putAll(source.commentMap());
 		} catch (UnsupportedOperationException ex) {
 			// Some types of config don't support commentMap(), but they do support entrySet()
-			for (UnmodifiableCommentedConfig.Entry entry : toCopy.entrySet()) {
+			for (UnmodifiableCommentedConfig.Entry entry : source.entrySet()) {
 				this.commentMap.put(entry.getKey(), entry.getComment());
 			}
 		}
+		this.headerComment = source.getHeaderComment();
+		replaceCommentLayout(source);
+	}
+
+	/**
+	 * Replaces the layout of this section by a copy of the layout of the given configuration.
+	 *
+	 * @param source the configuration to read the layout from, possibly null
+	 */
+	protected final void replaceCommentLayout(@Nullable UnmodifiableCommentedConfig source) {
+		this.commentLayout = SimpleCommentLayout.copyOf(source, concurrent);
+	}
+
+	/**
+	 * Replaces the layout of this section by a copy of the given layout, for the given keys.
+	 * <p>
+	 * For the callers that already hold a lock the configuration would take again when it is read
+	 * entry by entry.
+	 *
+	 * @param layout the layout to copy, possibly null
+	 * @param keys   the keys of the direct entries to copy
+	 */
+	protected final void replaceCommentLayout(@Nullable UnmodifiableCommentLayout layout,
+											  @NotNull Collection<String> keys) {
+		this.commentLayout = SimpleCommentLayout.copyOf(layout, keys, concurrent);
+	}
+
+	/**
+	 * Checks if the given map creator makes thread-safe maps, or if the given map is itself
+	 * thread-safe.
+	 * <p>
+	 * {@link Config#getDefaultMapCreator(boolean)} returns a creator that knows its answer; a map
+	 * that did not come from it is thread-safe when it is a {@link ConcurrentMap}.
+	 *
+	 * @param mapCreator the creator of the maps, possibly null
+	 * @param map        a map to examine when the creator does not know, possibly null
+	 * @return {@code true} if the maps can be used from several threads, {@code false} otherwise
+	 */
+	private static boolean isConcurrent(@Nullable Supplier<?> mapCreator,
+										@Nullable Map<?, ?> map) {
+		if (mapCreator instanceof BackingMapCreator<?> creator) {
+			return creator.concurrent();
+		}
+		return map instanceof ConcurrentMap || isSynchronizedMap(map);
+	}
+
+	/**
+	 * Checks if the given map is the wrapper {@link Collections#synchronizedMap(Map)} makes.
+	 *
+	 * @param map the map to check, possibly null
+	 * @return {@code true} if it is a synchronized map, {@code false} otherwise
+	 */
+	private static boolean isSynchronizedMap(@Nullable Map<?, ?> map) {
+		return map != null && map.getClass() == SYNCHRONIZED_MAP_CLASS;
 	}
 
 	public AbstractCommentedConfig(UnmodifiableCommentedConfig toCopy, Supplier<Map<String, Object>> mapCreator) {
 		super(toCopy, mapCreator);
 		this.commentMap = AbstractConfig.<String>getWildcardMapCreator(mapCreator).get();
+		this.concurrent = isConcurrent(mapCreator, commentMap);
 	}
 
 	@Deprecated
 	protected static Map<String, String> getDefaultCommentMap(boolean concurrent) {
 		return AbstractConfig.<String>getDefaultMapCreator(concurrent).get();
+	}
+
+	@Override
+	public @NotNull CommentLayout getCommentLayout() {
+		CommentLayout layout = commentLayout;
+		if (layout == null) {
+			// the layout has to be published safely: two threads reading it for the first time must
+			// get the same instance, and see its content
+			synchronized (this) {
+				layout = commentLayout;
+				if (layout == null) {
+					layout = new SimpleCommentLayout(concurrent);
+					commentLayout = layout;
+				}
+			}
+		}
+		return layout;
+	}
+
+	@Override
+	public <T> T remove(List<String> path) {
+		// The layout of an entry belongs to the section that holds it: it must be dropped before
+		// the entry disappears, and reading it must not create a layout that does not exist.
+		final int lastIndex = path.size() - 1;
+		final Object parent = (lastIndex == 0) ? this : getRaw(path.subList(0, lastIndex));
+		CommentLayout layout = peekCommentLayout(parent);
+		if (layout != null) {
+			layout.removeEntry(path.get(lastIndex));
+		}
+		return super.remove(path);
+	}
+
+	@Override
+	public void removeAll(UnmodifiableConfig toRemove) {
+		if (toRemove == this) {
+			// it removes every entry, like the default implementation of Config
+			clear();
+			return;
+		}
+		// removing the entries one by one drops their layout with them, which keySet().removeAll
+		// does not
+		for (String key : new ArrayList<>(toRemove.valueMap().keySet())) {
+			remove(Collections.singletonList(key));
+		}
+	}
+
+	/**
+	 * Returns the layout of the given section when it exists already, without creating one.
+	 *
+	 * @param section the section to read from, possibly not a commented config
+	 * @return the layout, or {@code null} if there is none
+	 */
+	private static @Nullable CommentLayout peekCommentLayout(@Nullable Object section) {
+		if (section instanceof AbstractCommentedConfig) {
+			return ((AbstractCommentedConfig) section).commentLayout;
+		}
+		if (section instanceof CommentedConfig) {
+			return ((CommentedConfig) section).getCommentLayout();
+		}
+		return null;
 	}
 
     @Override
@@ -258,15 +403,36 @@ public abstract class AbstractCommentedConfig extends AbstractConfig implements 
 		}
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * The footer of the section and the blank lines before it survive: they are saved, the comments
+	 * are cleared, and the footer is put back. This is not atomic on a map-backed configuration: a
+	 * concurrent {@code setFooterComment} can be lost. {@code StampedConfig} and
+	 * {@code SynchronizedConfig} clear their layout under their own lock.
+	 */
 	@Override
 	public void clear() {
 		super.clear();
+		// clearComments() is overridden by some implementations: calling it keeps their behaviour
+		String footer = (commentLayout == null) ? null : commentLayout.getFooterComment();
+		int blankLinesBeforeFooter = (commentLayout == null)
+				? 0
+				: commentLayout.getBlankLinesBeforeFooter();
 		clearComments();
+		// The footer belongs to the section, not to its entries: it survives the removal (L2)
+		if (commentLayout != null) {
+			commentLayout.setFooterComment(footer);
+			commentLayout.setBlankLinesBeforeFooter(blankLinesBeforeFooter);
+		}
 	}
 
 	@Override
 	public void clearComments() {
 		commentMap.clear();
+		if (commentLayout != null) {
+			commentLayout.clear();
+		}
 		// Recursively clears the comments of the subconfigs:
 		for (Object o : map.values()) {
 			if (o instanceof CommentedConfig) {

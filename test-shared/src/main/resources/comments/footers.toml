@@ -1,0 +1,11 @@
+top = 1
+
+[section]
+first = 1
+# end of section
+
+[section.nested]
+inner = 1
+# end of nested
+
+# end of file

@@ -14,6 +14,10 @@ import java.io.File;
 import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Disabled;
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.List;
 
 public class YamlParserTest {
     @Test
@@ -75,5 +79,24 @@ logging:
         assertEquals("Logging configuration", config.getComment("logging"));
         assertEquals("Log level: DEBUG, INFO, WARN, ERROR", config.getComment("logging.level"));
         assertEquals("INFO", config.get("logging.level"));
+    }
+
+    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
+    @Test
+    public void testTheFooterOfAnEmptiedSectionIsKeptButNotWritten() {
+        CommentedConfig config = new YamlParser().parse(new StringReader(
+                "section:\n  a: 1\n  # end of section\ntop: 2\n"));
+        CommentedConfig section = config.getRaw(List.of("section"));
+        section.remove("a");
+
+        // the removal of the last entry keeps the footer of the section in its layout
+        assertTrue(section.isEmpty());
+        assertEquals("end of section", section.getCommentLayout().getFooterComment());
+
+        // an empty section is written as an empty flow mapping: it has no line of its own for a
+        // footer, which therefore stays in the layout, unwritten
+        StringWriter stringWriter = new StringWriter();
+        new YamlWriter().write(config, stringWriter);
+        assertEquals("section: {\n  }\ntop: 2\n", stringWriter.toString());
     }
 }

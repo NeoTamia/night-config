@@ -7,7 +7,7 @@
 > **Questions tranchées** : Q1 à Q4 ont reçu la réponse de l'utilisateur et sont appliquées ici. Q2
 > (commentaires des éléments de liste) a changé de réponse : **YAML d'abord, TOML inchangé** — chaque
 > élément YAML garde ses commentaires tant que la liste n'a pas changé, sinon ils sont repliés
-> au-dessus du premier élément ; TOML replie toujours. La section « Si les réponses changent » garde
+> au-dessus de la clé de l'entrée ; TOML replie toujours. La section « Si les réponses changent » garde
 > les solutions écartées, chiffrées.
 
 ## Summary
@@ -74,7 +74,7 @@ dans [research.md](research.md). Q1 à Q4 sont répondues et appliquées, y comp
 
 | Principe | Vérification | Avant Phase 0 | Après Phase 1 |
 |---|---|---|---|
-| I. Divergence minimale | Types nouveaux dans des fichiers nouveaux (`CommentLayout`, `UnmodifiableCommentLayout`, `ListComments`, `UnmodifiableListComments`, `CommentPosition`, `CommentNode`, `ConfigComments`, l'implémentation `SimpleCommentLayout`). Fichiers d'origine : une méthode par défaut dans deux interfaces, une délégation d'une ligne dans chaque enveloppe, la gestion de la mise en page dans `AbstractCommentedConfig`, et les parseurs et écrivains TOML (attribution, inévitable). YAML : fichiers du fork. Liste complète ci-dessous. | ✅ | ✅ |
+| I. Divergence minimale | Types nouveaux dans des fichiers nouveaux (`CommentLayout`, `UnmodifiableCommentLayout`, `ListComments`, `UnmodifiableListComments`, `CommentPosition`, `CommentTarget`, `ConfigComments`, l'implémentation `SimpleCommentLayout`). Fichiers d'origine : une méthode par défaut dans deux interfaces, une délégation d'une ligne dans chaque enveloppe, la gestion de la mise en page dans `AbstractCommentedConfig`, et les parseurs et écrivains TOML (attribution, inévitable). YAML : fichiers du fork. Liste complète ci-dessous. | ✅ | ✅ |
 | II. Registre | Cette spec ne reprend rien de l'origine. Les fichiers d'origine qu'elle modifie sont listés pour que la synchronisation (spec 001) sache où chercher les conflits. | ✅ | ✅ |
 | III. Compatibilité | Ajouts seulement : méthodes par défaut et types nouveaux. Implémentations tierces : elles compilent et rendent `null`. japicmp contre la dernière release. | ✅ | ✅ ([contrat API](contracts/comment-layout-api.md) § 5) |
 | IV. Lecture sûre | Les chemins de lecture YAML (`Compose` et chargement simple) gardent les contrôles de sûreté de la spec 001. L'attribution des commentaires ne crée aucun objet à partir du contenu. Les règles TOML sur les caractères de contrôle sont conservées. | ✅ | ✅ |
@@ -108,9 +108,12 @@ core/src/main/java/re/neotamia/nightconfig/core/
 ├── UnmodifiableListComments.java         # NOUVEAU : commentaires par élément, + record ListFingerprint (imbriqué)
 ├── ListComments.java                     # NOUVEAU : vue modifiable (above / inline par index, empreinte)
 ├── CommentPosition.java                  # NOUVEAU : BEFORE, INLINE, AFTER
-├── CommentNode.java                      # NOUVEAU : KEY, VALUE
+├── CommentTarget.java                      # NOUVEAU : KEY, VALUE
 ├── SimpleCommentLayout.java              # NOUVEAU : implémentation (cartes concurrentes si la config l'est)
+├── UnmodifiableCommentLayoutView.java    # NOUVEAU : vue en lecture seule, exposée par UnmodifiableCommentLayout.view(...)
 ├── ConfigComments.java                   # NOUVEAU : copyAll, move, raccourcis par chemin
+├── BackingMapCreator.java                # NOUVEAU : fournisseur de maps qui connaît sa concurrence (interne)
+├── file/AutosaveCommentLayout.java        # NOUVEAU : mise en page qui sauvegarde à chaque écriture
 ├── UnmodifiableCommentedConfig.java      # origine : + getCommentLayout() par défaut
 ├── CommentedConfig.java                  # origine : + getCommentLayout() covariant ; vue unmodifiable() déléguée
 ├── AbstractCommentedConfig.java          # origine : porte la mise en page ; remove/clear/clearComments (L2)
@@ -165,7 +168,7 @@ utilisateurs. Le corpus va dans `test-shared` pour être partagé par les module
 | Question | Réponse retenue | Si la réponse est autre |
 |---|---|---|
 | Q1 Granularité | **répondue** : modèle BoostedYAML complet, avant / en fin de ligne / après × clé / valeur (six positions), plus lignes vides, pied et en-tête. Appliqué dans la spec, le modèle de données, les contrats et R1, R4 à R7. | Revenir à des positions par entrée sans rôle de nœud (l'ancienne réponse à Q1, depuis remplacée) : `CommentLayout` perd `afterKey`, `afterValue`, `beforeValue`, `inlineKey` et garde un seul `inlineValue` ; l'attribution YAML ne distingue plus la clé de la valeur ; le corpus `key-value-positions.*` disparaît. Environ deux positions sur six en moins, donc deux à trois fois moins de tests de corpus, mais un déplacement visible des commentaires de section (`server: # …` deviendrait un commentaire avant la valeur) et TOML n'aurait plus rien à fusionner. |
-| Q2 Éléments de liste | **répondue** : YAML d'abord, TOML inchangé (R3). En YAML, `CommentLayout.listComments` garde les commentaires de chaque élément par index avec l'empreinte de la liste lue ; l'écrivain émet un commentaire par élément tant que l'empreinte correspond, et les replie au-dessus du premier élément sinon. En TOML, repli dans les commentaires « avant » et listes en ligne. Appliqué dans la spec (FR-014, FR-031, US5, SC-001), le modèle de données § 3, les contrats et R3, R4 à R7. | *Les deux solutions écartées* : le comportement de BoostedYAML pour les deux formats (l'ancienne réponse) et l'écriture TOML des listes sur plusieurs lignes. Revenir à la première retire `listComments`, `ListComments` / `UnmodifiableListComments`, l'empreinte et le corpus `lists.*` par format attendu (un quart des tâches de format en moins) ; revenir à la seconde ajoute l'écriture multi-ligne de `ArrayWriter` et un fichier attendu TOML différent pour `lists.*`. Dans les deux cas, le corpus `lists-changed.*` disparaît, et retrouver la place d'origine demanderait de modifier l'émetteur du moteur dans le fork (R3, « SnakeYAML Engine seul »). |
+| Q2 Éléments de liste | **répondue** : YAML d'abord, TOML inchangé (R3). En YAML, `CommentLayout.listComments` garde les commentaires de chaque élément par index avec l'empreinte de la liste lue ; l'écrivain émet un commentaire par élément tant que l'empreinte correspond, et les replie au-dessus de la clé de l'entrée sinon. En TOML, repli dans les commentaires « avant » et listes en ligne. Appliqué dans la spec (FR-014, FR-031, US5, SC-001), le modèle de données § 3, les contrats et R3, R4 à R7. | *Les deux solutions écartées* : le comportement de BoostedYAML pour les deux formats (l'ancienne réponse) et l'écriture TOML des listes sur plusieurs lignes. Revenir à la première retire `listComments`, `ListComments` / `UnmodifiableListComments`, l'empreinte et le corpus `lists.*` par format attendu (un quart des tâches de format en moins) ; revenir à la seconde ajoute l'écriture multi-ligne de `ArrayWriter` et un fichier attendu TOML différent pour `lists.*`. Dans les deux cas, le corpus `lists-changed.*` disparaît, et retrouver la place d'origine demanderait de modifier l'émetteur du moteur dans le fork (R3, « SnakeYAML Engine seul »). |
 | Q3 Lignes vides | **répondue** : oui, nombre de lignes vides avant chaque entrée et avant chaque pied de section (FR-015). | Non conservées : retirer `blankLinesBefore` et `blankLinesBeforeFooter` ; les écrivains gardent leur mise en page actuelle. La règle « ligne vide » de l'en-tête et des pieds TOML reste à la lecture. |
 | Q4 Règle de l'en-tête | **répondue** : oui, un bloc suivi d'une ligne vide est l'en-tête, sinon il appartient à la première clé (FR-003). | « Tout bloc en tête » : le premier commentaire d'un fichier n'appartient jamais à la première clé. « Jamais à la lecture » : l'en-tête n'est plus lu (changement de comportement, à annoncer). La règle TOML des pieds devra être revue, car elle s'appuie sur la même règle. |
 

@@ -34,6 +34,16 @@ public interface CommentedConfig extends UnmodifiableCommentedConfig, Config {
     @Nullable String removeHeaderComment();
 
 	/**
+	 * Returns the modifiable comment layout of this section.
+	 *
+	 * @return the comment layout, or {@code null} if this implementation does not keep one.
+	 */
+	@Override
+	default @Nullable CommentLayout getCommentLayout() {
+		return null;
+	}
+
+	/**
 	 * Sets a config comment.
 	 *
 	 * @param path    the comment's path, each part separated by a dot. Example "a.b.c"
@@ -142,6 +152,11 @@ public interface CommentedConfig extends UnmodifiableCommentedConfig, Config {
             @Override
             public Optional<String> getOptionalHeaderComment() {
                 return CommentedConfig.this.getOptionalHeaderComment();
+            }
+
+            @Override
+            public UnmodifiableCommentLayout getCommentLayout() {
+                return UnmodifiableCommentLayout.view(CommentedConfig.this.getCommentLayout());
             }
 
             @Override

@@ -1,0 +1,10 @@
+# before the first key
+# on two lines
+first = 1 # inline first
+
+# above the table
+[server] # inline table header
+	# above the host
+	host = "localhost" # inline host
+	# two # hashes and  inner spaces
+	port = 8080

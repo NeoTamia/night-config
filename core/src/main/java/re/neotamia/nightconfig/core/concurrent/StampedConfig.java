@@ -4,6 +4,7 @@ import static re.neotamia.nightconfig.core.NullObject.NULL_OBJECT;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.StampedLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -14,11 +15,14 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.AbstractCommentedConfig;
 import re.neotamia.nightconfig.core.AbstractConfig;
+import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
 import re.neotamia.nightconfig.core.IncompatibleIntermediaryLevelException;
+import re.neotamia.nightconfig.core.SimpleCommentLayout;
+import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
@@ -37,6 +41,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     private Map<String, Object> values;
     private Map<String, String> comments;
     private String headerComment = null;
+    private final AtomicReference<CommentLayout> commentLayout = new AtomicReference<>();
     private SerdeContext serdeContext;
 
     private final StampedLock lock = new StampedLock();
@@ -82,9 +87,11 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 this.values = newContent.values;
                 this.comments = newContent.comments;
                 this.headerComment = newContent.headerComment;
+                this.commentLayout.set(newContent.commentLayout.get());
                 newContent.values = null;
                 newContent.comments = null;
                 newContent.headerComment = null;
+                newContent.commentLayout.set(null);
             } finally {
                 newContent.lock.unlockWrite(otherVS);
             }
@@ -107,6 +114,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             this.values = newContent.values();
             this.comments = newContent.comments();
             this.headerComment = newContent.getHeaderComment();
+            // the accumulator is not thread-safe: its layout is copied into concurrent maps
+            this.commentLayout.set(SimpleCommentLayout.copyOf(newContent, true));
             newContent.invalidate();
         } finally {
             lock.unlockWrite(stamp);
@@ -144,11 +153,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
                 Map<String, String> commentsCopy = (Map) mapSupplier.get();
                 commentsCopy.putAll(stamped.comments);
-                Accumulator copy = new Accumulator(valuesCopy, commentsCopy, mapSupplier, configFormat);
+                Accumulator accumulator = new Accumulator(valuesCopy, commentsCopy, mapSupplier,
+                        configFormat);
                 if (stamped.headerComment != null) {
-                    copy.setHeaderComment(stamped.headerComment);
+                    accumulator.setHeaderComment(stamped.headerComment);
                 }
-                return copy;
+                accumulator.copyCommentLayoutFrom(stamped);
+                return accumulator;
             } finally {
                 stamped.lock.unlockRead(stamp);
             }
@@ -222,6 +233,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             return commentMap;
         }
 
+        /** Copies the comment layout of the given configuration into this accumulator. */
+        void copyCommentLayoutFrom(StampedConfig source) {
+            // the caller holds the read lock of the source: entrySet() would take it again, and
+            // a StampedLock is not reentrant
+            replaceCommentLayout(source.getCommentLayout(), source.values.keySet());
+        }
+
         Supplier<Map<String, Object>> mapSupplier() {
             return mapCreator;
         }
@@ -235,6 +253,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         private Object replaceValue(Object v) {
             if (v instanceof Accumulator acc) {
                 acc.prepareReplacement();
+                // the accumulator is not thread-safe: its layout is copied into concurrent maps
+                acc.mirror.commentLayout.set(SimpleCommentLayout.copyOf(acc, true));
                 return acc.mirror;
             } else if (v instanceof UnmodifiableConfig) {
                 throw new IllegalStateException("Invalid sub-configuration of type "
@@ -253,7 +273,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         public AbstractCommentedConfig clone() {
             Accumulator copy = new Accumulator(configFormat(), mapCreator);
             copy.map.putAll(this.map);
-            copy.commentMap.putAll(this.commentMap);
+            copy.copyCommentsFrom(this);
             return copy;
         }
 
@@ -307,6 +327,22 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 + " are you using bulk operations / iterators properly?";
 
         return contains;
+    }
+
+    /**
+     * Removes an entry of the given configuration and the layout stored for it, in one write lock.
+     */
+    private static Object mapLockRemoveEntry(StampedConfig config, String key) {
+        long stamp = config.lock.tryWriteLock();
+        if (stamp == 0) {
+            config.checkStateForNormalOp();
+            stamp = config.lock.writeLock();
+        }
+        try {
+            return removeEntryAndLayout(config, key);
+        } finally {
+            config.lock.unlockWrite(stamp);
+        }
     }
 
     private <V> V mapLockRemove(Map<String, V> map, StampedLock lock, String key) {
@@ -480,6 +516,10 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         }
         try {
             values.clear();
+            CommentLayout layout = peekCommentLayout();
+            if (layout != null) {
+                layout.clearEntries();
+            }
         } finally {
             lock.unlockWrite(stamp);
         }
@@ -545,7 +585,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return (T) mapLockRemove(values, lock, path.getFirst());
+                return (T) mapLockRemoveEntry(this, path.getFirst());
             default: {
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
@@ -553,7 +593,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 if (parent == null) {
                     return null;
                 }
-                return (T) mapLockRemove(parent.values, parent.lock, path.get(lastIndex));
+                return (T) mapLockRemoveEntry(parent, path.get(lastIndex));
             }
         }
     }
@@ -607,6 +647,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             converted.putAll(c);
 			if (c instanceof CommentedConfig) {
 				converted.putAllComments((CommentedConfig)c);
+				converted.commentLayout.set(SimpleCommentLayout.copyOf((CommentedConfig) c,
+						true));
 			}
             return converted;
         } else if (v instanceof List) {
@@ -667,18 +709,42 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 stamp = stamped.lock.readLock();
             }
             try {
-                this.values.keySet().removeAll(stamped.values.keySet());
+                removeEntriesAndLayout(stamped.values.keySet());
             } finally {
                 stamped.lock.unlockRead(stamp);
             }
         } else {
             try {
                 Set<String> values = other.valueMap().keySet();
-                this.values.keySet().removeAll(values);
+                removeEntriesAndLayout(values);
             } catch (UnsupportedOperationException ex) {
-                other.entrySet().forEach(entry -> values.remove(entry.getKey()));
+                for (UnmodifiableConfig.Entry entry : other.entrySet()) {
+                    removeEntriesAndLayout(Collections.singletonList(entry.getKey()));
+                }
             }
         }
+    }
+
+    /**
+     * Removes the given keys from this configuration, with the layout stored for them.
+     */
+    private void removeEntriesAndLayout(Collection<String> keys) {
+        for (String key : keys) {
+            if (this.values.containsKey(key)) {
+                removeEntryAndLayout(this, key);
+            }
+        }
+    }
+
+    /**
+     * Removes an entry and the layout stored for it, assuming that the proper lock is held.
+     */
+    private static Object removeEntryAndLayout(StampedConfig config, String key) {
+        CommentLayout layout = config.peekCommentLayout();
+        if (layout != null) {
+            layout.removeEntry(key);
+        }
+        return config.values.remove(key);
     }
 
     @Override
@@ -812,6 +878,23 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             }
         }
         return comment;
+    }
+
+    @Override
+    public @NotNull CommentLayout getCommentLayout() {
+        CommentLayout layout = commentLayout.get();
+        if (layout == null) {
+            CommentLayout created = new SimpleCommentLayout(true);
+            layout = commentLayout.compareAndSet(null, created) ? created : commentLayout.get();
+        }
+        return layout;
+    }
+
+    /**
+     * Returns the layout of this section when it exists already, without creating one.
+     */
+    private @Nullable CommentLayout peekCommentLayout() {
+        return commentLayout.get();
     }
 
     @Override
@@ -1483,6 +1566,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         }
 
         @Override
+        public @Nullable UnmodifiableCommentLayout getCommentLayout() {
+            checkValid();
+            return UnmodifiableCommentLayout.view(StampedConfig.this.getCommentLayout());
+        }
+
+        @Override
         public String getComment(List<String> path) {
             checkValid();
             switch (path.size()) {
@@ -1658,6 +1747,10 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         public void clear() {
             checkValid();
             StampedConfig.this.values.clear();
+            CommentLayout layout = peekCommentLayout();
+            if (layout != null) {
+                layout.clearEntries();
+            }
         }
 
         @Override
@@ -1673,9 +1766,19 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         }
 
         @Override
+        public @Nullable CommentLayout getCommentLayout() {
+            checkValid();
+            return StampedConfig.this.getCommentLayout();
+        }
+
+        @Override
         public void clearComments() {
             checkValid();
             StampedConfig.this.comments.clear();
+            CommentLayout layout = peekCommentLayout();
+            if (layout != null) {
+                layout.clear();
+            }
             for (Object o : values.values()) {
                 if (o instanceof StampedConfig) {
                     ((StampedConfig) o).clearComments();
@@ -1741,14 +1844,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     throw new IllegalArgumentException("empty entry path");
                 case 1: {
                     String key = path.getFirst();
-                    return (T) values.remove(key);
+                    return (T) removeEntryAndLayout(StampedConfig.this, key);
                 }
                 default: {
                     int lastIndex = path.size() - 1;
                     Object maybeParent = getRaw(path.subList(0, lastIndex));
                     if (maybeParent instanceof StampedConfig parent) {
-                        String key = path.get(lastIndex);
-                        return (T) parent.values.remove(key);
+                        return (T) removeEntryAndLayout(parent, path.get(lastIndex));
                     } else {
                         return null;
                     }

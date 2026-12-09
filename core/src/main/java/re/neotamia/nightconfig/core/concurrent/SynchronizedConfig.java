@@ -5,6 +5,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -17,12 +18,18 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.AbstractCommentedConfig;
 import re.neotamia.nightconfig.core.AbstractConfig;
+import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
+import re.neotamia.nightconfig.core.ConfigComments;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
+import re.neotamia.nightconfig.core.ListComments;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.UnmodifiableListComments;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.utils.TransformingMap;
 
@@ -51,6 +58,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
 
             result.putAll(cc);
             result.putAllComments(cc);
+            ConfigComments.copyAll(cc, result);
             return result;
         }
     }
@@ -92,6 +100,9 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
      * sub-configurations) is synchronized with this object.
      */
     final Object rootMonitor;
+
+    /** Comment layout of this configuration, synchronized on {@link #rootMonitor}. */
+    private final SynchronizedCommentLayout commentLayout = new SynchronizedCommentLayout();
 
     public SynchronizedConfig() {
         this(InMemoryCommentedFormat.defaultInstance(), Config.getDefaultMapCreator(false));
@@ -174,6 +185,7 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
                     dataHolder.setHeaderComment(headerComment);
                 }
                 convertSubConfigs(dataHolder, this);
+                ConfigComments.copyAll(cc, dataHolder);
                 this.dataHolder = dataHolder;
             }
         }
@@ -259,6 +271,11 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
         synchronized (rootMonitor) {
             return dataHolder.getHeaderComment();
         }
+    }
+
+    @Override
+    public @NotNull CommentLayout getCommentLayout() {
+        return commentLayout;
     }
 
     @Override
@@ -776,6 +793,212 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
                 }
             }
         }
+
+    /**
+     * The comment layout of this configuration: every read and every write holds the root monitor,
+     * and the layouts and list comments it returns do the same.
+     */
+    private final class SynchronizedCommentLayout implements CommentLayout {
+        private @NotNull CommentLayout delegate() {
+            // the data holder is an AbstractCommentedConfig: its layout is never null
+            return dataHolder.getCommentLayout();
+        }
+
+        @Override
+        public @Nullable String getComment(@NotNull String key, @NotNull CommentTarget node,
+                @NotNull CommentPosition position) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return layout.getComment(key, node, position);
+            }
+        }
+
+        @Override
+        public @Nullable ListComments getListComments(@NotNull String key) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                ListComments comments = layout.getListComments(key);
+                return comments == null ? null : new SynchronizedListComments(comments);
+            }
+        }
+
+        @Override
+        public int getBlankLinesBefore(@NotNull String key) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return layout.getBlankLinesBefore(key);
+            }
+        }
+
+        @Override
+        public @Nullable String getFooterComment() {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return layout.getFooterComment();
+            }
+        }
+
+        @Override
+        public int getBlankLinesBeforeFooter() {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return layout.getBlankLinesBeforeFooter();
+            }
+        }
+
+        @Override
+        public boolean isEmpty() {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return layout.isEmpty();
+            }
+        }
+
+        @Override
+        public @Nullable String setComment(@NotNull String key, @NotNull CommentTarget node,
+                @NotNull CommentPosition position, @Nullable String comment) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return layout.setComment(key, node, position, comment);
+            }
+        }
+
+        @Override
+        public @NotNull ListComments getOrCreateListComments(@NotNull String key) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return new SynchronizedListComments(layout.getOrCreateListComments(key));
+            }
+        }
+
+        @Override
+        public @Nullable ListComments removeListComments(@NotNull String key) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return layout.removeListComments(key);
+            }
+        }
+
+        @Override
+        public void setBlankLinesBefore(@NotNull String key, int count) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                layout.setBlankLinesBefore(key, count);
+            }
+        }
+
+        @Override
+        public @Nullable String setFooterComment(@Nullable String comment) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                return layout.setFooterComment(comment);
+            }
+        }
+
+        @Override
+        public void setBlankLinesBeforeFooter(int count) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                layout.setBlankLinesBeforeFooter(count);
+            }
+        }
+
+        @Override
+        public void removeEntry(@NotNull String key) {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                layout.removeEntry(key);
+            }
+        }
+
+        @Override
+        public void clearEntries() {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                layout.clearEntries();
+            }
+        }
+
+        @Override
+        public void clear() {
+            synchronized (rootMonitor) {
+                CommentLayout layout = delegate();
+                layout.clear();
+            }
+        }
+    }
+
+    /** The comments of the items of one list, read and written under the root monitor. */
+    private final class SynchronizedListComments implements ListComments {
+        private final ListComments delegate;
+
+        private SynchronizedListComments(ListComments delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public @Nullable String getAbove(int index) {
+            synchronized (rootMonitor) {
+                return delegate.getAbove(index);
+            }
+        }
+
+        @Override
+        public @Nullable String getInline(int index) {
+            synchronized (rootMonitor) {
+                return delegate.getInline(index);
+            }
+        }
+
+        @Override
+        public @NotNull SortedSet<Integer> indices() {
+            synchronized (rootMonitor) {
+                return delegate.indices();
+            }
+        }
+
+        @Override
+        public @Nullable UnmodifiableListComments.ListFingerprint getFingerprint() {
+            synchronized (rootMonitor) {
+                return delegate.getFingerprint();
+            }
+        }
+
+        @Override
+        public boolean isEmpty() {
+            synchronized (rootMonitor) {
+                return delegate.isEmpty();
+            }
+        }
+
+        @Override
+        public @Nullable String setAbove(int index, @Nullable String comment) {
+            synchronized (rootMonitor) {
+                return delegate.setAbove(index, comment);
+            }
+        }
+
+        @Override
+        public @Nullable String setInline(int index, @Nullable String comment) {
+            synchronized (rootMonitor) {
+                return delegate.setInline(index, comment);
+            }
+        }
+
+        @Override
+        public void setFingerprint(@Nullable UnmodifiableListComments.ListFingerprint fingerprint) {
+            synchronized (rootMonitor) {
+                delegate.setFingerprint(fingerprint);
+            }
+        }
+
+        @Override
+        public void clear() {
+            synchronized (rootMonitor) {
+                delegate.clear();
+            }
+        }
+    }
 
     private static final class SynchronizedSet<E> extends SynchronizedCollection<E> implements Set<E> {
         SynchronizedSet(Set<E> coll, Object rootMonitor) {

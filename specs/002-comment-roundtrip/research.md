@@ -256,8 +256,10 @@ positions de la spec :
   sont répartis de la même manière.
 
 Les positions « valeur » ne sont pas remplies pour une entrée dont la valeur est une section (FR-005) :
-ce que le moteur met dans les `blockComments` du `MappingNode` d'une section est le commentaire de sa
-première entrée, et le reste part au pied.
+une ligne placée entre `section:` et sa première clé est rangée par le moteur dans les
+`blockComments` du nœud de **cette clé**, pas sur le `MappingNode` de la section, dont la liste reste
+vide (mesuré sur SnakeYAML Engine 2.10, ligne indentée ou en colonne 0) : c'est le commentaire avant
+la clé de cette première entrée.
 
 Le texte d'une ligne est la valeur de la `CommentLine`, privée d'une seule espace initiale. Le
 découpage actuel (`trim()`) est retiré (FR-012).
@@ -291,8 +293,26 @@ Les six positions se traduisent ainsi, dans l'ordre de la référence
 `CommentEvent(BLOCK)` après lui, « en fin de ligne » en `CommentEvent(IN_LINE)` après le `ScalarEvent`.
 S'y ajoutent, pour une liste dont l'empreinte correspond, un `CommentEvent(BLOCK)` avant le
 `ScalarEvent` de chaque élément et un `CommentEvent(IN_LINE)` après lui (R3, décision Q2) ; et, pour
-une liste dont l'empreinte ne correspond plus, la suite de `CommentEvent(BLOCK)` du repli, au-dessus du
-premier élément, dans l'ordre du fichier.
+une liste dont l'empreinte ne correspond plus, la suite de `CommentEvent(BLOCK)` du repli, au-dessus de
+la **clé** de l'entrée, dans l'ordre du fichier.
+
+Une entrée dont la valeur est une séquence écrite en bloc ne peut pas porter « après la clé » ni
+« avant la valeur » entre la ligne de la clé et le premier `- ` : mesuré, le moteur rattache cette
+ligne à l'**élément 0** (R3, « SnakeYAML Engine seul »), qui l'emporterait avec lui. `YamlWriter` les
+replie donc au-dessus de la ligne de la clé, juste après le commentaire avant la clé, dans cet ordre :
+avant la clé, « après la clé », « avant la valeur », puis les commentaires d'éléments repliés quand la
+liste a changé. La relecture rend le bloc entier comme commentaire avant la clé : la position change
+une fois, puis la seconde écriture est identique (FR-013). Le cas `list-positions.*` en donne le
+texte, les deux positions étant posées par programme.
+
+Une entrée dont la valeur est une **section** ne peut pas porter « après la clé » après le nœud de la
+clé pour la même raison : mesuré, un `CommentEvent(BLOCK)` émis après le `ScalarEvent` de la clé et
+avant le `MappingStartEvent` de la section sort à l'indentation de la section, entre `section:` et sa
+première clé, et se relit dans les `blockComments` de cette première clé (R4). `YamlWriter` le replie
+donc au-dessus de la ligne de la clé, juste après le commentaire avant la clé : les deux lignes
+sortent à l'indentation de la clé, se relisent comme un seul commentaire avant la clé de `section`,
+et la seconde écriture est identique (FR-013). Le cas `section-positions.*` en donne le texte, la
+position étant posée par programme.
 Quand une position ne peut pas être écrite à sa place — un `IN_LINE` sur une valeur qui n'est pas un
 scalaire, par exemple une table en ligne — `YamlWriter` la replie en commentaire de bloc juste
 au-dessus, comme le fait la référence (`ExtendedRepresenter.java:194-205`) : rien n'est perdu, la
@@ -336,7 +356,11 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
     partie **collée** à l'en-tête suivant est le commentaire au-dessus de cette table. C'est la même
     règle de ligne vide que pour l'en-tête du fichier (Q4, répondue). Ainsi `# Database` juste au-
     dessus de `[database]` reste son commentaire, comme aujourd'hui (FR-020) ;
-  - commentaires restant à la fin du fichier : pied de la racine (fin de fichier) ;
+  - commentaires restant à la fin du fichier : pied de la **racine** (fin de fichier), comme en YAML.
+    Après la dernière entrée de la dernière table, une ligne indentée, ou une ligne en colonne 0
+    collée à cette entrée, reste le pied de la dernière table ; le bloc en colonne 0 qui suit une
+    ligne vide, jusqu'à la fin du fichier, est le pied de la racine. Ce qui précède la première table
+    n'est jamais un pied : c'est le commentaire au-dessus de cette table (FR-004) ;
   - en-tête : il n'est plus aussi attribué à la première entrée (Q4).
 - `ArrayParser` : il garde le texte des commentaires d'éléments, replié dans la position « avant la
   valeur » de l'entrée ; aucune lecture par index, TOML n'en veut pas (R3, décision Q2).
@@ -364,7 +388,8 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
   - les commentaires « après » (clé puis valeur) après l'entrée, suivis d'une ligne vide quand une
     autre entrée suit, pour qu'ils se relisent comme « après » et non comme « avant » de la suivante ;
   - le pied après la dernière entrée simple de la table ;
-  - le pied de la racine en fin de fichier, après toutes les tables ;
+  - le pied de la racine en fin de fichier, après toutes les tables, en colonne 0 avec ses lignes
+    vides devant lui ;
   - les lignes vides mémorisées (Q3, répondue).
 - `ArrayWriter` ne change pas la forme des listes : la forme actuelle (`x = [1, 2]`) reste, et les
   commentaires d'éléments s'écrivent au-dessus de la ligne de la clé, repliés dans les commentaires

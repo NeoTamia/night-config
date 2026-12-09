@@ -154,8 +154,12 @@ valeur), plus le pied, l'en-tête et les lignes vides.
 Conséquence pour une configuration lue puis écrite : rien ne se perd en texte, une position se
 simplifie, et la seconde écriture est identique à la première (FR-013).
 
-Deux autres limites, propres à YAML :
+Trois autres limites, propres à YAML :
 
+- **après la valeur** : le moteur n'écrit un commentaire de bloc qu'à l'indentation de l'entrée, pas sur la
+  ligne de la valeur ; l'écrivain l'écrit donc à cette indentation et la relecture le rend comme le
+  commentaire avant la clé de l'entrée suivante — la position change une fois, puis le fichier est
+  stable (FR-013) ;
 - **valeur écrite comme une section** : l'entrée ne reçoit aucune position de valeur (FR-005) ; le
   commentaire placé entre `section:` et sa première clé est le commentaire avant la clé de cette
   première clé — le moteur le range sur le nœud de cette clé (mesuré sur SnakeYAML Engine 2.10). Son

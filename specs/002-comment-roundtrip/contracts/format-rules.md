@@ -60,7 +60,7 @@ Pour chaque format et chaque fichier :
 | Après la clé | `endComments` du nœud de la clé | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé ; au-dessus de la clé, après son commentaire avant la clé, quand la valeur est une séquence écrite en bloc ou une section (§ 3, repli) |
 | Avant la valeur | `blockComments` du nœud de la valeur, plus les commentaires des éléments d'une séquence repliés ici quand la liste a changé (Q2, R3) ; pour une entrée dont la valeur est une séquence de bloc, rien n'y est jamais lu : le moteur attache la ligne placée entre la clé et le premier `- ` à l'**élément 0** (R3) | `CommentEvent(BLOCK)` après le `ScalarEvent` de la clé, avant le nœud de la valeur ; au-dessus de la clé quand la valeur est une séquence écrite en bloc (§ 3, repli) |
 | En fin de ligne de la valeur | `inLineComments` du nœud de la valeur (`port: 80 # …`) | `CommentEvent(IN_LINE)` après le `ScalarEvent` de la valeur |
-| Après la valeur | `endComments` du nœud de la valeur | `CommentEvent(BLOCK)` après le `ScalarEvent` de la valeur |
+| Après la valeur | `endComments` du nœud de la valeur | `CommentEvent(BLOCK)` après le `ScalarEvent` de la valeur, donc à l'indentation de l'entrée (limite du format, voir ci-dessous) |
 | Au-dessus d'un élément de liste (Q2) | `blockComments` du nœud de l'**élément**, rangés par index | `CommentEvent(BLOCK)` avant le `ScalarEvent` de l'élément, si l'empreinte de la liste correspond ; le moteur écrit `- # …` et la valeur à la ligne suivante |
 | En fin de ligne d'un élément de liste (Q2) | `inLineComments` du nœud de l'**élément**, rangés par index | `CommentEvent(IN_LINE)` après le `ScalarEvent` de l'élément, sous la même condition |
 | Lignes vides (Q3) | nombre de `BLANK_LINE` dans les `blockComments` | autant de `CommentEvent(BLANK_LINE)` |
@@ -79,6 +79,15 @@ rien n'est perdu (Q2, R3). Écrire au-dessus du premier élément ne conviendrai
 rattache ces lignes à l'élément 0, et la seconde écriture différerait (FR-013). La mise en page des
 commentaires par élément d'une liste inchangée est celle du moteur (`- # …`, valeur sur la ligne
 suivante) ; celle du fichier d'origine n'est pas retrouvée, et c'est accepté.
+
+Le moteur n'écrit un commentaire de bloc qu'à l'indentation de l'entrée : une ligne de
+commentaire placée sur la ligne de la valeur n'a pas de colonne à elle, et une seconde ligne
+de fin de ligne s'aligne sous le `#` de la première, pas sous la valeur. « Après la valeur »
+est donc écrit à l'indentation de l'entrée, et la relecture le rend dans les `blockComments`
+de la clé suivante, c'est-à-dire comme son commentaire **avant la clé** : la position change
+une fois, puis le fichier est stable (FR-013). Le cas `key-value-positions.*` du corpus le
+montre. Une entrée dont la valeur est une section ne porte pas de position de valeur du tout
+(FR-005).
 
 Une entrée dont la valeur est une **séquence écrite en bloc** ne peut pas porter « après la clé » ni
 « avant la valeur » à leur place : le moteur rattache toute ligne de commentaire comprise entre la

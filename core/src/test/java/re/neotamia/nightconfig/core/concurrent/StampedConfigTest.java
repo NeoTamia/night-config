@@ -30,6 +30,42 @@ public class StampedConfigTest {
     }
 
     @Test
+    public void replaceContentByAStampedConfigReplacesTheHeader() {
+        StampedConfig config = newConfig();
+        config.setHeaderComment("old header");
+
+        StampedConfig withHeader = newConfig();
+        withHeader.set("key", 1);
+        withHeader.setHeaderComment("new header");
+        config.replaceContentBy(withHeader);
+        assertEquals("new header", config.getHeaderComment());
+
+        StampedConfig withoutHeader = newConfig();
+        withoutHeader.set("key", 2);
+        config.replaceContentBy(withoutHeader);
+        assertNull(config.getHeaderComment());
+        assertEquals(2, config.<Integer>get("key"));
+    }
+
+    @Test
+    public void replaceContentByAnAccumulatorReplacesTheHeader() {
+        StampedConfig config = newConfig();
+        config.setHeaderComment("old header");
+
+        StampedConfig.Accumulator withHeader = config.newAccumulator();
+        withHeader.set("key", 1);
+        withHeader.setHeaderComment("new header");
+        config.replaceContentBy(withHeader);
+        assertEquals("new header", config.getHeaderComment());
+
+        StampedConfig.Accumulator withoutHeader = config.newAccumulator();
+        withoutHeader.set("key", 2);
+        config.replaceContentBy(withoutHeader);
+        assertNull(config.getHeaderComment());
+        assertEquals(2, config.<Integer>get("key"));
+    }
+
+    @Test
     public void basicSanity() {
         CommonTests.testBasicSanity(newConfig());
     }

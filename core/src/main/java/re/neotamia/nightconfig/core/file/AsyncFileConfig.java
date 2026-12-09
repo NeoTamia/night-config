@@ -196,7 +196,11 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 				StampedConfig newSafeContent = config.createSubConfig(); // this is actually an independant config
 				newSafeContent.putAll(newCC);
 				newSafeContent.putAllComments(newCC);
-				config.replaceContentBy(newSafeContent);
+				String headerComment = newCC.getHeaderComment();
+				if (headerComment != null) {
+					newSafeContent.setHeaderComment(headerComment);
+				}
+				config.replaceContentBy(newSafeContent); // replaces the header too, under the same lock
 				// It could work with SynchronizedConfig too:
 				// if (config instanceof SynchronizedConfig) {
 				// 		SynchronizedConfig real = (SynchronizedConfig) config;
@@ -214,6 +218,7 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 
 	static void putWithParsingMode(ParsingMode parsingMode, CommentedConfig newCC, ConcurrentCommentedConfig config) {
 		config.bulkCommentedUpdate(view -> {
+			parsingMode.putHeaderComment(view, newCC.getHeaderComment());
 			for (CommentedConfig.Entry entry : newCC.entrySet()) {
 				List<String> key = Collections.singletonList(entry.getKey());
 				Object value = entry.getRawValue();

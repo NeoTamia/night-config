@@ -81,8 +81,10 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             try {
                 this.values = newContent.values;
                 this.comments = newContent.comments;
+                this.headerComment = newContent.headerComment;
                 newContent.values = null;
                 newContent.comments = null;
+                newContent.headerComment = null;
             } finally {
                 newContent.lock.unlockWrite(otherVS);
             }
@@ -104,6 +106,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             newContent.prepareReplacement();
             this.values = newContent.values();
             this.comments = newContent.comments();
+            this.headerComment = newContent.getHeaderComment();
             newContent.invalidate();
         } finally {
             lock.unlockWrite(stamp);
@@ -141,7 +144,11 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
                 Map<String, String> commentsCopy = (Map) mapSupplier.get();
                 commentsCopy.putAll(stamped.comments);
-                return new Accumulator(valuesCopy, commentsCopy, mapSupplier, configFormat);
+                Accumulator copy = new Accumulator(valuesCopy, commentsCopy, mapSupplier, configFormat);
+                if (stamped.headerComment != null) {
+                    copy.setHeaderComment(stamped.headerComment);
+                }
+                return copy;
             } finally {
                 stamped.lock.unlockRead(stamp);
             }

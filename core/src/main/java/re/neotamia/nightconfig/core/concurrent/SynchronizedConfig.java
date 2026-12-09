@@ -169,6 +169,10 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
                 DataHolder dataHolder = new DataHolder(this, newContent.configFormat(), mapSupplier);
                 dataHolder.putAll(cc);
                 dataHolder.putAllComments(cc);
+                String headerComment = cc.getHeaderComment();
+                if (headerComment != null) {
+                    dataHolder.setHeaderComment(headerComment);
+                }
                 convertSubConfigs(dataHolder, this);
                 this.dataHolder = dataHolder;
             }

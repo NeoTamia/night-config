@@ -42,9 +42,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	@Override
 	public CommentedConfig parse(Reader reader) {
 		configWasEmpty = true;
-		var config = parse(new ReaderInput(reader), TomlFormat.instance().createConfig(), ParsingMode.MERGE);
-        parseHeaderComment(reader, config);
-        return config;
+		return parse(new ReaderInput(reader), TomlFormat.instance().createConfig(), ParsingMode.MERGE);
 	}
 
 	@Override
@@ -53,15 +51,15 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			configWasEmpty = true;
 		}
         parse(new ReaderInput(reader), destination, parsingMode);
-        if (destination instanceof CommentedConfig commentedConfig)
-            parseHeaderComment(reader, commentedConfig);
 	}
 
 	@SuppressWarnings("unchecked")
 	private <T extends Config> T parse(CharacterInput input, T destination, ParsingMode parsingMode) {
 		this.parsingMode = parsingMode;
+		currentComment = null;// forgets the comment that a previous parse may have left pending
 		parsingMode.prepareParsing(destination);
 		CommentedConfig commentedConfig = CommentedConfig.fake(destination);
+		parseFileHeader(input, commentedConfig);
 		CommentedConfig rootTable = TableParser.parseNormal(input, this, commentedConfig);
 		int next;
 		while ((next = input.peek()) != -1) {
@@ -78,7 +76,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			if (hasPendingComment()) {// Handles comments that are before the table declaration
 				String comment = consumeComment();
 				if (parentConfig instanceof CommentedConfig cc)
-                    cc.setComment(lastPath, comment.stripLeading());
+                    cc.setComment(lastPath, comment);
 			}
 			if (isArray) {// It's an element of an array of tables
 				if (parentConfig == null) {
@@ -235,6 +233,74 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	// --- Comment management ---
 	private String currentComment;
 
+	/**
+	 * Reads the comment block at the beginning of the file, if any.
+	 * <p>
+	 * If the block is followed by a blank line, it is the header of the file: it is stored as the
+	 * header comment and it is not attached to any entry. The comments that follow the blank line
+	 * are the comment of the first entry, whatever its level is. Without a blank line, the block
+	 * is the comment of the first entry.
+	 */
+	private void parseFileHeader(CharacterInput input, CommentedConfig config) {
+		List<CharsWrapper> comments = new ArrayList<>(2);
+		int newlines = 0;
+		int next = input.read();
+		while (next == '#' || next == '\n' || next == '\r' || next == '\t' || next == ' ') {
+			if (next == '#') {
+				if (!comments.isEmpty() && newlines > 1) {
+					break;// the first block is followed by a blank line: it is the header
+				}
+				comments.add(Toml.readLine(input));
+				newlines = 0;
+			} else if (next == '\n') {
+				newlines++;
+			}
+			next = input.read();
+		}
+		if (next != -1) {
+			input.pushBack((char)next);
+		}
+		if (comments.isEmpty() || newlines <= 1) {
+			setComment(comments);// the block is the comment of the first entry
+			parsingMode.putHeaderComment(config, null);
+			return;
+		}
+		StringBuilder header = new StringBuilder();
+		for (int i = 0; i < comments.size(); i++) {
+			if (i != 0) {
+				header.append('\n');
+			}
+			header.append(normalizeComment(comments.get(i)));
+		}
+		// a header made only of empty comment lines is dropped, like the YAML parser does
+		String headerComment = header.toString();
+		parsingMode.putHeaderComment(config,
+				headerComment.isBlank() ? null : headerComment);
+	}
+
+	/**
+	 * Validates a comment line and removes the space that may follow the '#'.
+	 *
+	 * @param comment the content of a comment line, without the '#'
+	 * @return the normalized content of the comment line
+	 */
+	private String normalizeComment(CharsWrapper comment) {
+		String str = comment.toString();
+		// control characters other than tab are not permitted in comments
+		str.codePoints().forEach(c -> {
+			if (c == '\t' || c == '\n') {
+				return;
+			}
+			if (c <= 0x001F || c == 0x007F) {
+				throw new ParsingException("Invalid control character in comment: " + str);
+			}
+			if (c > 0xD7FF && c < 0xE000) {
+				throw new ParsingException("Invalid unicode codepoint in comment: " + str);
+			}
+		});
+		return str.startsWith(" ") ? str.substring(1) : str;
+	}
+
 	boolean hasPendingComment() {
 		return currentComment != null;
 	}
@@ -247,19 +313,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 
 	void setComment(CharsWrapper comment) {
 		if (comment != null) {
-			// control characters other than tab are not permitted in comments
-			String str = comment.toString();
-			str.codePoints().forEach(c -> {
-				if (c == '\t' || c == '\n') {
-					return;
-				}
-				if (c <= 0x001F || c == 0x007F) {
-					throw new ParsingException("Invalid control character in comment: " + str);
-				}
-				if (c > 0xD7FF && c < 0xE000) {
-					throw new ParsingException("Invalid unicode codepoint in comment: " + str);
-				}
-			});
+			String str = normalizeComment(comment);
 			if (currentComment == null) {
 				currentComment = str;
 			} else {
@@ -268,17 +322,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 	}
 
-	@SuppressWarnings("resource")
 	void setComment(List<CharsWrapper> commentsList) {
-		CharsWrapper.Builder builder = new CharsWrapper.Builder(32);
-		if (!commentsList.isEmpty()) {
-			Iterator<CharsWrapper> it = commentsList.iterator();
-			builder.append(it.next());
-			while (it.hasNext()) {
-				builder.append('\n');
-				builder.append(it.next());
-			}
-			setComment(builder.build());// Appends the builder to the current comment if any
+		for (CharsWrapper comment : commentsList) {
+			setComment(comment);// Appends the line to the current comment if any
 		}
 	}
 }

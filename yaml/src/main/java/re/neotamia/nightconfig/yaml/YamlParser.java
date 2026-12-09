@@ -11,6 +11,7 @@ import org.snakeyaml.engine.v2.api.Load;
 import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.api.lowlevel.Compose;
 import org.snakeyaml.engine.v2.comments.CommentLine;
+import org.snakeyaml.engine.v2.comments.CommentType;
 import org.snakeyaml.engine.v2.nodes.*;
 
 import java.io.*;
@@ -76,8 +77,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
                 Node rootNode = optionalNode.get();
                 parsingMode.prepareParsing(destination);
+                parseFileHeader(rootNode, commentedConfig, parsingMode);
                 parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(), parsingMode);
-                parseHeaderComment(reader, commentedConfig);
             } catch (Exception e) {
                 throw new ParsingException("YAML parsing with comments failed", e);
             }
@@ -135,10 +136,63 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
+     * Extracts the header of the file from the comment block of the first key, when that block is
+     * followed by a blank line.
+     * <p>
+     * The lines before the blank line are the header of the file: they are stored as the header
+     * comment and they are removed from the comment of the first key. Without a blank line, the
+     * whole block is the comment of the first key.
+     */
+    private void parseFileHeader(Node rootNode, CommentedConfig config, ParsingMode parsingMode) {
+        if (!(rootNode instanceof MappingNode mappingNode) || mappingNode.getValue().isEmpty()) {
+            parsingMode.putHeaderComment(config, null);
+            return;
+        }
+        Node firstKeyNode = mappingNode.getValue().get(0).getKeyNode();
+        List<CommentLine> blockComments = firstKeyNode.getBlockComments();
+        if (blockComments == null || blockComments.isEmpty()) {
+            parsingMode.putHeaderComment(config, null);
+            return;
+        }
+
+        int start = 0; // blank lines before the block are not part of it
+        while (start < blockComments.size()
+                && blockComments.get(start).getCommentType() == CommentType.BLANK_LINE)
+            start++;
+
+        int separator = start;
+        while (separator < blockComments.size()
+                && blockComments.get(separator).getCommentType() != CommentType.BLANK_LINE)
+            separator++;
+        if (separator == start || separator == blockComments.size()) {
+            // the block isn't followed by a blank line, it belongs to the first key
+            parsingMode.putHeaderComment(config, null);
+            return;
+        }
+
+        int firstKeyComment = separator + 1; // the blank line itself isn't part of any comment
+        while (firstKeyComment < blockComments.size()
+                && blockComments.get(firstKeyComment).getCommentType() == CommentType.BLANK_LINE)
+            firstKeyComment++;
+        firstKeyNode.setBlockComments(
+                new ArrayList<>(blockComments.subList(firstKeyComment, blockComments.size())));
+
+        // a header made only of empty comment lines is dropped, like the TOML parser does
+        String header = extractCommentText(blockComments.subList(start, separator));
+        parsingMode.putHeaderComment(config, header.isBlank() ? null : header);
+    }
+
+    /**
      * Extracts comment from a node's block comments.
      */
     private String extractCommentFromNode(Node node) {
-        List<CommentLine> blockComments = node.getBlockComments();
+        return extractCommentText(node.getBlockComments());
+    }
+
+    /**
+     * Extracts the comment text from a list of comment lines.
+     */
+    private String extractCommentText(List<CommentLine> blockComments) {
         if (blockComments == null || blockComments.isEmpty()) return null;
 
         StringBuilder commentBuilder = new StringBuilder();

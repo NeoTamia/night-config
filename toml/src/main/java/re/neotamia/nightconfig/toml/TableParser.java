@@ -9,7 +9,6 @@ import re.neotamia.nightconfig.core.io.ParsingException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * @author TheElectronWill
@@ -78,7 +77,7 @@ final class TableParser {
 				throw new ParsingException("Invalid character '" + after + "' after table entry \"" + key + "\" = " + value);
 			}
 			parser.setComment(commentsList);
-			config.setComment(key, Optional.ofNullable(parser.consumeComment()).map(String::stripLeading).orElse(null));
+			config.setComment(key, parser.consumeComment());
 		}
 	}
 

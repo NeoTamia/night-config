@@ -81,8 +81,10 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             try {
                 this.values = newContent.values;
                 this.comments = newContent.comments;
+                this.headerComment = newContent.headerComment;
                 newContent.values = null;
                 newContent.comments = null;
+                newContent.headerComment = null;
             } finally {
                 newContent.lock.unlockWrite(otherVS);
             }
@@ -104,6 +106,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             newContent.prepareReplacement();
             this.values = newContent.values();
             this.comments = newContent.comments();
+            this.headerComment = newContent.getHeaderComment();
             newContent.invalidate();
         } finally {
             lock.unlockWrite(stamp);

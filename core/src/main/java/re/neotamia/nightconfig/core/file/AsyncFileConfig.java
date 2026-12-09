@@ -196,8 +196,11 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 				StampedConfig newSafeContent = config.createSubConfig(); // this is actually an independant config
 				newSafeContent.putAll(newCC);
 				newSafeContent.putAllComments(newCC);
-				config.replaceContentBy(newSafeContent);
-				ParsingMode.REPLACE.putHeaderComment(config, newCC.getHeaderComment());
+				String headerComment = newCC.getHeaderComment();
+				if (headerComment != null) {
+					newSafeContent.setHeaderComment(headerComment);
+				}
+				config.replaceContentBy(newSafeContent); // replaces the header too, under the same lock
 				// It could work with SynchronizedConfig too:
 				// if (config instanceof SynchronizedConfig) {
 				// 		SynchronizedConfig real = (SynchronizedConfig) config;

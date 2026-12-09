@@ -11,7 +11,7 @@ NightConfig is a powerful yet easy-to-use java configuration library, written in
 It supports the following formats:
 - [JSON](https://www.json.org/)
 - [YAML v1.2](https://yaml.org/)
-- [TOML v1.0](https://github.com/toml-lang/toml)
+- [TOML](https://github.com/toml-lang/toml) v1.0 and v1.1
 - [HOCON](https://github.com/typesafehub/config/blob/master/HOCON.md)
 
 ---
@@ -23,6 +23,7 @@ It supports the following formats:
   - [Basic Configuration Operations](#basic-configuration-operations)
   - [FileConfig: File-Based Configuration](#fileconfig-file-based-configuration)
   - [CommentedConfig: Configuration with Comments](#commentedconfig-configuration-with-comments)
+  - [YAML: Unknown Tags](#yaml-unknown-tags)
   - [ConfigSpec: Validation & Correction](#configspec-validation--correction)
   - [Serde System: Advanced Serialization/Deserialization](#serde-system-advanced-serializationdeserialization)
   - [TypeAdapter: Custom Generic Type Handling](#typeadapter-custom-generic-type-handling)
@@ -255,6 +256,33 @@ config.removeComment("database.host");
 config.save();
 config.close();
 ```
+
+---
+
+## YAML: Unknown Tags
+
+A YAML document can carry a tag that is not part of the YAML 1.2 core schema, for example
+`a: !foo bar`. By default the parser refuses such a document with a `ParsingException` that names
+the tag and its position, on both reading paths, with and without comments:
+
+```java
+YamlFormat format = YamlFormat.defaultInstance();
+CommentedConfig config = format.createParser().parse(new StringReader("a: !foo bar"));
+// ParsingException: unknown YAML tag !foo at line 1, column 4
+```
+
+To ignore the tag and keep the data instead, opt in with `UnknownTagPolicy.KEEP_RAW`. A scalar then
+becomes a `String`, a sequence a `List`, and a mapping a `Config`:
+
+```java
+YamlFormat format = YamlFormat.configuredInstance(
+        YamlFormat.LOAD_SETTINGS, YamlFormat.DUMP_SETTINGS, UnknownTagPolicy.KEEP_RAW);
+CommentedConfig config = format.createParser().parse(new StringReader("a: !foo bar"));
+String value = config.get("a"); // "bar"
+```
+
+Whatever the policy, no class is loaded nor instantiated from a tag, and duplicate, non-scalar or
+recursive keys are refused.
 
 ---
 
@@ -617,6 +645,37 @@ config.setTyped("spawn.location", new ResourceLocation("minecraft", "plains"));
 config.save();
 config.close();
 ```
+
+### Using another serialization engine
+
+A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
+`ConfigDeserializer` - for example engines backed by Gson or Jackson - and every typed operation
+goes through them:
+
+```java
+ConfigSerializer serializer = new GsonSerializer(gson);
+ConfigDeserializer deserializer = new GsonDeserializer(gson);
+
+SerdeContext ctx = new SerdeContext(serializer, deserializer);
+Config config = Config.inMemory();
+config.setSerdeContext(ctx);
+```
+
+`getTyped` also accepts a full `java.lang.reflect.Type`, which is how a generic type is read. The
+type of a generic parameter comes from the engine you use, for example `TypeToken.getType()` with
+Gson or a `TypeReference` with Jackson:
+
+```java
+Type listOfLocations = new TypeToken<List<ResourceLocation>>() {}.getType();
+
+List<ResourceLocation> locations = config.getTyped("locations", listOfLocations);
+```
+
+The operations that belong to the default engine are only available when that engine is the one in
+use: `getSerializer()`, `getDeserializer()` and `registerTypeAdapter(...)` throw an
+`IllegalStateException` otherwise. Type adapters are registered in the external engine itself, with
+its own configuration (`GsonBuilder`, `ObjectMapper`, ...). Mixing the engines is allowed: writing
+with the default engine and reading with an external one is a valid setup.
 
 ---
 

@@ -1,0 +1,38 @@
+# Round trip fixture, TOML 1.0: tables, nested tables, arrays of tables, literal multiline
+# strings, basic multiline strings, dates and times, integers in several bases, and comments.
+
+title = "NightConfig round trip"
+enabled = true
+ratio = 0.75
+mask = 2748
+octal = 493
+binary = 171
+build_date = 2024-02-29
+instant = 1979-05-27T07:32:00Z
+local_time = 07:32:00
+literal = """
+first line
+second line"""
+description = """
+A basic multiline string,
+on a second line."""
+tags = ["toml", "config"]
+
+# The server section, with a nested table.
+[server]
+	host = "localhost"
+	port = 8080
+
+	[server.tls]
+		enabled = false
+
+[certs]
+	ca = "ca.pem"
+	cert = "cert.pem"
+
+[[players]]
+	name = "alice"
+	score = 10
+[[players]]
+	name = "bob"
+	score = 20

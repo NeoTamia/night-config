@@ -6,6 +6,7 @@ plugins {
 
 repositories {
 	mavenCentral()
+	maven("https://repo.neotamia.re/snapshots")
 }
 
 tasks.register("test-everything") {
@@ -16,8 +17,17 @@ tasks.register("test-everything") {
 	}
 }
 
+// The API compatibility baseline is the last release published on the snapshots repository.
+// It can be overridden with -PjapicmpBaselineVersion=<version>.
+val japicmpBaseline by configurations.creating
+val japicmpBaselineVersion = providers.gradleProperty("japicmpBaselineVersion").orElse("latest.release")
+dependencies {
+	for (m in listOf("core", "hocon", "json", "toml", "yaml")) {
+		japicmpBaseline("re.neotamia.night-config:$m:${japicmpBaselineVersion.get()}")
+	}
+}
+
 tasks.register<JapicmpTask>("japicmp") {
-	val previousJars = fileTree("${rootProject.projectDir}/japicmp-previous-version").filter { it.extension == "jar" }
 	val newJars = files(
 		project(":core").tasks.named("jar"),
 		project(":hocon").tasks.named("jar"),
@@ -25,8 +35,20 @@ tasks.register<JapicmpTask>("japicmp") {
 		project(":toml").tasks.named("jar"),
 		project(":yaml").tasks.named("jar"),
 	)
-	oldClasspath.from(previousJars)
-	newClasspath.from(newJars)
+	val baselineJars = japicmpBaseline.incoming.artifactView {
+		componentFilter {
+			it is org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+				it.group == "re.neotamia.night-config"
+		}
+	}.files
+	oldArchives.from(baselineJars)
+	oldClasspath.from(japicmpBaseline)
+	newArchives.from(newJars)
+	newClasspath.from(
+		project(":yaml").configurations.named("runtimeClasspath"),
+		project(":hocon").configurations.named("runtimeClasspath"),
+		newJars,
+	)
 	htmlOutputFile = layout.buildDirectory.file("reports/japicmp.html")
 	onlyBinaryIncompatibleModified = true
 	failOnSourceIncompatibility = true

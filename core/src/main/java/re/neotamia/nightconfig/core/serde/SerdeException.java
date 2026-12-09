@@ -5,11 +5,25 @@ package re.neotamia.nightconfig.core.serde;
  * or deserialization process.
  */
 public class SerdeException extends RuntimeException {
-    SerdeException(String message) {
+
+    private static final long serialVersionUID = 348485339422342880L;
+
+    /**
+     * Throws a serialization or deserialization error.
+     *
+     * @param message description of the error
+     */
+    public SerdeException(String message) {
         super(message);
     }
 
-    SerdeException(String message, Throwable cause) {
+    /**
+     * Throws a serialization or deserialization error, caused by another exception.
+     *
+     * @param message description of the error
+     * @param cause   the exception that caused it
+     */
+    public SerdeException(String message, Throwable cause) {
         super(message, cause);
     }
 }

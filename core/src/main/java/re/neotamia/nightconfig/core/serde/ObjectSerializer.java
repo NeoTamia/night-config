@@ -65,7 +65,7 @@ import java.util.function.Supplier;
  * Use {@link #builder()} or {@link #blankBuilder()} to precisely configure
  * the serialization process.
  */
-public final class ObjectSerializer {
+public final class ObjectSerializer implements ConfigSerializer {
     /**
      * Creates a new {@link ObjectSerializerBuilder} with some standard serializers
      * already registered.

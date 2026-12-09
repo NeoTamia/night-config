@@ -39,7 +39,7 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
             .setIndentWithIndicator(true)
             .build();
     private static final ThreadLocal<YamlFormat> LOCAL_DEFAULT_FORMAT = ThreadLocal.withInitial(
-            () -> new YamlFormat(LOAD_SETTINGS, DUMP_SETTINGS));
+            () -> new YamlFormat(LOAD_SETTINGS, DUMP_SETTINGS, UnknownTagPolicy.REJECT));
 
     /**
      * @return the default instance of YamlFormat
@@ -56,7 +56,20 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
      * @return a new instance of YamlFormat
      */
     public static YamlFormat configuredInstance(LoadSettings loadSettings, DumpSettings dumpSettings) {
-        return new YamlFormat(loadSettings, dumpSettings);
+        return new YamlFormat(loadSettings, dumpSettings, UnknownTagPolicy.REJECT);
+    }
+
+    /**
+     * Creates an instance of YamlFormat with the specified settings and unknown tag policy.
+     *
+     * @param loadSettings     the LoadSettings object to use for parsing
+     * @param dumpSettings     the DumpSettings object to use for writing
+     * @param unknownTagPolicy what the parser does with a tag that is not a standard YAML tag
+     * @return a new instance of YamlFormat
+     */
+    public static YamlFormat configuredInstance(LoadSettings loadSettings, DumpSettings dumpSettings,
+                                                UnknownTagPolicy unknownTagPolicy) {
+        return new YamlFormat(loadSettings, dumpSettings, unknownTagPolicy);
     }
 
     /**
@@ -66,7 +79,7 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
      * @return a new instance of YamlFormat
      */
     public static YamlFormat configuredInstance(LoadSettings loadSettings) {
-        return new YamlFormat(loadSettings, DUMP_SETTINGS);
+        return new YamlFormat(loadSettings, DUMP_SETTINGS, UnknownTagPolicy.REJECT);
     }
 
     /**
@@ -101,12 +114,14 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
     private final Load yaml;
     private final DumpSettings dumpSettings;
     private final Dump yamlDump;
+    private final UnknownTagPolicy unknownTagPolicy;
 
-    private YamlFormat(LoadSettings loadSettings, DumpSettings dumpSettings) {
+    private YamlFormat(LoadSettings loadSettings, DumpSettings dumpSettings, UnknownTagPolicy unknownTagPolicy) {
         this.yaml = new Load(loadSettings);
         this.yamlDump = new Dump(dumpSettings);
         this.loadSettings = loadSettings;
         this.dumpSettings = dumpSettings;
+        this.unknownTagPolicy = unknownTagPolicy;
     }
 
     @Override
@@ -151,6 +166,14 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
         return loadSettings;
     }
 
+    /**
+     * @return the SnakeYAML Engine loader built from the settings of this format
+     * <p>
+     * It is the raw engine: it bypasses the unknown tag policy and the safety checks of the parser.
+     * A {@code !!binary}, a {@code !!set} or a constructor registered in the settings all work
+     * through it, so it builds the Java objects a configuration must never hold. Use
+     * {@link #createParser()} to read a configuration.
+     */
     public Load getYaml() {
         return yaml;
     }
@@ -161,5 +184,12 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
 
     public Dump getYamlDump() {
         return yamlDump;
+    }
+
+    /**
+     * @return what the parser does with a tag that is not a standard YAML tag
+     */
+    public UnknownTagPolicy getUnknownTagPolicy() {
+        return unknownTagPolicy;
     }
 }

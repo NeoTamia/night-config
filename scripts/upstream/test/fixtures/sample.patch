@@ -1,0 +1,60 @@
+From f9b153a00743ca0bb8d0460c90570ca2379cb428 Mon Sep 17 00:00:00 2001
+From: Fixture <fixture@example.com>
+Date: Wed, 9 Dec 2026 01:02:44 +0400
+Subject: [PATCH] Fix the value of A, B, C and D
+
+Touches every multi-release source set, for the rewriting fixture.
+---
+ core/src/main/java/com/electronwill/nightconfig/core/A.java     | 2 +-
+ .../main/java17/com/electronwill/nightconfig/core/serde/B.java  | 2 +-
+ .../test/java17/com/electronwill/nightconfig/core/DTest.java    | 2 +-
+ .../test/java11/com/electronwill/nightconfig/toml/CTest.java    | 2 +-
+ 4 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/core/src/main/java/com/electronwill/nightconfig/core/A.java b/core/src/main/java/com/electronwill/nightconfig/core/A.java
+index be7b6a2..3e5ca0b 100644
+--- a/core/src/main/java/com/electronwill/nightconfig/core/A.java
++++ b/core/src/main/java/com/electronwill/nightconfig/core/A.java
+@@ -1,5 +1,5 @@
+ package com.electronwill.nightconfig.core;
+ 
+ public final class A {
+-	int value = 1;
++	int value = 2;
+ }
+diff --git a/core/src/main/java17/com/electronwill/nightconfig/core/serde/B.java b/core/src/main/java17/com/electronwill/nightconfig/core/serde/B.java
+index 7887983..5766226 100644
+--- a/core/src/main/java17/com/electronwill/nightconfig/core/serde/B.java
++++ b/core/src/main/java17/com/electronwill/nightconfig/core/serde/B.java
+@@ -1,5 +1,5 @@
+ package com.electronwill.nightconfig.core.serde;
+ 
+ public final class B {
+-	static final int LEVEL = 17;
++	static final int LEVEL = 18;
+ }
+diff --git a/core/src/test/java17/com/electronwill/nightconfig/core/DTest.java b/core/src/test/java17/com/electronwill/nightconfig/core/DTest.java
+index 8a308ed..fe8cf75 100644
+--- a/core/src/test/java17/com/electronwill/nightconfig/core/DTest.java
++++ b/core/src/test/java17/com/electronwill/nightconfig/core/DTest.java
+@@ -1,5 +1,5 @@
+ package com.electronwill.nightconfig.core;
+ 
+ final class DTest {
+-	static final boolean FLAG = false;
++	static final boolean FLAG = true;
+ }
+diff --git a/toml/src/test/java11/com/electronwill/nightconfig/toml/CTest.java b/toml/src/test/java11/com/electronwill/nightconfig/toml/CTest.java
+index 80d6bdf..f174789 100644
+--- a/toml/src/test/java11/com/electronwill/nightconfig/toml/CTest.java
++++ b/toml/src/test/java11/com/electronwill/nightconfig/toml/CTest.java
+@@ -3,5 +3,5 @@ package com.electronwill.nightconfig.toml;
+ import com.electronwill.nightconfig.toml.X;
+ 
+ final class CTest {
+-	static final String NAME = "old";
++	static final String NAME = "new";
+ }
+-- 
+2.56.1
+

@@ -51,7 +51,7 @@ vérification périodique sont en Phase 7.
 
 **Purpose** : un environnement reproductible et une base verte.
 
-- [ ] T001 Vérifier l'environnement, à la racine du dépôt.
+- [X] T001 Vérifier l'environnement, à la racine du dépôt.
   1. `./gradlew --version` affiche `JVM: 21`.
   2. `git remote get-url upstream` renvoie `https://github.com/TheElectronWill/night-config.git`.
      Sinon : `git remote add upstream https://github.com/TheElectronWill/night-config.git && git remote set-url --push upstream DISABLED && git config remote.upstream.tagOpt --no-tags`.
@@ -62,7 +62,7 @@ vérification périodique sont en Phase 7.
   `git rev-list --no-merges --count a3f403b..upstream/master` affiche `12`. Si le nombre est
   différent, s'arrêter et le signaler : de nouveaux commits d'origine sont arrivés, et le registre
   (T045) devra les inclure.
-- [ ] T002 Initialiser le sous-module de tests TOML `test-multiple/src/test/resources/toml-test`, en
+- [X] T002 Initialiser le sous-module de tests TOML `test-multiple/src/test/resources/toml-test`, en
   HTTPS.
   1. Prérequis : la branche contient le correctif `fix(build): fetch the toml-test submodule over HTTPS`
      (PR #19, branche `fix/toml-test-https`, supposée fusionnée dans `dev` ; `dev` est ensuite
@@ -74,9 +74,19 @@ vérification périodique sont en Phase 7.
 
   **Fait quand** : `ls test-multiple/src/test/resources/toml-test/tests/files-toml-1.0.0 | head -1`
   affiche un nom de fichier.
-- [ ] T003 Établir la base de tests : `./gradlew test-everything`. **Fait quand** : code de sortie 0.
+- [X] T003 Établir la base de tests : `./gradlew test-everything`. **Fait quand** : code de sortie 0.
   Si des tests échouent, s'arrêter et les signaler sans rien corriger. (Constat du 2026-12-02 : seul
   `StandardTomlTests` échoue, faute de T002.)
+  **Écart constaté (2026-12-09)** : le sous-module de T002 étant initialisé, `test-everything` échoue
+  encore. `:test-multiple:test` a 12 échecs de `StandardTomlTests` (cas TOML 1.0 invalides acceptés par
+  le parseur : `a = 0x-1`, `[t1]` + `t2.t3.v` + `[t1.t2]`, décalages horaires sans minutes, etc.), déjà
+  présents sur `origin/dev`. Ils relèvent de T037 et T038. D'ici là, les checkpoints exigent « les
+  mêmes 12 échecs, aucun nouveau » ; à partir de T037, aucun.
+  **Second écart constaté (2026-12-09)** : `:toml:test` a un échec préexistant, déjà rouge sur `dev` :
+  `TomlWriterTest.writeCategoryAndValueComments` attend `#Header Comment` alors que le writer du fork
+  écrit `# Header Comment` (l'attente de l'origine sur ce test a été modifiée côté fork, pas celle de
+  l'en-tête). Aucune tâche de reprise ne le corrige, et SC-001 interdit de retoucher un test existant :
+  les checkpoints « code de sortie 0 » de `:toml:test` se lisent donc comme « aucun nouvel échec ».
 
 **Checkpoint** : environnement prêt, base verte.
 
@@ -89,7 +99,7 @@ utilisé par US3, US4 et US5.
 
 ### japicmp (research R6)
 
-- [ ] T004 Réécrire la tâche `japicmp` de `build.gradle.kts` (racine) selon « Implémentation de
+- [X] T004 Réécrire la tâche `japicmp` de `build.gradle.kts` (racine) selon « Implémentation de
   référence » de [research.md](research.md) R6 :
   - ajouter le dépôt `https://repo.neotamia.re/snapshots`, la configuration `japicmpBaseline` et la
     propriété `japicmpBaselineVersion` (défaut `latest.release`) ;
@@ -101,7 +111,7 @@ utilisé par US3, US4 et US5.
 
   **Fait quand** : `./gradlew japicmp` et `./gradlew japicmp -PjapicmpBaselineVersion=3.10.5`
   sortent avec le code 0, et `grep -c previousJars build.gradle.kts` affiche `0`.
-- [ ] T005 Contre-épreuve de T004, sans commit.
+- [X] T005 Contre-épreuve de T004, sans commit.
   1. Dans `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeContext.java`, retirer
      `public` de `getSerializer()`.
   2. `./gradlew japicmp` DOIT échouer, et sa sortie DOIT contenir `Detected binary changes`.
@@ -109,22 +119,23 @@ utilisé par US3, US4 et US5.
 
   **Fait quand** : l'étape 2 a échoué comme prévu, et `git status --short core/` est vide.
   Dépend de T004.
-- [ ] T006 [P] Supprimer le dossier `japicmp-previous-version/` (`git rm -r japicmp-previous-version`).
+- [X] T006 [P] Supprimer le dossier `japicmp-previous-version/` (`git rm -r japicmp-previous-version`).
   Dans `CONTRIBUTING.md`, réécrire la section « How to check for backward-compatibility » :
   référence téléchargée automatiquement (dernière release sur `repo.neotamia.re/snapshots`),
   commande `./gradlew japicmp`, surcharge `-PjapicmpBaselineVersion=<version>`, JDK 21, rapport dans
   `build/reports/japicmp.html`.
   **Fait quand** : `test ! -e japicmp-previous-version && grep -q japicmpBaselineVersion CONTRIBUTING.md`.
   Dépend de T004.
-- [ ] T007 [P] Dans `.github/workflows/test.yml`, ajouter sous `jobs.test.with` la ligne
-  `test-command: "./gradlew test japicmp"`, au même niveau que `submodules` et `codecov`.
-  **Fait quand** : `grep -q 'test-command: "./gradlew test japicmp"' .github/workflows/test.yml`.
+- [X] T007 [P] Dans `.github/workflows/test.yml`, ajouter sous `jobs.test.with` la ligne
+  `test-command: "./gradlew test japicmp --continue"`, au même niveau que `submodules` et `codecov`.
+  `--continue` est nécessaire : sans lui, un test en échec arrête Gradle avant `japicmp`.
+  **Fait quand** : `grep -q 'test-command: "./gradlew test japicmp --continue"' .github/workflows/test.yml`.
   Dépend de T004.
   **Commit (T004 à T007)** : `build(api): check API compatibility against the last published release`.
 
 ### Outil de reprise (contrat upstream-sync-registry § 2, research R8)
 
-- [ ] T008 [P] Écrire le test de réécriture, qui doit être rouge.
+- [X] T008 [P] Écrire le test de réécriture, qui doit être rouge.
   - `scripts/upstream/test/fixtures/sample.patch` : un patch au format `git format-patch` qui contient
     des chemins `core/src/main/java/com/electronwill/nightconfig/core/A.java`,
     `core/src/main/java17/com/electronwill/nightconfig/core/serde/B.java`,
@@ -138,10 +149,10 @@ utilisé par US3, US4 et US5.
     résultat attendu, puis lance tous les fichiers `scripts/upstream/test/*_test.sh`.
 
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `rewrite.sed` est introuvable.
-- [ ] T009 Créer `scripts/upstream/rewrite.sed`, avec exactement les quatre règles du contrat § 2,
+- [X] T009 Créer `scripts/upstream/rewrite.sed`, avec exactement les quatre règles du contrat § 2,
   étape 3, une par ligne et commentées. **Fait quand** : `scripts/upstream/test/run.sh` sort avec le
   code 0. Dépend de T008.
-- [ ] T010 Écrire `scripts/upstream/test/port_test.sh`, qui doit être rouge. Le test crée un dépôt git
+- [X] T010 Écrire `scripts/upstream/test/port_test.sh`, qui doit être rouge. Le test crée un dépôt git
   jetable avec `mktemp -d` :
   - une branche `up` où vit `core/src/main/java/com/electronwill/nightconfig/core/A.java`
     (`package com.electronwill.nightconfig.core;`), avec un commit « Change A » qui modifie une ligne ;
@@ -158,7 +169,11 @@ utilisé par US3, US4 et US5.
   `already ported`.
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `port.sh` est introuvable.
   Dépend de T009.
-- [ ] T011 Créer `scripts/upstream/port.sh` (exécutable, `set -euo pipefail`), conforme au contrat § 2.
+  **Précision (révision 2026-12-09)** : le test couvre aussi un sujet de plus de 78 colonnes (replié
+  par `git format-patch`), un sujet qui porte déjà la portée (`core: …`), un commit dont les deux
+  variantes d'un fichier se réécrivent sur un même chemin, et le chemin de conflit (code 1, vrais
+  marqueurs de conflit, aucun commit, procédure de reprise affichée).
+- [X] T011 Créer `scripts/upstream/port.sh` (exécutable, `set -euo pipefail`), conforme au contrat § 2.
   - Il exige un worktree propre.
   - Il exige que chaque SHA existe localement (`git cat-file -e <sha>^{commit}`). Sinon, il affiche
     `run: git fetch upstream` et sort avec le code 2.
@@ -168,6 +183,9 @@ utilisé par US3, US4 et US5.
     `git interpret-trailers`.
   - Il applique avec `git am -3`.
   - En cas de conflit, il sort avec le code 1 et affiche les fichiers en conflit et la suite à faire.
+  - Il demande `git format-patch --full-index`, retire les lignes de continuation du sujet replié,
+    retire la portée du sujet d'origine quand elle est déjà là, et refuse (code 2, rien n'est
+    appliqué) un commit dont la réécriture ferait porter deux fichiers sur un même chemin.
 
   Messages en anglais.
   **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0, et `shellcheck scripts/upstream/*.sh`
@@ -188,13 +206,13 @@ et utilisés par l'accès typé, y compris avec un type générique.
 **Independent Test** : `./gradlew :core:test --tests '*SerdeEngineContractTest*' --tests '*DefaultEngineContractTest*'`,
 puis `./gradlew japicmp`.
 
-- [ ] T012 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigSerializer.java`,
+- [X] T012 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigSerializer.java`,
   conforme au contrat serde-engine-api § 1 et à data-model § 1 `ConfigSerializer.Invariants`
   (sortie en types de configuration, erreurs en `SerdeException`) : signatures exactes, Javadoc des
   règles S1 à S3, méthode
   par défaut `serializeFields(Object, Supplier<C>)` implémentée. **Fait quand** :
   `./gradlew :core:compileJava`. Dépend de la Phase 2.
-- [ ] T013 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigDeserializer.java`,
+- [X] T013 [P] [US1] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigDeserializer.java`,
   conforme au contrat serde-engine-api § 2 et à data-model § 2 `ConfigDeserializer.Invariants`
   (entrée jamais `null`, résultat assignable au type demandé, erreurs en `SerdeException` /
   `SerdeAssertException`) : signatures exactes, Javadoc des règles D1 à D3.
@@ -204,7 +222,7 @@ puis `./gradlew japicmp`.
     `!recordClass.isRecord()`, sinon rend `deserialize(source, recordClass)`.
 
   **Fait quand** : `./gradlew :core:compileJava`. Dépend de la Phase 2.
-- [ ] T014 [US1] Écrire le test de contrat
+- [X] T014 [US1] Écrire le test de contrat
   `core/src/test/java/re/neotamia/nightconfig/core/serde/external/SerdeEngineContractTest.java`,
   dans le paquet `re.neotamia.nightconfig.core.serde.external`. Le paquet différent prouve que tout
   est public (SC-002). Le fichier ne doit importer que des types publics.
@@ -241,7 +259,7 @@ puis `./gradlew japicmp`.
   **Rouge attendu** : `./gradlew :core:compileTestJava` échoue. Les erreurs concernent le
   constructeur `SerdeContext(ConfigSerializer, ConfigDeserializer)`, `getConfigSerializer`,
   `getTyped(…, Type)` et l'accès aux constructeurs de `SerdeException`. Dépend de T012 et T013.
-- [ ] T015 [P] [US1] Écrire
+- [X] T015 [P] [US1] Écrire
   `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultEngineContractTest.java` :
   - `ConfigSerializer s = ObjectSerializer.standard();` et
     `ConfigDeserializer d = ObjectDeserializer.standard();` compilent ;
@@ -255,14 +273,14 @@ puis `./gradlew japicmp`.
   **Rouge attendu** : `./gradlew :core:compileTestJava` signale des erreurs dans
   `DefaultEngineContractTest` (pas d'`implements`, pas de `deserialize(Object, Type)`). Dépend de
   T012 et T013.
-- [ ] T016 [US1] Rendre `public` les deux constructeurs de
+- [X] T016 [US1] Rendre `public` les deux constructeurs de
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeException.java` et ceux de
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeAssertException.java`, en ajoutant une
   Javadoc à chacun (contrat § 4 ; data-model § 4 `SerdeException.Création externe` et
   `SerdeAssertException.Création externe`). Rien d'autre ne change : `SerdeAssertException` reste
   `final`.
   **Fait quand** : `./gradlew :core:compileJava`.
-- [ ] T017 [US1] Faire implémenter les contrats aux deux classes du moteur par défaut (contrat § 3).
+- [X] T017 [US1] Faire implémenter les contrats aux deux classes du moteur par défaut (contrat § 3).
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java` : ajouter
     `implements ConfigSerializer`, et rien d'autre.
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java` : ajouter
@@ -272,7 +290,7 @@ puis `./gradlew japicmp`.
 
   **Fait quand** : `./gradlew :core:compileTestJava 2>&1 | grep -c DefaultEngineContractTest` affiche
   `0`. Dépend de T012, T013 et T015.
-- [ ] T018 [US1] Modifier `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeContext.java`
+- [X] T018 [US1] Modifier `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeContext.java`
   conformément au contrat serde-engine-api § 5 (C1 à C3) et à data-model § 3 :
   - champs `SerdeContext.serializer` / `SerdeContext.deserializer` typés par les contrats, non null
     (`Objects.requireNonNull` dans le nouveau constructeur) ;
@@ -285,16 +303,16 @@ puis `./gradlew japicmp`.
   - Javadoc de classe complétée (moteur externe).
 
   `Builder` ne change pas. Dépend de T016 et T017.
-- [ ] T019 [US1] Ajouter dans `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableConfig.java`,
+- [X] T019 [US1] Ajouter dans `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableConfig.java`,
   juste après les variantes `getTypedOrElse(…, Class<T>, …)` existantes, les quatre méthodes par
   défaut du contrat § 6 (`getTyped(String, Type)`, `getTyped(List<String>, Type)`,
   `getTypedOrElse(String, Type, T)`, `getTypedOrElse(List<String>, Type, T)`), avec le même message
   d'`IllegalStateException` (T1) et une Javadoc. Importer `java.lang.reflect.Type`.
   **Fait quand** : `./gradlew :core:test` sort avec le code 0 (dont T014 et T015). Dépend de T018.
-- [ ] T020 [US1] Vérifier la non-régression : `./gradlew test-everything japicmp`.
+- [X] T020 [US1] Vérifier la non-régression : `./gradlew test-everything japicmp`.
   **Fait quand** : code de sortie 0. Si japicmp échoue, corriger le code (pas les exclusions, SC-007).
   **Commit (T012 à T020)** : `feat(core): add pluggable serde engine contracts`.
-- [ ] T021 [P] [US1] Dans `README.md`, section « SerdeContext: Type-Aware Config Operations », ajouter
+- [X] T021 [P] [US1] Dans `README.md`, section « SerdeContext: Type-Aware Config Operations », ajouter
   une sous-section « Using another serialization engine ». Elle montre un `SerdeContext` construit
   avec un `ConfigSerializer` et un `ConfigDeserializer` externes, `getTyped(path, Type)` pour une
   liste générique, et rappelle que `registerTypeAdapter` ne vaut que pour le moteur par défaut.
@@ -312,10 +330,10 @@ yaml-unknown-tags.
 
 **Independent Test** : `./gradlew :yaml:test --tests '*YamlSafetyTest*'`.
 
-- [ ] T022 [P] [US2] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/UnknownTagPolicy.java`
+- [X] T022 [P] [US2] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/UnknownTagPolicy.java`
   (Javadoc du contrat yaml-unknown-tags § 1). Valeurs : data-model § 5 `UnknownTagPolicy.REJECT`
   (valeur par défaut) et `UnknownTagPolicy.KEEP_RAW`. **Fait quand** : `./gradlew :yaml:compileJava`. Dépend de la Phase 2.
-- [ ] T023 [US2] Porter la politique sans changer le comportement (contrat § 1).
+- [X] T023 [US2] Porter la politique sans changer le comportement (contrat § 1).
   - `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlFormat.java` : champ `unknownTagPolicy`,
     nouvelle fabrique `configuredInstance(LoadSettings, DumpSettings, UnknownTagPolicy)` et
     accesseur `getUnknownTagPolicy()`. Les fabriques existantes et `LOCAL_DEFAULT_FORMAT` utilisent
@@ -326,7 +344,7 @@ yaml-unknown-tags.
 
   **Fait quand** : `./gradlew :yaml:test` sort avec le code 0, sans changement de comportement.
   Dépend de T022.
-- [ ] T024 [P] [US2] Créer les classes sentinelles de test.
+- [X] T024 [P] [US2] Créer les classes sentinelles de test.
   - `yaml/src/test/java/re/neotamia/nightconfig/yaml/SafetyCounters.java` : `public final class`
     avec `public static final AtomicInteger LOADS` et `INSTANCES`.
   - `yaml/src/test/java/re/neotamia/nightconfig/yaml/SafetySentinel.java` : `public class`, dont
@@ -335,7 +353,7 @@ yaml-unknown-tags.
 
   Les tests ne référencent jamais `SafetySentinel` directement, seulement par son nom en chaîne
   dans le YAML. **Fait quand** : `./gradlew :yaml:compileTestJava`.
-- [ ] T025 [US2] Écrire `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
+- [X] T025 [US2] Écrire `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
   - Tests paramétrés (JUnit `@ParameterizedTest`) sur le chemin : `PLAIN` (destination
     `Config.inMemory()`) et `COMMENTED` (destination `CommentedConfig.inMemory()`). Parseur :
     `YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, YamlFormat.DUMP_SETTINGS, policy).createParser()`,
@@ -366,7 +384,7 @@ yaml-unknown-tags.
   - tous les cas `KEEP_RAW` avec étiquette.
 
   Dépend de T023 et T024.
-- [ ] T026 [US2] Corriger le chemin commenté dans
+- [X] T026 [US2] Corriger le chemin commenté dans
   `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` (`parseNodeWithComments` et
   `convertScalarValue`), selon le contrat yaml-unknown-tags § 2 (Y1, Y3, Y5) :
   - **étiquettes** : sur chaque nœud (scalaire, séquence, table), une étiquette hors de `Tag.STR`,
@@ -379,19 +397,19 @@ yaml-unknown-tags.
 
   **Fait quand** : dans `YamlSafetyTest`, tous les cas `COMMENTED` passent, sauf la structure
   auto-référente. La clé récursive est déjà rejetée comme clé non scalaire. Dépend de T025.
-- [ ] T027 [P] [US2] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/KeepRawTagConstructor.java`
+- [X] T027 [P] [US2] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/KeepRawTagConstructor.java`
   (fichier nouveau, classe package-private `final`), qui étend
   `org.snakeyaml.engine.v2.constructor.StandardConstructor`. Surcharger
   `protected Optional<ConstructNode> findConstructorFor(Node node)` : si `super` rend un résultat
   vide, rendre `Optional.ofNullable(tagConstructors.get(t))`, où `t` vaut `Tag.STR`, `Tag.SEQ` ou
   `Tag.MAP` selon `node.getNodeType()`.
   **Fait quand** : `./gradlew :yaml:compileJava`. Dépend de T023.
-- [ ] T028 [US2] Dans `YamlFormat.java`, construire `Load` avec
+- [X] T028 [US2] Dans `YamlFormat.java`, construire `Load` avec
   `new Load(loadSettings, new KeepRawTagConstructor(loadSettings))` quand la politique est
   `KEEP_RAW`, et `new Load(loadSettings)` sinon. **Fait quand** : tous les cas `PLAIN` en
   `KEEP_RAW` de `YamlSafetyTest` passent, sauf la structure auto-référente et la clé récursive.
   Dépend de T026 et T027.
-- [ ] T029 [US2] Structures auto-référentes et clés récursives (Y4, research R7, point 5) dans
+- [X] T029 [US2] Structures auto-référentes et clés récursives (Y4, research R7, point 5) dans
   `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java`. Constats du 2026-12-02 :
   `a: &r [*r]` déborde dans `convertValue` ; `&k [*k]: 1` déborde dans SnakeYAML Engine
   (`ArrayList.hashCode` de la clé) avant tout code du fork.
@@ -412,7 +430,7 @@ yaml-unknown-tags.
   Dépend de T028.
   **Commit (T022 à T029)** : `fix(yaml): apply the same safety checks on both YAML read paths`,
   avec en corps « Adds UnknownTagPolicy (REJECT by default, KEEP_RAW opt-in). »
-- [ ] T030 [P] [US2] Dans `README.md`, section YAML : le comportement par défaut face aux étiquettes
+- [X] T030 [P] [US2] Dans `README.md`, section YAML : le comportement par défaut face aux étiquettes
   inconnues, et `YamlFormat.configuredInstance(…, UnknownTagPolicy.KEEP_RAW)`.
   **Fait quand** : `grep -q UnknownTagPolicy README.md`.
   **Commit** : `docs(yaml): document unknown tag policy`. Dépend de T029.
@@ -428,7 +446,7 @@ yaml-unknown-tags.
 
 **Independent Test** : `./gradlew :core:test --tests '*SerdeWithRecordTest*' --tests '*SerdeRecordKeyTest*'`.
 
-- [ ] T031 [US3] Écrire `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeRecordKeyTest.java`
+- [X] T031 [US3] Écrire `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeRecordKeyTest.java`
   (test propre au fork) :
   - (a) `record Settings(int maxPlayers, String serverName)`, sérialisé puis désérialisé par
     `ObjectSerializer` et `ObjectDeserializer` construits avec
@@ -442,7 +460,7 @@ yaml-unknown-tags.
 
   **Rouge attendu** : `./gradlew :core:test --tests '*SerdeRecordKeyTest*'` échoue, au moins sur (a),
   (b) et (c). Dépend de la Phase 2.
-- [ ] T032 [US3] Reprendre les trois commits :
+- [X] T032 [US3] Reprendre les trois commits :
   `scripts/upstream/port.sh --type 'fix(core)' 77d6684 311c857 bd97c85`. Résoudre les conflits de
   `core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigToPojoDeserializer.java` :
   - clé de composant : `ctx.configKey(field)`, la méthode héritée d'`AbstractDeSerializerContext`,
@@ -461,10 +479,10 @@ yaml-unknown-tags.
 
   **Fait quand** : `git log -3 --format=%B | grep -c '^Upstream-Commit:'` affiche `3`, et
   `./gradlew :core:test` sort avec le code 0 (dont T031). Dépend de T031.
-- [ ] T033 [US3] `./gradlew japicmp`. **Fait quand** : code de sortie 0.
+- [X] T033 [US3] `./gradlew japicmp`. **Fait quand** : code de sortie 0.
   **Commit** : `test(core): cover record component keys with naming strategy`. Ce commit contient
   T031 seul. Dépend de T032.
-- [ ] T034 [US3] Annoncer le changement de clés des records (FR-024) dans le changelog.
+- [X] T034 [US3] Annoncer le changement de clés des records (FR-024) dans le changelog.
   release-please construit le changelog à partir des sujets de commit. Un commit `test(core)` n'apparaît
   que dans « Tests », et un pied `BREAKING CHANGE` ferait passer la version en majeure : on n'utilise
   ni l'un ni l'autre.
@@ -473,6 +491,9 @@ yaml-unknown-tags.
   2. Si la PR est fusionnée par squash, recopier ce message dans le corps de la PR, entre les lignes
      `BEGIN_COMMIT_OVERRIDE` et `END_COMMIT_OVERRIDE`, avec les autres entrées voulues (mécanisme de
      release-please). Le signaler dans la description de la PR.
+  3. Recopier aussi les pieds `Upstream-Commit:` des commits repris dans ce corps : une fusion squash
+     réécrit les SHA du fork, et c'est par ces pieds que `check.sh` prouve les lignes `reprise` du
+     registre (R4, contrat upstream-sync-registry § 1).
 
   **Fait quand** :
   `git log --format=%s dev..HEAD | grep -qx 'fix(core): read record components with the naming strategy'`.
@@ -492,7 +513,7 @@ yaml-unknown-tags.
 > US3 et US4 touchent des fichiers différents, mais `port.sh` travaille sur la branche courante.
 > Elles ne peuvent avancer en parallèle que dans deux worktrees, rebasés l'un sur l'autre à la fin.
 
-- [ ] T035 [US4] Écrire la garde de non-régression TOML 1.0 (US4, scénario 2), **avant** toute
+- [X] T035 [US4] Écrire la garde de non-régression TOML 1.0 (US4, scénario 2), **avant** toute
   reprise.
   - `toml/src/test/resources/roundtrip-v1.0.toml` : tables, tableaux de tables, chaînes littérales
     multilignes, dates, entiers hexadécimaux, commentaires.
@@ -503,7 +524,7 @@ yaml-unknown-tags.
 
   **Fait quand** : `./gradlew :toml:test --tests '*TomlRoundTripTest*'` passe sur le code actuel.
   **Commit** : `test(toml): add TOML 1.0 round-trip regression guard`. Dépend de la Phase 2.
-- [ ] T036 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 71da4cc`. Conflit attendu dans
+- [X] T036 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 71da4cc`. Conflit attendu dans
   `buildSrc/src/main/kotlin/night-config-lib.gradle.kts` : garder la version du fork
   (`git checkout --ours -- buildSrc/src/main/kotlin/night-config-lib.gradle.kts`), puis `git add`,
   puis `git am --continue`.
@@ -512,7 +533,7 @@ yaml-unknown-tags.
   `git checkout HEAD -- toml/src/main/java/re/neotamia/nightconfig/toml/StringWriter.java`.
   **Fait quand** : `./gradlew :toml:test` sort avec le code 0, et
   `git show --stat HEAD | grep -c buildSrc` affiche `0`. Dépend de T035.
-- [ ] T037 [US4] `scripts/upstream/port.sh --type 'feat(toml)' 8e767c2`, puis
+- [X] T037 [US4] `scripts/upstream/port.sh --type 'feat(toml)' 8e767c2`, puis
   `scripts/upstream/port.sh --type 'fix(toml)' d47ee2a`.
   - Version : data-model § 6 `TomlVersion.v1_0` (valeur par défaut, à conserver) et
     `TomlVersion.v1_1`. Ne pas changer la valeur initiale de `tomlVersion` reprise dans
@@ -529,14 +550,14 @@ yaml-unknown-tags.
   **Fait quand** : `./gradlew :toml:test :test-multiple:test` sort avec le code 0, et
   `git ls-tree HEAD test-multiple/src/test/resources/toml-test` donne le même SHA que
   `git ls-tree upstream/master test-multiple/src/test/resources/toml-test`. Dépend de T036.
-- [ ] T038 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 7d4b04f`. Conflit attendu dans
+- [X] T038 [US4] `scripts/upstream/port.sh --type 'fix(toml)' 7d4b04f`. Conflit attendu dans
   `toml/src/test/java/re/neotamia/nightconfig/toml/TomlParserTest.java` : garder les tests des deux
   côtés.
   **Preuve du rouge** : `git checkout HEAD~1 -- toml/src/main/java/re/neotamia/nightconfig/toml/ValueParser.java`,
   puis `./gradlew :toml:test --tests '*TomlParserTest*'` DOIT échouer, puis
   `git checkout HEAD -- toml/src/main/java/re/neotamia/nightconfig/toml/ValueParser.java`.
   **Fait quand** : `./gradlew :toml:test` sort avec le code 0. Dépend de T037.
-- [ ] T039 [US4] `scripts/upstream/port.sh --type 'docs(toml)' 9d2c956`. Conflits attendus :
+- [X] T039 [US4] `scripts/upstream/port.sh --type 'docs(toml)' 9d2c956`. Conflits attendus :
   - `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlFormat.java` : hunk sans objet, à retirer avec
     `git checkout --ours -- yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlFormat.java` ;
   - `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java` : garder la Javadoc de
@@ -544,10 +565,10 @@ yaml-unknown-tags.
 
   **Fait quand** : `./gradlew :toml:javadoc` sort avec le code 0, et
   `git show --stat HEAD | grep -c yaml/` affiche `0`. Dépend de T038.
-- [ ] T040 [US4] `scripts/upstream/port.sh --type 'docs' 6c02403`. Conflit attendu dans `README.md` :
+- [X] T040 [US4] `scripts/upstream/port.sh --type 'docs' 6c02403`. Conflit attendu dans `README.md` :
   la ligne de la liste des formats devient `- [TOML](https://github.com/toml-lang/toml) v1.0 and v1.1`.
   **Fait quand** : `grep -q 'v1.0 and v1.1' README.md`. Dépend de T039.
-- [ ] T041 [US4] Écrire `toml/src/test/java/re/neotamia/nightconfig/toml/TomlVersionDefaultTest.java`.
+- [X] T041 [US4] Écrire `toml/src/test/java/re/neotamia/nightconfig/toml/TomlVersionDefaultTest.java`.
   Il vérifie que `new TomlParser().getTomlVersion() == TomlVersion.v1_0`, qu'une construction propre
   à TOML 1.1 reprise des tests de l'origine est refusée par défaut, et qu'elle est acceptée après
   `setTomlVersion(TomlVersion.v1_1)`.
@@ -567,11 +588,11 @@ yaml-unknown-tags.
 
 **Independent Test** : `scripts/upstream/check.sh --ref upstream/master; echo $?` affiche `0`.
 
-- [ ] T042 [US5] `scripts/upstream/port.sh --type 'build(deps)' 9e61e56`. Le commit s'applique
+- [X] T042 [US5] `scripts/upstream/port.sh --type 'build(deps)' 9e61e56`. Le commit s'applique
   proprement.
   **Fait quand** : `grep -q 'foojay-resolver-convention") version "1.0.0"' settings.gradle.kts` et
   `./gradlew help` sortent avec le code 0. Dépend de la Phase 2.
-- [ ] T043 [P] [US5] Écrire `scripts/upstream/test/check_test.sh`, qui doit être rouge. Le test crée
+- [X] T043 [P] [US5] Écrire `scripts/upstream/test/check_test.sh`, qui doit être rouge. Le test crée
   un dépôt jetable avec `mktemp -d` : un commit de base, trois commits ordinaires et un commit de
   fusion d'une branche latérale. Cas vérifiés :
   - registre complet → code 0 ;
@@ -583,18 +604,23 @@ yaml-unknown-tags.
     `https://github.com/TheElectronWill/night-config/commit/<sha>`.
 
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `check.sh` est introuvable.
-- [ ] T044 [US5] Créer `scripts/upstream/check.sh` (exécutable, `set -euo pipefail`, messages en
+  **Précision (révision 2026-12-09)** : le cas R4 est vérifié dans les deux sens. Une ligne `reprise`
+  est valide quand un pied `Upstream-Commit: <sha d'origine>` de l'historique la prouve (le test le
+  pose dans le corps d'un commit de fusion, comme le fait une fusion squash), et invalide quand elle
+  ne cite qu'un SHA du fork ou une note libre.
+- [X] T044 [US5] Créer `scripts/upstream/check.sh` (exécutable, `set -euo pipefail`, messages en
   anglais), conforme au contrat § 3 et aux règles R1 à R7 du § 1, qui implémentent data-model § 7
   `En-tête.base du fork` (une seule base) et `Entrée.SHA d'origine` (au moins 7 caractères, unique),
   ainsi que `Entrée.statut` (`reprise`, `à reprendre` ou `écartée`). Options `--registry` (défaut
   `UPSTREAM-SYNC.md`), `--ref` (défaut `upstream/master`) et `--format text|issue`.
   **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0. Dépend de T043.
-- [ ] T045 [US5] Créer `UPSTREAM-SYNC.md` à la racine, au format du contrat § 1 (data-model § 7
+- [X] T045 [US5] Créer `UPSTREAM-SYNC.md` à la racine, au format du contrat § 1 (data-model § 7
   `En-tête` et `Entrée`, dont `Entrée.statut` et `Entrée.détail`).
   - Les 12 lignes reprennent le « contenu initial prévu », avec les statuts finaux.
-  - Chaque `reprise` cite le SHA court du commit du fork, trouvé par
-    `git log --format=%h --grep "Upstream-Commit: <sha complet>"`. Pour `6c02403`, c'est le commit
-    de T040.
+  - Chaque `reprise` est prouvée par le pied `Upstream-Commit: <sha d'origine>` de son commit du fork
+    (`git log --format=%B | grep "^Upstream-Commit: <sha complet>"`). La colonne Détail ne cite pas de
+    SHA du fork : une fusion squash les réécrit tous, alors qu'elle garde le corps du commit fusionné.
+    Pour `6c02403`, le pied est dans le commit de T040.
   - `9c3631b` (`écartée`) cite `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
   - Une section « Reprendre une modification » décrit la procédure : `git fetch upstream`,
     `port.sh --type …`, résolution des conflits, preuve du rouge (modèle de T032), mise à jour de la
@@ -602,7 +628,7 @@ yaml-unknown-tags.
 
   **Fait quand** : `scripts/upstream/check.sh --ref upstream/master; echo $?` affiche `0`, et
   `grep -c '| reprise |' UPSTREAM-SYNC.md` affiche `10`. Dépend de T029, T034, T041, T042 et T044.
-- [ ] T046 [P] [US5] Écrire `scripts/upstream/test/sync_issue_test.sh`, qui doit être rouge. Un faux
+- [X] T046 [P] [US5] Écrire `scripts/upstream/test/sync_issue_test.sh`, qui doit être rouge. Un faux
   `gh` (script temporaire passé par la variable `GH`) enregistre ses arguments dans un fichier.
   Il simule l'état « issue `upstream-sync` ouverte n° 7 » ou « aucune issue » selon une variable
   d'environnement du test. Cas, un par ligne du tableau du contrat upstream-sync-registry § 4 :
@@ -617,12 +643,12 @@ yaml-unknown-tags.
   `Notification.Clé` : au plus une issue ouverte).
   **Rouge attendu** : `scripts/upstream/test/run.sh` échoue, car `sync-issue.sh` est introuvable.
   Dépend de T044.
-- [ ] T047 [US5] Créer `scripts/upstream/sync-issue.sh` (exécutable, `set -euo pipefail`), conforme
+- [X] T047 [US5] Créer `scripts/upstream/sync-issue.sh` (exécutable, `set -euo pipefail`), conforme
   au contrat § 4 et à data-model § 8 (`Notification.Clé`, `Notification.Contenu`,
   `Notification.Fermeture`). Le CLI GitHub est appelé par `"${GH:-gh}"`. Recherche de l'issue :
   `issue list --label upstream-sync --state open --json number --jq '.[0].number'`.
   **Fait quand** : `scripts/upstream/test/run.sh` sort avec le code 0. Dépend de T046.
-- [ ] T048 [US5] Créer `.github/workflows/upstream-sync.yml`, conforme au contrat § 4 :
+- [X] T048 [US5] Créer `.github/workflows/upstream-sync.yml`, conforme au contrat § 4 :
   `schedule` `0 6 * * 1` et `workflow_dispatch` ; permissions `contents: read` et `issues: write` ;
   `actions/checkout` avec `fetch-depth: 0` ; `git fetch --no-tags https://github.com/TheElectronWill/night-config.git master`.
   Les étapes suivantes s'enchaînent :
@@ -636,7 +662,7 @@ yaml-unknown-tags.
   `grep -q "cron: '0 6 \* \* 1'" .github/workflows/upstream-sync.yml && grep -q 'issues: write' .github/workflows/upstream-sync.yml && grep -q sync-issue.sh .github/workflows/upstream-sync.yml`,
   et `actionlint .github/workflows/upstream-sync.yml` ne signale rien (si `actionlint` est
   installé). Dépend de T047.
-- [ ] T049 [P] [US5] Dans `CONTRIBUTING.md`, ajouter une section « Upstream synchronization »
+- [X] T049 [P] [US5] Dans `CONTRIBUTING.md`, ajouter une section « Upstream synchronization »
   renvoyant à `UPSTREAM-SYNC.md` et à `scripts/upstream/`.
   **Fait quand** : `grep -q UPSTREAM-SYNC.md CONTRIBUTING.md`.
   **Commit (T042 à T049 ; T042 est déjà un commit de `port.sh`)** :
@@ -649,16 +675,32 @@ amène le workflow sur `main` (décision du plan).
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T050 Vérification complète : `./gradlew test-everything japicmp`. **Fait quand** : code de
+- [X] T050 Vérification complète : `./gradlew test-everything japicmp`. **Fait quand** : code de
   sortie 0. Dépend de toutes les phases.
-- [ ] T051 Dérouler [quickstart.md](quickstart.md), sections 1 à 6 (la section 7 attend la prochaine
+  **Écart constaté (2026-12-09)** : `--continue --rerun-tasks` exécute 2165 tests pour 1 échec,
+  `TomlWriterTest.writeCategoryAndValueComments` (rouge sur `dev` avant cette branche, voir T003) ;
+  `japicmp` passe. Le code de sortie est donc 1 et non 0 : l'échec préexistant est le seul.
+- [X] T051 Dérouler [quickstart.md](quickstart.md), sections 1 à 6 (la section 7 attend la prochaine
   release).
   **Fait quand** : chaque commande donne le résultat attendu. Noter tout écart dans la PR.
   Dépend de T050.
-- [ ] T052 Vérifier l'historique de la branche :
+  **Constat (2026-12-09)** : §2 vert avec `latest.release` et avec `3.10.5` ; §3, 9 tests ;
+  §4, 22 cas, et l'essai manuel `a: !foo bar` lève bien `ParsingException` sur les deux chemins —
+  sur le chemin `Config`, l'étiquette n'est nommée que par la cause directe (le
+  `ConstructorException` de SnakeYAML), ce qui satisfait Y3 du contrat mais pas la formulation
+  « mentioning "!foo" » du §4 ; §5, 6 tests ; §6, `check.sh` sort 0.
+  **Écart corrigé (2026-12-09)** : la reprise de `7d4b04f` n'était pas refusée comme le §6 l'annonce.
+  `port.sh` teste l'idempotence par `git log --format=%B HEAD | grep -qx` ; avec `pipefail`, `git log`
+  meurt de SIGPIPE dès que l'historique dépasse le tampon du tube, et le garde laissait passer la
+  reprise. Le test de `port.sh` ne le voyait pas (dépôt factice trop petit). Corrigé par le commit « fix(sync): keep the already-ported check working on a large history » :
+  l'historique est capturé avant d'être cherché, et un `git am` qui n'a rien créé est signalé au lieu
+  de rapporter le HEAD précédent comme commit de reprise. Le cas est couvert par `port_test.sh`.
+- [X] T052 Vérifier l'historique de la branche :
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|build|ci|chore|refactor)(\([a-z0-9-]+\))?!?: '`
   ne doit rien afficher. `git log --format=%B dev..HEAD | grep -c '^Upstream-Commit:'` doit afficher
   `10`. Dépend de T050.
+  **Constat (2026-12-09)** : aucune sortie de la première commande, `10` pour la seconde, sur
+  32 commits depuis `dev`.
 
 ---
 

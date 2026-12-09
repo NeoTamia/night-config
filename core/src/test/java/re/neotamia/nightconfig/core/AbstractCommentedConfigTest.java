@@ -2,6 +2,9 @@ package re.neotamia.nightconfig.core;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -61,4 +64,68 @@ class AbstractCommentedConfigTest {
         assertNull(config.getHeaderComment());
     }
 
+	/**
+	 * A commented configuration built from another one copies its entries, and its own maps are
+	 * independent of the source.
+	 */
+	@SuppressWarnings("deprecation")
+	@Test
+	public void testAConfigBuiltFromAnUncommentedConfigCopiesItsValues() {
+		Config source = Config.inMemory();
+		source.set("a", 1);
+		Config sub = source.createSubConfig();
+		sub.set("x", 2);
+		source.set("sub", sub);
+
+		CommentedConfig copy = new SimpleCommentedConfig(source,
+				InMemoryCommentedFormat.defaultInstance(), false);
+		assertEquals(1, copy.<Integer>get("a"));
+		assertEquals(2, copy.<Integer>get("sub.x"));
+
+		copy.set("a", 3);
+		assertEquals(1, source.<Integer>get("a"));
+
+		CommentedConfig fromCreator = new SimpleCommentedConfig(source,
+				Config.getDefaultMapCreator(false), InMemoryCommentedFormat.defaultInstance());
+		assertEquals(1, fromCreator.<Integer>get("a"));
+		assertEquals(2, fromCreator.<Integer>get("sub.x"));
+	}
+
+	/**
+	 * A source that refuses {@code commentMap()} but exposes its entries gives its comments before
+	 * the keys all the same.
+	 */
+	@SuppressWarnings("deprecation")
+	@Test
+	public void testAConfigBuiltFromASourceWithoutCommentMapKeepsItsComments() {
+		CommentedConfig source = new AbstractCommentedConfig(new HashMap<>()) {
+			@Override
+			public Map<String, String> commentMap() {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public ConfigFormat<?> configFormat() {
+				return InMemoryCommentedFormat.defaultInstance();
+			}
+
+			@Override
+			public CommentedConfig createSubConfig() {
+				return CommentedConfig.inMemory();
+			}
+
+			@Override
+			public AbstractCommentedConfig clone() {
+				return this;
+			}
+		};
+		source.set("a", 1);
+		source.setComment("a", "before a");
+
+		CommentedConfig copy = new SimpleCommentedConfig(source,
+				InMemoryCommentedFormat.defaultInstance(), false);
+
+		assertEquals(1, copy.<Integer>get("a"));
+		assertEquals("before a", copy.getComment("a"));
+	}
 }

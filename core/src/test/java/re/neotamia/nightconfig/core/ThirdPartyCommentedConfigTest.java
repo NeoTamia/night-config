@@ -173,4 +173,75 @@ class ThirdPartyCommentedConfigTest {
 		// no layout on the target: the positions of the layout are simply not copied
 		assertNull(target.getCommentLayout());
 	}
+
+	/**
+	 * A read-only third-party implementation that does not know about {@code getCommentLayout}
+	 * returns no layout either, without implementing the method.
+	 */
+	@Test
+	public void testAnUnmodifiableThirdPartyConfigHasNoLayout() {
+		CommentedConfig delegate = CommentedConfig.inMemory();
+		delegate.set("a", 1);
+		delegate.setComment("a", "before a");
+
+		UnmodifiableCommentedConfig config = new UnmodifiableCommentedConfig() {
+			@Override
+			public <T> T getRaw(List<String> path) {
+				return delegate.getRaw(path);
+			}
+
+			@Override
+			public boolean contains(List<String> path) {
+				return delegate.contains(path);
+			}
+
+			@Override
+			public int size() {
+				return delegate.size();
+			}
+
+			@Override
+			public Map<String, Object> valueMap() {
+				return delegate.valueMap();
+			}
+
+			@Override
+			public Set<? extends UnmodifiableCommentedConfig.Entry> entrySet() {
+				return delegate.entrySet();
+			}
+
+			@Override
+			public ConfigFormat<?> configFormat() {
+				return delegate.configFormat();
+			}
+
+			@Override
+			public SerdeContext getSerdeContext() {
+				return delegate.getSerdeContext();
+			}
+
+			@Override
+			public String getHeaderComment() {
+				return delegate.getHeaderComment();
+			}
+
+			@Override
+			public String getComment(List<String> path) {
+				return delegate.getComment(path);
+			}
+
+			@Override
+			public boolean containsComment(List<String> path) {
+				return delegate.containsComment(path);
+			}
+
+			@Override
+			public Map<String, String> commentMap() {
+				return delegate.commentMap();
+			}
+		};
+
+		assertNull(config.getCommentLayout());
+		assertEquals("before a", config.getComment("a"));
+	}
 }

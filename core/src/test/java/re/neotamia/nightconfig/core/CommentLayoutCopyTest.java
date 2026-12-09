@@ -8,6 +8,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The comment layout travels with the comments on every copy and conversion path: copying a
@@ -145,5 +147,122 @@ class CommentLayoutCopyTest {
 		assertEquals("before b", sub.getComment("b"));
 		assertEquals("inline b", sub.getCommentLayout()
 				.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testStampedAccumulatorCopyKeepsTheHeader() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+		config.setHeaderComment("header");
+
+		StampedConfig.Accumulator copy = config.newAccumulatorCopy();
+
+		assertEquals("header", copy.getHeaderComment());
+		assertEquals(1, copy.<Integer>get("a"));
+	}
+
+	@Test
+	public void testCloningAnAccumulatorKeepsItsValuesAndComments() {
+		StampedConfig config = new StampedConfig();
+		StampedConfig.Accumulator accumulator = config.newAccumulator();
+		accumulator.set("a", 1);
+		accumulator.setComment("a", "before a");
+
+		AbstractCommentedConfig clone = accumulator.clone();
+
+		assertEquals(1, clone.<Integer>get("a"));
+		assertEquals("before a", clone.getComment("a"));
+	}
+
+	/**
+	 * A configuration without a layout has no copy, and a null layout has none either: both copies
+	 * are null, not empty layouts.
+	 */
+	@Test
+	public void testCopyOfAConfigWithoutALayoutIsNull() {
+		assertNull(SimpleCommentLayout.copyOf(CommentedConfig.fake(Config.inMemory()), false));
+		assertNull(SimpleCommentLayout.copyOf(
+				(UnmodifiableCommentLayout) null, List.of("a"), false));
+		assertNull(SimpleCommentLayout.copyOf(
+				(UnmodifiableCommentedConfig) null, false));
+	}
+
+	/**
+	 * An empty comment is a removal everywhere, so the copy of a layout that holds one stores
+	 * nothing for it.
+	 */
+	@Test
+	public void testCopyOfALayoutWithAnEmptyCommentStoresNothing() {
+		UnmodifiableCommentLayout source = new UnmodifiableCommentLayout() {
+			@Override
+			public String getComment(String key, CommentTarget node,
+					CommentPosition position) {
+				return (node == CommentTarget.VALUE && position == CommentPosition.INLINE) ? "" : null;
+			}
+
+			@Override
+			public UnmodifiableListComments getListComments(String key) {
+				return null;
+			}
+
+			@Override
+			public int getBlankLinesBefore(String key) {
+				return 0;
+			}
+
+			@Override
+			public String getFooterComment() {
+				return null;
+			}
+
+			@Override
+			public int getBlankLinesBeforeFooter() {
+				return 0;
+			}
+
+			@Override
+			public boolean isEmpty() {
+				return true;
+			}
+		};
+
+		CommentLayout copy = SimpleCommentLayout.copyOf(source, List.of("a"), false);
+
+		assertNotNull(copy);
+		assertTrue(copy.isEmpty());
+		assertNull(copy.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	/**
+	 * The store of the per-item comments is created on demand: an empty one is not copied.
+	 */
+	@Test
+	public void testCopyOfIgnoresAnEmptyStoreOfPerItemComments() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		source.set("list", List.of("a"));
+		source.getCommentLayout().getOrCreateListComments("list");
+
+		CommentLayout copy = SimpleCommentLayout.copyOf(source, false);
+
+		assertNotNull(copy);
+		assertNull(copy.getListComments("list"));
+		assertTrue(copy.isEmpty());
+	}
+
+	@Test
+	public void testCopyOfKeepsThePerItemComments() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		source.set("list", List.of("a", "b"));
+		ListComments comments = source.getCommentLayout().getOrCreateListComments("list");
+		comments.setAbove(0, "above a");
+		comments.setInline(1, "inline b");
+
+		CommentLayout copy = SimpleCommentLayout.copyOf(source, false);
+
+		assertNotNull(copy);
+		ListComments copied = copy.getListComments("list");
+		assertNotNull(copied);
+		assertEquals("above a", copied.getAbove(0));
+		assertEquals("inline b", copied.getInline(1));
 	}
 }

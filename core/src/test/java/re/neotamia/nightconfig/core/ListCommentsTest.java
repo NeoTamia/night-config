@@ -138,4 +138,36 @@ class ListCommentsTest {
 		assertEquals("above 6", copied.getAbove(5));
 		assertEquals("above 6", comments.getAbove(5));
 	}
+
+	@Test
+	public void testAnEmptyInlineCommentRemovesTheStoredOne() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+		ListComments comments = layout.getOrCreateListComments("list");
+
+		comments.setInline(0, "inline 1");
+		assertEquals("inline 1", comments.setInline(0, null));
+		assertNull(comments.getInline(0));
+		assertTrue(comments.isEmpty());
+
+		comments.setInline(1, "inline 2");
+		assertEquals("inline 2", comments.setInline(1, ""));
+		assertNull(comments.getInline(1));
+		assertTrue(comments.isEmpty());
+
+		// the same for the block comment above the item
+		comments.setAbove(0, "above 1");
+		assertFalse(comments.isEmpty());
+		assertEquals("above 1", comments.setAbove(0, null));
+		assertNull(comments.getAbove(0));
+		assertTrue(comments.isEmpty());
+
+		comments.setAbove(0, "above 1");
+		assertEquals("above 1", comments.setAbove(0, ""));
+		assertTrue(comments.isEmpty());
+
+		// an inline comment alone, without a block comment, is enough to not be empty
+		comments.setInline(2, "inline 3");
+		assertTrue(comments.getAbove(2) == null);
+		assertFalse(comments.isEmpty());
+	}
 }

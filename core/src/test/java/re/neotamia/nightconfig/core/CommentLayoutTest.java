@@ -2,8 +2,11 @@ package re.neotamia.nightconfig.core;
 
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.concurrent.StampedConfig;
+import re.neotamia.nightconfig.core.serde.SerdeContext;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -86,6 +89,22 @@ class CommentLayoutTest {
 	}
 
 	@Test
+	public void testAnInlineCommentWithACarriageReturnIsRefused() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+
+		assertThrows(IllegalArgumentException.class, () -> layout.setComment("key",
+				CommentTarget.VALUE, CommentPosition.INLINE, "one\rtwo"));
+		assertThrows(IllegalArgumentException.class, () -> layout.setComment("key",
+				CommentTarget.KEY, CommentPosition.INLINE, "one\rtwo"));
+		assertThrows(IllegalArgumentException.class,
+				() -> layout.getOrCreateListComments("list").setInline(0, "one\rtwo"));
+		// a block position accepts several lines
+		layout.setComment("key", CommentTarget.KEY, CommentPosition.AFTER, "one\rtwo");
+		assertEquals("one\rtwo",
+				layout.getComment("key", CommentTarget.KEY, CommentPosition.AFTER));
+	}
+
+	@Test
 	public void testBeforeAKeyIsRefused() {
 		CommentLayout layout = new SimpleCommentLayout(false);
 
@@ -113,6 +132,53 @@ class CommentLayoutTest {
 		assertEquals("comment",
 				layout.setComment("key", CommentTarget.VALUE, CommentPosition.INLINE, null));
 		assertNull(layout.getComment("key", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	/**
+	 * {@code isEmpty()} is false as soon as anything is stored, whatever the kind of comment.
+	 */
+	@Test
+	public void testIsEmptyIsFalseForEachKindOfContent() {
+		CommentLayout layout = new SimpleCommentLayout(false);
+		assertTrue(layout.isEmpty());
+
+		layout.setComment("key", CommentTarget.KEY, CommentPosition.INLINE, "inline key");
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		layout.setComment("key", CommentTarget.KEY, CommentPosition.AFTER, "after key");
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		layout.setComment("key", CommentTarget.VALUE, CommentPosition.BEFORE, "before value");
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		layout.setComment("key", CommentTarget.VALUE, CommentPosition.INLINE, "inline value");
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		layout.setComment("key", CommentTarget.VALUE, CommentPosition.AFTER, "after value");
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		layout.getOrCreateListComments("list").setAbove(0, "above 1");
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		layout.setBlankLinesBefore("key", 1);
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		layout.setFooterComment("footer");
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		layout.setBlankLinesBeforeFooter(1);
+		assertFalse(layout.isEmpty());
+		layout.clear();
+
+		assertTrue(layout.isEmpty());
 	}
 
 	@Test
@@ -279,6 +345,92 @@ class CommentLayoutTest {
 		assertNull(sub.getCommentLayout()
 				.getComment("b", CommentTarget.VALUE, CommentPosition.BEFORE));
 		assertTrue(sub.getCommentLayout().isEmpty());
+	}
+
+	/**
+	 * A section that is not a commented configuration has no layout to update: removing one of its
+	 * entries succeeds and leaves the layouts alone.
+	 */
+	@Test
+	public void testRemoveInsideASectionThatIsNotCommented() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		Config plain = Config.inMemory();
+		plain.set("x", 1);
+		config.set("plain", plain);
+		config.getCommentLayout().setComment("other",
+				CommentTarget.VALUE, CommentPosition.INLINE, "inline other");
+
+		assertEquals(1, (int) config.<Integer>remove("plain.x"));
+
+		assertFalse(plain.contains("x"));
+		assertEquals("inline other", config.getCommentLayout()
+				.getComment("other", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testStampedConfigRemoveAllWithAConfigThatHidesItsValueMap() {
+		StampedConfig config = new StampedConfig();
+		config.set("a", 1);
+		config.set("b", 2);
+		CommentLayout layout = config.getCommentLayout();
+		layout.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+		layout.setComment("b", CommentTarget.VALUE, CommentPosition.INLINE, "inline b");
+
+		// a configuration that only exposes its entries
+		UnmodifiableConfig other = new UnmodifiableConfig() {
+			@Override
+			public <T> T getRaw(List<String> path) {
+				return "b".equals(path.get(0)) ? (T) Integer.valueOf(2) : null;
+			}
+
+			@Override
+			public boolean contains(List<String> path) {
+				return "b".equals(path.get(0));
+			}
+
+			@Override
+			public int size() {
+				return 1;
+			}
+
+			@Override
+			public Map<String, Object> valueMap() {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public Set<? extends UnmodifiableConfig.Entry> entrySet() {
+				return Set.of(new UnmodifiableConfig.Entry() {
+					@Override
+					public String getKey() {
+						return "b";
+					}
+
+					@Override
+					public <T> T getRawValue() {
+						return (T) Integer.valueOf(2);
+					}
+				});
+			}
+
+			@Override
+			public ConfigFormat<?> configFormat() {
+				return InMemoryCommentedFormat.defaultInstance();
+			}
+
+			@Override
+			public SerdeContext getSerdeContext() {
+				return null;
+			}
+		};
+
+		config.removeAll(other);
+
+		// the entry that the other configuration holds is removed, with its layout
+		assertFalse(config.contains("b"));
+		assertNull(layout.getComment("b", CommentTarget.VALUE, CommentPosition.INLINE));
+		assertEquals("inline a",
+				layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
 	}
 
 	@Test

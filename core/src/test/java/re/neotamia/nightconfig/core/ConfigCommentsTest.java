@@ -453,4 +453,272 @@ class ConfigCommentsTest {
 		// the comments did not move
 		assertEquals("before a", config.getComment("a"));
 	}
+
+	@Test
+	public void testMovingAnEntryOntoItselfChangesNothing() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.setComment("a", "before a");
+		config.getCommentLayout()
+				.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+
+		ConfigComments.move(config, List.of("a"), List.of("a"));
+
+		assertEquals("before a", config.getComment("a"));
+		assertEquals("inline a", config.getCommentLayout()
+				.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testMovingAnEntryWithoutCommentKeepsTheCommentOfTheTarget() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.set("b", 2);
+		config.setComment("b", "before b");
+		config.getCommentLayout()
+				.setComment("a", CommentTarget.VALUE, CommentPosition.AFTER, "after a");
+
+		ConfigComments.move(config, List.of("a"), List.of("b"));
+
+		// the source has no comment before its key: the one of the target is left alone
+		assertEquals("before b", config.getComment("b"));
+		assertEquals("after a", config.getCommentLayout()
+				.getComment("b", CommentTarget.VALUE, CommentPosition.AFTER));
+	}
+
+	/**
+	 * A section that is not a commented configuration has no comments to give: the move stops
+	 * after the comment before the key, which the configuration holds itself.
+	 */
+	@Test
+	public void testMovingOutOfASectionThatIsNotCommentedStopsAfterTheCommentBeforeTheKey() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		Config plain = Config.inMemory();
+		plain.set("x", 1);
+		config.set("plain", plain);
+		config.set("b", 2);
+		config.setComment("b", "before b");
+
+		ConfigComments.move(config, List.of("plain", "x"), List.of("b"));
+
+		assertEquals("before b", config.getComment("b"));
+		assertEquals(1, plain.<Integer>get("x"));
+	}
+
+	/**
+	 * A section that keeps its comments but no layout gives the comment before its key, and nothing
+	 * else.
+	 */
+	@Test
+	public void testMovingOutOfASectionWithoutLayoutMovesTheCommentBeforeTheKeyOnly() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig section = configWithoutLayout();
+		section.set("x", 1);
+		section.setComment("x", "before x");
+		config.set("section", section);
+		config.set("b", 2);
+
+		ConfigComments.move(config, List.of("section", "x"), List.of("b"));
+
+		assertEquals("before x", config.getComment("b"));
+		assertNull(config.getComment("section.x"));
+	}
+
+	@Test
+	public void testReadingAPositionInASectionWithoutLayoutIsNull() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig section = configWithoutLayout();
+		section.set("x", 1);
+		config.set("section", section);
+
+		assertNull(ConfigComments.getComment(config, List.of("section", "x"),
+				CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testWritingAPositionInASectionWithoutLayoutDoesNothing() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig section = configWithoutLayout();
+		section.set("x", 1);
+		config.set("section", section);
+
+		assertNull(ConfigComments.setComment(config, List.of("section", "x"),
+				CommentTarget.VALUE, CommentPosition.INLINE, "inline x"));
+		assertFalse(section.containsComment("x"));
+	}
+
+	@Test
+	public void testWritingAPositionInASectionThatIsNotCommentedDoesNothing() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		Config plain = Config.inMemory();
+		plain.set("x", 1);
+		config.set("plain", plain);
+
+		assertNull(ConfigComments.setComment(config, List.of("plain", "x"),
+				CommentTarget.VALUE, CommentPosition.INLINE, "inline x"));
+		assertEquals(1, plain.<Integer>get("x"));
+	}
+
+	@Test
+	public void testAnEmptyPathIsRefused() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+
+		assertThrows(IllegalArgumentException.class,
+				() -> ConfigComments.getComment(config, List.of(),
+						CommentTarget.VALUE, CommentPosition.INLINE));
+		assertThrows(IllegalArgumentException.class,
+				() -> ConfigComments.setComment(config, List.of(),
+						CommentTarget.VALUE, CommentPosition.INLINE, "comment"));
+		assertThrows(IllegalArgumentException.class,
+				() -> ConfigComments.move(config, List.of(), List.of("a")));
+		assertThrows(IllegalArgumentException.class,
+				() -> ConfigComments.move(config, List.of("a"), List.of()));
+	}
+
+	@Test
+	public void testCopyAllIgnoresAnEmptyHeader() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		source.setHeaderComment("");
+		source.set("a", 1);
+
+		CommentedConfig target = CommentedConfig.inMemory();
+		target.setHeaderComment("kept");
+		target.set("a", 1);
+
+		ConfigComments.copyAll(source, target);
+
+		assertEquals("kept", target.getHeaderComment());
+	}
+
+	/**
+	 * The copy walks a value only when the target has the same shape: a list of another size, a
+	 * section where the target has a scalar, or the other way around, are left alone.
+	 */
+	@Test
+	public void testCopyAllDoesNotDescendIntoValuesOfAnotherShape() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		source.set("list", List.of("a", "b"));
+		source.getCommentLayout().getOrCreateListComments("list").setAbove(0, "above a");
+		source.getCommentLayout().getOrCreateListComments("list").setAbove(1, "above b");
+		CommentedConfig sourceSub = source.createSubConfig();
+		sourceSub.set("inner", 1);
+		sourceSub.setComment("inner", "before inner");
+		source.set("sub", sourceSub);
+		source.set("scalar", 1);
+
+		CommentedConfig target = CommentedConfig.inMemory();
+		target.set("list", List.of("a"));
+		target.set("sub", 1);
+		target.set("scalar", target.createSubConfig());
+		target.set("scalar.other", 2);
+
+		ConfigComments.copyAll(source, target);
+
+		// nothing was created, no value was replaced
+		assertEquals(List.of("a"), target.<List<Object>>get("list"));
+		assertEquals(1, target.<Integer>get("sub"));
+		assertEquals(2, target.<Integer>get("scalar.other"));
+		assertFalse(target.contains("scalar.inner"));
+	}
+
+	@Test
+	public void testCopyAllDoesNotDescendIntoAListWhereTheTargetHasAScalar() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		CommentedConfig inList = source.createSubConfig();
+		inList.set("inner", 1);
+		inList.setComment("inner", "before inner");
+		source.set("other", List.of(inList));
+
+		CommentedConfig target = CommentedConfig.inMemory();
+		target.set("other", 5);
+
+		ConfigComments.copyAll(source, target);
+
+		assertEquals(5, target.<Integer>get("other"));
+	}
+
+	@Test
+	public void testMovingIntoASectionThatIsNotCommentedStopsAfterTheCommentBeforeTheKey() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig section = config.createSubConfig();
+		section.set("x", 1);
+		section.getCommentLayout()
+				.setComment("x", CommentTarget.VALUE, CommentPosition.INLINE, "inline x");
+		config.set("section", section);
+		Config plain = Config.inMemory();
+		plain.set("y", 2);
+		config.set("plain", plain);
+
+		ConfigComments.move(config, List.of("section", "x"), List.of("plain", "y"));
+
+		// the target section keeps no layout: the positions of the source stay where they are
+		assertEquals(2, plain.<Integer>get("y"));
+		assertEquals("inline x", section.getCommentLayout()
+				.getComment("x", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testMovingIntoASectionWithoutLayoutStopsAfterTheCommentBeforeTheKey() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig section = config.createSubConfig();
+		section.set("x", 1);
+		section.setComment("x", "before x");
+		section.getCommentLayout()
+				.setComment("x", CommentTarget.VALUE, CommentPosition.INLINE, "inline x");
+		config.set("section", section);
+		CommentedConfig withoutLayout = configWithoutLayout();
+		withoutLayout.set("y", 2);
+		config.set("noLayout", withoutLayout);
+
+		ConfigComments.move(config, List.of("section", "x"), List.of("noLayout", "y"));
+
+		// the comment before the key is the comment of the configuration: it moves, the position
+		// stays on the source
+		assertEquals("before x", config.getComment("noLayout.y"));
+		assertEquals("inline x", section.getCommentLayout()
+				.getComment("x", CommentTarget.VALUE, CommentPosition.INLINE));
+	}
+
+	@Test
+	public void testCopyAllIgnoresAnEmptyComment() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		source.set("a", 1);
+		source.set("b", 2);
+		source.setComment("a", "");
+		source.setComment("b", "before b");
+
+		CommentedConfig target = CommentedConfig.inMemory();
+		target.set("a", 1);
+		target.set("b", 2);
+		target.setComment("a", "kept");
+
+		ConfigComments.copyAll(source, target);
+
+		// an empty comment is a removal: it does not erase the comment of the target
+		assertEquals("kept", target.getComment("a"));
+		assertEquals("before b", target.getComment("b"));
+	}
+
+	@Test
+	public void testCopyAllCopiesTheIndexThatHasOnlyAnInlineComment() {
+		CommentedConfig source = CommentedConfig.inMemory();
+		source.set("list", List.of("a", "b"));
+		ListComments sourceComments = source.getCommentLayout().getOrCreateListComments("list");
+		sourceComments.setAbove(0, "above a");
+		sourceComments.setInline(0, "inline a");
+		sourceComments.setInline(1, "inline b");
+
+		CommentedConfig target = CommentedConfig.inMemory();
+		target.set("list", List.of("a", "b"));
+
+		ConfigComments.copyAll(source, target);
+
+		ListComments targetComments = target.getCommentLayout().getListComments("list");
+		assertNotNull(targetComments);
+		assertEquals("above a", targetComments.getAbove(0));
+		assertEquals("inline a", targetComments.getInline(0));
+		assertNull(targetComments.getAbove(1));
+		assertEquals("inline b", targetComments.getInline(1));
+	}
 }

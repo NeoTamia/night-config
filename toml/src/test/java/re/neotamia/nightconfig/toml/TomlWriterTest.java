@@ -298,7 +298,7 @@ public class TomlWriterTest {
 		String written = writer.writeToString(config);
 
 		System.out.println(written);
-		assertEquals(join("#Header Comment",
+		assertEquals(join("# Header Comment",
 			"[Header]",
 			"\t# Value Comment",
 			"\tkey = \"value\"",

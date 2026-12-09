@@ -38,5 +38,5 @@ jobs:
       pull-requests: write
     secrets: inherit
     with:
-      submodules: 'recursive'
+      submodules: true
       codecov: true

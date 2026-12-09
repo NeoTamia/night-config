@@ -36,7 +36,7 @@ En parallèle :
 (`https://github.com/toml-lang/toml-test.git`, PR #19, branche `fix/toml-test-https`, à fusionner
 dans `dev` avant l'implémentation). Sans lui, `StandardTomlTests` échoue
 (`NoSuchFileException …/files-toml-1.0.0`) : c'était la seule erreur de `./gradlew test-everything`
-sur `112bdd1`.
+sur la branche de la spec, alors basée sur `dev` au commit `ab68f27`.
 
 **Target Platform**: bibliothèque JVM (Java 21+), publiée sur `https://repo.neotamia.re/snapshots` (dépôt `snapshots`, qui contient aussi les releases). CI GitHub Actions (workflows réutilisables `NeoTamia/actions`).
 

@@ -22,7 +22,6 @@ import re.neotamia.nightconfig.core.concurrent.SynchronizedConfig;
 import re.neotamia.nightconfig.core.io.IndentStyle;
 import re.neotamia.nightconfig.core.io.WritingException;
 import re.neotamia.nightconfig.core.utils.StringUtils;
-	import org.junit.jupiter.api.Disabled;
 	import re.neotamia.nightconfig.core.CommentTarget;
 	import re.neotamia.nightconfig.core.CommentPosition;
 
@@ -372,7 +371,6 @@ public class TomlWriterTest {
 		assertEquals("# above a\na = 1\n", new TomlWriter().writeToString(config));
 	}
 
-	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 	@Test
 	public void testTheEndOfLineCommentStaysOnTheLineOfTheValue() {
 		CommentedConfig config = CommentedConfig.inMemory();
@@ -383,7 +381,6 @@ public class TomlWriterTest {
 		assertEquals("a = 1 # inline a\n", new TomlWriter().writeToString(config));
 	}
 
-	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 	@Test
 	public void testABlankLineSeparatesTheFooterOfATableFromTheNextHeader() {
 		CommentedConfig config = CommentedConfig.inMemory();

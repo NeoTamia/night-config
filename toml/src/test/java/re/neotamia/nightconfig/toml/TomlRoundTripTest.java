@@ -16,7 +16,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * byte for byte as before, whatever the TOML 1.1 work changes elsewhere.
  * <p>
  * The expected file was produced by {@link TomlParser} and {@link TomlWriter} on the fork before the
- * TOML 1.1 port. It is not regenerated: a difference means the 1.0 output changed.
+ * TOML 1.1 port. It is not regenerated: a difference means the 1.0 output changed. Spec 002 changed
+ * it once, on purpose: the blank lines before {@code literal}, {@code description} and {@code tags}
+ * are the ones of the source, which FR-015 keeps.
  */
 class TomlRoundTripTest {
 

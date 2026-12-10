@@ -1,5 +1,8 @@
 package re.neotamia.nightconfig.toml;
 
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
+import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.io.*;
 import re.neotamia.nightconfig.core.utils.StringUtils;
@@ -33,11 +36,13 @@ public final class TomlWriter implements ConfigWriter {
 
 	// state
 	private int currentIndentLevel;
+	private boolean written;
 
 	// --- Writer's methods ---
 	@Override
 	public void write(UnmodifiableConfig config, Writer writer) {
 		currentIndentLevel = -1;//-1 to make the root entries not indented
+		written = false;
 		CharacterOutput output = new WriterOutput(writer);
 		TableWriter.writeTopLevel(config, new ArrayList<>(), output, this);
 	}
@@ -169,9 +174,52 @@ public final class TomlWriter implements ConfigWriter {
 
 	void writeNewline(CharacterOutput output) {
 		output.write(newline);
+		written = true;
+	}
+
+	/**
+	 * Writes the given number of blank lines, and nothing before the first line of the output.
+	 *
+	 * @param count  the number of blank lines to write
+	 * @param output the output to write to
+	 */
+	void writeBlankLines(int count, CharacterOutput output) {
+		if (!written) return;
+		for (int i = 0; i < count; i++) {
+			writeNewline(output);
+		}
+	}
+
+	/**
+	 * Writes the comments of the end of the line of an entry: TOML has one place for the comment of
+	 * the key and the one of the value, they are written one after the other.
+	 *
+	 * @param layout the layout that holds them, possibly null
+	 * @param key    the key of the entry
+	 * @param output the output to write to
+	 */
+	void writeEndOfLineComment(UnmodifiableCommentLayout layout, String key, CharacterOutput output) {
+		if (layout == null) return;
+		writeEndOfLineComment(layout.getComment(key, CommentTarget.KEY, CommentPosition.INLINE), output);
+		writeEndOfLineComment(layout.getComment(key, CommentTarget.VALUE, CommentPosition.INLINE), output);
+	}
+
+	/**
+	 * Writes a comment at the end of the current line, after the marker and a space.
+	 *
+	 * @param comment the text of the comment, possibly null or empty
+	 * @param output  the output to write to
+	 */
+	void writeEndOfLineComment(String comment, CharacterOutput output) {
+		if (comment == null || comment.isEmpty()) return;
+		output.write(' ');
+		output.write('#');
+		output.write(' ');
+		output.write(comment);
 	}
 
 	void writeIndentedComment(String commentString, CharacterOutput output) {
+		if (commentString == null || commentString.isEmpty()) return;
 		List<String> comments = StringUtils.splitLines(commentString);
 		for (String comment : comments) {
 			writeIndent(output);

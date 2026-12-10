@@ -24,7 +24,6 @@ import java.util.HashMap;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
-	import org.junit.jupiter.api.Disabled;
 	import re.neotamia.nightconfig.core.CommentTarget;
 	import re.neotamia.nightconfig.core.CommentPosition;
 
@@ -138,8 +137,11 @@ public class TomlParserTest {
 		System.out.println("--- parsed --- \n" + parsed);
 		System.out.println("--------------------------------------------");
 		assertNull(parsed.getComment("without_comment"));
-		assertNotNull(parsed.getComment("with_comments"));
-		assertTrue(parsed.getComment("with_comments").contains("\n"));
+		// the comment above the key and the one at the end of its line are two positions, they are no
+		// longer merged in the same text
+		assertEquals("CommentA", parsed.getComment("with_comments"));
+		assertEquals("CommentB", parsed.getCommentLayout()
+				.getComment("with_comments", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals(TestEnum.A, parsed.getEnum("enum", TestEnum.class));
 
 		java.io.StringWriter sw = new StringWriter();
@@ -377,7 +379,6 @@ public class TomlParserTest {
 		assertEquals(14, config.getInt("mask"));
 	}
 
-	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 	@Test
 	public void testTheEndOfLineCommentIsNotMergedWithTheOneAbove() {
 		CommentedConfig config = new TomlParser().parse("# above a\na = 1 # inline a\n");

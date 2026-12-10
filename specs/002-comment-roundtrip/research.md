@@ -357,9 +357,10 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
     règle de ligne vide que pour l'en-tête du fichier (Q4, répondue). Ainsi `# Database` juste au-
     dessus de `[database]` reste son commentaire, comme aujourd'hui (FR-020) ;
   - commentaires restant à la fin du fichier : pied de la **racine** (fin de fichier), comme en YAML.
-    Après la dernière entrée de la dernière table, une ligne indentée, ou une ligne en colonne 0
-    collée à cette entrée, reste le pied de la dernière table ; le bloc en colonne 0 qui suit une
-    ligne vide, jusqu'à la fin du fichier, est le pied de la racine. Ce qui précède la première table
+    Après la dernière entrée de la dernière table, le **premier bloc** est le pied de la dernière
+    table, qu'il soit indenté, collé à cette entrée ou en colonne 0 après une ligne vide (les fichiers
+    écrits à la main n'indentent pas leurs tables) ; les blocs suivants, séparés de lui par une ligne
+    vide, jusqu'à la fin du fichier, sont le pied de la racine. Ce qui précède la première table
     n'est jamais un pied : c'est le commentaire au-dessus de cette table (FR-004) ;
   - en-tête : il n'est plus aussi attribué à la première entrée (Q4).
 - `ArrayParser` : il garde le texte des commentaires d'éléments, replié dans la position « avant la

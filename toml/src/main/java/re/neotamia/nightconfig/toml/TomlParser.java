@@ -1,5 +1,8 @@
 package re.neotamia.nightconfig.toml;
 
+import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.Config.Entry;
@@ -57,11 +60,13 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	@SuppressWarnings("unchecked")
 	private <T extends Config> T parse(CharacterInput input, T destination, ParsingMode parsingMode) {
 		this.parsingMode = parsingMode;
-		currentComment = null;// forgets the comment that a previous parse may have left pending
+		clearComments();// forgets the comments that a previous parse may have left pending
 		parsingMode.prepareParsing(destination);
 		CommentedConfig commentedConfig = CommentedConfig.fake(destination);
 		parseFileHeader(input, commentedConfig);
 		CommentedConfig rootTable = TableParser.parseNormal(input, this, commentedConfig);
+		CommentedConfig currentTable = commentedConfig;// the table the last parsed entries belong to
+		boolean currentTableIsRoot = true;// whether that table is the root, which has no footer
 		int next;
 		while ((next = input.peek()) != -1) {
 			final boolean isArray = (next == '[');
@@ -74,16 +79,19 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			final List<String> lastPath = Collections.singletonList(path.get(lastIndex));
 			final Config parentConfig = getSubTable(rootTable, parentPath);
 
-			if (hasPendingComment()) {// Handles comments that are before the table declaration
-				String comment = consumeComment();
-				if (parentConfig instanceof CommentedConfig cc)
-                    cc.setComment(lastPath, comment);
+			if (parentConfig instanceof CommentedConfig parentCommentedConfig) {
+				// Places the comments read before the declaration: the part the table that ends owns,
+				// then the comment of the new table
+				applyTableComments(currentTable, currentTableIsRoot, parentCommentedConfig, lastPath);
+				applyTableInlineComment(parentCommentedConfig, lastPath);
+				currentTableIsRoot = false;
 			}
 			if (isArray) {// It's an element of an array of tables
 				if (parentConfig == null) {
 					throw new ParsingException("Cannot create entry " + path + " because of an invalid " + "parent that isn't a table.");
 				}
 				CommentedConfig table = TableParser.parseNormal(commentedConfig, input, this);
+				currentTable = table;
 				Object shouldBeArrayOfTables = parentConfig.get(lastPath);
 				List<CommentedConfig> arrayOfTables;
 				if (shouldBeArrayOfTables instanceof List) {
@@ -107,18 +115,21 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				if (alreadyDeclared == null) {
 					CommentedConfig table = TableParser.parseNormal(commentedConfig, input, this);
 					parsingMode.put(parentConfig, lastPath, table);
+					currentTable = table;
 				} else {
 					if (alreadyDeclared instanceof Config table) {
 						// check that there is no conflict with the existing declaration
                         checkContainsOnlySubtables(table, path);
 						CommentedConfig commentedTable = CommentedConfig.fake(table);
 						TableParser.parseNormal(input, this, commentedTable);
+						currentTable = commentedTable;
 					} else if (configWasEmpty) {
 						throw new ParsingException("Entry " + path + " has been defined twice.");
 					}
 				}
 			}
 		}
+		applyEndComments(currentTable, currentTableIsRoot, commentedConfig);
 		clearParsingState();
 		return destination;
 	}
@@ -248,6 +259,339 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	// --- Comment management ---
 	private String currentComment;
 
+	/** One comment line, with what tells where its text goes. */
+	private static final class CommentLine {
+		private final String text;
+		private final boolean indented;
+		private final int blankLinesBefore;
+
+		private CommentLine(String text, boolean indented, int blankLinesBefore) {
+			this.text = text;
+			this.indented = indented;
+			this.blankLinesBefore = blankLinesBefore;
+		}
+	}
+
+	/** The comment lines read before the next useful character, in the order of the file. */
+	private final List<CommentLine> pendingComments = new ArrayList<>();
+	/** The number of blank lines between the last comment line read and the next useful character. */
+	private int trailingBlankLines;
+	/** The configuration and the key of the last entry read, for the comment that closes it. */
+	private CommentedConfig lastEntryConfig;
+	private String lastEntryKey;
+	/** The comment read after the name of a declared table, on the same line. */
+	private CharsWrapper tableInlineComment;
+	/** The comments read inside the value of the entry being parsed. */
+	private final List<String> valueComments = new ArrayList<>();
+	/** The first useful character, read while the header of the file was; -1 at the end of the data. */
+	private int firstUsefulChar;
+	private boolean resumeAfterHeader;
+
+	private void clearComments() {
+		currentComment = null;
+		resumeAfterHeader = false;
+		firstUsefulChar = -1;
+		tableInlineComment = null;
+		valueComments.clear();
+		pendingComments.clear();
+		trailingBlankLines = 0;
+		lastEntryConfig = null;
+		lastEntryKey = null;
+	}
+
+	/**
+	 * Reads the comment that ends a line, and leaves the input at the beginning of the next line:
+	 * {@link Toml#readLine} stops before the newline, which would otherwise be read as a blank line.
+	 *
+	 * @param input the input to read
+	 * @return the text of the comment, without the marker
+	 */
+	CharsWrapper readEndOfLineComment(CharacterInput input) {
+		CharsWrapper comment = Toml.readLine(input);
+		if (input.peek() == '\n') {
+			input.read();
+		}
+		return comment;
+	}
+
+	void setTableInlineComment(CharsWrapper comment) {
+		this.tableInlineComment = comment;
+	}
+
+	/**
+	 * Stores the comment read after the name of a declared table: TOML has one place at the end of the
+	 * line, and it is read back on the key of the table.
+	 */
+	private void applyTableInlineComment(CommentedConfig parent, List<String> key) {
+		CommentLayout layout = parent.getCommentLayout();
+		if (tableInlineComment == null || layout == null) {
+			return;
+		}
+		layout.setComment(key.getFirst(), CommentTarget.KEY, CommentPosition.INLINE,
+				normalizeComment(tableInlineComment));
+		tableInlineComment = null;
+	}
+
+	/**
+	 * Remembers the comments read inside the value of an entry: TOML has no place for them, they are
+	 * folded in the comments before the value of the entry.
+	 */
+	void addValueComments(List<CharsWrapper> comments) {
+		for (CharsWrapper comment : comments) {
+			valueComments.add(normalizeComment(comment));
+		}
+	}
+
+	/**
+	 * Places the comments read inside the value of the entry, after the ones before the key.
+	 */
+	void applyValueComments(CommentedConfig config, List<String> key) {
+		if (valueComments.isEmpty()) {
+			return;
+		}
+		String text = String.join("\n", valueComments);
+		valueComments.clear();
+		CommentLayout layout = config.getCommentLayout();
+		if (layout == null) {
+			return;
+		}
+		String previous = layout.getComment(key.getFirst(), CommentTarget.VALUE, CommentPosition.BEFORE);
+		layout.setComment(key.getFirst(), CommentTarget.VALUE, CommentPosition.BEFORE,
+				previous == null || previous.isEmpty() ? text : previous + "\n" + text);
+	}
+
+	void setLastEntry(CommentedConfig config, String key) {
+		lastEntryConfig = config;
+		lastEntryKey = key;
+	}
+
+	/**
+	 * Skips the spaces, the newlines and the comments before the next useful character, remembering
+	 * every comment line with the blank lines that precede it and whether it is indented: the blank
+	 * lines and the indentation tell a footer from a comment before a key.
+	 * <p>
+	 * It must be called at the beginning of a line.
+	 *
+	 * @param input the input to read
+	 * @return the next useful character, or -1 at the end of the data
+	 */
+	int readUseful(CharacterInput input) {
+		if (resumeAfterHeader) {
+			// the header of the file was read with this method: its comments are the ones left
+			resumeAfterHeader = false;
+			return firstUsefulChar;
+		}
+		pendingComments.clear();
+		trailingBlankLines = 0;
+		int blankLines = 0;
+		boolean lineHasContent = false;
+		boolean lineHasIndent = false;
+		while (true) {
+			int next = input.read();
+			if (next == -1) {
+				trailingBlankLines = blankLines;
+				return -1;
+			}
+			char c = (char)next;
+			if (c == '\n') {
+				if (!lineHasContent) {
+					blankLines++;
+				}
+				lineHasContent = false;
+				lineHasIndent = false;
+			} else if (c == '\r' || c == ' ' || c == '\t') {
+				lineHasIndent = lineHasIndent || c != '\r';
+			} else if (c == '#') {
+				CharsWrapper comment = Toml.readLine(input);
+				pendingComments.add(new CommentLine(normalizeComment(comment), lineHasIndent, blankLines));
+				blankLines = 0;
+				lineHasContent = true;
+			} else {
+				trailingBlankLines = blankLines;
+				return next;// the character is consumed, like Toml.readUseful does
+			}
+		}
+	}
+
+	private List<CommentLine> takePendingComments() {
+		List<CommentLine> group = new ArrayList<>(pendingComments);
+		pendingComments.clear();
+		return group;
+	}
+
+	private int takeTrailingBlankLines() {
+		int blankLines = trailingBlankLines;
+		trailingBlankLines = 0;
+		return blankLines;
+	}
+
+	/**
+	 * Places the comments read before an entry: the ones that end on its line are its comment before
+	 * the key; the ones a blank line separates from it belong to the previous entry of the table,
+	 * which has no other place for them.
+	 *
+	 * @param config      the table of the entry
+	 * @param key         the key of the entry
+	 * @param previousKey the key of the entry above it, or {@code null} if there is none
+	 */
+	void applyEntryComments(CommentedConfig config, List<String> key, List<String> previousKey) {
+		List<CommentLine> group = takePendingComments();
+		int trailing = takeTrailingBlankLines();
+		CommentLayout layout = config.getCommentLayout();
+		int blankLinesBefore;
+		if (group.isEmpty()) {
+			blankLinesBefore = trailing;
+		} else if (trailing > 0 && previousKey != null && layout != null) {
+			// a blank line separates the comment from the entry: it closes the one above
+			layout.setComment(previousKey.getFirst(), CommentTarget.VALUE, CommentPosition.AFTER,
+					join(group));
+			blankLinesBefore = trailing;
+		} else {
+			config.setComment(key, join(group));
+			blankLinesBefore = group.getFirst().blankLinesBefore;
+		}
+		if (layout != null && blankLinesBefore > 0) {
+			layout.setBlankLinesBefore(key.getFirst(), blankLinesBefore);
+		}
+	}
+
+	/**
+	 * Places the comments read before the declaration of a table. A comment line glued to the header
+	 * is the comment before the key of the new table; a line a blank line separates from the previous
+	 * entry closes that entry; a line a blank line separates from the header is the footer of the
+	 * table that ends, and the group is split at its last blank line when it holds both.
+	 *
+	 * @param endingTable the table the previous entries belong to
+	 * @param parent      the table that holds the declared table
+	 * @param key         the key of the declared table
+	 */
+	void applyTableComments(CommentedConfig endingTable, boolean endingTableIsRoot, CommentedConfig parent,
+							List<String> key) {
+		List<CommentLine> group = takePendingComments();
+		int trailing = takeTrailingBlankLines();
+		CommentLayout layout = parent.getCommentLayout();
+		if (group.isEmpty()) {
+			if (layout != null && trailing > 0) {
+				layout.setBlankLinesBefore(key.getFirst(), trailing);
+			}
+			return;
+		}
+		int split = -1;
+		for (int i = 0; i < group.size(); i++) {
+			if (group.get(i).blankLinesBefore > 0) {
+				split = i;
+			}
+		}
+		if (split < 0 && trailing > 0) {
+			// separated from the header by a blank line: the comment closes the table that ends. The
+			// footer of the root is the end of the file, so the one of a table that is not the root is
+			// written above its first sub-table, glued; elsewhere the comment closes the entry above.
+			if (!endingTableIsRoot) {
+				setFooter(endingTable, group);
+			} else {
+				CommentLayout endingLayout = endingTable.getCommentLayout();
+				if (endingLayout != null && lastEntryKey != null && lastEntryConfig == endingTable) {
+					endingLayout.setComment(lastEntryKey, CommentTarget.VALUE, CommentPosition.AFTER,
+							join(group));
+				}
+			}
+			if (layout != null) {
+				layout.setBlankLinesBefore(key.getFirst(), trailing);
+			}
+			return;
+		}
+		if (split < 0 && group.getFirst().blankLinesBefore > 0) {
+			// glued to the header, separated from the entry above: the footer of the table that ends
+			setFooter(endingTable, group);
+			return;
+		}
+		if (split < 0) {
+			setBeforeKey(parent, key, group);
+			return;
+		}
+		setFooter(endingTable, group.subList(0, split));
+		setBeforeKey(parent, key, group.subList(split, group.size()));
+	}
+
+	/**
+	 * Places the comments left at the end of the file: the first block closes the last table, and the
+	 * blocks that follow it, separated by a blank line, are the footer of the root, which is the end of
+	 * the file. A file written by hand does not indent the entries of its tables, so a line in column 0
+	 * is still at the indentation of the last table; only a block after it tells the root apart.
+	 *
+	 * @param lastTable the table the last entries belong to
+	 * @param root      the root of the configuration
+	 */
+	void applyEndComments(CommentedConfig lastTable, boolean lastTableIsRoot, CommentedConfig root) {
+		List<CommentLine> group = takePendingComments();
+		takeTrailingBlankLines();
+		if (group.isEmpty()) {
+			return;
+		}
+		if (lastTableIsRoot) {
+			setFooter(root, group);// no table ends the file: every line is the footer of the root
+			return;
+		}
+		int rootStart = group.size();
+		for (int i = 1; i < group.size(); i++) {
+			if (group.get(i).blankLinesBefore > 0) {
+				rootStart = i;
+				break;
+			}
+		}
+		setFooter(lastTable, group.subList(0, rootStart));
+		setFooter(root, group.subList(rootStart, group.size()));
+	}
+
+	/**
+	 * Stores the comment at the end of the line of a value: TOML does not separate the end of the line
+	 * of the key from the one of the value, so this text comes back in the value position.
+	 */
+	void setValueInlineComment(CommentedConfig config, List<String> key, CharsWrapper comment) {
+		CommentLayout layout = config.getCommentLayout();
+		if (layout == null || comment == null) {
+			return;
+		}
+		String text = normalizeComment(comment);
+		layout.setComment(key.getFirst(), CommentTarget.VALUE, CommentPosition.INLINE, text);
+	}
+
+	private void setBeforeKey(CommentedConfig parent, List<String> key, List<CommentLine> group) {
+		if (group.isEmpty()) {
+			return;
+		}
+		parent.setComment(key, join(group));
+		CommentLayout layout = parent.getCommentLayout();
+		if (layout != null && group.getFirst().blankLinesBefore > 0) {
+			layout.setBlankLinesBefore(key.getFirst(), group.getFirst().blankLinesBefore);
+		}
+	}
+
+	private static void setFooter(CommentedConfig config, List<CommentLine> group) {
+		CommentLayout layout = config.getCommentLayout();
+		if (group.isEmpty() || layout == null) {
+			return;
+		}
+		String previous = layout.getFooterComment();
+		String footer = join(group);
+		layout.setFooterComment(previous == null || previous.isEmpty() ? footer : previous + '\n' + footer);
+		if (group.getFirst().blankLinesBefore > 0) {
+			layout.setBlankLinesBeforeFooter(group.getFirst().blankLinesBefore);
+		}
+	}
+
+	private static String join(List<CommentLine> group) {
+		StringBuilder text = new StringBuilder();
+		for (CommentLine line : group) {
+			if (!text.isEmpty()) {
+				text.append('\n');
+			}
+			text.append(line.text);
+		}
+		return text.toString();
+	}
+
+
 	/**
 	 * Reads the comment block at the beginning of the file, if any.
 	 * <p>
@@ -257,40 +601,47 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * is the comment of the first entry.
 	 */
 	private void parseFileHeader(CharacterInput input, CommentedConfig config) {
-		List<CharsWrapper> comments = new ArrayList<>(2);
-		int newlines = 0;
-		int next = input.read();
-		while (next == '#' || next == '\n' || next == '\r' || next == '\t' || next == ' ') {
-			if (next == '#') {
-				if (!comments.isEmpty() && newlines > 1) {
-					break;// the first block is followed by a blank line: it is the header
-				}
-				comments.add(Toml.readLine(input));
-				newlines = 0;
-			} else if (next == '\n') {
-				newlines++;
-			}
-			next = input.read();
-		}
-		if (next != -1) {
-			input.pushBack((char)next);
-		}
-		if (comments.isEmpty() || newlines <= 1) {
-			setComment(comments);// the block is the comment of the first entry
+		firstUsefulChar = readUseful(input);
+		resumeAfterHeader = true;
+		List<CommentLine> group = takePendingComments();
+		int trailing = takeTrailingBlankLines();
+		if (group.isEmpty()) {
 			parsingMode.putHeaderComment(config, null);
 			return;
 		}
-		StringBuilder header = new StringBuilder();
-		for (int i = 0; i < comments.size(); i++) {
-			if (i != 0) {
-				header.append('\n');
+		int separator = -1;
+		for (int i = 0; i < group.size(); i++) {
+			if (group.get(i).blankLinesBefore > 0) {
+				separator = i;
+				break;
 			}
-			header.append(normalizeComment(comments.get(i)));
+		}
+		if (separator < 0 && trailing == 0) {
+			// glued to the first entry: the block is its comment, not a header
+			pendingComments.addAll(group);
+			parsingMode.putHeaderComment(config, null);
+			return;
+		}
+		List<CommentLine> header = separator < 0 ? group : group.subList(0, separator);
+		if (separator >= 0) {
+			// the blank line separates the header from what follows: it is not a blank line before the
+			// first entry, and the writer writes the one of the header by itself
+			List<CommentLine> firstEntryComments = group.subList(separator, group.size());
+			for (int i = 0; i < firstEntryComments.size(); i++) {
+				CommentLine line = firstEntryComments.get(i);
+				pendingComments.add(i == 0
+						? new CommentLine(line.text, line.indented, 0)
+						: line);
+			}
+			trailingBlankLines = 0;
+		} else {
+			// the blank line after the header is the one the writer writes after it: it is not a blank
+			// line before the first entry
+			trailingBlankLines = 0;
 		}
 		// a header made only of empty comment lines is dropped, like the YAML parser does
-		String headerComment = header.toString();
-		parsingMode.putHeaderComment(config,
-				headerComment.isBlank() ? null : headerComment);
+		String headerText = join(header);
+		parsingMode.putHeaderComment(config, headerText.isBlank() ? null : headerText);
 	}
 
 	/**

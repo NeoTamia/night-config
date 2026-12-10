@@ -90,7 +90,7 @@ final class TableParser {
 				// end of the inline config table
 				return config;
 			} else if (after == '#') {
-				CharsWrapper comment = Toml.readLine(input);
+				CharsWrapper comment = parser.readEndOfLineComment(input);
 				commentsList.add(comment);
 			} else if (after != ',') {
 				if (after == '\n' || after == '\r') {
@@ -121,11 +121,12 @@ final class TableParser {
 
 	static <T extends CommentedConfig> T parseNormal(CharacterInput input, TomlParser parser, T config) {
 		boolean configWasInitiallyEmpty = config.isEmpty();
+		List<String> previousKey = null;
 		while (true) {
-			List<CharsWrapper> commentsList = new ArrayList<>(2);
-			int keyFirst = Toml.readUseful(input, commentsList);
+			int keyFirst = parser.readUseful(input);
 			if (keyFirst == -1 || keyFirst == '[') {
-				parser.setComment(commentsList);// Saves the comments that are above the next table
+				// the comments left are for the caller: the footer of this table, or the comment of the
+				// table that follows
 				return config;// No more data, or beginning of an other table
 			}
 			List<String> key = parseDottedKey(input, (char)keyFirst, parser);
@@ -134,19 +135,23 @@ final class TableParser {
 			Object value = ValueParser.parse(input, parser, config);
 			Object previous = parser.getParsingMode().put(config, key, value);
 			checkDuplicateKey(key, previous, parser.configWasEmpty());
+			// the comments read before the key, placed before the end of line comment is read
+			parser.applyEntryComments(config, key, previousKey);
+			parser.applyValueComments(config, key);
+			parser.setLastEntry(config, key.getFirst());
 
 			int after = Toml.readNonSpace(input, false);
 			if (after == -1) {// End of the stream
 				return config;
 			}
 			if (after == '#') {
-				CharsWrapper comment = Toml.readLine(input);
-				commentsList.add(comment);
+				// the end of the line of the value: TOML has no separate place for the key's one
+				CharsWrapper comment = parser.readEndOfLineComment(input);
+				parser.setValueInlineComment(config, key, comment);
 			} else if (after != '\n' && after != '\r') {
 				throw new ParsingException("Invalid character '" + after + "' after table entry \"" + key + "\" = " + value);
 			}
-			parser.setComment(commentsList);
-			config.setComment(key, parser.consumeComment());
+			previousKey = key;
 		}
 	}
 
@@ -209,8 +214,8 @@ final class TableParser {
 				}
 				char after = Toml.readNonSpaceChar(input, false);
 				if (after == '#') {// Comment
-					CharsWrapper comment = Toml.readLine(input);
-					parser.setComment(comment);
+					CharsWrapper comment = parser.readEndOfLineComment(input);
+					parser.setTableInlineComment(comment);
 				} else if (after != '\n' && after != '\r') {
 					throw new ParsingException("Invalid character '" + after + "' after a table " + "declaration.");
 				}

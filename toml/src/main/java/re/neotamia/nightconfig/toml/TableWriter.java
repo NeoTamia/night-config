@@ -176,16 +176,14 @@ final class TableWriter {
 	}
 
 	/**
-	 * Tells whether a configuration carries comments of its own: a header, or anything in its comment
-	 * layout, a footer included.
+	 * Tells whether a configuration carries comments of its own: anything in its comment layout, a
+	 * footer included. The header of the file is not one: TOML has a header for the root only, and a
+	 * table carries the comment of its entry above its name.
 	 *
 	 * @param config the configuration to examine
 	 * @return {@code true} if it has comments
 	 */
 	private static boolean hasOwnComments(UnmodifiableCommentedConfig config) {
-		if (config.getHeaderComment() != null) {
-			return true;
-		}
 		UnmodifiableCommentLayout layout = config.getCommentLayout();
 		return layout != null && !layout.isEmpty();
 	}

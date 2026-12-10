@@ -402,4 +402,26 @@ public class TomlParserTest {
 
 		assertThrows(ParsingException.class, () -> new TomlParser().parse(toml));
 	}
+
+	@Test
+	public void testAnEmptySubConfigThatOnlyCarriesAHeaderCommentIsWrittenInline() {
+		// the header belongs to the root in TOML: it has no place on a table, so the table is not
+		// written for it, which would drop the comment and change the shape at the second write
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig section = config.createSubConfig();
+		section.setHeaderComment("about sub");
+		config.set("sub", section);
+
+		StringWriter out = new StringWriter();
+		new TomlWriter().write(config, out);
+
+		assertEquals("sub = {}\n", out.toString());
+		assertEquals(out.toString(), writeRead(out.toString()));
+	}
+
+	private static String writeRead(String text) {
+		StringWriter out = new StringWriter();
+		new TomlWriter().write(new TomlParser().parse(new StringReader(text)), out);
+		return out.toString();
+	}
 }

@@ -510,6 +510,38 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
+     * Reads the footers the engine gives to a scalar item of a list: a comment line above it that is
+     * indented like the keys of a section the item above opened closes that section, as it would
+     * above a key. The other lines stay above the item.
+     *
+     * @param item     the scalar item
+     * @param sections the sections the item above opened
+     */
+    private void readFootersAbove(Node item, List<Section> sections, ParseContext context) {
+        List<CommentLine> blockComments = item.getBlockComments();
+        if (sections.isEmpty() || blockComments == null || blockComments.isEmpty()) return;
+
+        List<CommentLine> above = new ArrayList<>();
+        List<CommentLine> blankLines = new ArrayList<>();
+        for (CommentLine line : blockComments) {
+            if (line.getCommentType() == CommentType.BLANK_LINE) {
+                blankLines.add(line);
+                continue;
+            }
+            Section footer = footerOf(sections, column(line), column(item));
+            if (footer != null) {
+                appendFooter(footer, line, blankLines.size(), context);
+            } else {
+                above.addAll(blankLines);
+                above.add(line);
+            }
+            blankLines.clear();
+        }
+        above.addAll(blankLines);
+        item.setBlockComments(above);
+    }
+
+    /**
      * Finds the section a comment line closes, among the sections that are open: the innermost one
      * whose keys have the column of the line. A line at the column of the key it is above, or above
      * it, closes nothing.
@@ -754,8 +786,14 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             return subConfig;
         } else if (valueNode instanceof SequenceNode sequenceNode) {
             List<Object> list = new ArrayList<>();
+            List<Section> previousItemSections = List.of();
             for (Node itemNode : sequenceNode.getValue()) {
+                if (itemNode instanceof ScalarNode) {
+                    readFootersAbove(itemNode, previousItemSections, context);
+                }
+                int opened = sections.size();
                 list.add(parseNodeValue(itemNode, parentConfig, path, sections, context));
+                previousItemSections = new ArrayList<>(sections.subList(opened, sections.size()));
             }
             return list;
         } else if (valueNode instanceof ScalarNode scalarNode) {

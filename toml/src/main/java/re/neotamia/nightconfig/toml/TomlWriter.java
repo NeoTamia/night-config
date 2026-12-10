@@ -97,7 +97,8 @@ public final class TomlWriter implements ConfigWriter {
 			String end = new String(newline);
 			int newlines = 0;
 			int index = tail.length();
-			while (index >= end.length() && tail.substring(index - end.length(), index).equals(end)) {
+			while (index >= end.length()
+					&& tail.substring(index - end.length(), index).equals(end)) {
 				newlines++;
 				index -= end.length();
 			}

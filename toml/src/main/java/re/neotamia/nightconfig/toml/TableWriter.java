@@ -112,8 +112,9 @@ final class TableWriter {
 			if (layout == null) {
 				return null;
 			}
-			String key = layout.getComment(entry.getKey(), CommentTarget.KEY, CommentPosition.INLINE);
-			String value = layout.getComment(entry.getKey(), CommentTarget.VALUE, CommentPosition.INLINE);
+			String name = entry.getKey();
+			String key = layout.getComment(name, CommentTarget.KEY, CommentPosition.INLINE);
+			String value = layout.getComment(name, CommentTarget.VALUE, CommentPosition.INLINE);
 			if (key == null || key.isEmpty()) {
 				return value;
 			}
@@ -131,9 +132,11 @@ final class TableWriter {
 			if (layout != null) {
 				String key = entry.getKey();
 				addComment(lines, layout.getComment(key, CommentTarget.KEY, CommentPosition.AFTER));
-				addComment(lines, layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE));
+				addComment(lines,
+						layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE));
 				addComment(lines, itemComments(layout, key));
-				addComment(lines, layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER));
+				addComment(lines,
+						layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER));
 			}
 			return String.join("\n", lines);
 		}
@@ -160,7 +163,8 @@ final class TableWriter {
 		@Override
 		public String toString() {
 			return "OrganizedTable [simples=" + simples + ", subTables=" + subTables + ", arraysOfTables="
-					+ arraysOfTables + ", comment=" + comment + ", canBeSkipped()=" + canBeSkipped(null) + "]";
+					+ arraysOfTables + ", comment=" + comment + ", canBeSkipped()="
+					+ canBeSkipped(null) + "]";
 		}
 
 	}

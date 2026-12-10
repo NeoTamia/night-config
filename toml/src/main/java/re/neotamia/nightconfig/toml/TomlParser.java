@@ -332,7 +332,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * @return {@code true} if this parse placed one there already, which the new one is appended to
 	 */
 	private boolean placedAlready(CommentedConfig table, String position, String key) {
-		return !placedComments.computeIfAbsent(table, t -> new HashSet<>()).add(position + '\0' + key);
+		return !placedComments.computeIfAbsent(table, t -> new HashSet<>())
+				.add(position + '\0' + key);
 	}
 
 	/** Appends a comment to the one placed before it, or replaces it. */
@@ -376,7 +377,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			layout.setComment(key.getFirst(), CommentTarget.KEY, CommentPosition.INLINE, text);
 			return;
 		}
-		String before = placedAlready(parent, "before", key.getFirst()) ? parent.getComment(key) : null;
+		String before = placedAlready(parent, "before", key.getFirst())
+				? parent.getComment(key) : null;
 		parent.setComment(key, append(before, text));
 	}
 
@@ -678,7 +680,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		// a key that is declared several times, an element of an array of tables, has one comment
 		// for all of them: the blocks are folded in the order of the file, so none is lost
 		String text = join(group);
-		String previous = placedAlready(parent, "before", key.getFirst()) ? parent.getComment(key) : null;
+		String previous = placedAlready(parent, "before", key.getFirst())
+				? parent.getComment(key) : null;
 		parent.setComment(key, append(previous, text));
 		CommentLayout layout = parent.getCommentLayout();
 		if (layout != null && group.getFirst().blankLinesBefore > 0) {

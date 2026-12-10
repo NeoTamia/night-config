@@ -14,11 +14,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * An end of line comment has one line. SnakeYAML Engine reads a comment line aligned with the end of
- * line comment above it as the continuation of that comment: its first line stays at the end of the
- * line, and the lines that continue it are folded into a block position, without losing their text.
- * The writer never writes two end of line comments one below the other, which the engine would read
- * back as one comment on two lines.
+ * An end of line comment has one line. SnakeYAML Engine reads a comment line aligned with the end
+ * of line comment above it as the continuation of that comment: its first line stays at the end of
+ * the line, and the lines that continue it are folded into a block position, without losing their
+ * text. The writer never writes two end of line comments one below the other, which the engine
+ * would read back as one comment on two lines.
  *
  * @author NeoTamia
  */
@@ -148,7 +148,8 @@ public class YamlEndOfLineCommentTest {
             for (String kind : List.of("scalar", "list", "section")) {
                 for (CommentTarget target : CommentTarget.values()) {
                     for (CommentPosition position : CommentPosition.values()) {
-                        if (target == CommentTarget.KEY && position == CommentPosition.BEFORE) continue;
+                        if (target == CommentTarget.KEY
+                                && position == CommentPosition.BEFORE) continue;
                         // a section has no value position but the end of its line (FR-005)
                         if (kind.equals("section") && target == CommentTarget.VALUE
                                 && position != CommentPosition.INLINE) continue;
@@ -170,7 +171,8 @@ public class YamlEndOfLineCommentTest {
                         String written = write(config);
 
                         assertTrue(written.contains("# c"), what + ":\n" + written);
-                        assertEquals(Integer.valueOf(1), read(written).<Integer>get(List.of("next")), what);
+                        assertEquals(Integer.valueOf(1),
+                                read(written).<Integer>get(List.of("next")), what);
                         assertStable(written);
                     }
                 }

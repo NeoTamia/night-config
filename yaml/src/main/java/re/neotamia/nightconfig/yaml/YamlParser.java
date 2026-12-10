@@ -638,7 +638,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * @return the lines of both, or the one that is not null or empty, or {@code null}
      */
     private static String join(String first, String second) {
-        if (first == null || first.isEmpty()) return second == null || second.isEmpty() ? null : second;
+        if (first == null || first.isEmpty()) {
+            return second == null || second.isEmpty() ? null : second;
+        }
         if (second == null || second.isEmpty()) return first;
         return first + "\n" + second;
     }
@@ -708,7 +710,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         } catch (NumberFormatException e) {
             // a number Java does not parse, ".nan", ".inf" or one too big for a long, as the
             // engine dumps them: the engine builds it, as on the path without comments
-            return new StandardConstructor(loadSettings).constructSingleDocument(Optional.of(value));
+            return new StandardConstructor(loadSettings)
+                    .constructSingleDocument(Optional.of(value));
         }
         return value.getValue();
     }

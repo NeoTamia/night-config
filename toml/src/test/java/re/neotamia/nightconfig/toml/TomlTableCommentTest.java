@@ -75,12 +75,13 @@ public class TomlTableCommentTest {
 	}
 
 	/**
-	 * A table that holds only sub-tables is not written, its header being redundant, unless it has a
-	 * comment: the end of the line of its header is one.
+	 * A table that holds only sub-tables is not written, its header being redundant, unless it has
+	 * a comment: the end of the line of its header is one.
 	 */
 	@Test
 	public void testTheEndOfLineCommentOfATableOfSubTablesIsKept() {
-		assertEquals("[a] # note\n\n\t[a.b]\n\t\tk = 1\n", write(read("[a] # note\n[a.b]\nk = 1\n")));
+		assertEquals("[a] # note\n\n\t[a.b]\n\t\tk = 1\n",
+				write(read("[a] # note\n[a.b]\nk = 1\n")));
 		assertKept("[a] # note\n[a.b]\nk = 1\n", List.of("note"));
 		assertKept("[a] # note\n[[a.b]]\nk = 1\n", List.of("note"));
 		assertKept("nested = { in = { deep = [1,2] } } # c\n", List.of("c"));

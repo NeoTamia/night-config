@@ -3,7 +3,7 @@ junit5 = "5.10.2"
 snakeYamlEngine = "2.10"
 typesafeConfig = "1.4.3"
 jetbrainsAnnotations = "26.0.2"
-vanniktechMavenPublish = "0.34.0"
+vanniktechMavenPublish = "0.37.0"
 
 [libraries]
 snakeYamlEngine = { module = "org.snakeyaml:snakeyaml-engine", version.ref = "snakeYamlEngine" }

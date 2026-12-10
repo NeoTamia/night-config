@@ -1,5 +1,7 @@
+import com.vanniktech.maven.publish.DeploymentValidation
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SourcesJar
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
@@ -146,10 +148,12 @@ mavenPublishing {
     // The `-sources` and `-javadoc` jars come from the `java` component (see `java { ... }` above), so that
     // the Gradle module metadata keeps its `sourcesElements` and `javadocElements` variants; the plugin must
     // not add its own jars on top of them.
-    configure(JavaLibrary(javadocJar = JavadocJar.None(), sourcesJar = true))
+    configure(JavaLibrary(javadocJar = JavadocJar.None(), sourcesJar = SourcesJar.Sources()))
 
     if (mavenCentralEnabled && !centralSetByProperty) {
-        publishToMavenCentral(automaticRelease = true)
+        // Wait until Central has validated the deployment, so that a rejection fails the build
+        // instead of only showing up on central.sonatype.com.
+        publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.VALIDATED)
     }
     // CI passes empty secrets as empty environment variables, so a blank key must not enable signing.
     if (!signingKey.getOrNull().isNullOrBlank() && !signingSetByProperty) {

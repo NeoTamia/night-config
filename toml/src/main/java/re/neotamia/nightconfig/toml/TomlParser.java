@@ -551,11 +551,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 							CommentedConfig parent, List<String> key) {
 		List<CommentLine> group = takePendingComments();
 		int trailing = takeTrailingBlankLines();
-		CommentLayout layout = parent.getCommentLayout();
 		if (group.isEmpty()) {
-			if (layout != null && trailing > 0) {
-				layout.setBlankLinesBefore(key.getFirst(), trailing);
-			}
+			placeBlankLinesBefore(parent, key.getFirst(), trailing);
 			return;
 		}
 		if (endingTableIsRoot && lastEntryConfig == null) {
@@ -563,6 +560,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			// comment before the key of the declared table, in the order of the file
 			// (data-model § 4, rule 4)
 			setBeforeKey(parent, key, group);
+			placeBlankLinesBefore(parent, key.getFirst(), group.getFirst().blankLinesBefore);
 			return;
 		}
 		// the blank lines before the first line separate the block from the entry above, they do not
@@ -576,13 +574,12 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		if (split < 0 && trailing > 0) {
 			// separated from the header by a blank line: the comment closes what precedes it
 			int unplaced = closeWithTheEndingTable(endingTable, endingTableIsRoot, group);
-			if (layout != null) {
-				layout.setBlankLinesBefore(key.getFirst(), trailing + unplaced);
-			}
+			placeBlankLinesBefore(parent, key.getFirst(), trailing + unplaced);
 			return;
 		}
 		if (split < 0) {
 			setBeforeKey(parent, key, group);
+			placeBlankLinesBefore(parent, key.getFirst(), group.getFirst().blankLinesBefore);
 			return;
 		}
 		// the part above the last blank line closes the table that ends, the rest is glued to the
@@ -592,9 +589,19 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		setBeforeKey(parent, key, group.subList(split, group.size()));
 		// the blank lines below the block and those the closed part could not carry are written
 		// above the comment of the declared table
-		if (layout != null && unplaced + trailing > 0) {
-			layout.setBlankLinesBefore(key.getFirst(),
-					layout.getBlankLinesBefore(key.getFirst()) + unplaced + trailing);
+		placeBlankLinesBefore(parent, key.getFirst(),
+				group.get(split).blankLinesBefore + unplaced + trailing);
+	}
+
+	/**
+	 * Sets the blank lines before a declared table. A key declared several times, an array of tables,
+	 * has one count for all its elements: the one before its first element, which the writer writes
+	 * above it. The blank lines between two elements are not kept.
+	 */
+	private void placeBlankLinesBefore(CommentedConfig parent, String key, int blankLines) {
+		CommentLayout layout = parent.getCommentLayout();
+		if (layout != null && !placedAlready(parent, "blankLines", key) && blankLines > 0) {
+			layout.setBlankLinesBefore(key, blankLines);
 		}
 	}
 
@@ -683,10 +690,6 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		String previous = placedAlready(parent, "before", key.getFirst())
 				? parent.getComment(key) : null;
 		parent.setComment(key, append(previous, text));
-		CommentLayout layout = parent.getCommentLayout();
-		if (layout != null && group.getFirst().blankLinesBefore > 0) {
-			layout.setBlankLinesBefore(key.getFirst(), group.getFirst().blankLinesBefore);
-		}
 	}
 
 	/**

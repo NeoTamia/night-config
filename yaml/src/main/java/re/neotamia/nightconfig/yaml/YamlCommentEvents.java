@@ -80,6 +80,39 @@ final class YamlCommentEvents {
     }
 
     /**
+     * The text of a block of comments, written where no comment event can go: the header of the file,
+     * which comes before the marker that opens the document, and the comments of a document that
+     * holds no entry.
+     *
+     * @param comment the comment, possibly null or empty
+     * @return the lines of the comment, each one with its marker, and no line break at the end
+     */
+    static String blockText(String comment) {
+        StringBuilder text = new StringBuilder();
+        for (String line : lines(comment)) {
+            if (!text.isEmpty()) {
+                text.append('\n');
+            }
+            text.append('#');
+            if (!line.isEmpty()) {
+                text.append(' ').append(line);
+            }
+        }
+        return text.toString();
+    }
+
+    /**
+     * The text of the header of a file: the block of comments, then the blank line that separates it
+     * from what comes next.
+     *
+     * @param header the header, possibly null or empty
+     * @return the lines of the header, each one with its marker, then a blank line
+     */
+    static String headerText(String header) {
+        return blockText(header) + "\n\n";
+    }
+
+    /**
      * Emits an end of line comment. The layout refuses a line break in this position, so the comment
      * has one line: it goes on the line it belongs to.
      *

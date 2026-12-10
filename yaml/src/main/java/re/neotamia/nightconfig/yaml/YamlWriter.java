@@ -150,15 +150,17 @@ public final class YamlWriter implements ConfigWriter {
             WriteContext context = new WriteContext();
             Emitter emitter = new Emitter(settings, streamWriter);
             emitter.emit(new StreamStartEvent());
-            emitter.emit(new DocumentStartEvent(settings.isExplicitStart(), Optional.empty(),
-                    Collections.emptyMap()));
             String header = commentedConfig.getHeaderComment();
             boolean hasHeader = header != null && !header.isBlank();
             if (hasHeader) {
-                YamlCommentEvents.block(emitter, header);
-                YamlCommentEvents.blankLines(emitter, 1);
+                // the header of the file is written before the marker that opens the document, as a
+                // dump of a node graph writes it: the emitter writes the marker with the root node,
+                // so a comment event would land below it
+                streamWriter.write(YamlCommentEvents.headerText(header));
                 context.documentHasContent = true;
             }
+            emitter.emit(new DocumentStartEvent(settings.isExplicitStart(), Optional.empty(),
+                    Collections.emptyMap()));
             UnmodifiableCommentLayout layout = commentedConfig.getCommentLayout();
             // a configuration that keeps no layout, as a third-party one may, has no position and
             // no footer: it is written like a configuration without any other comment
@@ -166,19 +168,44 @@ public final class YamlWriter implements ConfigWriter {
             int blankLinesBeforeFooter = layout == null ? 0 : layout.getBlankLinesBeforeFooter();
             if (commentedConfig.isEmpty() && (hasHeader || footer != null)) {
                 // a document without any entry holds nothing but comments: a mapping has no line to
-                // write, and the comments are the whole document
+                // write, and the emitter expects a node, so this writer writes the comments and the
+                // markers itself
                 // the blank line of the header is the one the footer may count
-                YamlCommentEvents.blankLines(emitter,
-                        hasHeader ? Math.max(0, blankLinesBeforeFooter - 1)
-                                : blankLinesBeforeFooter);
-                YamlCommentEvents.block(emitter, footer);
+                writeCommentOnlyDocument(streamWriter, footer,
+                        hasHeader ? Math.max(0, blankLinesBeforeFooter - 1) : blankLinesBeforeFooter);
             } else {
                 writeSection(emitter, commentedConfig, null, null, context);
+                emitter.emit(new DocumentEndEvent(settings.isExplicitEnd()));
+                emitter.emit(new StreamEndEvent());
             }
-            emitter.emit(new DocumentEndEvent(settings.isExplicitEnd()));
-            emitter.emit(new StreamEndEvent());
         } catch (Exception e) {
             throw new WritingException("YAML writing with comments failed", e);
+        }
+    }
+
+    /**
+     * Writes a document that holds nothing but comments: its footer, and the markers the settings
+     * ask for. The header is written before the marker that opens the document, so the markers are
+     * written here too, around the comments.
+     *
+     * @param writer                 the stream to write to
+     * @param footer                 the footer of the root, possibly null
+     * @param blankLinesBeforeFooter the blank lines before that footer
+     */
+    private void writeCommentOnlyDocument(StreamDataWriter writer, String footer,
+                                          int blankLinesBeforeFooter) {
+        if (settings.isExplicitStart()) {
+            writer.write("---\n");
+        }
+        for (int i = 0; i < blankLinesBeforeFooter; i++) {
+            writer.write("\n");
+        }
+        if (footer != null) {
+            writer.write(YamlCommentEvents.blockText(footer));
+            writer.write("\n");
+        }
+        if (settings.isExplicitEnd()) {
+            writer.write("...\n");
         }
     }
 

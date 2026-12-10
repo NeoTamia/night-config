@@ -42,6 +42,36 @@ public class YamlDumpSettingsTest {
 	}
 
 	@Test
+	public void testTheHeaderIsWrittenAboveTheDocumentMarker() {
+		// the writer that produces the events is the one that writes the comments of the layout
+		String written = write(DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setExplicitStart(true)
+				.setDumpComments(true)
+				.build());
+
+		// the marker opens the document: the header of the file comes before it
+		assertEquals("# h\n\n---\na: 1\n", written);
+	}
+
+	@Test
+	public void testTheHeaderOfADumpThatWritesNoCommentIsAlsoAboveTheMarker() {
+		String written = write(DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setExplicitStart(true)
+				.setDumpComments(false)
+				.build());
+
+		assertEquals("# h\n\n---\na: 1\n", written);
+	}
+
+	@Test
 	public void testADumpThatWritesNoCommentKeepsTheHeader() {
 		String written = write(DumpSettings.builder()
 				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())

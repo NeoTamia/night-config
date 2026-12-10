@@ -80,4 +80,44 @@ public class TomlArrayOfTablesCommentTest {
 		assertEquals(1, count(written, "# footer of item 2"));
 		assertEquals(written, write(read(written)));
 	}
+
+	@Test
+	public void testTheEndOfLineCommentOfASecondElementJoinsTheOneAboveTheKey() {
+		// one end of line slot per key: the comment of the second header has no line of its own, it
+		// is folded in the block the key carries
+		String text = "# about fruit\n[[fruit]] # apple inline\nname = \"apple\"\n"
+				+ "\n[[fruit]] # banana inline\nname = \"banana\"\n";
+
+		CommentedConfig config = read(text);
+		String written = write(config);
+
+		assertEquals("about fruit\nbanana inline", config.getComment("fruit"));
+		assertEquals("# about fruit\n# banana inline\n[[fruit]] # apple inline\n\tname = \"apple\"\n"
+				+ "[[fruit]]\n\tname = \"banana\"\n", written);
+		assertEquals(1, count(written, "apple inline"));
+		assertEquals(1, count(written, "banana inline"));
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testTheCommentOfATableThatOnlyHoldsAnArrayOfTablesGoesAboveIt() {
+		// the table is not written, its comment goes above the array of tables it holds
+		String text = "# about a\n[[a.b]]\nx = 1\n";
+
+		String written = write(read(text));
+
+		assertEquals("\t# about a\n\t[[a.b]]\n\t\tx = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testAnElementThatOnlyHoldsATableKeepsItsHeader() {
+		// the element has no entry of its own: its header is written, then the table it holds
+		String text = "[[a]]\n[a.b]\nx = 1\n";
+
+		String written = write(read(text));
+
+		assertEquals("\t[[a]]\n\t\t[a.b]\n\t\t\tx = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
 }

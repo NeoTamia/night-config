@@ -170,4 +170,46 @@ public class TomlEndOfFileCommentTest {
 
 		assertEquals("x = 1\n# root footer\n", write(config));
 	}
+
+	@Test
+	public void testTheFooterOfATableWithoutEntryKeepsABlankLineFromItsHeader() {
+		// the table has no entry of its own: a blank line above its footer keeps the comment from
+		// being read back as the comment of the sub-table that follows
+		String text = "# about a\n[a]\n# footer a\n\n[a.b]\nx = 1\n";
+
+		String written = write(read(text));
+
+		assertEquals("# about a\n[a]\n\n\t# footer a\n\n\t[a.b]\n\t\tx = 1\n", written);
+		CommentedConfig section = read(written).get("a");
+		assertEquals("footer a", section.getCommentLayout().getFooterComment());
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testTheFooterOfATableThatOnlyHoldsSubTablesGoesRightAboveThem() {
+		// a table without comment and without entry is not written: its footer goes above the first
+		// table it holds, which is what tells it apart from the footer of that table
+		String text = "[a]\n# footer a\n\n[a.b]\nx = 1\n";
+
+		String written = write(read(text));
+
+		assertEquals("\t# footer a\n\t[a.b]\n\t\tx = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testTheRootFooterOfAFileThatEndsWithAnArrayOfTablesKeepsABlankLine() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("x", 1);
+		CommentedConfig element = config.createSubConfig();
+		element.set("y", 1);
+		config.set("a", List.of(element));
+		config.getCommentLayout().setFooterComment("root footer");
+
+		String written = write(config);
+
+		assertEquals("x = 1\n[[a]]\n\ty = 1\n\n# root footer\n", written);
+		// the blank line keeps the footer from being read back as the footer of the last element
+		assertEquals("root footer", read(written).getCommentLayout().getFooterComment());
+	}
 }

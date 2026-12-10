@@ -125,4 +125,56 @@ public class YamlEndOfLineCommentTest {
         assertEquals("# key c\n# value c\nc: {\n  }\n# value d\nd: [\n  ]\n", written);
         assertStable(written);
     }
+
+    @Test
+    public void testTheCommentOfTheLineOfAnEmptyKeyIsKept() {
+        CommentedConfig config = read("\"\": v # c\n");
+
+        String written = write(config);
+
+        assertTrue(written.contains("# c"), written);
+        assertEquals("v", read(written).<String>get(List.of("")));
+        assertStable(written);
+    }
+
+    /**
+     * A key that is empty, too long or on several lines is written "? key" then ": value": the
+     * engine has no place for a comment between the two, nor at the end of their lines. Every
+     * comment of such an entry is folded above the key.
+     */
+    @Test
+    public void testTheCommentsOfAKeyThatIsNotASimpleKeyAreKept() {
+        for (String key : List.of("", "x".repeat(130), "two\nlines")) {
+            for (String kind : List.of("scalar", "list", "section")) {
+                for (CommentTarget target : CommentTarget.values()) {
+                    for (CommentPosition position : CommentPosition.values()) {
+                        if (target == CommentTarget.KEY && position == CommentPosition.BEFORE) continue;
+                        // a section has no value position but the end of its line (FR-005)
+                        if (kind.equals("section") && target == CommentTarget.VALUE
+                                && position != CommentPosition.INLINE) continue;
+                        CommentedConfig config = CommentedConfig.inMemory();
+                        Object value = switch (kind) {
+                            case "scalar" -> "v";
+                            case "list" -> List.of(1, 2);
+                            default -> {
+                                CommentedConfig section = config.createSubConfig();
+                                section.set("k", 1);
+                                yield section;
+                            }
+                        };
+                        config.set(List.of(key), value);
+                        config.set("next", 1);
+                        config.getCommentLayout().setComment(key, target, position, "c");
+                        String what = kind + " " + target + " " + position + " of " + key;
+
+                        String written = write(config);
+
+                        assertTrue(written.contains("# c"), what + ":\n" + written);
+                        assertEquals(Integer.valueOf(1), read(written).<Integer>get(List.of("next")), what);
+                        assertStable(written);
+                    }
+                }
+            }
+        }
+    }
 }

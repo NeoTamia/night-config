@@ -71,14 +71,25 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     /** The tag the engine gives to a document that holds nothing but comments. */
     private static final String COMMENT_TAG = "tag:yaml.org,2002:comment";
 
-    /** The root of the configuration being parsed: its footer is applied once, at the end. */
-    private CommentedConfig rootConfig;
-    /** The lines of the footer of the root, in the order of the document. */
-    private final List<String> rootFooter = new ArrayList<>();
-    private int rootFooterBlankLines;
-    /** The sections whose footer this parse has written already: a footer is set, never appended. */
-    private final Set<CommentedConfig> footersWritten =
-            Collections.newSetFromMap(new IdentityHashMap<>());
+    /**
+     * The state one parse keeps: the root of the configuration it fills, the footer of that root,
+     * and the sections whose footer it has written already. Every call builds its own, so one
+     * parser can serve several threads.
+     */
+    private static final class ParseContext {
+        /** The root of the configuration being parsed: its footer is applied once, at the end. */
+        private final CommentedConfig rootConfig;
+        /** The lines of the footer of the root, in the order of the document. */
+        private final List<String> rootFooter = new ArrayList<>();
+        private int rootFooterBlankLines;
+        /** The sections whose footer this parse has written already: a footer is set, never appended. */
+        private final Set<CommentedConfig> footersWritten =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+
+        ParseContext(CommentedConfig rootConfig) {
+            this.rootConfig = rootConfig;
+        }
+    }
 
     @Override
     public ConfigFormat<CommentedConfig> getFormat() {
@@ -117,10 +128,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                         layout.clear();
                     }
                 }
-                rootConfig = commentedConfig;
-                rootFooter.clear();
-                rootFooterBlankLines = 0;
-                footersWritten.clear();
+                ParseContext context = new ParseContext(commentedConfig);
                 if (isCommentOnly(rootNode)) {
                     parseCommentOnlyDocument(rootNode, commentedConfig, parsingMode);
                     return;
@@ -128,12 +136,12 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 List<Section> sections = new ArrayList<>();
                 parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(),
-                        parsingMode, sections);
+                        parsingMode, sections, context);
                 // the footer of the root is the end of the document: it is set once, whatever the
                 // mode says
                 parsingMode.putFooterComment(commentedConfig,
-                        rootFooter.isEmpty() ? null : String.join("\n", rootFooter),
-                        rootFooterBlankLines);
+                        context.rootFooter.isEmpty() ? null : String.join("\n", context.rootFooter),
+                        context.rootFooterBlankLines);
             } catch (ParsingException e) {
                 throw e;
             } catch (Exception e) {
@@ -206,9 +214,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * Parses a YAML node with comments, extracting both data and comments.
      */
     private void parseNodeWithComments(Node node, CommentedConfig config, List<String> path,
-                                       ParsingMode parsingMode, List<Section> sections) {
+                                       ParsingMode parsingMode, List<Section> sections,
+                                       ParseContext context) {
         if (node instanceof MappingNode mappingNode) {
-            parseMapping(mappingNode, config, path, parsingMode, sections);
+            parseMapping(mappingNode, config, path, parsingMode, sections, context);
         } else if (node instanceof ScalarNode scalarNode) {
             // Handle scalar root nodes
             Object value = convertScalarValue(scalarNode);
@@ -222,7 +231,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * entry.
      */
     private void parseMapping(MappingNode mappingNode, CommentedConfig config, List<String> path,
-                              ParsingMode parsingMode, List<Section> sections) {
+                              ParsingMode parsingMode, List<Section> sections,
+                              ParseContext context) {
         CommentLayout layout = config.getCommentLayout();
         int keyColumn = mappingNode.getValue().isEmpty() ? -1
                 : column(mappingNode.getValue().get(0).getKeyNode());
@@ -242,12 +252,13 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             keyPath.add(key);
 
             List<String> beforeKey = new ArrayList<>();
-            int blankLines = readAboveTheKey(keyNode, layout, sections, column(keyNode), beforeKey);
+            int blankLines = readAboveTheKey(keyNode, layout, sections, column(keyNode), beforeKey,
+                    context);
             // the sections the value of the previous key opened end above this key: a comment that
             // comes after it is no longer their footer
             sections.subList(depth, sections.size()).clear();
 
-            Object value = parseNodeValue(valueNode, config, keyPath, sections);
+            Object value = parseNodeValue(valueNode, config, keyPath, sections, context);
             parsingMode.put(config, keyPath, value);
             if (!beforeKey.isEmpty())
                 config.setComment(keyPath, String.join("\n", beforeKey));
@@ -256,7 +267,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 readEntryComments(layout, key, keyNode, valueNode, value, blankLines);
             }
         }
-        readEndComments(mappingNode, section, sections);
+        readEndComments(mappingNode, section, sections, context);
     }
 
     /**
@@ -266,7 +277,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * @return the number of blank lines that remain before the entry itself
      */
     private int readAboveTheKey(Node keyNode, CommentLayout layout, List<Section> sections,
-                                int keyColumn, List<String> beforeKey) {
+                                int keyColumn, List<String> beforeKey, ParseContext context) {
         List<CommentLine> blockComments = keyNode.getBlockComments();
         if (blockComments == null || blockComments.isEmpty()) return 0;
 
@@ -278,7 +289,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             }
             Section footer = footerOf(sections, column(line), keyColumn);
             if (footer != null) {
-                appendFooter(footer, line, blankLines);
+                appendFooter(footer, line, blankLines, context);
                 blankLines = 0;
             } else {
                 beforeKey.add(text(line));
@@ -392,7 +403,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * keys have the column of the line takes it as its footer, and the section itself takes the
      * others.
      */
-    private void readEndComments(MappingNode mappingNode, Section section, List<Section> sections) {
+    private void readEndComments(MappingNode mappingNode, Section section, List<Section> sections,
+                                 ParseContext context) {
         List<CommentLine> endComments = mappingNode.getEndComments();
         if (endComments == null || endComments.isEmpty()) return;
 
@@ -402,7 +414,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 blankLines++;
                 continue;
             }
-            appendFooter(footerFor(sections, column(line), section), line, blankLines);
+            appendFooter(footerFor(sections, column(line), section), line, blankLines, context);
             blankLines = 0;
         }
     }
@@ -435,20 +447,23 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         return fallback;
     }
 
-    private void appendFooter(Section section, CommentLine line, int blankLines) {
+    private void appendFooter(Section section, CommentLine line, int blankLines,
+                              ParseContext context) {
         CommentLayout layout = section.config().getCommentLayout();
         if (layout == null) return;
         String lineText = text(line);
-        if (section.config() == rootConfig) {
+        if (section.config() == context.rootConfig) {
             // the footer of the root is the end of the document: it is applied at the end, once
-            if (rootFooter.isEmpty())
-                rootFooterBlankLines = blankLines;
-            rootFooter.add(lineText);
+            if (context.rootFooter.isEmpty()) {
+                context.rootFooterBlankLines = blankLines;
+            }
+            context.rootFooter.add(lineText);
             return;
         }
         // the first block this parse writes replaces the footer the section may have kept, so that
         // reading a document again does not write the previous one again
-        String previous = footersWritten.add(section.config()) ? null : layout.getFooterComment();
+        String previous = context.footersWritten.add(section.config())
+                ? null : layout.getFooterComment();
         layout.setFooterComment(previous == null || previous.isEmpty()
                 ? lineText : previous + "\n" + lineText);
         if (blankLines > 0)
@@ -585,16 +600,16 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * Parses a value node, handling different node types.
      */
     private Object parseNodeValue(Node valueNode, CommentedConfig parentConfig, List<String> path,
-                                  List<Section> sections) {
+                                  List<Section> sections, ParseContext context) {
         if (valueNode instanceof MappingNode mappingNode) {
             CommentedConfig subConfig = parentConfig.createSubConfig();
             parseMapping(mappingNode, subConfig, Collections.emptyList(), ParsingMode.MERGE,
-                    sections);
+                    sections, context);
             return subConfig;
         } else if (valueNode instanceof SequenceNode sequenceNode) {
             List<Object> list = new ArrayList<>();
             for (Node itemNode : sequenceNode.getValue()) {
-                list.add(parseNodeValue(itemNode, parentConfig, path, sections));
+                list.add(parseNodeValue(itemNode, parentConfig, path, sections, context));
             }
             return list;
         } else if (valueNode instanceof ScalarNode scalarNode) {

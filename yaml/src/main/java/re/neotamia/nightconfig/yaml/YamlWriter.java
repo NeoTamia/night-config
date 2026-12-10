@@ -57,8 +57,6 @@ public final class YamlWriter implements ConfigWriter {
      */
     private final DumpSettings settings;
     private final Dump yaml;
-    /** Whether the document being written has content already: a header, or an entry. */
-    private boolean documentHasContent;
 
     public YamlWriter() {
         this(DUMP_SETTINGS);
@@ -84,6 +82,14 @@ public final class YamlWriter implements ConfigWriter {
     public YamlWriter(DumpSettings settings) {
         this.yaml = new Dump(settings);
         this.settings = settings;
+    }
+
+    /**
+     * The state one write keeps: whether the document it produces has content already, a header or
+     * an entry. Every call builds its own, so one writer can serve several threads.
+     */
+    private static final class WriteContext {
+        private boolean documentHasContent;
     }
 
     @Override
@@ -141,7 +147,7 @@ public final class YamlWriter implements ConfigWriter {
                 config instanceof UnmodifiableCommentedConfig commented ? commented
                 : UnmodifiableCommentedConfig.fake(config);
         try {
-            documentHasContent = false;
+            WriteContext context = new WriteContext();
             Emitter emitter = new Emitter(settings, streamWriter);
             emitter.emit(new StreamStartEvent());
             emitter.emit(new DocumentStartEvent(settings.isExplicitStart(), Optional.empty(),
@@ -151,7 +157,7 @@ public final class YamlWriter implements ConfigWriter {
             if (hasHeader) {
                 YamlCommentEvents.block(emitter, header);
                 YamlCommentEvents.blankLines(emitter, 1);
-                documentHasContent = true;
+                context.documentHasContent = true;
             }
             UnmodifiableCommentLayout layout = commentedConfig.getCommentLayout();
             // a configuration that keeps no layout, as a third-party one may, has no position and
@@ -167,7 +173,7 @@ public final class YamlWriter implements ConfigWriter {
                                 : blankLinesBeforeFooter);
                 YamlCommentEvents.block(emitter, footer);
             } else {
-                writeSection(emitter, commentedConfig, null, null);
+                writeSection(emitter, commentedConfig, null, null, context);
             }
             emitter.emit(new DocumentEndEvent(settings.isExplicitEnd()));
             emitter.emit(new StreamEndEvent());
@@ -185,14 +191,14 @@ public final class YamlWriter implements ConfigWriter {
      *                    on the line of the key; {@code null} for the root
      */
     private void writeSection(Emitter emitter, UnmodifiableCommentedConfig config, String keyInline,
-                              String valueInline) {
+                              String valueInline, WriteContext context) {
         UnmodifiableCommentLayout layout = config.getCommentLayout();
         emitter.emit(new MappingStartEvent(Optional.empty(), Optional.of(Tag.MAP.getValue()), true,
                 FlowStyle.BLOCK));
         YamlCommentEvents.inline(emitter, keyInline);
         YamlCommentEvents.inline(emitter, valueInline);
         for (UnmodifiableCommentedConfig.Entry entry : config.entrySet()) {
-            writeEntry(emitter, entry, layout);
+            writeEntry(emitter, entry, layout, context);
         }
         if (layout != null && !config.isEmpty()) {
             // an empty section is written as an empty flow mapping: it has no line for a footer
@@ -207,9 +213,9 @@ public final class YamlWriter implements ConfigWriter {
      * the format lets it keep around the value.
      */
     private void writeEntry(Emitter emitter, UnmodifiableCommentedConfig.Entry entry,
-                            UnmodifiableCommentLayout layout) {
-        boolean firstOfTheDocument = !documentHasContent;
-        documentHasContent = true;
+                            UnmodifiableCommentLayout layout, WriteContext context) {
+        boolean firstOfTheDocument = !context.documentHasContent;
+        context.documentHasContent = true;
         String key = entry.getKey();
         Object value = entry.getValue();
         boolean section = isSection(value);
@@ -250,7 +256,7 @@ public final class YamlWriter implements ConfigWriter {
                 : comment(layout, key, CommentTarget.VALUE, CommentPosition.INLINE);
         if (section) {
             // both end of line comments stay on the line of the key: the value has none of its own
-            writeSectionValue(emitter, value, keyInline, valueInline);
+            writeSectionValue(emitter, value, keyInline, valueInline, context);
         } else if (list != null) {
             if (keyInline != null || valueInline != null) {
                 // written after the start of the sequence, still on the line of the key: written
@@ -263,7 +269,7 @@ public final class YamlWriter implements ConfigWriter {
                 emitter.emit(new SequenceStartEvent(Optional.empty(),
                         Optional.of(Tag.SEQ.getValue()), true, FlowStyle.BLOCK));
             }
-            writeItems(emitter, list, itemComments, byIndex);
+            writeItems(emitter, list, itemComments, byIndex, context);
             emitter.emit(new SequenceEndEvent());
             if (layout != null) {
                 YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
@@ -277,7 +283,7 @@ public final class YamlWriter implements ConfigWriter {
                 YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
                         CommentPosition.BEFORE));
             }
-            writeValue(emitter, value);
+            writeValue(emitter, value, context);
             if (layout != null) {
                 YamlCommentEvents.inline(emitter, comment(layout, key, CommentTarget.VALUE,
                         CommentPosition.INLINE));
@@ -292,13 +298,13 @@ public final class YamlWriter implements ConfigWriter {
      * comments were read from.
      */
     private void writeItems(Emitter emitter, List<?> list, UnmodifiableListComments comments,
-                            boolean byIndex) {
+                            boolean byIndex, WriteContext context) {
         int index = 0;
         for (Object item : list) {
             if (byIndex) {
                 YamlCommentEvents.block(emitter, comments.getAbove(index));
             }
-            writeValue(emitter, item);
+            writeValue(emitter, item, context);
             if (byIndex) {
                 YamlCommentEvents.inline(emitter, comments.getInline(index));
             }
@@ -322,18 +328,18 @@ public final class YamlWriter implements ConfigWriter {
      * Writes a value, without the comments of an entry: the writer only writes the comments of the
      * layout of a configuration, and the values of a plain map or list have none.
      */
-    private void writeValue(Emitter emitter, Object value) {
+    private void writeValue(Emitter emitter, Object value, WriteContext context) {
         if (value == null || value == NULL_OBJECT) {
             emitter.emit(scalarEvent(Tag.NULL, "null", ScalarStyle.PLAIN));
         } else if (value instanceof UnmodifiableConfig sub) {
-            writeSectionValue(emitter, sub, null, null);
+            writeSectionValue(emitter, sub, null, null, context);
         } else if (value instanceof Map<?, ?> map) {
-            writeMap(emitter, map, null, null);
+            writeMap(emitter, map, null, null, context);
         } else if (value instanceof List<?> list) {
             emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()),
                     true, FlowStyle.BLOCK));
             for (Object item : list) {
-                writeValue(emitter, item);
+                writeValue(emitter, item, context);
             }
             emitter.emit(new SequenceEndEvent());
         } else if (value instanceof Enum<?> enumValue) {
@@ -357,14 +363,15 @@ public final class YamlWriter implements ConfigWriter {
     /**
      * Writes a plain map as a block mapping. It carries no comments: it is not a configuration.
      */
-    private void writeMap(Emitter emitter, Map<?, ?> map, String keyInline, String valueInline) {
+    private void writeMap(Emitter emitter, Map<?, ?> map, String keyInline, String valueInline,
+                          WriteContext context) {
         emitter.emit(new MappingStartEvent(Optional.empty(), Optional.of(Tag.MAP.getValue()), true,
                 FlowStyle.BLOCK));
         YamlCommentEvents.inline(emitter, keyInline);
         YamlCommentEvents.inline(emitter, valueInline);
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            writeValue(emitter, entry.getKey());
-            writeValue(emitter, entry.getValue());
+            writeValue(emitter, entry.getKey(), context);
+            writeValue(emitter, entry.getValue(), context);
         }
         emitter.emit(new MappingEndEvent());
     }
@@ -401,13 +408,14 @@ public final class YamlWriter implements ConfigWriter {
      * map.
      */
     private void writeSectionValue(Emitter emitter, Object value, String keyInline,
-                                   String valueInline) {
+                                   String valueInline, WriteContext context) {
         if (value instanceof UnmodifiableCommentedConfig commented) {
-            writeSection(emitter, commented, keyInline, valueInline);
+            writeSection(emitter, commented, keyInline, valueInline, context);
         } else if (value instanceof UnmodifiableConfig config) {
-            writeSection(emitter, UnmodifiableCommentedConfig.fake(config), keyInline, valueInline);
+            writeSection(emitter, UnmodifiableCommentedConfig.fake(config), keyInline, valueInline,
+                    context);
         } else {
-            writeMap(emitter, (Map<?, ?>) value, keyInline, valueInline);
+            writeMap(emitter, (Map<?, ?>) value, keyInline, valueInline, context);
         }
     }
 

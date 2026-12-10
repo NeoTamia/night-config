@@ -154,15 +154,18 @@ public final class YamlWriter implements ConfigWriter {
                 documentHasContent = true;
             }
             UnmodifiableCommentLayout layout = commentedConfig.getCommentLayout();
-            boolean hasFooter = layout != null && layout.getFooterComment() != null;
-            if (commentedConfig.isEmpty() && (hasHeader || hasFooter)) {
+            // a configuration that keeps no layout, as a third-party one may, has no position and
+            // no footer: it is written like a configuration without any other comment
+            String footer = layout == null ? null : layout.getFooterComment();
+            int blankLinesBeforeFooter = layout == null ? 0 : layout.getBlankLinesBeforeFooter();
+            if (commentedConfig.isEmpty() && (hasHeader || footer != null)) {
                 // a document without any entry holds nothing but comments: a mapping has no line to
                 // write, and the comments are the whole document
                 // the blank line of the header is the one the footer may count
                 YamlCommentEvents.blankLines(emitter,
-                        hasHeader ? Math.max(0, layout.getBlankLinesBeforeFooter() - 1)
-                                : layout.getBlankLinesBeforeFooter());
-                YamlCommentEvents.block(emitter, layout.getFooterComment());
+                        hasHeader ? Math.max(0, blankLinesBeforeFooter - 1)
+                                : blankLinesBeforeFooter);
+                YamlCommentEvents.block(emitter, footer);
             } else {
                 writeSection(emitter, commentedConfig, null, null);
             }

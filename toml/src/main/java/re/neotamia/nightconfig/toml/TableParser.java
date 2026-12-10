@@ -148,7 +148,9 @@ final class TableParser {
 				// the end of the line of the value: TOML has no separate place for the key's one
 				CharsWrapper comment = parser.readEndOfLineComment(input);
 				parser.setValueInlineComment(config, key, comment);
-			} else if (after != '\n' && after != '\r') {
+			} else if (after == '\n' || after == '\r') {
+				Toml.skipLineFeed(input, (char) after);
+			} else {
 				throw new ParsingException("Invalid character '" + after + "' after table entry \"" + key + "\" = " + value);
 			}
 			previousKey = key;
@@ -216,7 +218,9 @@ final class TableParser {
 				if (after == '#') {// Comment
 					CharsWrapper comment = parser.readEndOfLineComment(input);
 					parser.setTableInlineComment(comment);
-				} else if (after != '\n' && after != '\r') {
+				} else if (after == '\n' || after == '\r') {
+					Toml.skipLineFeed(input, (char) after);
+				} else {
 					throw new ParsingException("Invalid character '" + after + "' after a table " + "declaration.");
 				}
 				return list;

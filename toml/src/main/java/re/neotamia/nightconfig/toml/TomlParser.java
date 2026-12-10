@@ -394,14 +394,25 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				return -1;
 			}
 			char c = (char)next;
-			if (c == '\n') {
+			if (c == '\r') {
+				// a CRLF line ending: the line ends here, and the line feed that follows belongs to
+				// the same ending instead of starting an empty line
 				if (!lineHasContent) {
 					blankLines++;
 				}
 				lineHasContent = false;
 				lineHasIndent = false;
-			} else if (c == '\r' || c == ' ' || c == '\t') {
-				lineHasIndent = lineHasIndent || c != '\r';
+				if (input.peek() == '\n') {
+					input.read();
+				}
+			} else if (c == '\n') {
+				if (!lineHasContent) {
+					blankLines++;
+				}
+				lineHasContent = false;
+				lineHasIndent = false;
+			} else if (c == ' ' || c == '\t') {
+				lineHasIndent = true;
 			} else if (c == '#') {
 				CharsWrapper comment = Toml.readLine(input);
 				pendingComments.add(new CommentLine(normalizeComment(comment), lineHasIndent, blankLines));

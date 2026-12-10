@@ -120,6 +120,10 @@ Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[arr
    valeur** de l'entrée.
 6. Les lignes vides avant un bloc (commentaire et entrée) sont comptées dans `blankLinesBefore`
    (Q3, répondue).
+7. Une fin de ligne CRLF est **une** fin de ligne : le `\n` qui suit le `\r` ne compte pas comme une
+   ligne vide, et il n'ajoute donc pas de `blankLinesBefore` (TOML, les deux formats l'acceptant déjà
+   en lecture). À l'écriture, chaque format écrit ses fins de ligne : LF par défaut, ou le style qu'on
+   lui demande (`TomlWriter.setNewline`).
 
 ## 5. Texte d'un commentaire
 

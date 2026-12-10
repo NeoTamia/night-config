@@ -13,9 +13,8 @@ import java.util.Optional;
  * <p>
  * The engine writes a block comment at the indentation of the node that follows it, and an end of
  * line comment on the line it is emitted from. Every position of the layout is therefore written
- * where the engine can put it, and falls back to a block comment just above when it cannot:
- * an end of line comment on several lines, or an end of line comment on a value the writer does not
- * write on its own line, becomes block lines.
+ * where the engine can put it, and falls back to a block comment just above when it cannot: an end of
+ * line comment on a value the writer does not write on its own line becomes block lines.
  *
  * @author NeoTamia
  */
@@ -81,9 +80,8 @@ final class YamlCommentEvents {
     }
 
     /**
-     * Emits an end of line comment. A comment on several lines cannot be written on the line it
-     * belongs to: it is written as block lines just above, which is where the reference
-     * implementation puts it too, and nothing is lost.
+     * Emits an end of line comment. The layout refuses a line break in this position, so the comment
+     * has one line: it goes on the line it belongs to.
      *
      * @param emitter the emitter to feed
      * @param comment the comment, possibly null or empty
@@ -91,10 +89,6 @@ final class YamlCommentEvents {
     static void inline(Emitter emitter, String comment) {
         List<String> lines = lines(comment);
         if (lines.isEmpty()) return;
-        if (lines.size() > 1) {
-            block(emitter, lines);
-            return;
-        }
         emitter.emit(comment(CommentType.IN_LINE, value(lines.get(0))));
     }
 

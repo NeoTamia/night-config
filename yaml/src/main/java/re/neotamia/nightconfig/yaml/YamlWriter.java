@@ -57,6 +57,8 @@ public final class YamlWriter implements ConfigWriter {
      */
     private final DumpSettings settings;
     private final Dump yaml;
+    /** Whether the document being written has content already: a header, or an entry. */
+    private boolean documentHasContent;
 
     public YamlWriter() {
         this(DUMP_SETTINGS);
@@ -139,6 +141,7 @@ public final class YamlWriter implements ConfigWriter {
                 config instanceof UnmodifiableCommentedConfig commented ? commented
                 : UnmodifiableCommentedConfig.fake(config);
         try {
+            documentHasContent = false;
             Emitter emitter = new Emitter(settings, streamWriter);
             emitter.emit(new StreamStartEvent());
             emitter.emit(new DocumentStartEvent(settings.isExplicitStart(), Optional.empty(),
@@ -148,6 +151,7 @@ public final class YamlWriter implements ConfigWriter {
             if (hasHeader) {
                 YamlCommentEvents.block(emitter, header);
                 YamlCommentEvents.blankLines(emitter, 1);
+                documentHasContent = true;
             }
             UnmodifiableCommentLayout layout = commentedConfig.getCommentLayout();
             boolean hasFooter = layout != null && layout.getFooterComment() != null;
@@ -201,6 +205,8 @@ public final class YamlWriter implements ConfigWriter {
      */
     private void writeEntry(Emitter emitter, UnmodifiableCommentedConfig.Entry entry,
                             UnmodifiableCommentLayout layout) {
+        boolean firstOfTheDocument = !documentHasContent;
+        documentHasContent = true;
         String key = entry.getKey();
         Object value = entry.getValue();
         boolean section = isSection(value);
@@ -209,7 +215,10 @@ public final class YamlWriter implements ConfigWriter {
         boolean byIndex = list != null && itemComments != null
                 && writesItemsByIndex(itemComments, list);
 
-        YamlCommentEvents.blankLines(emitter, layout == null ? 0 : layout.getBlankLinesBefore(key));
+        // no blank line at the top of the document, as in TOML: the header writes its own
+        int blankLines = layout == null || firstOfTheDocument ? 0
+                : layout.getBlankLinesBefore(key);
+        YamlCommentEvents.blankLines(emitter, blankLines);
 
         List<String> aboveTheKey = new ArrayList<>();
         YamlCommentEvents.collect(aboveTheKey, entry.getComment());

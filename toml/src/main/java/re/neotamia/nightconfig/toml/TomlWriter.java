@@ -214,9 +214,22 @@ public final class TomlWriter implements ConfigWriter {
 	void writeEndOfLineComment(String comment, CharacterOutput output) {
 		if (comment == null || comment.isEmpty()) return;
 		output.write(' ');
+		writeComment(comment, output);
+	}
+
+	/**
+	 * Writes the marker of a comment and its text, after the space that follows the marker. An empty
+	 * line of a comment is the bare marker: the format has no trailing space.
+	 *
+	 * @param comment the text of the comment, not null
+	 * @param output  the output to write to
+	 */
+	private void writeComment(String comment, CharacterOutput output) {
 		output.write('#');
-		output.write(' ');
-		output.write(comment);
+		if (!comment.isEmpty()) {
+			output.write(' ');
+			output.write(comment);
+		}
 	}
 
 	void writeIndentedComment(String commentString, CharacterOutput output) {
@@ -224,9 +237,7 @@ public final class TomlWriter implements ConfigWriter {
 		List<String> comments = StringUtils.splitLines(commentString);
 		for (String comment : comments) {
 			writeIndent(output);
-			output.write('#');
-			output.write(' ');
-			output.write(comment);
+			writeComment(comment, output);
 			output.write(newline);
 		}
 	}

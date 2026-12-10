@@ -276,6 +276,10 @@ its text but not always its position. `ConfigComments.copyAll(source, target)` c
 comment from one configuration to another of the same shape, `ConfigComments.move` moves them from one
 entry to another, and `ConfigComments.getComment` / `setComment` read and write them by path.
 
+A comment keeps its text as the file writes it: the marker and the single space that may follow it are
+not part of it, so a comment set by code with a leading space keeps it (`" Server"` is written
+`#  Server`), and the end of a line is trimmed in both formats.
+
 | Place in the model | YAML | TOML |
 |---|---|---|
 | Above the key | lines above the key | lines above the `key =` line or the `[table]` header |
@@ -294,6 +298,12 @@ Some positions have no place of their own, and the writer falls back on the clos
 - "after the key" and "before the value" of an entry whose value is a YAML block sequence, and "after
   the key" of an entry whose value is a section, are written above the key of the entry, after the
   comment above it: the engine attaches any line between the key and the first item to that item;
+- "after the value" of a YAML scalar is written at the indentation of the entry, not on the line of the
+  value: the next read takes it as the comment above the following key, or as the footer of the
+  section when it closes one, so the position moves once and the file is then stable;
+- the comments of a YAML item that is itself a list are written above that item, and those written
+  above the header of each element of a TOML array of tables are folded above the first element: the
+  model holds one comment per key of the parent;
 - TOML has one place per line: "before the value" is merged into "before the key", the end of the line
   of the key and of the value share one `#`, and "after the key" and "after the value" share the lines
   after the entry. The comments of a TOML list are folded above the key of the list, the list stays on

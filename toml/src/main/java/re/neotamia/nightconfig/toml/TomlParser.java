@@ -751,7 +751,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	}
 
 	/**
-	 * Validates a comment line and removes the space that may follow the '#'.
+	 * Validates a comment line, removes the space that may follow the '#' and the spaces at the end of
+	 * the line, as the YAML parser does (data-model § 5).
 	 *
 	 * @param comment the content of a comment line, without the '#'
 	 * @return the normalized content of the comment line
@@ -759,18 +760,26 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	private String normalizeComment(CharsWrapper comment) {
 		String str = comment.toString();
 		// control characters other than tab are not permitted in comments
+		final String text = str;
 		str.codePoints().forEach(c -> {
 			if (c == '\t' || c == '\n') {
 				return;
 			}
 			if (c <= 0x001F || c == 0x007F) {
-				throw new ParsingException("Invalid control character in comment: " + str);
+				throw new ParsingException("Invalid control character in comment: " + text);
 			}
 			if (c > 0xD7FF && c < 0xE000) {
-				throw new ParsingException("Invalid unicode codepoint in comment: " + str);
+				throw new ParsingException("Invalid unicode codepoint in comment: " + text);
 			}
 		});
-		return str.startsWith(" ") ? str.substring(1) : str;
+		if (str.startsWith(" ")) {
+			str = str.substring(1);
+		}
+		int end = str.length();
+		while (end > 0 && (str.charAt(end - 1) == ' ' || str.charAt(end - 1) == '\t')) {
+			end--;
+		}
+		return str.substring(0, end);
 	}
 
 	boolean hasPendingComment() {

@@ -581,10 +581,20 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			layout.setComment(previousKey, CommentTarget.VALUE, CommentPosition.AFTER, join(group));
 			blankLinesBefore = trailing + group.getFirst().blankLinesBefore;
 		} else {
+			// a blank line inside the block splits it, as above a table: the part above the last
+			// blank line closes the entry above, the rest is glued to this one
+			int split = previousKey == null || layout == null ? -1 : lastSplit(group);
+			int closedBlankLines = 0;
+			if (split > 0) {
+				layout.setComment(previousKey, CommentTarget.VALUE, CommentPosition.AFTER,
+						join(group.subList(0, split)));
+				closedBlankLines = group.getFirst().blankLinesBefore;
+				group = group.subList(split, group.size());
+			}
 			config.setComment(Collections.singletonList(key), join(group));
 			// the blank lines above the comment and the ones below it: the model has one place for
 			// both, and the second are written above the comment rather than lost
-			blankLinesBefore = group.getFirst().blankLinesBefore + trailing;
+			blankLinesBefore = closedBlankLines + group.getFirst().blankLinesBefore + trailing;
 		}
 		if (layout != null && blankLinesBefore > 0) {
 			layout.setBlankLinesBefore(key, blankLinesBefore);
@@ -618,14 +628,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			placeBlankLinesBefore(parent, key.getFirst(), group.getFirst().blankLinesBefore);
 			return;
 		}
-		// the blank lines before the first line separate the block from the entry above, they do not
-		// split it: a split point is a blank line between two of its lines
-		int split = -1;
-		for (int i = 1; i < group.size(); i++) {
-			if (group.get(i).blankLinesBefore > 0) {
-				split = i;
-			}
-		}
+		int split = lastSplit(group);
 		if (split < 0 && trailing > 0) {
 			// separated from the header by a blank line: the comment closes what precedes it
 			int unplaced = closeWithTheEndingTable(endingTable, endingTableIsRoot, group);
@@ -646,6 +649,23 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		// above the comment of the declared table
 		placeBlankLinesBefore(parent, key.getFirst(),
 				group.get(split).blankLinesBefore + unplaced + trailing);
+	}
+
+	/**
+	 * Finds where a block of comments splits: at its last blank line. The blank lines before its first
+	 * line separate it from the entry above, they do not split it: a split point is a blank line
+	 * between two of its lines.
+	 *
+	 * @return the index of the first line below the split point, or -1 if there is none
+	 */
+	private static int lastSplit(List<CommentLine> group) {
+		int split = -1;
+		for (int i = 1; i < group.size(); i++) {
+			if (group.get(i).blankLinesBefore > 0) {
+				split = i;
+			}
+		}
+		return split;
 	}
 
 	/**
@@ -834,18 +854,21 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 		List<CommentLine> header = separator < 0 ? group : group.subList(0, separator);
 		// the blank line that separates the header from what follows is the one the writer writes
-		// after it: it is not a blank line before the first entry, but the ones below it are
+		// after it: it is not a blank line before the first entry, but the ones below it are. The
+		// writer counts it among the blank lines before a table, so they keep it
+		int headerBlankLine = firstUsefulChar == '[' ? 0 : 1;
 		if (separator >= 0) {
 			List<CommentLine> firstEntryComments = group.subList(separator, group.size());
 			for (int i = 0; i < firstEntryComments.size(); i++) {
 				CommentLine line = firstEntryComments.get(i);
 				pendingComments.add(i == 0
-						? new CommentLine(line.text, line.indented, line.blankLinesBefore - 1)
+						? new CommentLine(line.text, line.indented,
+								line.blankLinesBefore - headerBlankLine)
 						: line);
 			}
 			trailingBlankLines = trailing;
 		} else {
-			trailingBlankLines = trailing - 1;
+			trailingBlankLines = trailing - headerBlankLine;
 		}
 		// a header made only of empty comment lines is dropped, like the YAML parser does
 		String headerText = join(header);

@@ -318,6 +318,11 @@ public final class YamlWriter implements ConfigWriter {
                 YamlCommentEvents.collect(aboveTheKey, valueInline);
                 keyInline = null;
                 valueInline = null;
+            } else if (isWrittenAsABlock(value)) {
+                // a block scalar ends with its last line: the engine writes a comment emitted after
+                // it on a line of its own, which is read back as the comment of what follows
+                YamlCommentEvents.collect(aboveTheKey, valueInline);
+                valueInline = null;
             } else if ((section || list != null) && keyInline != null && valueInline != null) {
                 // a collection has one line for both: two end of line comments written one below
                 // the other are read back as one comment on two lines, so the one of the value
@@ -366,11 +371,13 @@ public final class YamlWriter implements ConfigWriter {
                             boolean byIndex, WriteContext context) {
         for (int index = 0; index < list.size(); index++) {
             Object item = list.get(index);
-            boolean scalar = !isSection(item) && !(item instanceof List);
+            boolean scalar = !isSection(item) && !(item instanceof List)
+                    && !isWrittenAsABlock(item);
             if (byIndex) {
                 YamlCommentEvents.block(emitter, comments.getAbove(index));
                 if (!scalar) {
-                    // a collection has no line of its own for an end of line comment
+                    // a collection, or a block scalar, has no line of its own for an end of line
+                    // comment
                     YamlCommentEvents.block(emitter, comments.getInline(index));
                 }
             }
@@ -554,6 +561,14 @@ public final class YamlWriter implements ConfigWriter {
         return value instanceof UnmodifiableConfig config ? config.isEmpty()
                 : value instanceof Map<?, ?> map ? map.isEmpty()
                 : value instanceof List<?> list && list.isEmpty();
+    }
+
+    /**
+     * Tells whether a value is written as a block scalar: a string on several lines is written as a
+     * literal block, which ends with its last line.
+     */
+    private static boolean isWrittenAsABlock(Object value) {
+        return value instanceof String str && str.contains("\n");
     }
 
     private static boolean isSection(Object value) {

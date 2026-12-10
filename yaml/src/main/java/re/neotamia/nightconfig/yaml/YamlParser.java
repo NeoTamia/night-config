@@ -16,6 +16,7 @@ import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.api.lowlevel.Compose;
 import org.snakeyaml.engine.v2.comments.CommentLine;
 import org.snakeyaml.engine.v2.comments.CommentType;
+import org.snakeyaml.engine.v2.common.ScalarStyle;
 import org.snakeyaml.engine.v2.constructor.StandardConstructor;
 import org.snakeyaml.engine.v2.exceptions.Mark;
 import org.snakeyaml.engine.v2.nodes.*;
@@ -133,6 +134,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                     parseCommentOnlyDocument(rootNode, commentedConfig, parsingMode);
                     return;
                 }
+                moveTheLinesBelowBlockScalars(rootNode);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 // only the mapping of the document is read: a configuration has one entry per
                 // key, and a document whose root is a scalar or a sequence has no key
@@ -211,6 +213,88 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     private static boolean isCommentOnly(Node node) {
         return COMMENT_TAG.equals(node.getTag().getValue())
                 && node instanceof MappingNode mappingNode && mappingNode.getValue().isEmpty();
+    }
+
+    /**
+     * Gives the comment lines the engine reads below a block scalar, "|" or "&gt;", to what follows
+     * it. The engine attaches them to the scalar as end of line comments, but they are on lines of
+     * their own: like any other comment line, they belong to the next key, the next item, or the
+     * end of the section, which the indentation of each line then tells apart (data-model § 4,
+     * rule 4 ter). A comment on the line of the indicator stays where it is.
+     *
+     * @param root the composed root node
+     */
+    private static void moveTheLinesBelowBlockScalars(Node root) {
+        List<CommentLine> below = linesBelow(root);
+        if (!below.isEmpty()) {
+            root.setEndComments(concat(below, root.getEndComments()));
+        }
+    }
+
+    /**
+     * Moves the comment lines below the block scalars a node holds to the node that follows each of
+     * them, and returns those below its last value, which the node after it takes.
+     *
+     * @param node the node to walk
+     * @return the comment lines that follow the node, in the order of the document
+     */
+    private static List<CommentLine> linesBelow(Node node) {
+        List<CommentLine> below = new ArrayList<>();
+        if (node instanceof ScalarNode scalar) {
+            ScalarStyle style = scalar.getScalarStyle();
+            List<CommentLine> inLine = scalar.getInLineComments();
+            if ((style == ScalarStyle.LITERAL || style == ScalarStyle.FOLDED) && inLine != null) {
+                int line = line(scalar.getStartMark());
+                List<CommentLine> onItsLine = new ArrayList<>();
+                for (CommentLine comment : inLine) {
+                    int commentLine = line(comment.getStartMark());
+                    (commentLine > line && line >= 0 ? below : onItsLine).add(comment);
+                }
+                scalar.setInLineComments(onItsLine);
+            }
+        } else if (node instanceof MappingNode mapping) {
+            for (NodeTuple tuple : mapping.getValue()) {
+                prepend(tuple.getKeyNode(), below);
+                below = linesBelow(tuple.getValueNode());
+            }
+        } else if (node instanceof SequenceNode sequence) {
+            for (Node item : sequence.getValue()) {
+                // the lines above a section that is an item are the comment of its first key,
+                // where the engine reads the ones the writer puts above that item
+                prepend(item instanceof MappingNode section && !section.getValue().isEmpty()
+                        ? section.getValue().get(0).getKeyNode() : item, below);
+                below = linesBelow(item);
+            }
+        }
+        List<CommentLine> end = node.getEndComments();
+        if (!below.isEmpty() && end != null && !end.isEmpty()) {
+            // the end of the collection follows: its own end comments come after these lines
+            node.setEndComments(concat(below, end));
+            return new ArrayList<>();
+        }
+        return below;
+    }
+
+    /** Puts lines above the block comments of a node. */
+    private static void prepend(Node node, List<CommentLine> lines) {
+        if (!lines.isEmpty()) {
+            node.setBlockComments(concat(lines, node.getBlockComments()));
+        }
+    }
+
+    private static List<CommentLine> concat(List<CommentLine> first, List<CommentLine> second) {
+        List<CommentLine> lines = new ArrayList<>(first);
+        if (second != null) {
+            lines.addAll(second);
+        }
+        return lines;
+    }
+
+    /**
+     * @return the line of a mark, or -1 when the engine gives no position
+     */
+    private static int line(Optional<Mark> mark) {
+        return mark.map(Mark::getLine).orElse(-1);
     }
 
     /**

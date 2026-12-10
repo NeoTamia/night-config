@@ -239,10 +239,10 @@ public final class YamlWriter implements ConfigWriter {
         if (settings.isExplicitStart()) {
             writer.write("---\n");
         }
-        for (int i = 0; i < blankLinesBeforeFooter; i++) {
-            writer.write("\n");
-        }
         if (footer != null) {
+            for (int i = 0; i < blankLinesBeforeFooter; i++) {
+                writer.write("\n");
+            }
             writer.write(YamlCommentEvents.blockText(footer));
             writer.write("\n");
         }

@@ -57,6 +57,8 @@ public final class YamlWriter implements ConfigWriter {
      */
     private final DumpSettings settings;
     private final Dump yaml;
+    /** The length of the short form of the tag of a key, "!!str". */
+    private static final int STR_TAG_LENGTH = "!!str".length();
 
     public YamlWriter() {
         this(DUMP_SETTINGS);
@@ -271,24 +273,40 @@ public final class YamlWriter implements ConfigWriter {
                 : comment(layout, key, CommentTarget.KEY, CommentPosition.INLINE);
         String valueInline = layout == null ? null
                 : comment(layout, key, CommentTarget.VALUE, CommentPosition.INLINE);
+        String afterKey = layout == null ? null
+                : comment(layout, key, CommentTarget.KEY, CommentPosition.AFTER);
+        String beforeValue = layout == null ? null
+                : comment(layout, key, CommentTarget.VALUE, CommentPosition.BEFORE);
         List<String> aboveTheKey = new ArrayList<>();
         YamlCommentEvents.collect(aboveTheKey, entry.getComment());
         if (layout != null) {
             if (section) {
                 // a comment line between "section:" and its first key belongs to that key
-                YamlCommentEvents.collect(aboveTheKey, comment(layout, key, CommentTarget.KEY,
-                        CommentPosition.AFTER));
+                YamlCommentEvents.collect(aboveTheKey, afterKey);
             } else if (list != null) {
                 // a comment line before the first "- " belongs to item 0
-                YamlCommentEvents.collect(aboveTheKey, comment(layout, key, CommentTarget.KEY,
-                        CommentPosition.AFTER));
-                YamlCommentEvents.collect(aboveTheKey, comment(layout, key, CommentTarget.VALUE,
-                        CommentPosition.BEFORE));
+                YamlCommentEvents.collect(aboveTheKey, afterKey);
+                YamlCommentEvents.collect(aboveTheKey, beforeValue);
                 if (!byIndex) {
                     collectItemComments(aboveTheKey, itemComments);
                 }
             }
-            if (isEmptyCollection(value)) {
+            if (!isSimpleKey(key)) {
+                // a key that is empty, too long or on several lines is written "? key" then
+                // ": value", with no place for a comment between them nor on their lines
+                if (!section && list == null) {
+                    YamlCommentEvents.collect(aboveTheKey, keyInline);
+                    YamlCommentEvents.collect(aboveTheKey, afterKey);
+                    YamlCommentEvents.collect(aboveTheKey, beforeValue);
+                    afterKey = null;
+                    beforeValue = null;
+                } else {
+                    YamlCommentEvents.collect(aboveTheKey, keyInline);
+                }
+                YamlCommentEvents.collect(aboveTheKey, valueInline);
+                keyInline = null;
+                valueInline = null;
+            } else if (isEmptyCollection(value)) {
                 // an empty collection is written "{}" or "[]", and the engine has no place for a
                 // comment on that line: both end of line comments go above the key
                 YamlCommentEvents.collect(aboveTheKey, keyInline);
@@ -324,12 +342,8 @@ public final class YamlWriter implements ConfigWriter {
             }
         } else {
             YamlCommentEvents.inline(emitter, keyInline);
-            if (layout != null) {
-                YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.KEY,
-                        CommentPosition.AFTER));
-                YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
-                        CommentPosition.BEFORE));
-            }
+            YamlCommentEvents.block(emitter, afterKey);
+            YamlCommentEvents.block(emitter, beforeValue);
             writeValue(emitter, value, context);
             YamlCommentEvents.inline(emitter, valueInline);
             if (layout != null) {
@@ -473,6 +487,23 @@ public final class YamlWriter implements ConfigWriter {
             if (index >= list.size() || isEmptyCollection(list.get(index))) return false;
         }
         return true;
+    }
+
+    /**
+     * Tells whether the engine writes a key on the line of its value, "key: value", rather than
+     * "? key" then ": value": the key is not empty, has one line, and with its tag it is shorter
+     * than the longest simple key of the settings.
+     */
+    private boolean isSimpleKey(String key) {
+        if (key.isEmpty()) return false;
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029') {
+                return false;
+            }
+        }
+        // the emitter counts the tag of the key, "!!str", with the text of the key
+        return key.length() + STR_TAG_LENGTH < settings.getMaxSimpleKeyLength();
     }
 
     private static boolean isEmptyCollection(Object value) {

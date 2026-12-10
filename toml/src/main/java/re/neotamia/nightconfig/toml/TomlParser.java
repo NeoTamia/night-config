@@ -570,9 +570,6 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 */
 	private void closeWithTheEndingTable(CommentedConfig endingTable, boolean endingTableIsRoot,
 										 List<CommentLine> group) {
-		if (group.isEmpty()) {
-			return;
-		}
 		if (!endingTableIsRoot) {
 			setFooter(endingTable, group);
 			return;
@@ -637,9 +634,6 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	}
 
 	private void setBeforeKey(CommentedConfig parent, List<String> key, List<CommentLine> group) {
-		if (group.isEmpty()) {
-			return;
-		}
 		// a key that is declared several times, an element of an array of tables, has one comment
 		// for all of them: the blocks are folded in the order of the file, so none is lost
 		String text = join(group);
@@ -790,10 +784,6 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			end--;
 		}
 		return str.substring(0, end);
-	}
-
-	boolean hasPendingComment() {
-		return currentComment != null;
 	}
 
 	String consumeComment() {

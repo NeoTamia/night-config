@@ -276,7 +276,8 @@ public final class YamlWriter implements ConfigWriter {
         YamlCommentEvents.inline(emitter, valueInline);
         boolean first = true;
         for (UnmodifiableCommentedConfig.Entry entry : config.entrySet()) {
-            writeEntry(emitter, entry, layout, listItem != null && first, context);
+            writeEntry(emitter, entry, layout, listItem != null && first,
+                    first && (keyInline != null || valueInline != null), context);
             first = false;
         }
         // a footer made only of bare markers is dropped, like such a header, with its blank lines
@@ -365,10 +366,14 @@ public final class YamlWriter implements ConfigWriter {
     /**
      * Writes one entry: the comments that go above its key, its key, its value, and the comments
      * the format lets it keep around the value.
+     *
+     * @param firstOfAListItem         whether the entry is the first of an item of a list
+     * @param belowAnEndOfLineComment  whether the line above the entry ends with a comment, the one
+     *                                 of the key of the section
      */
     private void writeEntry(Emitter emitter, UnmodifiableCommentedConfig.Entry entry,
                             UnmodifiableCommentLayout layout, boolean firstOfAListItem,
-                            WriteContext context) {
+                            boolean belowAnEndOfLineComment, WriteContext context) {
         boolean firstOfTheDocument = !context.documentHasContent;
         context.documentHasContent = true;
         String key = entry.getKey();
@@ -378,17 +383,22 @@ public final class YamlWriter implements ConfigWriter {
         boolean byIndex = list != null && itemComments != null
                 && writesItemsByIndex(itemComments, list);
 
-        // no blank line at the top of the document, as in TOML: the header writes its own. The
-        // first entry of an item of a list has its blank lines written above the "- " of the item
-        int blankLines = layout == null || firstOfTheDocument || firstOfAListItem
-                || context.afterABlock ? 0 : layout.getBlankLinesBefore(key);
-        YamlCommentEvents.blankLines(emitter, blankLines);
-
         // the lines after the value of the entry above, below the blank lines of this one
         EntryComments comments = new EntryComments(context.takeLinesAfterTheValue(), entry, layout);
         if (layout != null) {
             foldAboveTheKey(comments, key, value, byIndex ? null : itemComments);
         }
+        // no blank line at the top of the document, as in TOML: the header writes its own. The
+        // first entry of an item of a list has its blank lines written above the "- " of the item.
+        // The engine reads a comment line aligned with the end of line comment above it as its
+        // continuation, and fails when a blank line separates them: with an indentation of more
+        // than two columns, the comment of the first key of a section can be aligned with the one
+        // of the key of the section, and the blank lines between them are not written
+        boolean alignedComment = belowAnEndOfLineComment && settings.getIndent() > 2
+                && !comments.aboveTheKey.isEmpty();
+        int blankLines = layout == null || firstOfTheDocument || firstOfAListItem
+                || context.afterABlock || alignedComment ? 0 : layout.getBlankLinesBefore(key);
+        YamlCommentEvents.blankLines(emitter, blankLines);
         YamlCommentEvents.block(emitter, comments.aboveTheKey);
         emitter.emit(scalarEvent(Tag.STR, key, ScalarStyle.PLAIN));
         context.afterABlock = false;

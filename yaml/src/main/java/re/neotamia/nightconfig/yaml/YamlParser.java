@@ -300,24 +300,45 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                                    Object value, int blankLines) {
         if (blankLines > 0)
             layout.setBlankLinesBefore(key, blankLines);
-        layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE,
-                text(keyNode.getInLineComments()));
-        layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER,
-                text(keyNode.getEndComments()));
-
-        // a comment on the line of a value that is a collection, "{a: 1} # ..." as in
-        // "server: # ...", is read on the value node: it is written back on the line of the key
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE,
-                text(valueNode.getInLineComments()));
+        // SnakeYAML Engine reads a comment line aligned with an end of line comment as its
+        // continuation, but an end of line comment has one line: the lines that continue it are
+        // folded into the block position that follows the line in the file
+        List<CommentLine> keyInline = keyNode.getInLineComments();
+        List<CommentLine> valueInline = valueNode.getInLineComments();
+        String continuation = join(continuation(keyInline), continuation(valueInline));
+        layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE, firstLine(keyInline));
+        // a comment on the line of a flow collection, "{a: 1} # ...", is read on the value node: it
+        // is written back on the line of the key
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, firstLine(valueInline));
+        String afterKey = text(keyNode.getEndComments());
         if (valueNode instanceof MappingNode) {
             // A section has no other position of its own: a line between the key and its first
-            // key is the comment before that first key.
+            // key is the comment before that first key, and so are the lines that continue the
+            // comment of its line. An empty section has no key: they are its "after the key".
+            if (continuation != null && value instanceof CommentedConfig section
+                    && !section.isEmpty()) {
+                List<String> firstKey = List.of(section.entrySet().iterator().next().getKey());
+                section.setComment(firstKey, join(continuation, section.getComment(firstKey)));
+            } else {
+                afterKey = join(continuation, afterKey);
+            }
+            layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
             return;
         }
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE,
-                text(valueNode.getBlockComments()));
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER,
-                text(valueNode.getEndComments()));
+        String beforeValue = text(valueNode.getBlockComments());
+        String afterValue = text(valueNode.getEndComments());
+        if (valueNode instanceof SequenceNode) {
+            // written above the key, with the comment before the value
+            beforeValue = join(continuation, beforeValue);
+        } else {
+            // a scalar written below the comment of its key: what continues that comment comes
+            // between the key and the value
+            afterKey = join(continuation(keyInline), afterKey);
+            afterValue = join(continuation(valueInline), afterValue);
+        }
+        layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, beforeValue);
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER, afterValue);
 
         if (valueNode instanceof SequenceNode sequenceNode && value instanceof List<?> list) {
             readItemComments(layout, key, sequenceNode, list);
@@ -339,8 +360,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         int index = 0;
         for (Node item : items) {
             if (item instanceof ScalarNode) {
-                String above = text(item.getBlockComments());
-                String inline = text(item.getInLineComments());
+                // the lines that continue the comment of the line of the item are folded above it
+                String above = join(text(item.getBlockComments()),
+                        continuation(item.getInLineComments()));
+                String inline = firstLine(item.getInLineComments());
                 if (above != null) {
                     comments.setAbove(index, above);
                     hasComment = true;
@@ -586,6 +609,47 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             hasLine = true;
         }
         return hasLine ? commentBuilder.toString() : null;
+    }
+
+    /**
+     * The first line of an end of line comment. SnakeYAML Engine reads a comment line aligned with
+     * an end of line comment as its continuation, but an end of line comment has one line: the
+     * lines that continue it go to a block position, see {@link #continuation}.
+     *
+     * @return the text of the first line, or {@code null} if there is none
+     */
+    private static String firstLine(List<CommentLine> lines) {
+        if (lines == null) return null;
+        for (CommentLine line : lines) {
+            if (line.getCommentType() != CommentType.BLANK_LINE) return text(line);
+        }
+        return null;
+    }
+
+    /**
+     * The lines that continue an end of line comment, below its first line.
+     *
+     * @return the lines, separated by a line break, or {@code null} if there is none
+     */
+    private static String continuation(List<CommentLine> lines) {
+        if (lines == null) return null;
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).getCommentType() != CommentType.BLANK_LINE) {
+                return text(lines.subList(i + 1, lines.size()));
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Joins two comments, the first above the second.
+     *
+     * @return the lines of both, or the one that is not null or empty, or {@code null}
+     */
+    private static String join(String first, String second) {
+        if (first == null || first.isEmpty()) return second == null || second.isEmpty() ? null : second;
+        if (second == null || second.isEmpty()) return first;
+        return first + "\n" + second;
     }
 
     /**

@@ -256,6 +256,10 @@ public final class YamlWriter implements ConfigWriter {
                 : layout.getBlankLinesBefore(key);
         YamlCommentEvents.blankLines(emitter, blankLines);
 
+        String keyInline = layout == null ? null
+                : comment(layout, key, CommentTarget.KEY, CommentPosition.INLINE);
+        String valueInline = layout == null ? null
+                : comment(layout, key, CommentTarget.VALUE, CommentPosition.INLINE);
         List<String> aboveTheKey = new ArrayList<>();
         YamlCommentEvents.collect(aboveTheKey, entry.getComment());
         if (layout != null) {
@@ -273,29 +277,27 @@ public final class YamlWriter implements ConfigWriter {
                     collectItemComments(aboveTheKey, itemComments);
                 }
             }
+            if ((section || list != null) && keyInline != null && valueInline != null) {
+                // a collection has one line for both: two end of line comments written one below
+                // the other are read back as one comment on two lines, so the one of the value
+                // goes above the key
+                YamlCommentEvents.collect(aboveTheKey, valueInline);
+                valueInline = null;
+            }
         }
         YamlCommentEvents.block(emitter, aboveTheKey);
         emitter.emit(scalarEvent(Tag.STR, key, ScalarStyle.PLAIN));
 
-        String keyInline = layout == null ? null
-                : comment(layout, key, CommentTarget.KEY, CommentPosition.INLINE);
-        String valueInline = layout == null ? null
-                : comment(layout, key, CommentTarget.VALUE, CommentPosition.INLINE);
         if (section) {
             // both end of line comments stay on the line of the key: the value has none of its own
             writeSectionValue(emitter, value, keyInline, valueInline, context);
         } else if (list != null) {
-            if (keyInline != null || valueInline != null) {
-                // written after the start of the sequence, still on the line of the key: written
-                // before it, the engine would indent the items one level too deep
-                emitter.emit(new SequenceStartEvent(Optional.empty(),
-                        Optional.of(Tag.SEQ.getValue()), true, FlowStyle.BLOCK));
-                YamlCommentEvents.inline(emitter, keyInline);
-                YamlCommentEvents.inline(emitter, valueInline);
-            } else {
-                emitter.emit(new SequenceStartEvent(Optional.empty(),
-                        Optional.of(Tag.SEQ.getValue()), true, FlowStyle.BLOCK));
-            }
+            // written after the start of the sequence, still on the line of the key: written
+            // before it, the engine would indent the items one level too deep
+            emitter.emit(new SequenceStartEvent(Optional.empty(),
+                    Optional.of(Tag.SEQ.getValue()), true, FlowStyle.BLOCK));
+            YamlCommentEvents.inline(emitter, keyInline);
+            YamlCommentEvents.inline(emitter, valueInline);
             writeItems(emitter, list, itemComments, byIndex, context);
             emitter.emit(new SequenceEndEvent());
             if (layout != null) {
@@ -311,9 +313,8 @@ public final class YamlWriter implements ConfigWriter {
                         CommentPosition.BEFORE));
             }
             writeValue(emitter, value, context);
+            YamlCommentEvents.inline(emitter, valueInline);
             if (layout != null) {
-                YamlCommentEvents.inline(emitter, comment(layout, key, CommentTarget.VALUE,
-                        CommentPosition.INLINE));
                 YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
                         CommentPosition.AFTER));
             }

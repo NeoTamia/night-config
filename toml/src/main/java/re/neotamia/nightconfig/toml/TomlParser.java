@@ -840,8 +840,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			parsingMode.putHeaderComment(config, null);
 			return;
 		}
+		// blank lines before the first comment line are the start of the file, not a separator
 		int separator = -1;
-		for (int i = 0; i < group.size(); i++) {
+		for (int i = 1; i < group.size(); i++) {
 			if (group.get(i).blankLinesBefore > 0) {
 				separator = i;
 				break;

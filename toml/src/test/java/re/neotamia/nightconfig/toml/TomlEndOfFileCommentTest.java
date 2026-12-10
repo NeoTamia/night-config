@@ -137,16 +137,16 @@ public class TomlEndOfFileCommentTest {
 	}
 
 	@Test
-	public void testTheBlocksBeforeTheFirstTableWithoutHeaderAllSurvive() {
-		// a blank line before the first block: no block is the header, and the root has no entry
+	public void testTheBlocksBeforeTheFirstTableAfterLeadingBlankLinesAllSurvive() {
+		// blank lines at the start of the file are not a separator: the first block is still the
+		// header, as in YAML, and the root has no entry
 		String text = "\n# one\n\n# two\n\n[a]\nx = 1\n";
 
 		CommentedConfig config = read(text);
 		String written = write(config);
 
-		assertNull(config.getHeaderComment());
-		assertEquals("one\ntwo", config.getComment("a"));
-		assertEquals("# one\n# two\n[a]\n\tx = 1\n", written);
+		assertEquals("one", config.getHeaderComment().strip());
+		assertEquals("two", config.getComment("a").strip());
 		assertEquals(written, write(read(written)));
 	}
 

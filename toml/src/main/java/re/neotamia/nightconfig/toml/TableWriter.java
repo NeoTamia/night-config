@@ -141,8 +141,16 @@ final class TableWriter {
 			return layout == null ? 0 : layout.getBlankLinesBefore(entry.getKey());
 		}
 
-		boolean canBeSkipped() {
+		/**
+		 * Tells whether the header of the table is redundant: the table holds only sub-tables. A
+		 * comment at the end of the line of its header has no other line to go to, so such a table
+		 * keeps its header.
+		 *
+		 * @param endOfLineComment the comment at the end of the line of the header, possibly null
+		 */
+		boolean canBeSkipped(String endOfLineComment) {
 			return (comment.isEmpty() || !arraysOfTables.isEmpty()) // we can write the comment before the first array of tables
+					&& (endOfLineComment == null || endOfLineComment.isEmpty())
 					&& simples.isEmpty()
 					&& (!subTables.isEmpty() || !arraysOfTables.isEmpty());
 		}
@@ -150,7 +158,7 @@ final class TableWriter {
 		@Override
 		public String toString() {
 			return "OrganizedTable [simples=" + simples + ", subTables=" + subTables + ", arraysOfTables="
-					+ arraysOfTables + ", comment=" + comment + ", canBeSkipped()=" + canBeSkipped() + "]";
+					+ arraysOfTables + ", comment=" + comment + ", canBeSkipped()=" + canBeSkipped(null) + "]";
 		}
 
 	}
@@ -249,7 +257,7 @@ final class TableWriter {
 
 		// System.out.println("writeWithHeader: " + table);
 
-		if (table.canBeSkipped() && writer.isHidingRedundantLevels()) {
+		if (table.canBeSkipped(tableEndOfLineComment) && writer.isHidingRedundantLevels()) {
 			writer.increaseIndentLevel();
 
 			// subtables, but first header if in array of tables

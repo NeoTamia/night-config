@@ -28,6 +28,23 @@ public class YamlNestedListCommentTest {
         return out.toString();
     }
 
+    /**
+     * A comment line below the last key of a section inside an item, indented like the keys of that
+     * section, is its footer, as anywhere else: the item that follows is less indented. The engine
+     * gives the line to that item when it is a scalar.
+     */
+    @Test
+    public void testTheFooterOfASectionInsideAnItemStaysItsFooter() {
+        String text = "l:\n  - k:\n      a: 1\n      # end of k\n  - two\n";
+        CommentedConfig config = read(text);
+
+        CommentedConfig section = config.<java.util.List<CommentedConfig>>get("l").get(0).get("k");
+        assertEquals("end of k", section.getCommentLayout().getFooterComment());
+        String written = write(config);
+        assertEquals(text, written);
+        assertEquals(written, write(read(written)));
+    }
+
     @Test
     public void testACommentInsideAMapOfANestedSequenceIsWrittenOnce() {
         String text = "a:\n  - - b: 1 # inline\n      c: 2\n";

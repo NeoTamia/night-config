@@ -130,6 +130,9 @@ Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[arr
 - Le marqueur (`#`) et **une** espace qui le suit sont retirés ; le reste est conservé tel quel, y
   compris les espaces intérieures (FR-012). Les espaces en fin de ligne sont retirées.
 - À l'écriture : `#`, une espace, puis le texte. Une ligne vide du texte s'écrit `#`.
+- Une ligne vide **entre deux blocs de commentaires** n'est pas représentée : les lignes d'un
+  commentaire se suivent sans ligne vide. Les lignes vides *avant* un commentaire, elles, sont
+  gardées (`blankLinesBefore`, `blankLinesBeforeFooter`).
 - TOML : les caractères de contrôle restent refusés (règle actuelle de `TomlParser.setComment`).
 
 ## 6. Correspondance TOML : trois places physiques pour six positions

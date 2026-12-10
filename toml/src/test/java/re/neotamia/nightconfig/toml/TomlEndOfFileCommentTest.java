@@ -79,6 +79,38 @@ public class TomlEndOfFileCommentTest {
 	}
 
 	@Test
+	public void testACommentAboveTheFirstTableIsNotMovedToTheEndOfTheFile() {
+		String text = "x = 1\n# about x\n\n# about t\n[t]\ny = 1\n";
+
+		assertEquals("x = 1\n# about x\n\n# about t\n[t]\n\ty = 1\n", write(read(text)));
+	}
+
+	@Test
+	public void testSeveralBlocksAboveTheFirstTableAreStable() {
+		String text = "x = 1\n# about x\n\n# about y\n\n# about t\n[t]\ny = 1\n";
+		String written = write(read(text));
+
+		assertEquals("x = 1\n# about x\n# about y\n\n# about t\n[t]\n\ty = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testTheRootFooterOfAFileThatOnlyHasTablesIsWrittenOnce() {
+		String text = "# header\n\n# about a\n[a]\nx = 1\n\n# root footer\n";
+
+		String written = write(read(text));
+
+		assertEquals("# header\n\n# about a\n[a]\n\tx = 1\n\n# root footer\n", written);
+	}
+
+	@Test
+	public void testTheBlockAboveASiblingTableIsTheFooterOfTheTableItCloses() {
+		String text = "[a]\nx = 1\n\n# footer a\n\n[b]\ny = 1\n";
+
+		assertEquals("[a]\n\tx = 1\n\n\t# footer a\n\n[b]\n\ty = 1\n", write(read(text)));
+	}
+
+	@Test
 	public void testAFooterSetOnAFileWithoutTableHasNoBlankLineAdded() {
 		CommentedConfig config = CommentedConfig.inMemory();
 		config.set("x", 1);

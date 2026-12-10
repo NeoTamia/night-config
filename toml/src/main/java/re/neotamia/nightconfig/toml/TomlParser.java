@@ -488,41 +488,59 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			}
 			return;
 		}
+		// the blank lines before the first line separate the block from the entry above, they do not
+		// split it: a split point is a blank line between two of its lines
 		int split = -1;
-		for (int i = 0; i < group.size(); i++) {
+		for (int i = 1; i < group.size(); i++) {
 			if (group.get(i).blankLinesBefore > 0) {
 				split = i;
 			}
 		}
 		if (split < 0 && trailing > 0) {
-			// separated from the header by a blank line: the comment closes the table that ends. The
-			// footer of the root is the end of the file, so the one of a table that is not the root is
-			// written above its first sub-table, glued; elsewhere the comment closes the entry above.
-			if (!endingTableIsRoot) {
-				setFooter(endingTable, group);
-			} else {
-				CommentLayout endingLayout = endingTable.getCommentLayout();
-				if (endingLayout != null && lastEntryKey != null && lastEntryConfig == endingTable) {
-					endingLayout.setComment(lastEntryKey, CommentTarget.VALUE, CommentPosition.AFTER,
-							join(group));
-				}
-			}
+			// separated from the header by a blank line: the comment closes what precedes it
+			closeWithTheEndingTable(endingTable, endingTableIsRoot, group);
 			if (layout != null) {
 				layout.setBlankLinesBefore(key.getFirst(), trailing);
 			}
-			return;
-		}
-		if (split < 0 && group.getFirst().blankLinesBefore > 0) {
-			// glued to the header, separated from the entry above: the footer of the table that ends
-			setFooter(endingTable, group);
 			return;
 		}
 		if (split < 0) {
 			setBeforeKey(parent, key, group);
 			return;
 		}
-		setFooter(endingTable, group.subList(0, split));
+		// the part above the last blank line closes the table that ends, the rest is glued to the
+		// header of the declared table
+		closeWithTheEndingTable(endingTable, endingTableIsRoot, group.subList(0, split));
 		setBeforeKey(parent, key, group.subList(split, group.size()));
+	}
+
+	/**
+	 * Places a block that closes the table the previous entries belong to. The footer of a table is
+	 * written above its first sub-table, glued, or at the end of the file; the footer of the root is
+	 * the end of the file, so a block that closes the root elsewhere is not a footer: it closes the
+	 * last entry of the root, its only other place.
+	 *
+	 * @param endingTable the table the previous entries belong to
+	 * @param group       the lines of the block
+	 */
+	private void closeWithTheEndingTable(CommentedConfig endingTable, boolean endingTableIsRoot,
+										 List<CommentLine> group) {
+		if (group.isEmpty()) {
+			return;
+		}
+		if (!endingTableIsRoot) {
+			setFooter(endingTable, group);
+			return;
+		}
+		CommentLayout endingLayout = lastEntryConfig == null ? null : lastEntryConfig.getCommentLayout();
+		if (endingLayout == null || lastEntryKey == null) {
+			return;
+		}
+		String text = join(group);
+		String previous = endingLayout.getComment(lastEntryKey, CommentTarget.VALUE,
+				CommentPosition.AFTER);
+		endingLayout.setComment(lastEntryKey, CommentTarget.VALUE, CommentPosition.AFTER,
+				previous == null || previous.isEmpty() ? text : previous + '\n' + text);
 	}
 
 	/**

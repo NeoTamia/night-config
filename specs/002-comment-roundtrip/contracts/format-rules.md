@@ -128,12 +128,19 @@ deux ensemble ; il est posé par programme, la position étant écrite par l'API
 | Lignes vides (Q3) | lignes vides comptées avant l'entrée ou le bloc de commentaires | même nombre de lignes vides | idem |
 | Élément de liste | `#` au-dessus d'un élément ou après sa virgule, dans une liste multi-ligne : lu, mais **replié** dans les commentaires « avant » de l'entrée (aucune lecture par élément) | au-dessus de la ligne de la clé, la liste gardant sa forme en ligne (`x = [1, 2]`) | avant la valeur, puis avant la clé (Q2, décision TOML inchangée) |
 
-Le pied de la racine est donc la **fin du fichier**, en TOML comme en YAML : il est écrit après la
-dernière table, en colonne 0, avec ses lignes vides devant lui — au moins une quand une table le
+Le pied de la racine est donc la **fin du fichier**, en TOML comme en YAML : il est écrit une seule
+fois, après la dernière table, en colonne 0, avec ses lignes vides devant lui — au moins une quand
+une table le
 précède, sans quoi il serait relu comme le pied de cette table — et c'est là qu'il est relu. Rien de
 ce qui précède la première table n'est un pied : ces lignes sont le commentaire **avant la clé** de
 la première table (FR-004), et elles restent au-dessus d'elle, comme `# Database` au-dessus de
 `[database]`.
+
+Un bloc de commentaires qui précède une table et qui fermerait la **racine** n'est pas un pied : le
+pied d'une racine est la fin du fichier. Il est donc rangé comme « après la valeur » de la dernière
+entrée de la racine, sa seule autre place, et relu là quand une ligne vide le sépare de l'entrée
+suivante — la position change une fois, puis le fichier est stable (FR-013). Les lignes vides entre
+deux blocs d'un même commentaire ne sont pas représentées : les lignes du commentaire se suivent.
 
 Un commentaire de fin de ligne posé sur une valeur qui n'est pas un scalaire reste sur la ligne de
 la valeur quand l'écrivain l'y écrit — les listes TOML restent en ligne — et passe sur la ligne de

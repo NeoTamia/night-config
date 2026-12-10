@@ -197,8 +197,11 @@ final class TableWriter {
 				writer.increaseIndentLevel();
 			}
 			// the footer of a table that has sub-tables is written above the first one, at its
-			// indentation: TOML has no other place for it
-			writeFooter(config, output, writer);
+			// indentation: TOML has no other place for it. The one of the root is the end of the
+			// file, which writeTopLevel writes after every table
+			if (!configPath.isEmpty()) {
+				writeFooter(config, output, writer);
+			}
 			writeSubTables(table, configPath, output, writer);
 			if (inArrayOfTables) {
 				writer.decreaseIndentLevel();

@@ -169,10 +169,12 @@ mavenPublishing {
         developers {
             developer {
                 id = "TheElectronWill"
+                name = "TheElectronWill"
                 url = "https://github.com/TheElectronWill"
             }
             developer {
                 id = "NeoTamia"
+                name = "NeoTamia"
                 url = "https://github.com/NeoTamia"
             }
         }

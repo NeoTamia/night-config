@@ -1,0 +1,10 @@
+#| an empty collection is written "{}" with no place for a comment above or after it: the
+#| comments of the items are folded above the key, as for a list that changed
+# c1
+# empty
+# c2
+items:
+  - a
+  - {
+    }
+  - b

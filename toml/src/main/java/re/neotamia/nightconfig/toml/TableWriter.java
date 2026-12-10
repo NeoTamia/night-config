@@ -194,8 +194,8 @@ final class TableWriter {
 
 	/**
 	 * The comments of the sections inside a value written on one line, an array or an inline table,
-	 * as a configuration read in YAML keeps them: TOML has no place for a comment there, so they are
-	 * folded above the entry, in the order of the file.
+	 * as a configuration read in YAML keeps them: TOML has no place for a comment there, so they
+	 * are folded above the entry, in the order of the file.
 	 *
 	 * @return the lines of the comments, or {@code null} if there is none
 	 */
@@ -395,15 +395,16 @@ final class TableWriter {
 
 			// body
 			writer.increaseIndentLevel();
-			// the footer of the table goes after its last simple entry, then a blank line, so that it
-			// is read back as the footer of the table; the one of the root goes there when no table
-			// follows. A table without entry has no line of its own for it, and it is written glued
-			// above the first sub-table
+			// the footer of the table goes after its last simple entry, then a blank line, so that
+			// it is read back as the footer of the table; the one of the root goes there when no
+			// table follows. A table without entry has no line of its own for it, and it is written
+			// glued above the first sub-table
 			Footer footerBelow = null;
 			if (!table.simples.isEmpty() && footerOf(config) != null
 					&& (tableHeader || configPath.isEmpty() && !hasTablesBelow)) {
 				UnmodifiableCommentLayout layout = config.getCommentLayout();
-				footerBelow = new Footer(layout.getFooterComment(), layout.getBlankLinesBeforeFooter());
+				footerBelow = new Footer(layout.getFooterComment(),
+						layout.getBlankLinesBeforeFooter());
 			}
 			EntriesEnd entriesEnd = writeSimpleEntries(table.simples, config, hasTablesBelow,
 					footerBelow, output, writer);
@@ -481,8 +482,9 @@ final class TableWriter {
 					: layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER);
 			boolean hasAfter = afterKey != null || afterValue != null;
 			if (footerBelow != null && i + 1 == entries.size()) {
-				// the comments after the last value go right above the footer, below its blank lines:
-				// written above them, the reader would split the two blocks at the blank line
+				// the comments after the last value go right above the footer, below its blank
+				// lines: written above them, the reader would split the two blocks at the blank
+				// line
 				writer.writeBlankLines(footerBelow.blankLines(), output);
 				writer.writeIndentedComment(afterKey, output);
 				writer.writeIndentedComment(afterValue, output);

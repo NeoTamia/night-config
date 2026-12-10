@@ -35,7 +35,8 @@ public class TomlParsingTimeTest {
 
 		assertEquals(elements, config.<List<?>>get("x").size());
 		String comment = config.getComment("x");
-		assertTrue(comment.startsWith("element 0\nelement 1\ninline 1\n"), comment.substring(0, 40));
+		assertTrue(comment.startsWith("element 0\nelement 1\ninline 1\n"),
+				comment.substring(0, 40));
 		assertTrue(comment.endsWith("element 99999\ninline 99999"));
 	}
 }

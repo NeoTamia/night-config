@@ -137,9 +137,9 @@ public class YamlDumpSettingsTest {
 
 	/**
 	 * The engine reads a comment line aligned with the end of line comment above it as its
-	 * continuation, and fails when a blank line separates them. With an indentation of more than two
-	 * columns, the comment above the first key of a section can be aligned with the one at the end of
-	 * the line of the key of the section: the blank lines between them are not written.
+	 * continuation, and fails when a blank line separates them. With an indentation of more than
+	 * two columns, the comment above the first key of a section can be aligned with the one at the
+	 * end of the line of the key of the section: the blank lines between them are not written.
 	 */
 	@Test
 	public void testACommentAlignedWithTheCommentOfTheLineAboveIsReadBack() {

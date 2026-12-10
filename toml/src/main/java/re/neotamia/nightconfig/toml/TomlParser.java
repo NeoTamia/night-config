@@ -652,9 +652,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	}
 
 	/**
-	 * Finds where a block of comments splits: at its last blank line. The blank lines before its first
-	 * line separate it from the entry above, they do not split it: a split point is a blank line
-	 * between two of its lines.
+	 * Finds where a block of comments splits: at its last blank line. The blank lines before its
+	 * first line separate it from the entry above, they do not split it: a split point is a blank
+	 * line between two of its lines.
 	 *
 	 * @return the index of the first line below the split point, or -1 if there is none
 	 */
@@ -669,9 +669,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	}
 
 	/**
-	 * Sets the blank lines before a declared table. A key declared several times, an array of tables,
-	 * has one count for all its elements: the one before its first element, which the writer writes
-	 * above it. The blank lines between two elements are not kept.
+	 * Sets the blank lines before a declared table. A key declared several times, an array of
+	 * tables, has one count for all its elements: the one before its first element, which the
+	 * writer writes above it. The blank lines between two elements are not kept.
 	 */
 	private void placeBlankLinesBefore(CommentedConfig parent, String key, int blankLines) {
 		CommentLayout layout = parent.getCommentLayout();

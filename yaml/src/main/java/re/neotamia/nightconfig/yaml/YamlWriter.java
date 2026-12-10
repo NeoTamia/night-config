@@ -106,8 +106,8 @@ public final class YamlWriter implements ConfigWriter {
          */
         private List<String> linesAfterTheValue = new ArrayList<>();
         /**
-         * Whether the last node written is a block scalar: the engine reads a blank line below it as
-         * the end of the block, not as a blank line of the document, and a block that keeps its
+         * Whether the last node written is a block scalar: the engine reads a blank line below it
+         * as the end of the block, not as a blank line of the document, and a block that keeps its
          * last line breaks, "|+", would take it as one more. No blank line is written there.
          */
         private boolean afterABlock;
@@ -140,9 +140,9 @@ public final class YamlWriter implements ConfigWriter {
                 || !(config instanceof UnmodifiableCommentedConfig)) {
             // the emitter of the engine drops every comment event when the dump writes no comment:
             // the node path keeps the header of the file, which the settings of the format do not
-            // take away. A configuration without comments is dumped by the engine, as it always was.
-            // A canonical dump has no place for an end of line comment nor a blank line: it writes
-            // the node graph too, as origin/dev did
+            // take away. A configuration without comments is dumped by the engine, as it always
+            // was. A canonical dump has no place for an end of line comment nor a blank line: it
+            // writes the node graph too, as origin/dev did
             writeNodes(config, writer, streamWriter);
         } else {
             writeEvents((UnmodifiableCommentedConfig) config, streamWriter);
@@ -590,10 +590,10 @@ public final class YamlWriter implements ConfigWriter {
      * Writes a value the writer does not know: a floating point number, a big number, or any other
      * object. The engine represents it when the scalar it builds carries a standard tag and reads
      * back as the value itself, or as a number of the same kind: a floating point number is read as
-     * a {@code Double}, an integer as the smallest type that holds it. Any other value is written as
-     * its text, as origin/dev wrote it: a tag the parser refuses, {@code !!set}, {@code !!binary} or
-     * a Java tag, is never written, nor a value that would come back different, a decimal as a
-     * {@code Double} or an atomic number as a floating point one.
+     * a {@code Double}, an integer as the smallest type that holds it. Any other value is written
+     * as its text, as origin/dev wrote it: a tag the parser refuses, {@code !!set}, {@code
+     * !!binary} or a Java tag, is never written, nor a value that would come back different, a
+     * decimal as a {@code Double} or an atomic number as a floating point one.
      */
     private void writeRepresented(Emitter emitter, Object value, WriteContext context) {
         Node node;

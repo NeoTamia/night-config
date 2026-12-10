@@ -64,9 +64,9 @@ public class YamlToTomlCommentTest {
 	}
 
 	/**
-	 * A list that mixes sections and scalars is written as an array on one line, with inline tables:
-	 * TOML has no place for a comment there, so the comments of its sections are folded above the
-	 * entry, like the comments of its items.
+	 * A list that mixes sections and scalars is written as an array on one line, with inline
+	 * tables: TOML has no place for a comment there, so the comments of its sections are folded
+	 * above the entry, like the comments of its items.
 	 */
 	@Test
 	public void testTheCommentsOfTheSectionsOfAMixedListAreKeptInToml() {
@@ -87,7 +87,8 @@ public class YamlToTomlCommentTest {
 	 */
 	@Test
 	public void testTheCommentAfterTheLastValueIsWrittenBelowTheBlankLinesOfTheFooter() {
-		String written = toToml(readYaml("s:\n  a: 1 # x\n       # y\n  t:\n    k: 1\n  # f\nb: 2\n"));
+		String written = toToml(
+				readYaml("s:\n  a: 1 # x\n       # y\n  t:\n    k: 1\n  # f\nb: 2\n"));
 
 		assertEquals("b = 2\n\n[s]\n\ta = 1 # x\n\t# y\n\t# f\n\n\t[s.t]\n\t\tk = 1\n", written);
 		assertEquals(written, toToml(readToml(written)));

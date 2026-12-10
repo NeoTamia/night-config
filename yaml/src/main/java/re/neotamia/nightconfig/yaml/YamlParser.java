@@ -524,8 +524,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Reads the footers the engine gives to a scalar item of a list: a comment line above it that is
-     * indented like the keys of a section the item above opened closes that section, as it would
+     * Reads the footers the engine gives to a scalar item of a list: a comment line above it that
+     * is indented like the keys of a section the item above opened closes that section, as it would
      * above a key. The other lines stay above the item.
      *
      * @param item     the scalar item
@@ -602,7 +602,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             context.rootFooter.add(lineText);
             return;
         }
-        context.footers.computeIfAbsent(section.config(), config -> new ArrayList<>()).add(lineText);
+        context.footers.computeIfAbsent(section.config(), config -> new ArrayList<>())
+                .add(lineText);
         if (blankLines > 0)
             layout.setBlankLinesBeforeFooter(blankLines);
     }

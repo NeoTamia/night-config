@@ -85,8 +85,8 @@ public class TomlBlankLinesTest {
 	}
 
 	/**
-	 * The blank lines before an array of tables are those before its first element: the model has one
-	 * count per key, and the blank lines between two elements are not kept.
+	 * The blank lines before an array of tables are those before its first element: the model has
+	 * one count per key, and the blank lines between two elements are not kept.
 	 */
 	@Test
 	public void testTheBlankLinesOfALaterElementDoNotReplaceThoseOfTheArray() {
@@ -112,8 +112,8 @@ public class TomlBlankLinesTest {
 	}
 
 	/**
-	 * The writer counts the blank line of the header among the ones before a table: the parser counts
-	 * it too when a table follows the header.
+	 * The writer counts the blank line of the header among the ones before a table: the parser
+	 * counts it too when a table follows the header.
 	 */
 	@Test
 	public void testTheBlankLinesBetweenTheHeaderAndATableAreKept() {

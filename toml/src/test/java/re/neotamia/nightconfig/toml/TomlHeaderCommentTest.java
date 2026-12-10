@@ -378,4 +378,31 @@ public class TomlHeaderCommentTest {
         assertNull(config.getHeaderComment());
         assertEquals("above a", config.getComment("a"));
     }
+
+    private static String rewrite(String text) {
+        StringWriter out = new StringWriter();
+        new TomlWriter().write(new TomlParser().parse(new StringReader(text)), out);
+        return out.toString();
+    }
+
+    /**
+     * The blank lines below the one that ends the header are blank lines before the first entry,
+     * whichever entry the writer writes first: a sub-configuration is written as a table, below
+     * the simple entries.
+     */
+    @Test
+    public void testTheBlankLinesOfTheFirstEntryWrittenAreKeptBelowTheHeader() {
+        String written = rewrite("# h\n\nk0 = { x = 1 }\n\nk1 = 1.5\n");
+
+        assertEquals("# h\n\n\nk1 = 1.5\n\n[k0]\n\tx = 1\n", written);
+        assertEquals(written, rewrite(written), "a second write changes the file");
+    }
+
+    @Test
+    public void testTheBlankLinesBelowTheHeaderAreTheOnesOfTheFirstEntry() {
+        String written = rewrite("# h\n\n# c\n\nk = 1\n");
+
+        assertEquals("# h\n\n\n# c\nk = 1\n", written);
+        assertEquals(written, rewrite(written), "a second write changes the file");
+    }
 }

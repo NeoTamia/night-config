@@ -4,16 +4,32 @@ import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 
+import re.neotamia.nightconfig.core.io.ParsingException;
+import re.neotamia.nightconfig.core.io.WritingException;
+
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The values of the entries, as the writer that produces the events writes them: a number keeps its
@@ -24,6 +40,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * @author NeoTamia
  */
 public class YamlWriterValueTest {
+
+    private static CommentedConfig read(String text) {
+        return new YamlParser().parse(new StringReader(text));
+    }
 
     private static String write(Config config) {
         StringWriter out = new StringWriter();
@@ -97,12 +117,99 @@ public class YamlWriterValueTest {
         assertEquals(REPRESENTED_VALUES, write(config));
     }
 
+    /**
+     * A value of a commented configuration is written so that the parser of the format reads it
+     * back: the engine represents it when the node it builds carries a standard tag and reads back
+     * as the same value, a number of the same kind or, for an array, a list of the same items;
+     * otherwise it is written as its text, as origin/dev wrote it.
+     */
     @Test
-    public void testACommentedConfigWritesTheValuesAsTheEngineDumpsThem() {
-        CommentedConfig config = CommentedConfig.inMemory();
-        fillWithRepresentedValues(config);
+    public void testACommentedConfigWritesTheValuesSoThatTheyAreReadBack() {
+        Object[][] cases = {
+                // the value, what is written, what is read back
+                {new LinkedHashSet<>(List.of(1, 2)), "v: '[1, 2]'\n", "[1, 2]"},
+                {new byte[] {1, 2, 3}, "v:\n  - 1\n  - 2\n  - 3\n", List.of(1, 2, 3)},
+                {new BigDecimal("1.50"), "v: '1.50'\n", "1.50"},
+                {new BigInteger("5"), "v: 5\n", 5},
+                {new BigInteger("123456789012345678901234567890"),
+                        "v: 123456789012345678901234567890\n",
+                        new BigInteger("123456789012345678901234567890")},
+                {new AtomicInteger(5), "v: '5'\n", "5"},
+                {new AtomicLong(6), "v: '6'\n", "6"},
+                {'c', "v: c\n", "c"},
+                {DayOfWeek.MONDAY, "v: MONDAY\n", "MONDAY"},
+                {UUID.fromString("123e4567-e89b-12d3-a456-426614174000"),
+                        "v: 123e4567-e89b-12d3-a456-426614174000\n",
+                        "123e4567-e89b-12d3-a456-426614174000"},
+                {Optional.of("x"), "v: Optional[x]\n", "Optional[x]"},
+                {Optional.empty(), "v: Optional.empty\n", "Optional.empty"},
+                {LocalDate.of(2024, 1, 2), "v: 2024-01-02\n", "2024-01-02"},
+                {LocalDateTime.of(2024, 1, 2, 3, 4, 5), "v: 2024-01-02T03:04:05\n",
+                        "2024-01-02T03:04:05"},
+                {OffsetDateTime.of(2024, 1, 2, 3, 4, 5, 0, ZoneOffset.UTC),
+                        "v: 2024-01-02T03:04:05Z\n", "2024-01-02T03:04:05Z"},
+                {Instant.ofEpochSecond(0), "v: 1970-01-01T00:00:00Z\n", "1970-01-01T00:00:00Z"},
+                {Duration.ofSeconds(5), "v: PT5S\n", "PT5S"},
+                {LocalTime.of(3, 4), "v: 03:04\n", "03:04"},
+                {new int[] {1, 2}, "v:\n  - 1\n  - 2\n", List.of(1, 2)},
+                {new char[] {'a', 'b'}, "v:\n  - a\n  - b\n", List.of("a", "b")},
+                {new Object[] {"a", 1, new LinkedHashSet<>(List.of(3))},
+                        "v:\n  - a\n  - 1\n  - '[3]'\n", List.of("a", 1, "[3]")},
+                {0.1f, "v: 0.1\n", 0.1},
+                {Float.NaN, "v: .nan\n", Double.NaN},
+                {Double.NEGATIVE_INFINITY, "v: -.inf\n", Double.NEGATIVE_INFINITY},
+        };
+        for (Object[] c : cases) {
+            CommentedConfig config = CommentedConfig.inMemory();
+            config.set("v", c[0]);
+            String what = c[0].getClass().getSimpleName();
 
-        assertEquals(REPRESENTED_VALUES, write(config));
+            String written = write(config);
+
+            assertEquals(c[1], written, what);
+            assertEquals(c[2], read(written).get("v"), what);
+        }
+    }
+
+    /**
+     * A configuration without comments is dumped by the engine, as origin/dev did, whatever the
+     * parser makes of it: a Java tag, {@code !!set} or {@code !!binary} is refused on reading.
+     */
+    @Test
+    public void testAConfigWithoutCommentWritesTheValuesAsOriginDevDid() {
+        Object[][] cases = {
+                // the value, what is written, what is read back, or null if the file is refused
+                {new LinkedHashSet<>(List.of(1, 2)), "v: !!set\n  1: null\n  2: null\n", null},
+                {new byte[] {1, 2, 3}, "v: !!binary |-\n  AQID\n", null},
+                {new BigDecimal("1.50"), "v: 1.50\n", 1.5},
+                {new BigInteger("5"), "v: 5\n", 5},
+                {new AtomicInteger(5), "v: !!float '5'\n", 5.0},
+                {'c', "v: c\n", "c"},
+                {DayOfWeek.MONDAY, "v: MONDAY\n", "MONDAY"},
+                {UUID.fromString("123e4567-e89b-12d3-a456-426614174000"),
+                        "v: !!java.util.UUID '123e4567-e89b-12d3-a456-426614174000'\n", null},
+                {Optional.of("x"), "v: !!java.util.Optional 'x'\n", null},
+                {new int[] {1, 2}, "v:\n  - 1\n  - 2\n", List.of(1, 2)},
+                {Float.NaN, "v: .nan\n", Double.NaN},
+        };
+        for (Object[] c : cases) {
+            Config config = Config.inMemory();
+            config.set("v", c[0]);
+            String what = c[0].getClass().getSimpleName();
+
+            String written = write(config);
+
+            assertEquals(c[1], written, what);
+            if (c[2] == null) {
+                assertThrows(ParsingException.class, () -> read(written), what);
+            } else {
+                assertEquals(c[2], read(written).get("v"), what);
+            }
+        }
+        // the engine has no representer for the types of java.time
+        Config date = Config.inMemory();
+        date.set("v", LocalDate.of(2024, 1, 2));
+        assertThrows(WritingException.class, () -> write(date));
     }
 
     @Test

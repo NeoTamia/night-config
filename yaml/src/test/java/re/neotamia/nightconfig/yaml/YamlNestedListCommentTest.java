@@ -45,6 +45,27 @@ public class YamlNestedListCommentTest {
         assertEquals(written, write(read(written)));
     }
 
+    /**
+     * The engine gives the comment lines below the last key of an item to the item that follows, at
+     * any indentation: the footer of a section that is an item, and not the last one, is written
+     * above the next item, where it is read back.
+     */
+    @Test
+    public void testTheFooterOfAnItemFollowedByAnotherIsWrittenAboveTheNextItem() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        CommentedConfig first = config.createSubConfig();
+        first.set("k", 1);
+        first.getCommentLayout().setFooterComment("end of first");
+        CommentedConfig second = config.createSubConfig();
+        second.set("k", 2);
+        config.set("l", java.util.List.of(first, second));
+
+        String written = write(config);
+
+        assertEquals("l:\n  - k: 1\n  - # end of first\n    k: 2\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
     @Test
     public void testACommentInsideAMapOfANestedSequenceIsWrittenOnce() {
         String text = "a:\n  - - b: 1 # inline\n      c: 2\n";

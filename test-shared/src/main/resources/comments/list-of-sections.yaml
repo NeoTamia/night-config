@@ -1,0 +1,12 @@
+steps:
+
+  - name: build
+    run: make
+
+  - name: test
+    run: make test
+
+  # deploy only on main
+  - name: deploy
+    run: make deploy
+next: 1

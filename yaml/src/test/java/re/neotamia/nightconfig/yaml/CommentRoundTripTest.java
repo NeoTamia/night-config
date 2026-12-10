@@ -27,7 +27,7 @@ public class CommentRoundTripTest {
 	private static final String EXTENSION = "yaml";
 	private static final List<String> CASES = List.of("header", "above-inline",
 			"key-value-positions", "multiline-values", "inline-collections", "footers",
-			"blank-lines", "lists");
+			"blank-lines", "lists", "list-of-sections");
 
 	/**
 	 * The cases whose list is changed by the test before writing: the input is the one of

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
@@ -178,6 +179,18 @@ public class CommentRoundTripTest {
 		assertEquals("end of section", section.getCommentLayout().getFooterComment());
 		CommentedConfig nested = section.getRaw(List.of("nested"));
 		assertEquals("end of nested", nested.getCommentLayout().getFooterComment());
+	}
+
+	@Test
+	public void testTheCommentsOfANestedListAreFoldedAboveTheirItem() {
+		String text = "matrix:\n  - [1, 2] # row\n  - - 3 # nested\n    - 4\n";
+
+		String written = write(read(text));
+
+		// a collection has no line of its own to carry a comment: the text is kept above its item
+		assertTrue(written.contains("# row"), written);
+		assertTrue(written.contains("# nested"), written);
+		assertEquals(written, write(read(written)));
 	}
 
 	@Test

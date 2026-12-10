@@ -79,6 +79,13 @@ ligne suivante (R3, « SnakeYAML Engine seul ») : la mise en page d'origine n'e
 c'est accepté, l'émetteur du moteur n'est pas corrigé dans le fork. Une seconde écriture est
 identique à la première.
 
+**YAML, élément qui est lui-même une collection** (`- [1, 2] # …`, `- - 3 # …`) : il n'a pas de ligne à
+lui pour un commentaire de fin de ligne, et les commentaires de ses propres éléments n'ont pas de place
+par élément — le modèle n'a qu'un `above` et un `inline` par index. Leurs textes sont donc repliés dans
+le `above` de l'élément, dans l'ordre du fichier ; l'écrivain les écrit devant le `- ` de l'élément, le
+moteur les relit sur cet élément, et la seconde écriture est identique (FR-014, FR-013). Le cas
+`matrix` de `lists.*` le montre.
+
 **YAML, liste modifiée** (empreinte différente : taille, ou hachage d'un élément) : les commentaires
 par élément ne sont pas perdus. Ils sont écrits dans le commentaire **avant la clé** de l'entrée, à
 la suite de celui qu'elle porte déjà, dans l'ordre du fichier — index croissant, `above` puis

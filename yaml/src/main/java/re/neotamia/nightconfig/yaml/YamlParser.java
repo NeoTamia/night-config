@@ -304,15 +304,27 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         boolean hasComment = false;
         int index = 0;
         for (Node item : items) {
-            String above = text(item.getBlockComments());
-            String inline = text(item.getInLineComments());
-            if (above != null) {
-                comments.setAbove(index, above);
-                hasComment = true;
-            }
-            if (inline != null) {
-                comments.setInline(index, inline);
-                hasComment = true;
+            if (item instanceof ScalarNode) {
+                String above = text(item.getBlockComments());
+                String inline = text(item.getInLineComments());
+                if (above != null) {
+                    comments.setAbove(index, above);
+                    hasComment = true;
+                }
+                if (inline != null) {
+                    comments.setInline(index, inline);
+                    hasComment = true;
+                }
+            } else {
+                // a collection has no line of its own for an end of line comment, and the comments
+                // of its items have no place per item: they are folded above the item, in the order
+                // of the document, which keeps their text and is stable
+                List<String> folded = new ArrayList<>();
+                collectComments(item, folded);
+                if (!folded.isEmpty()) {
+                    comments.setAbove(index, String.join("\n", folded));
+                    hasComment = true;
+                }
             }
             index++;
         }
@@ -320,6 +332,29 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             comments.setFingerprint(UnmodifiableListComments.ListFingerprint.of(list));
         } else {
             layout.removeListComments(key);
+        }
+    }
+
+    /**
+     * Collects the comments a node carries, and those of the nodes it holds, in the order of the
+     * document: the block comment above it, the one at the end of its line, then its items.
+     *
+     * @param node   the node to read
+     * @param target the lines collected so far
+     */
+    private static void collectComments(Node node, List<String> target) {
+        YamlCommentEvents.collect(target, text(node.getBlockComments()));
+        YamlCommentEvents.collect(target, text(node.getInLineComments()));
+        YamlCommentEvents.collect(target, text(node.getEndComments()));
+        if (node instanceof MappingNode mappingNode) {
+            for (NodeTuple tuple : mappingNode.getValue()) {
+                collectComments(tuple.getKeyNode(), target);
+                collectComments(tuple.getValueNode(), target);
+            }
+        } else if (node instanceof SequenceNode sequenceNode) {
+            for (Node item : sequenceNode.getValue()) {
+                collectComments(item, target);
+            }
         }
     }
 

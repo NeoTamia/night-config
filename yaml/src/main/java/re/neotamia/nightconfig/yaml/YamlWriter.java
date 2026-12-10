@@ -271,18 +271,19 @@ public final class YamlWriter implements ConfigWriter {
             writeEntry(emitter, entry, layout, listItem && first, context);
             first = false;
         }
-        if (layout != null && !config.isEmpty()) {
-            // an empty section is written as an empty flow mapping: it has no line for a footer
-            // a footer made only of bare markers is dropped, like such a header, with its blank
-            // lines
-            String footer = layout.getFooterComment();
-            if (footer != null && !footer.isBlank()) {
-                if (!context.afterABlock) {
-                    YamlCommentEvents.blankLines(emitter, layout.getBlankLinesBeforeFooter());
-                }
-                YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
-                YamlCommentEvents.block(emitter, footer);
+        // a footer made only of bare markers is dropped, like such a header, with its blank lines
+        String footer = layout == null ? null : layout.getFooterComment();
+        boolean hasFooter = footer != null && !footer.isBlank();
+        if (hasFooter && config.isEmpty()) {
+            // an empty section is written as an empty flow mapping, with no line for a footer: it
+            // follows the mapping, as the comment after a value does
+            context.after(footer);
+        } else if (hasFooter) {
+            if (!context.afterABlock) {
+                YamlCommentEvents.blankLines(emitter, layout.getBlankLinesBeforeFooter());
             }
+            YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
+            YamlCommentEvents.block(emitter, footer);
         }
         if (!config.isEmpty()) {
             if (!listItem) {

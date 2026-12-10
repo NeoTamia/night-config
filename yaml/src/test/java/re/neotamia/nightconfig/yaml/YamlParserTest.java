@@ -82,7 +82,7 @@ logging:
     }
 
     @Test
-    public void testTheFooterOfAnEmptiedSectionIsKeptButNotWritten() {
+    public void testTheFooterOfAnEmptiedSectionIsWrittenAfterIt() {
         CommentedConfig config = new YamlParser().parse(new StringReader(
                 "section:\n  a: 1\n  # end of section\ntop: 2\n"));
         CommentedConfig section = config.getRaw(List.of("section"));
@@ -93,10 +93,11 @@ logging:
         assertEquals("end of section", section.getCommentLayout().getFooterComment());
 
         // an empty section is written as an empty flow mapping: it has no line of its own for a
-        // footer, which therefore stays in the layout, unwritten
+        // footer, which is written after it, where the comment after a value goes, and read back
+        // as the comment of the next key
         StringWriter stringWriter = new StringWriter();
         new YamlWriter().write(config, stringWriter);
-        assertEquals("section: {\n  }\ntop: 2\n", stringWriter.toString());
+        assertEquals("section: {\n  }\n# end of section\ntop: 2\n", stringWriter.toString());
     }
 
     @Test

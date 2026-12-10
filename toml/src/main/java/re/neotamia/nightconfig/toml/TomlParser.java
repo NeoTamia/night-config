@@ -516,7 +516,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * Places the comments read before the declaration of a table. A comment line glued to the header
 	 * is the comment before the key of the new table; a line a blank line separates from the previous
 	 * entry closes that entry; a line a blank line separates from the header is the footer of the
-	 * table that ends, and the group is split at its last blank line when it holds both.
+	 * table that ends, and the group is split at its last blank line when it holds both. A root that
+	 * has no entry yet closes nothing: every line is the comment before the key of the new table.
 	 *
 	 * @param endingTable the table the previous entries belong to
 	 * @param parent      the table that holds the declared table
@@ -531,6 +532,13 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			if (layout != null && trailing > 0) {
 				layout.setBlankLinesBefore(key.getFirst(), trailing);
 			}
+			return;
+		}
+		if (endingTableIsRoot && lastEntryConfig == null) {
+			// the root has no entry yet, so a block that would close it closes nothing: it is the
+			// comment before the key of the declared table, in the order of the file
+			// (data-model § 4, rule 4)
+			setBeforeKey(parent, key, group);
 			return;
 		}
 		// the blank lines before the first line separate the block from the entry above, they do not

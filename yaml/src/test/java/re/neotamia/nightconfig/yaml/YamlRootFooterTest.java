@@ -65,4 +65,19 @@ public class YamlRootFooterTest {
     public void testADocumentWithoutFooterHasNone() {
         assertNull(read("a: 1\n").getCommentLayout().getFooterComment());
     }
+
+    @Test
+    public void testAFooterDeeperThanEveryKeyClosesTheSectionItIsIn() {
+        // the indentation of the line is that of no key: no open section claims it, so it closes the
+        // one the line is in, here the root
+        CommentedConfig config = read("a:\n  b: 1\n    # deeper\n");
+        CommentedConfig section = config.get("a");
+
+        assertEquals("deeper", config.getCommentLayout().getFooterComment());
+        assertNull(section.getCommentLayout().getFooterComment());
+
+        String written = write(config);
+        assertEquals("a:\n  b: 1\n# deeper\n", written);
+        assertEquals(written, write(read(written)));
+    }
 }

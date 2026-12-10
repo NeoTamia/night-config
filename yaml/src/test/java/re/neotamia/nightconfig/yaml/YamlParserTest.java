@@ -8,6 +8,7 @@ import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
 import re.neotamia.nightconfig.core.concurrent.StampedConfig;
 import re.neotamia.nightconfig.core.concurrent.SynchronizedConfig;
 import re.neotamia.nightconfig.core.file.FileNotFoundAction;
+import re.neotamia.nightconfig.core.io.ParsingException;
 import re.neotamia.nightconfig.core.io.ParsingMode;
 
 import java.io.File;
@@ -96,5 +97,15 @@ logging:
         StringWriter stringWriter = new StringWriter();
         new YamlWriter().write(config, stringWriter);
         assertEquals("section: {\n  }\ntop: 2\n", stringWriter.toString());
+    }
+
+    @Test
+    public void testAKeyThatIsNotAScalarIsRefused() {
+        // a YAML key may be a collection: a configuration has one name per entry, so it has none
+        ParsingException exception = assertThrows(ParsingException.class,
+                () -> new YamlParser().parse(new StringReader("? [a, b]\n: 1\n")));
+
+        assertTrue(exception.getMessage().contains("a YAML key must be a scalar"),
+                exception.getMessage());
     }
 }

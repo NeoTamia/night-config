@@ -104,6 +104,24 @@ public class TomlEndOfFileCommentTest {
 	}
 
 	@Test
+	public void testTheFooterOfATableWithSubTablesFollowsItsLastEntry() {
+		String text = "top = 1\n\n[section]\nfirst = 1\n# end of section\n\n"
+				+ "[section.nested]\ninner = 1\n";
+
+		assertEquals("top = 1\n\n[section]\n\tfirst = 1\n\t# end of section\n\n"
+				+ "\t[section.nested]\n\t\tinner = 1\n", write(read(text)));
+	}
+
+	@Test
+	public void testTheFooterOfATableWithoutEntryGoesAboveItsFirstSubTable() {
+		// "{ }" is an inline table: it has no line of its own for a footer
+		String text = "top = 1\n\n[section]\nfirst = 1\n\n[section.nested]\ninner = 1\n";
+
+		assertEquals("top = 1\n\n[section]\n\tfirst = 1\n\n\t[section.nested]\n\t\tinner = 1\n",
+				write(read(text)));
+	}
+
+	@Test
 	public void testTheBlockAboveASiblingTableIsTheFooterOfTheTableItCloses() {
 		String text = "[a]\nx = 1\n\n# footer a\n\n[b]\ny = 1\n";
 

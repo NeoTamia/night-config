@@ -163,6 +163,12 @@ TOML n'a **pas** de nœud de clé distinct du nœud de valeur : `key = value` es
 | ` # …` en fin de ligne | en fin de ligne de la clé + en fin de ligne de la valeur | clé puis valeur sur la même ligne, séparées par une espace | en fin de ligne de la valeur (entrée simple), en fin de ligne de la clé (`[table] # …`) |
 | lignes après l'entrée | après la clé + après la valeur + pied de section | clé puis valeur, suivies d'une ligne vide si une entrée suit | pied de section, ou avant la clé de l'entrée suivante si la ligne vide manque |
 
+Le pied d'une table qui a des sous-tables suit sa **dernière entrée simple**, puis une ligne vide le
+sépare du premier en-tête de sous-table : c'est ainsi qu'il est relu comme le pied de la table. Une
+table qui n'a **aucune** entrée simple n'a pas de ligne à lui : son pied est écrit collé au-dessus du
+premier en-tête de sous-table, et relu comme le commentaire avant la clé de cette sous-table (limite du
+format).
+
 Un commentaire de fin de ligne posé sur une valeur qui n'est **pas** un scalaire (`x = [1, 2] # …`,
 `t = { a = 1 } # …`) ne tient pas sur la ligne : il est replié au-dessus de la ligne de la clé, comme
 en YAML (R5), et relu « avant la clé ».

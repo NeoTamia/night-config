@@ -236,20 +236,19 @@ final class TableWriter {
 			boolean endsWithBlankLine = writeSimpleEntries(table.simples, config, hasTablesBelow,
 					output, writer);
 
-			// the footer of the table goes after its last simple entry; when sub-tables follow, it is
-			// written glued above the first of them, and TOML has no other place for it
+			// the footer of the table goes after its last simple entry, then a blank line, so that it
+			// is read back as the footer of the table; a table without entry has no line of its own
+			// for it, and it is written glued above the first sub-table
 			boolean footerWritten = false;
 			if (tableHeader && footerOf(config) != null) {
-				// the footer of a table that has sub-tables is written above their first header, after
-				// the blank line that separates it from the last entry of the table
-				if (hasTablesBelow) {
+				if (hasTablesBelow && table.simples.isEmpty()) {
 					writeFooterBelowBlankLine(config, endsWithBlankLine, output, writer);
 				} else {
 					writeFooter(config, output, writer);
 				}
 				footerWritten = true;
 			}
-			if (hasTablesBelow && !footerWritten && !endsWithBlankLine) {
+			if (hasTablesBelow && (footerWritten || !endsWithBlankLine)) {
 				writer.writeBlankLines(1, output);
 			}
 			writeSubTables(table, configPath, output, writer);

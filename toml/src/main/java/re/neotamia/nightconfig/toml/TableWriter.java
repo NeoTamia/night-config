@@ -293,7 +293,13 @@ final class TableWriter {
 				}
 				footerWritten = true;
 			}
-			if (hasTablesBelow && (footerWritten || !entriesEnd.blankLine())) {
+			// a blank line separates the body from what follows: always after a footer or a trailing
+			// comment, so that it is not read back as the comment of the next header; before plain
+			// sub-tables as the writer always did; never before arrays of tables alone, which kept
+			// their header right below the entries
+			boolean separate = footerWritten
+					|| ((hasSubTables || entriesEnd.comment()) && !entriesEnd.blankLine());
+			if (hasTablesBelow && separate) {
 				writer.writeBlankLines(1, output);
 			}
 			// nothing follows a last entry but its own comments, when no table comes below

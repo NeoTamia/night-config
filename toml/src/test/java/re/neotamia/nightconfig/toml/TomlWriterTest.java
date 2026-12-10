@@ -227,6 +227,21 @@ public class TomlWriterTest {
 	}
 
 	/**
+	 * Without comments, an array of tables that follows simple entries gets no blank line before its
+	 * first element, as before the comment work: only plain sub-tables are preceded by one.
+	 */
+	@Test
+	public void noBlankLineBeforeAnArrayOfTablesWithoutComment() {
+		TomlParser parser = new TomlParser();
+		TomlWriter writer = new TomlWriter();
+
+		assertEquals("x = 1\n[[a]]\n\ty = 1\n",
+				writer.writeToString(parser.parse(new java.io.StringReader("x = 1\n[[a]]\ny = 1\n"))));
+		assertEquals("[t]\n\tx = 1\n\t[[t.items]]\n\t\ty = 1\n",
+				writer.writeToString(parser.parse(new java.io.StringReader("[t]\nx = 1\n[[t.items]]\ny = 1\n"))));
+	}
+
+	/**
 	 * A file without a single comment is written exactly as it was before the comment work: the blank
 	 * line between two elements of an array of tables is only needed when the element above ends with
 	 * a comment, which this file has none of.

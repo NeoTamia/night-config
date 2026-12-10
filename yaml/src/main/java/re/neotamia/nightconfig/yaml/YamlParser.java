@@ -211,18 +211,15 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Parses a YAML node with comments, extracting both data and comments.
+     * Parses a YAML node with comments, extracting both data and comments. Only the mapping of the
+     * document is read: a configuration has one entry per key, and a document whose root is a scalar
+     * or a sequence has no key, so it holds nothing.
      */
     private void parseNodeWithComments(Node node, CommentedConfig config, List<String> path,
                                        ParsingMode parsingMode, List<Section> sections,
                                        ParseContext context) {
         if (node instanceof MappingNode mappingNode) {
             parseMapping(mappingNode, config, path, parsingMode, sections, context);
-        } else if (node instanceof ScalarNode scalarNode) {
-            // Handle scalar root nodes
-            Object value = convertScalarValue(scalarNode);
-            if (!path.isEmpty())
-                parsingMode.put(config, path, value);
         }
     }
 
@@ -243,11 +240,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             Node keyNode = tuple.getKeyNode();
             Node valueNode = tuple.getValueNode();
 
-            if (!(keyNode instanceof ScalarNode scalarKeyNode)) {
-                throw new ParsingException("a YAML key must be a scalar, found "
-                        + keyNode.getNodeType() + " at " + position(keyNode));
-            }
-            String key = scalarKeyNode.getValue();
+            // the tag policy has already refused a key that is not a scalar, for both read paths
+            String key = ((ScalarNode) keyNode).getValue();
             List<String> keyPath = new ArrayList<>(path);
             keyPath.add(key);
 
@@ -595,13 +589,12 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Extracts the text of a comment line: the marker and the single space that may follow it are
-     * removed, and the rest is kept as it is, trailing spaces excepted.
+     * Extracts the text of a comment line: the single space that may follow the marker is removed,
+     * and the rest is kept as it is, trailing spaces excepted. The engine scans the line without its
+     * marker.
      */
     private static String text(CommentLine line) {
         String text = line.getValue();
-        if (text.startsWith("#"))
-            text = text.substring(1);
         if (text.startsWith(" "))
             text = text.substring(1);
         int end = text.length();

@@ -6,10 +6,11 @@ import org.gradle.api.tasks.testing.logging.TestLogEvent
 
 plugins {
     `java-library`
-    `maven-publish`
-    signing
 	jacoco
-    id("com.vanniktech.maven.publish")
+    // Applies `maven-publish`; `signAllPublications()` applies `signing`. Unlike `com.vanniktech.maven.publish`,
+    // the base plugin does nothing by itself: `mavenCentralPublishing`, `SONATYPE_HOST` or
+    // `RELEASE_SIGNING_ENABLED` cannot enable Central or signing, only the `mavenPublishing` block below.
+    id("com.vanniktech.maven.publish.base")
 }
 
 repositories {
@@ -129,14 +130,8 @@ val mavenCentralEnabled = providers.gradleProperty("mavenCentral")
     .getOrElse(false)
 val signingKey = providers.gradleProperty("signingInMemoryKey")
 
-// The plugin already acts on these properties, and finalizes the matching value while doing so:
-// setting it a second time fails with "The value for this property is final".
-fun booleanProperty(name: String) = providers.gradleProperty(name).map(String::toBoolean).getOrElse(false)
-val centralSetByProperty = booleanProperty("mavenCentralPublishing")
-val signingSetByProperty = booleanProperty("signAllPublications") || booleanProperty("RELEASE_SIGNING_ENABLED")
-
 // Maven Central rejects snapshots, so catch that at configuration time rather than after the upload.
-require(!(mavenCentralEnabled || centralSetByProperty) || !version.toString().endsWith("-SNAPSHOT")) {
+require(!mavenCentralEnabled || !version.toString().endsWith("-SNAPSHOT")) {
     "Maven Central does not accept snapshots: version is $version. " +
         "Remove -PmavenCentral=true or publish a release version."
 }
@@ -150,13 +145,13 @@ mavenPublishing {
     // not add its own jars on top of them.
     configure(JavaLibrary(javadocJar = JavadocJar.None(), sourcesJar = SourcesJar.Sources()))
 
-    if (mavenCentralEnabled && !centralSetByProperty) {
+    if (mavenCentralEnabled) {
         // Wait until Central has validated the deployment, so that a rejection fails the build
         // instead of only showing up on central.sonatype.com.
         publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.VALIDATED)
     }
     // CI passes empty secrets as empty environment variables, so a blank key must not enable signing.
-    if (!signingKey.getOrNull().isNullOrBlank() && !signingSetByProperty) {
+    if (!signingKey.getOrNull().isNullOrBlank()) {
         signAllPublications()
     }
 

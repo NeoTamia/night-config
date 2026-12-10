@@ -1,0 +1,71 @@
+package re.neotamia.nightconfig.toml;
+
+import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentedConfig;
+
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The number of blank lines around a comment is kept (FR-015). A comment that a blank line
+ * separates from the entry below closes the entry above; the blank lines above it have no place of
+ * their own in the model, so they are written below it, before the next entry: the count is kept,
+ * the place changes once, then the file is stable (data-model § 6 bis).
+ *
+ * @author NeoTamia
+ */
+public class TomlBlankLinesTest {
+
+	private static CommentedConfig read(String text) {
+		return new TomlParser().parse(new StringReader(text));
+	}
+
+	private static String write(CommentedConfig config) {
+		StringWriter out = new StringWriter();
+		TomlWriter writer = new TomlWriter();
+		writer.setNewline("\n");
+		writer.write(config, out);
+		return out.toString();
+	}
+
+	private static int blankLines(String text) {
+		int count = 0;
+		for (String line : text.split("\n", -1)) {
+			if (line.isBlank()) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	@Test
+	public void testTheBlankLinesAroundACommentBetweenTwoEntriesAreKept() {
+		String written = write(read("a = 1\n\n# about b\n\nb = 2\n"));
+
+		assertEquals("a = 1\n# about b\n\n\nb = 2\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testTheBlankLinesAroundACommentAreCountedEverywhere() {
+		List<String> texts = List.of(
+				"a = 1\n\n# about t\n\n[t]\nk = 2\n",
+				"[t]\na = 1\n\n# c\n\nb = 2\n",
+				"a = 1\n\n\n# about b\n\nb = 2\n",
+				"a = 1\n\n# one\n\n# two\n\n[t]\nk = 2\n");
+		for (String text : texts) {
+			String written = write(read(text));
+
+			// the blank line at the end of the text is the line break of the last line
+			assertEquals(blankLines(text), blankLines(written), text + "\nwritten as\n" + written);
+			for (String line : text.split("\n")) {
+				assertTrue(written.contains(line.strip()), line + " lost from\n" + written);
+			}
+			assertEquals(written, write(read(written)), text);
+		}
+	}
+}

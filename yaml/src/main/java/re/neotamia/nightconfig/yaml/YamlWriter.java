@@ -106,6 +106,12 @@ public final class YamlWriter implements ConfigWriter {
          * blank line below it, and the second write would move the blank line.
          */
         private List<String> linesAfterTheValue = new ArrayList<>();
+        /**
+         * Whether the last node written is a block scalar: the engine reads a blank line below it as
+         * the end of the block, not as a blank line of the document, and a block that keeps its
+         * last line breaks, "|+", would take it as one more. No blank line is written there.
+         */
+        private boolean afterABlock;
 
         /** Adds the lines of a comment that follows the value just written. */
         void after(String comment) {
@@ -262,7 +268,9 @@ public final class YamlWriter implements ConfigWriter {
         }
         if (layout != null && !config.isEmpty()) {
             // an empty section is written as an empty flow mapping: it has no line for a footer
-            YamlCommentEvents.blankLines(emitter, layout.getBlankLinesBeforeFooter());
+            if (!context.afterABlock) {
+                YamlCommentEvents.blankLines(emitter, layout.getBlankLinesBeforeFooter());
+            }
             String footer = layout.getFooterComment();
             if (footer != null && !footer.isEmpty()) {
                 YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
@@ -275,7 +283,9 @@ public final class YamlWriter implements ConfigWriter {
                 // of an item of a list go above the next item, where the reader finds them
                 YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
             }
-            YamlCommentEvents.blankLinesAtTheEnd(emitter, blankLinesAtEnd);
+            if (!context.afterABlock) {
+                YamlCommentEvents.blankLinesAtTheEnd(emitter, blankLinesAtEnd);
+            }
         }
         emitter.emit(new MappingEndEvent());
     }
@@ -299,8 +309,8 @@ public final class YamlWriter implements ConfigWriter {
 
         // no blank line at the top of the document, as in TOML: the header writes its own. The
         // first entry of an item of a list has its blank lines written above the "- " of the item
-        int blankLines = layout == null || firstOfTheDocument || firstOfAListItem ? 0
-                : layout.getBlankLinesBefore(key);
+        int blankLines = layout == null || firstOfTheDocument || firstOfAListItem
+                || context.afterABlock ? 0 : layout.getBlankLinesBefore(key);
         YamlCommentEvents.blankLines(emitter, blankLines);
 
         String keyInline = layout == null ? null
@@ -363,6 +373,7 @@ public final class YamlWriter implements ConfigWriter {
         }
         YamlCommentEvents.block(emitter, aboveTheKey);
         emitter.emit(scalarEvent(Tag.STR, key, ScalarStyle.PLAIN));
+        context.afterABlock = false;
 
         if (section) {
             // both end of line comments stay on the line of the key: the value has none of its own
@@ -454,6 +465,7 @@ public final class YamlWriter implements ConfigWriter {
      * layout of a configuration, and the values of a plain map or list have none.
      */
     private void writeValue(Emitter emitter, Object value, WriteContext context) {
+        context.afterABlock = false;
         if (value == null || value == NULL_OBJECT) {
             emitter.emit(scalarEvent(Tag.NULL, "null", ScalarStyle.PLAIN));
         } else if (value instanceof UnmodifiableConfig sub) {
@@ -471,6 +483,7 @@ public final class YamlWriter implements ConfigWriter {
             // a string on several lines is written as a literal block
             emitter.emit(scalarEvent(Tag.STR, str,
                     str.contains("\n") ? ScalarStyle.LITERAL : ScalarStyle.PLAIN));
+            context.afterABlock = isWrittenAsABlock(str);
         } else if (value instanceof Integer || value instanceof Long || value instanceof Short
                 || value instanceof Byte) {
             emitter.emit(scalarEvent(Tag.INT, value.toString(), ScalarStyle.PLAIN));

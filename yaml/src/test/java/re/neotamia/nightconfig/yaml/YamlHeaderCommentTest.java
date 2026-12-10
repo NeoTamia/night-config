@@ -297,4 +297,30 @@ public class YamlHeaderCommentTest {
         assertNull(config.getHeaderComment());
         assertEquals("above a", config.getComment("a"));
     }
+
+    private static String rewrite(String text) {
+        StringWriter out = new StringWriter();
+        new YamlWriter().write(new YamlParser().parse(new StringReader(text)), out);
+        return out.toString();
+    }
+
+    /**
+     * The blank lines below the one that ends the header are blank lines before the first entry:
+     * a blank line between the comment of the first key and the key is written above that comment,
+     * below the header, and read back there (data-model § 6 bis).
+     */
+    @Test
+    public void testTheBlankLinesBelowTheHeaderAreTheOnesOfTheFirstEntry() {
+        String written = rewrite("# h\n\n# c\n\nk: 1\n");
+
+        assertEquals("# h\n\n\n# c\nk: 1\n", written);
+        assertEquals(written, rewrite(written), "a second write changes the file");
+    }
+
+    @Test
+    public void testTheBlankLinesBelowTheHeaderAreKept() {
+        String text = "# h\n\n\nk: 1\n";
+
+        assertEquals(text, rewrite(text));
+    }
 }

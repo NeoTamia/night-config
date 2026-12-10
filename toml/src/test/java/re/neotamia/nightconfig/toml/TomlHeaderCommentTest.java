@@ -14,6 +14,16 @@ import static org.junit.jupiter.api.Assertions.*;
 public class TomlHeaderCommentTest {
     private static final String NL = System.lineSeparator(); // the line break used by the TOML writer
     @Test
+    public void testAHeaderAfterLeadingBlankLinesIsStillTheHeader() {
+        CommentedConfig parsed = new TomlParser().parse(new StringReader("\n# h\n\na = 1\n"));
+        assertEquals("h", parsed.getHeaderComment().strip());
+        assertNull(parsed.getComment("a"));
+        StringWriter out = new StringWriter();
+        new TomlWriter().write(parsed, out);
+        assertEquals("# h" + NL + NL + "a = 1" + NL, out.toString());
+    }
+
+    @Test
     public void testWriteAndReadHeaderComment() {
         CommentedConfig config = CommentedConfig.inMemory();
         config.setHeaderComment("This is a header comment\nSecond line of header\nThird line of header");

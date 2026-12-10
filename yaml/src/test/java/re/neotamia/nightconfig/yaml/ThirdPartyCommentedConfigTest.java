@@ -1,11 +1,15 @@
 package re.neotamia.nightconfig.yaml;
 
 import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
+import re.neotamia.nightconfig.core.io.ParsingMode;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
+import re.neotamia.nightconfig.core.utils.CommentedConfigWrapper;
 
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.List;
 import java.util.Map;
@@ -108,5 +112,37 @@ public class ThirdPartyCommentedConfigTest {
     public void testAConfigWithoutLayoutAndWithoutHeaderIsWrittenLikeAnyEmptyConfig() {
         // no comment at all: the empty mapping an empty document has always been
         assertEquals("{\n  }\n", write(new NoLayoutConfig()));
+    }
+
+    /**
+     * A configuration a third party writes: it knows its entries and its comments, and keeps no
+     * layout, here nor in the sections it creates for the parser.
+     */
+    private static final class NoLayout extends CommentedConfigWrapper<CommentedConfig> {
+        private NoLayout() {
+            super(CommentedConfig.inMemory());
+        }
+
+        @Override
+        public CommentLayout getCommentLayout() {
+            return null;
+        }
+
+        @Override
+        public CommentedConfig createSubConfig() {
+            return new NoLayout();
+        }
+    }
+
+    @Test
+    public void testParsingIntoAConfigWithoutLayoutKeepsTheDataAndDropsTheFooter() {
+        // a section without a layout has no place for a footer: the line is dropped, not a failure
+        NoLayout destination = new NoLayout();
+        new YamlParser().parse(new StringReader("a:\n  b: 1\n  # footer of a\n"), destination,
+                ParsingMode.MERGE);
+
+        assertEquals(1, destination.<Integer>get("a.b"));
+        CommentedConfig section = destination.get("a");
+        assertEquals("b: 1\n", new YamlWriter().writeToString(section));
     }
 }

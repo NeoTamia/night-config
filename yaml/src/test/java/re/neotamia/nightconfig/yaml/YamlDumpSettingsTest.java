@@ -134,4 +134,30 @@ public class YamlDumpSettingsTest {
 		assertEquals("# h\n\n---\n!!map {\n  # k\n  ? !!str \"a\"\n  : !!int \"1\",\n"
 				+ "  ? !!str \"b\"\n  : !!int \"2\",\n}\n", written);
 	}
+
+	/**
+	 * The engine reads a comment line aligned with the end of line comment above it as its
+	 * continuation, and fails when a blank line separates them. With an indentation of more than two
+	 * columns, the comment above the first key of a section can be aligned with the one at the end of
+	 * the line of the key of the section: the blank lines between them are not written.
+	 */
+	@Test
+	public void testACommentAlignedWithTheCommentOfTheLineAboveIsReadBack() {
+		DumpSettings settings = DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(4)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setDumpComments(true)
+				.build();
+		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
+		CommentedConfig config = YamlFormat.defaultInstance().createParser()
+				.parse(new StringReader("k0: # x\n\n  # c\n  k3: 1\n"));
+
+		String written = format.createWriter().writeToString(config);
+
+		assertEquals("k0: # x\n    # c\n    k3: 1\n", written);
+		CommentedConfig reread = format.createParser().parse(new StringReader(written));
+		assertEquals(written, format.createWriter().writeToString(reread));
+	}
 }

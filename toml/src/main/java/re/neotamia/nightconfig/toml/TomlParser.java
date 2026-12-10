@@ -63,6 +63,13 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		clearComments();// forgets the comments that a previous parse may have left pending
 		parsingMode.prepareParsing(destination);
 		CommentedConfig commentedConfig = CommentedConfig.fake(destination);
+		if (parsingMode == ParsingMode.REPLACE) {
+			// the footer of a section survives clear(): a REPLACE starts from an empty layout
+			CommentLayout layout = commentedConfig.getCommentLayout();
+			if (layout != null) {
+				layout.clear();
+			}
+		}
 		parseFileHeader(input, commentedConfig);
 		CommentedConfig rootTable = TableParser.parseNormal(input, this, commentedConfig);
 		CommentedConfig currentTable = commentedConfig;// the table the last parsed entries belong to
@@ -130,6 +137,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			}
 		}
 		applyEndComments(currentTable, currentTableIsRoot, commentedConfig);
+		// the footer of the root is the end of the file: it is set once, whatever the mode says
+		parsingMode.putFooterComment(commentedConfig,
+				rootFooter.isEmpty() ? null : join(rootFooter), rootFooterBlankLines);
 		clearParsingState();
 		return destination;
 	}
@@ -287,6 +297,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * data. */
 	private int firstUsefulChar;
 	private boolean resumeAfterHeader;
+	/** The lines of the footer of the root, built during the parse and set once at its end. */
+	private final List<CommentLine> rootFooter = new ArrayList<>();
+	private int rootFooterBlankLines;
+	/** The tables whose footer this parse has written already: a footer is set, never appended. */
+	private final Set<CommentedConfig> footersWritten = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	private void clearComments() {
 		currentComment = null;
@@ -298,6 +313,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		trailingBlankLines = 0;
 		lastEntryConfig = null;
 		lastEntryKey = null;
+		rootFooter.clear();
+		rootFooterBlankLines = 0;
+		footersWritten.clear();
 	}
 
 	/**
@@ -586,7 +604,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			return;
 		}
 		if (lastTableIsRoot) {
-			setFooter(root, group);// no table ends the file: every line is the footer of the root
+			addRootFooter(group);// no table ends the file: every line is the footer of the root
 			return;
 		}
 		int rootStart = group.size();
@@ -600,7 +618,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			}
 		}
 		setFooter(lastTable, group.subList(0, rootStart));
-		setFooter(root, group.subList(rootStart, group.size()));
+		addRootFooter(group.subList(rootStart, group.size()));
 	}
 
 	/**
@@ -631,18 +649,39 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 	}
 
-	private static void setFooter(CommentedConfig config, List<CommentLine> group) {
+	/**
+	 * Sets the footer of a section. The first block this parse writes replaces the footer the section
+	 * may have kept, the ones that follow are appended to it: a footer is built once, so that reading
+	 * a document again does not write the previous one again.
+	 */
+	private void setFooter(CommentedConfig config, List<CommentLine> group) {
 		CommentLayout layout = config.getCommentLayout();
 		if (group.isEmpty() || layout == null) {
 			return;
 		}
-		String previous = layout.getFooterComment();
+		String previous = footersWritten.add(config) ? null : layout.getFooterComment();
 		String footer = join(group);
 		layout.setFooterComment(previous == null || previous.isEmpty()
 				? footer : previous + '\n' + footer);
 		if (group.getFirst().blankLinesBefore > 0) {
 			layout.setBlankLinesBeforeFooter(group.getFirst().blankLinesBefore);
 		}
+	}
+
+	/**
+	 * Adds lines to the footer of the root. It is applied at the end of the parse, once, through the
+	 * parsing mode, like the header.
+	 *
+	 * @param group the lines of the block
+	 */
+	private void addRootFooter(List<CommentLine> group) {
+		if (group.isEmpty()) {
+			return;
+		}
+		if (rootFooter.isEmpty()) {
+			rootFooterBlankLines = group.getFirst().blankLinesBefore;
+		}
+		rootFooter.addAll(group);
 	}
 
 	private static String join(List<CommentLine> group) {

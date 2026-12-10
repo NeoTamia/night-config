@@ -50,6 +50,11 @@ Cycle de vie :
   commentaires appartiennent à l'entrée, pas à la valeur (c'est le comportement mesuré de
   BoostedYAML, [research.md](research.md) R3). Les `listComments` sont gardés aussi, mais l'empreinte
   ne correspond plus dès que la liste change : ils se replient alors dans `beforeValue` (§ 3) ;
+- le pied survit à `clear()` : il appartient à la section, pas à ses entrées. Un analyseur le pose donc
+  **une fois**, à la fin de la lecture, par `ParsingMode.putFooterComment`, comme l'en-tête par
+  `putHeaderComment` : `REPLACE` remplace le pied et ses lignes vides, `MERGE` ne le pose que si le
+  fichier en a un, `ADD` seulement si la destination n'en a pas encore. `REPLACE` repart aussi d'une
+  mise en page vide, si bien qu'une relecture n'ajoute jamais le pied du contenu précédent ;
 - une sous-section créée par `createSubConfig()` a sa propre `CommentLayout`, vide ;
 - les positions de valeur ne sont écrites que si la valeur est un scalaire ou une collection (FR-005).
 

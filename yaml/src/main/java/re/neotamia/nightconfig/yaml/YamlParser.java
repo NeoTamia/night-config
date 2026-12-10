@@ -68,6 +68,15 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     private record Section(CommentedConfig config, int keyColumn) {
     }
 
+    /** The root of the configuration being parsed: its footer is applied once, at the end. */
+    private CommentedConfig rootConfig;
+    /** The lines of the footer of the root, in the order of the document. */
+    private final List<String> rootFooter = new ArrayList<>();
+    private int rootFooterBlankLines;
+    /** The sections whose footer this parse has written already: a footer is set, never appended. */
+    private final Set<CommentedConfig> footersWritten =
+            Collections.newSetFromMap(new IdentityHashMap<>());
+
     @Override
     public ConfigFormat<CommentedConfig> getFormat() {
         return configFormat;
@@ -97,10 +106,27 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
                 Node rootNode = optionalNode.get();
                 parsingMode.prepareParsing(destination);
+                if (parsingMode == ParsingMode.REPLACE) {
+                    // the footer of a section survives clear(): a REPLACE starts from an empty
+                    // layout
+                    CommentLayout layout = commentedConfig.getCommentLayout();
+                    if (layout != null) {
+                        layout.clear();
+                    }
+                }
+                rootConfig = commentedConfig;
+                rootFooter.clear();
+                rootFooterBlankLines = 0;
+                footersWritten.clear();
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 List<Section> sections = new ArrayList<>();
                 parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(),
                         parsingMode, sections);
+                // the footer of the root is the end of the document: it is set once, whatever the
+                // mode says
+                parsingMode.putFooterComment(commentedConfig,
+                        rootFooter.isEmpty() ? null : String.join("\n", rootFooter),
+                        rootFooterBlankLines);
             } catch (ParsingException e) {
                 throw e;
             } catch (Exception e) {
@@ -341,11 +367,20 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         return fallback;
     }
 
-    private static void appendFooter(Section section, CommentLine line, int blankLines) {
+    private void appendFooter(Section section, CommentLine line, int blankLines) {
         CommentLayout layout = section.config().getCommentLayout();
         if (layout == null) return;
-        String previous = layout.getFooterComment();
         String lineText = text(line);
+        if (section.config() == rootConfig) {
+            // the footer of the root is the end of the document: it is applied at the end, once
+            if (rootFooter.isEmpty())
+                rootFooterBlankLines = blankLines;
+            rootFooter.add(lineText);
+            return;
+        }
+        // the first block this parse writes replaces the footer the section may have kept, so that
+        // reading a document again does not write the previous one again
+        String previous = footersWritten.add(section.config()) ? null : layout.getFooterComment();
         layout.setFooterComment(previous == null || previous.isEmpty()
                 ? lineText : previous + "\n" + lineText);
         if (blankLines > 0)

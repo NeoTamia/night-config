@@ -848,8 +848,11 @@ Releases are published to [Maven Central](https://central.sonatype.com/artifact/
 publication is set up by the [`com.vanniktech.maven.publish`](https://vanniktech.github.io/gradle-maven-publish-plugin/)
 plugin in `buildSrc/src/main/kotlin/night-config-lib.gradle.kts`.
 
-Central publishing and signing are enabled by these Gradle properties only, so that local builds and snapshot
-publications keep working without them:
+Publishing happens on tags only (`v*`): the workflow then runs `./gradlew publish`, which uploads the release to
+`repo.neotamia.re/releases` (or to `repo.neotamia.re/snapshots` for other runs). Maven Central is a second,
+explicitly opted-in target: the CI runs `./gradlew publishAndReleaseToMavenCentral -PmavenCentral=true` when the
+`MAVEN_CENTRAL` repository variable is `true`. Credentials alone never enable it, so a build keeps working locally
+and never reaches Central by accident.
 
 | Gradle property | Organization secret / variable |
 |-----------------|--------------------------------|
@@ -858,9 +861,9 @@ publications keep working without them:
 | `signingInMemoryKey` | `SIGNING_KEY` (ASCII-armored GPG private key) |
 | `signingInMemoryKeyPassword` | `SIGNING_PASSWORD` |
 
-The workflow passes them as `ORG_GRADLE_PROJECT_*` environment variables. The `MAVEN_CENTRAL` repository variable
-(`true`/`false`) decides whether the CI publishes to Central at all, and is forwarded to the build workflow as its
-`maven-central` input. Locally, `./gradlew publishToMavenLocal` works with no credentials at all.
+The workflow passes them as `ORG_GRADLE_PROJECT_*` environment variables. The artifacts are signed only when
+`SIGNING_KEY` is set, and `-PmavenCentral=true` is refused for a `-SNAPSHOT` version, because Maven Central never
+accepts snapshots. Locally, `./gradlew publishToMavenLocal` and `./gradlew publish` work with no credentials at all.
 
 ## Old Android modules
 

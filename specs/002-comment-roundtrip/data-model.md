@@ -379,6 +379,8 @@ Un document `canonical` n'a pas de place pour une fin de ligne, un pied ou une l
   vides entre un « après la valeur », un pied et un en-tête de sous-table écrit depuis une table en
   ligne. Le texte est gardé, la seconde écriture est stable. Ces formes viennent surtout d'un YAML
   écrit en TOML ; un fichier TOML relu puis réécrit les rencontre rarement.
+- YAML, fins de ligne en CR seul (`setBestLineBreak("\r")`) : le moteur ne lit aucune ligne vide
+  avant le `- ` d'un élément ; l'écrivain n'en écrit donc pas là, et ces lignes vides sont perdues.
 - YAML : SnakeYAML Engine échoue (`ClassCastException`) sur certaines suites de commentaires qu'un
   fichier écrit à la main peut contenir, par exemple sous un bloc scalaire, une ligne de commentaire
   indentée, une ligne vide puis une autre ligne indentée. Le lecteur rend alors une

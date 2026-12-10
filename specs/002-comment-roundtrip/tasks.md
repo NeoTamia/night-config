@@ -305,6 +305,7 @@ retrouvés quand la liste n'a pas changé, repli sans perte de texte sinon, seco
 - [X] T080 YAML : relire le pied d'une section d'un élément au-dessus d'un élément scalaire, écrire le pied d'un élément suivi d'un autre au-dessus de lui, et rien au-dessus d'un élément vide — `YamlNestedListCommentTest`
 - [X] T081 YAML : n'écrire aucune ligne vide entre deux commentaires que le moteur aligne (indentation de plus de deux colonnes) — `YamlDumpSettingsTest`
 - [X] T082 TOML : couper à sa dernière ligne vide le bloc au-dessus d'une entrée, et écrire « après la valeur » de la dernière entrée simple sous les lignes vides du pied — `TomlBlankLinesTest`, `YamlToTomlCommentTest`
+- [X] T082 bis YAML : avec des fins de ligne en CR seul, n'écrire aucune ligne vide avant un élément de liste, que le moteur ne relit pas ; abandonner le pied fait seulement de `#` d'un document de commentaires — `YamlLineEndingTest`, `TomlToYamlCommentTest`
 - [X] T083 Qualité : `writeEntry` découpé (replis, valeur), le représentant et le constructeur créés une fois par écriture, `comment()` remplacé par l'appel direct, la place d'une section dans une liste en un `record`. La sentinelle `\u0000` du flux reste : la remplacer par un compteur de lignes vides en attente demanderait de savoir où l'émetteur écrit le `- ` de l'élément suivant, ce que le flux seul ne dit pas
   - _Note : limites restantes dans `data-model.md` § 8 (formes TOML rares, défaut de SnakeYAML Engine sur certains commentaires écrits à la main)._
 

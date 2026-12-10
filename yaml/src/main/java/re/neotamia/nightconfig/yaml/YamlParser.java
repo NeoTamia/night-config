@@ -134,9 +134,12 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                     return;
                 }
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
-                List<Section> sections = new ArrayList<>();
-                parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(),
-                        parsingMode, sections, context);
+                // only the mapping of the document is read: a configuration has one entry per
+                // key, and a document whose root is a scalar or a sequence has no key
+                if (rootNode instanceof MappingNode mappingNode) {
+                    parseMapping(mappingNode, commentedConfig, Collections.emptyList(),
+                            parsingMode, new ArrayList<>(), context);
+                }
                 // the footer of the root is the end of the document: it is set once, whatever the
                 // mode says
                 parsingMode.putFooterComment(commentedConfig,
@@ -208,19 +211,6 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     private static boolean isCommentOnly(Node node) {
         return COMMENT_TAG.equals(node.getTag().getValue())
                 && node instanceof MappingNode mappingNode && mappingNode.getValue().isEmpty();
-    }
-
-    /**
-     * Parses a YAML node with comments, extracting both data and comments. Only the mapping of the
-     * document is read: a configuration has one entry per key, and a document whose root is a scalar
-     * or a sequence has no key, so it holds nothing.
-     */
-    private void parseNodeWithComments(Node node, CommentedConfig config, List<String> path,
-                                       ParsingMode parsingMode, List<Section> sections,
-                                       ParseContext context) {
-        if (node instanceof MappingNode mappingNode) {
-            parseMapping(mappingNode, config, path, parsingMode, sections, context);
-        }
     }
 
     /**

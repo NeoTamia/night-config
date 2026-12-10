@@ -352,18 +352,22 @@ position : les positions vides restent vides.
 
 ## 7. Valeurs d'une configuration YAML commentée
 
-Une configuration **sans** commentaires est écrite par le `Dump` du moteur, octet pour octet comme
-`origin/dev` (y compris `!!set`, `!!binary` ou une étiquette Java, que le lecteur refuse). Une
-configuration **commentée** est écrite événement par événement, et chaque valeur doit être relue par
-le lecteur du format :
+Une configuration qui **n'est pas** une `CommentedConfig` est écrite par le `Dump` du moteur, octet
+pour octet comme `origin/dev` (y compris `!!set`, `!!binary` ou une étiquette Java, que le lecteur
+refuse). Une `CommentedConfig`, même sans aucun commentaire (c'est le type par défaut du format YAML),
+est écrite événement par événement, et chaque valeur doit être relue par le lecteur du format :
 
 - un nombre entier, un booléen, une énumération (son nom), une chaîne, une liste, une section : comme
   avant ;
-- un tableau Java est une liste de ses éléments, chacun écrit comme toute valeur ;
+- un tableau Java est une liste de ses éléments, chacun écrit comme toute valeur, et il est relu
+  comme une `List` (un `byte[]` revient en `List<Integer>`) ; `origin/dev` écrivait `'[B@…'`, qui
+  perdait la donnée ;
 - toute autre valeur passe par le représentant du moteur, mais son résultat n'est gardé que si c'est
   un scalaire à étiquette standard (`str`, `int`, `float`, `bool`, `null`) **et** qu'il se relit
   comme la valeur elle-même, ou comme un nombre du même genre et de même valeur (un flottant relu en
-  `Double`, un `BigInteger` relu dans le plus petit type qui le contient) ;
+  `Double`, un `BigInteger` relu dans le plus petit type qui le contient : `5` et non plus `'5'`,
+  quelle que soit sa taille ; `NaN` et les infinis sont écrits `.nan`, `.inf`, `-.inf`, et non plus
+  `!!float 'NaN'`) ;
 - sinon la valeur est écrite comme son texte, comme `origin/dev` l'écrivait : un ensemble (`'[1, 2]'`),
   un `BigDecimal` (`'1.50'`, un `Double` perdrait son échelle), un nombre atomique (`'5'`), un
   `Optional`, un `UUID`, un type `java.time`.
@@ -381,7 +385,21 @@ Un document `canonical` n'a pas de place pour une fin de ligne, un pied ou une l
   écrit en TOML ; un fichier TOML relu puis réécrit les rencontre rarement.
 - YAML, fins de ligne en CR seul (`setBestLineBreak("\r")`) : le moteur ne lit aucune ligne vide
   avant le `- ` d'un élément ; l'écrivain n'en écrit donc pas là, et ces lignes vides sont perdues.
+- TOML : une chaîne de `[[a.b]]` imbriqués sans entrée simple peut demander une troisième écriture
+  avant d'être stable.
 - YAML : SnakeYAML Engine échoue (`ClassCastException`) sur certaines suites de commentaires qu'un
-  fichier écrit à la main peut contenir, par exemple sous un bloc scalaire, une ligne de commentaire
-  indentée, une ligne vide puis une autre ligne indentée. Le lecteur rend alors une
-  `ParsingException` ; l'écrivain n'écrit jamais cette forme.
+  fichier écrit à la main peut contenir, par exemple `--- # commentaire`, ou sous un bloc scalaire
+  une ligne de commentaire indentée, une ligne vide puis une autre ligne indentée. Le lecteur rend
+  alors une `ParsingException` ; l'écrivain n'écrit jamais ces formes.
+- YAML, liste dans une liste : le commentaire d'un élément qui est lui-même une liste commençant par
+  une section (`- - {x: 1} # c`) change de place une fois avant d'être stable (parfois deux).
+- YAML : une chaîne sur plusieurs lignes dont une ligne finit par une espace ou une tabulation est
+  écrite entre guillemets doubles et non en bloc `|` ; sa fin de ligne remonte au-dessus de la clé à
+  la seconde écriture.
+- YAML : une ligne vide avant une clé qui contient une espace, juste après une valeur simple
+  (`x: "word"`, ligne vide, `max players: 2`), n'est pas rendue par le moteur à la relecture : elle
+  disparaît à la seconde écriture.
+- YAML : un document qui n'a que des commentaires et un marqueur `---` (ou `{}` à la racine) perd ses
+  commentaires ; `origin/dev` les perdait aussi.
+- YAML, alias : la fin de ligne d'une ligne d'alias (`b: *x # c`) est perdue, et le commentaire du
+  nœud ancré est répété sur chaque alias. C'est le moteur qui les rend ainsi.

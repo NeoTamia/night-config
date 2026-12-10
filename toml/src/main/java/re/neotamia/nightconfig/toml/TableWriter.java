@@ -337,7 +337,6 @@ final class TableWriter {
 		boolean hasSubTables = !table.subTables.isEmpty();
 		boolean hasTablesBelow = hasSubTables || !table.arraysOfTables.isEmpty();
 
-		// System.out.println("writeWithHeader: " + table);
 
 		if (table.canBeSkipped(tableEndOfLineComment) && writer.isHidingRedundantLevels()) {
 			writer.increaseIndentLevel();

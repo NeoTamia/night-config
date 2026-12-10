@@ -331,12 +331,15 @@ Some positions have no place of their own, and the writer falls back on the clos
 The values of a commented YAML configuration are written so that the parser reads them back: a value
 the engine would write with a tag the parser refuses (`!!set`, `!!binary`, a Java tag), or that would
 come back different (a `BigDecimal` as a `Double`, an `AtomicInteger` as a float), is written as its
-text, as before; an array is written as a list of its items. A configuration without comments is
-dumped by the engine, unchanged.
+text, as before; an array is written as a list of its items (read back as a `List`), and `NaN` and
+infinities as `.nan` / `.inf`. A configuration that is not a `CommentedConfig` is dumped by the engine,
+unchanged; a `CommentedConfig` (the YAML default) follows these rules even without any comment.
 
 Reading a file and writing it back keeps the text and settles the position on the first write: every
-write after it gives the same text, but for a few rare TOML layouts, listed with the other known
-limits in `specs/002-comment-roundtrip/data-model.md` § 8, which settle on the second write.
+write after it gives the same text, except for a few rare layouts, in TOML (tables without a simple
+entry above sub-tables) and in YAML (a list inside a list, a multi-line string with trailing spaces, a
+blank line before a key that contains a space), listed with the other known limits in
+`specs/002-comment-roundtrip/data-model.md` § 8, which settle on a later write.
 
 ---
 

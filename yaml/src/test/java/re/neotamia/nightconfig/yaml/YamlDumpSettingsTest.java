@@ -1,0 +1,75 @@
+package re.neotamia.nightconfig.yaml;
+
+import org.junit.jupiter.api.Test;
+import org.snakeyaml.engine.v2.api.DumpSettings;
+import re.neotamia.nightconfig.core.CommentedConfig;
+
+import java.io.StringReader;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * A format built from its own {@link DumpSettings} writes with them: the document markers it asks for
+ * are written, and a dump that does not write comments still keeps the header of the file.
+ *
+ * @author NeoTamia
+ */
+public class YamlDumpSettingsTest {
+
+	private static final String TEXT = "# h\n\na: 1\n";
+
+	private static String write(DumpSettings settings) {
+		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
+		CommentedConfig config = format.createParser().parse(new StringReader(TEXT));
+		return format.createWriter().writeToString(config);
+	}
+
+	@Test
+	public void testTheDocumentMarkersAreWrittenWhenTheSettingsAskForThem() {
+		String written = write(DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setExplicitStart(true)
+				.setExplicitEnd(true)
+				.build());
+
+		assertTrue(written.contains("---"), written);
+		assertTrue(written.endsWith("...\n"), written);
+		assertTrue(written.contains("# h"), written);
+	}
+
+	@Test
+	public void testADumpThatWritesNoCommentKeepsTheHeader() {
+		String written = write(DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setDumpComments(false)
+				.build());
+
+		assertEquals("# h\n\na: 1\n", written);
+	}
+
+	@Test
+	public void testTheDocumentMarkersAreReadBack() {
+		String written = write(DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setExplicitStart(true)
+				.setExplicitEnd(true)
+				.build());
+
+		CommentedConfig config = YamlFormat.defaultInstance().createParser()
+				.parse(new StringReader(written));
+
+		// the marker and the space that follows it are not part of the text
+		assertEquals("h", config.getHeaderComment());
+		assertEquals(1, config.getInt("a"));
+	}
+}

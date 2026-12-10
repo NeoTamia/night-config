@@ -112,6 +112,13 @@ identique (FR-013). Un commentaire qu'un utilisateur écrit lui-même entre `sec
 clé reste celui de cette clé : cette règle ne change pas. Le cas `section-positions.*` montre les
 deux ensemble ; il est posé par programme, la position étant écrite par l'API.
 
+Un format construit avec ses propres `DumpSettings` (`YamlFormat.configuredInstance`) écrit les
+marqueurs de document qu'il demande : `setExplicitStart(true)` écrit `---`, `setExplicitEnd(true)` écrit
+`...`. L'en-tête reste **devant** `---`, comme le projet d'origine l'écrivait, et la relecture le rend
+comme l'en-tête du fichier. Quand les réglages demandent `setDumpComments(false)`, l'émetteur du moteur
+ne peut écrire aucun commentaire : l'écrivain repasse alors par le graphe de nœuds, qui écrit l'en-tête
+directement, si bien que le fichier garde son en-tête (`YamlDumpSettingsTest`).
+
 ## 4. TOML : trois places pour six positions
 
 | Position du modèle | Lecture | Écriture | Relecture |

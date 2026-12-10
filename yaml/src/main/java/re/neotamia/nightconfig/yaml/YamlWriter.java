@@ -91,7 +91,10 @@ public final class YamlWriter implements ConfigWriter {
             config = stampedConfig.newAccumulatorCopy();
         }
         StreamDataWriter streamWriter = new StreamWriter(writer);
-        if (settings == null) {
+        if (settings == null || !settings.getDumpComments()) {
+            // the emitter of the engine drops every comment event when the dump writes no comment:
+            // the node path keeps the header of the file, which the settings of the format do not
+            // take away
             writeNodes(config, writer, streamWriter);
         } else {
             writeEvents(config, streamWriter);
@@ -138,14 +141,15 @@ public final class YamlWriter implements ConfigWriter {
         try {
             Emitter emitter = new Emitter(settings, streamWriter);
             emitter.emit(new StreamStartEvent());
-            emitter.emit(new DocumentStartEvent(false, Optional.empty(), Collections.emptyMap()));
+            emitter.emit(new DocumentStartEvent(settings.isExplicitStart(), Optional.empty(),
+                    Collections.emptyMap()));
             String header = commentedConfig.getHeaderComment();
             if (header != null && !header.isBlank()) {
                 YamlCommentEvents.block(emitter, header);
                 YamlCommentEvents.blankLines(emitter, 1);
             }
             writeSection(emitter, commentedConfig, null, null);
-            emitter.emit(new DocumentEndEvent(false));
+            emitter.emit(new DocumentEndEvent(settings.isExplicitEnd()));
             emitter.emit(new StreamEndEvent());
         } catch (Exception e) {
             throw new WritingException("YAML writing with comments failed", e);

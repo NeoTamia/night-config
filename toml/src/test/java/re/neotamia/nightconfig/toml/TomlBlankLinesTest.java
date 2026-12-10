@@ -123,4 +123,15 @@ public class TomlBlankLinesTest {
 		String written = write(read("# h\n\n\n\nk1 = { x = 0 }\n"));
 		assertEquals(written, write(read(written)), "a second write changes the file");
 	}
+
+	/**
+	 * A footer made only of bare markers is dropped with its blank lines, like such a header: an
+	 * empty table that keeps nothing else is written as it is read back.
+	 */
+	@Test
+	public void testAFooterMadeOnlyOfBareMarkersIsDropped() {
+		String written = write(read("[t11]\n\n#\n\n[t12]\nk = 1\n"));
+
+		assertEquals(written, write(read(written)), "a second write changes the file");
+	}
 }

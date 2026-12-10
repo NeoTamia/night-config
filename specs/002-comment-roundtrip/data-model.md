@@ -159,7 +159,10 @@ test du module `toml`).
 - À l'écriture : `#`, une espace, puis le texte. Une ligne vide du texte s'écrit `#`.
 - Une ligne vide **entre deux blocs de commentaires** n'est pas représentée : les lignes d'un
   commentaire se suivent sans ligne vide. Les lignes vides *avant* un commentaire, elles, sont
-  gardées (`blankLinesBefore`, `blankLinesBeforeFooter`).
+  gardées (`blankLinesBefore`, `blankLinesBeforeFooter`). Exception, le pied de la racine : une
+  ligne vide entre deux de ses blocs y est gardée comme une ligne vide du texte, donc réécrite `#`
+  (`# eof 1`, ligne vide, `# eof 2` revient en `# eof 1`, `#`, `# eof 2`) ; aucun texte n'est
+  perdu et la seconde écriture est identique à la première.
 - TOML : les caractères de contrôle restent refusés (règle actuelle de `TomlParser.setComment`).
 
 ## 6. Correspondance TOML : trois places physiques pour six positions

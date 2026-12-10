@@ -22,8 +22,12 @@ public class YamlDumpSettingsTest {
 	private static final String TEXT = "# h\n\na: 1\n";
 
 	private static String write(DumpSettings settings) {
+		return write(settings, TEXT);
+	}
+
+	private static String write(DumpSettings settings, String text) {
 		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
-		CommentedConfig config = format.createParser().parse(new StringReader(TEXT));
+		CommentedConfig config = format.createParser().parse(new StringReader(text));
 		return format.createWriter().writeToString(config);
 	}
 
@@ -116,5 +120,18 @@ public class YamlDumpSettingsTest {
 
 		assertEquals("a: 1\n", out.toString());
 		assertEquals("eof", config.getCommentLayout().getFooterComment());
+	}
+
+	/**
+	 * A canonical dump writes no comment event but the ones of the node graph: the configuration is
+	 * dumped as origin/dev dumped it, the comments of the layout are not written.
+	 */
+	@Test
+	public void testACanonicalDumpWritesTheDocumentAsOriginDevDid() {
+		String written = write(DumpSettings.builder().setCanonical(true).setDumpComments(true)
+				.build(), "# h\n\n# k\na: 1 # c\n\nb: 2\n# eof\n");
+
+		assertEquals("# h\n\n---\n!!map {\n  # k\n  ? !!str \"a\"\n  : !!int \"1\",\n"
+				+ "  ? !!str \"b\"\n  : !!int \"2\",\n}\n", written);
 	}
 }

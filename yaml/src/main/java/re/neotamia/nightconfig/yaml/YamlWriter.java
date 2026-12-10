@@ -203,6 +203,10 @@ public final class YamlWriter implements ConfigWriter {
             // a configuration that keeps no layout, as a third-party one may, has no position and
             // no footer: it is written like a configuration without any other comment
             String footer = layout == null ? null : layout.getFooterComment();
+            if (footer != null && footer.isBlank()) {
+                // a footer made only of bare markers is dropped, like such a header
+                footer = null;
+            }
             int blankLinesBeforeFooter = layout == null ? 0 : layout.getBlankLinesBeforeFooter();
             if (commentedConfig.isEmpty() && (hasHeader || footer != null)) {
                 // a document without any entry holds nothing but comments: a mapping has no line to

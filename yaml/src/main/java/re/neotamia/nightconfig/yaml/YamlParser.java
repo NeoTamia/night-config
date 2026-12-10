@@ -83,9 +83,22 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         /** The lines of the footer of the root, in the order of the document. */
         private final List<String> rootFooter = new ArrayList<>();
         private int rootFooterBlankLines;
-        /** The sections whose footer this parse has written already: a footer is set, never appended. */
-        private final Set<CommentedConfig> footersWritten =
-                Collections.newSetFromMap(new IdentityHashMap<>());
+        /**
+         * The lines of the footer of each section, in the order of the document. A footer is set
+         * once, at the end of the parse: it replaces the one the section may have kept, so that
+         * reading a document again does not write the previous one again.
+         */
+        private final Map<CommentedConfig, List<String>> footers = new IdentityHashMap<>();
+
+        /** Sets the footer of each section, once. */
+        void applyFooters() {
+            footers.forEach((section, lines) -> {
+                CommentLayout layout = section.getCommentLayout();
+                if (layout != null) {
+                    layout.setFooterComment(String.join("\n", lines));
+                }
+            });
+        }
 
         ParseContext(CommentedConfig rootConfig) {
             this.rootConfig = rootConfig;
@@ -142,6 +155,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                     parseMapping(mappingNode, commentedConfig, Collections.emptyList(),
                             parsingMode, new ArrayList<>(), context);
                 }
+                context.applyFooters();
                 // the footer of the root is the end of the document: it is set once, whatever the
                 // mode says
                 parsingMode.putFooterComment(commentedConfig,
@@ -588,12 +602,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             context.rootFooter.add(lineText);
             return;
         }
-        // the first block this parse writes replaces the footer the section may have kept, so that
-        // reading a document again does not write the previous one again
-        String previous = context.footersWritten.add(section.config())
-                ? null : layout.getFooterComment();
-        layout.setFooterComment(previous == null || previous.isEmpty()
-                ? lineText : previous + "\n" + lineText);
+        context.footers.computeIfAbsent(section.config(), config -> new ArrayList<>()).add(lineText);
         if (blankLines > 0)
             layout.setBlankLinesBeforeFooter(blankLines);
     }

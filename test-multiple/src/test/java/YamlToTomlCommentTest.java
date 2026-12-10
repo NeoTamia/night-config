@@ -79,4 +79,22 @@ public class YamlToTomlCommentTest {
 		}
 		assertEquals(written, toToml(readToml(written)));
 	}
+
+	/**
+	 * The comment after the last value of a table comes right above its footer, below the blank
+	 * lines of the footer: written above them, the reader would split the two blocks at the blank
+	 * line, and the second write would move it.
+	 */
+	@Test
+	public void testTheCommentAfterTheLastValueIsWrittenBelowTheBlankLinesOfTheFooter() {
+		String written = toToml(readYaml("s:\n  a: 1 # x\n       # y\n  t:\n    k: 1\n  # f\nb: 2\n"));
+
+		assertEquals("b = 2\n\n[s]\n\ta = 1 # x\n\t# y\n\t# f\n\n\t[s.t]\n\t\tk = 1\n", written);
+		assertEquals(written, toToml(readToml(written)));
+
+		written = toToml(readYaml("a: 1 # x\n     # y\n\n# eof\n"));
+
+		assertEquals("a = 1 # x\n\n# y\n# eof\n", written);
+		assertEquals(written, toToml(readToml(written)));
+	}
 }

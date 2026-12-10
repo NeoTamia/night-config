@@ -5,6 +5,7 @@ import re.neotamia.nightconfig.core.CommentedConfig;
 
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -105,6 +106,22 @@ public class TomlArrayOfTablesCommentTest {
 		String text = "# about a\n[[a.b]]\nx = 1\n";
 
 		String written = write(read(text));
+
+		assertEquals("\t# about a\n\t[[a.b]]\n\t\tx = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testTheCommentOfASectionThatOnlyHoldsAnArrayOfTablesGoesAboveIt() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig section = config.createSubConfig();
+		CommentedConfig element = config.createSubConfig();
+		element.set("x", 1);
+		section.set("b", List.of(element));
+		config.set("a", section);
+		config.setComment(List.of("a"), "about a");
+
+		String written = write(config);
 
 		assertEquals("\t# about a\n\t[[a.b]]\n\t\tx = 1\n", written);
 		assertEquals(written, write(read(written)));

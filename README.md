@@ -841,6 +841,27 @@ Available examples:
 
 NightConfig is built with Gradle. The project is divided in several modules, the "core" module plus one module per supported configuration format. Please [read the wiki for more information](https://github.com/TheElectronWill/Night-Config/wiki/Modules-and-dependencies).
 
+## Publishing
+
+Releases are published to [Maven Central](https://central.sonatype.com/artifact/re.neotamia.night-config/core) and to
+`https://repo.neotamia.re/releases`; snapshots only go to `https://repo.neotamia.re/snapshots`. The Central
+publication is set up by the [`com.vanniktech.maven.publish`](https://vanniktech.github.io/gradle-maven-publish-plugin/)
+plugin in `buildSrc/src/main/kotlin/night-config-lib.gradle.kts`.
+
+Central publishing and signing are enabled by these Gradle properties only, so that local builds and snapshot
+publications keep working without them:
+
+| Gradle property | Organization secret / variable |
+|-----------------|--------------------------------|
+| `mavenCentralUsername` | `MAVEN_CENTRAL_USERNAME` (Central Portal user token) |
+| `mavenCentralPassword` | `MAVEN_CENTRAL_PASSWORD` |
+| `signingInMemoryKey` | `SIGNING_KEY` (ASCII-armored GPG private key) |
+| `signingInMemoryKeyPassword` | `SIGNING_PASSWORD` |
+
+The workflow passes them as `ORG_GRADLE_PROJECT_*` environment variables. The `MAVEN_CENTRAL` repository variable
+(`true`/`false`) decides whether the CI publishes to Central at all, and is forwarded to the build workflow as its
+`maven-central` input. Locally, `./gradlew publishToMavenLocal` works with no credentials at all.
+
 ## Old Android modules
 
 Older versions of Android (before Android Oreo) didn't provide the packages `java.util.function` and `java.nio.file`, which NightConfig heavily uses.

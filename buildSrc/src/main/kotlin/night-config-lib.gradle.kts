@@ -6,6 +6,7 @@ plugins {
     `maven-publish`
     signing
 	jacoco
+    id("com.vanniktech.maven.publish")
 }
 
 repositories {
@@ -27,11 +28,8 @@ testing {
 	}
 }
 
-// When building the JAR, also build some additional jars.
-java {
-    withJavadocJar()
-    withSourcesJar()
-}
+// The `-sources` and `-javadoc` jars are added to the publication by the Maven Publish Plugin,
+// see the `mavenPublishing` block at the end of this script.
 
 // Add Automatic-Module-Name for JPMS support, and some other attributes for OSGI
 tasks.jar {
@@ -115,41 +113,55 @@ project.afterEvaluate {
 group = "re.neotamia.night-config"
 version = findProperty("version")!!
 
-publishing {
-    publications {
-        create<MavenPublication>("mavenJava") {
-            // automatically set:
-            // groupId = project.group, artifactId = project.name, version = project.version
-            pom {
-                name = "NightConfig ${project.name}"
-                description = "A multi-format configuration library, ${project.name} module."
-                url = "https://github.com/NeoTamia/night-config"
+// Releases are published to Maven Central by the CI, which provides the credentials and the signing key
+// as `ORG_GRADLE_PROJECT_*` variables. Local builds and snapshot publications do not, so Central is only
+// targeted (and artifacts are only signed) when those properties are present.
+val signingKey = providers.gradleProperty("signingInMemoryKey")
+val mavenCentralTarget = providers.gradleProperty("mavenCentralPublishing")
+    .map(String::toBoolean)
+    .orElse(providers.gradleProperty("mavenCentralUsername").map { it.isNotBlank() })
+    .orElse(false)
 
-                licenses {
-                    license {
-                        name = "GNU Lesser General Public License v3.0"
-                        url = "https://www.gnu.org/licenses/lgpl-3.0.txt"
-                    }
-                }
-                developers {
-                    developer {
-                        id = "TheElectronWill"
-                        url = "https://github.com/TheElectronWill"
-                    }
-                    developer {
-                        id = "NeoTamia"
-                        url = "https://github.com/NeoTamia"
-                    }
-                }
-                scm {
-                    connection = "scm:git:https://github.com/NeoTamia/night-config.git"
-                    developerConnection = "scm:git:ssh://git@github.com:NeoTamia/night-config.git"
-                    url = "https://github.com/NeoTamia/night-config"
-                }
+mavenPublishing {
+    // The coordinates are the project ones: groupId `re.neotamia.night-config`,
+    // artifactId `<module>`, version from `gradle.properties`.
+    if (mavenCentralTarget.get()) {
+        publishToMavenCentral(automaticRelease = true)
+    }
+    if (signingKey.isPresent) {
+        signAllPublications()
+    }
+
+    pom {
+        name = "NightConfig ${project.name}"
+        description = "A multi-format configuration library, ${project.name} module."
+        url = "https://github.com/NeoTamia/night-config"
+
+        licenses {
+            license {
+                name = "GNU Lesser General Public License v3.0"
+                url = "https://www.gnu.org/licenses/lgpl-3.0.txt"
             }
-            from(components["java"])
+        }
+        developers {
+            developer {
+                id = "TheElectronWill"
+                url = "https://github.com/TheElectronWill"
+            }
+            developer {
+                id = "NeoTamia"
+                url = "https://github.com/NeoTamia"
+            }
+        }
+        scm {
+            connection = "scm:git:https://github.com/NeoTamia/night-config.git"
+            developerConnection = "scm:git:ssh://git@github.com:NeoTamia/night-config.git"
+            url = "https://github.com/NeoTamia/night-config"
         }
     }
+}
+
+publishing {
     repositories {
         mavenLocal()
         maven {

@@ -90,4 +90,15 @@ public class YamlRootFooterTest {
         assertEquals("k: 5\n", write(read("k: 5\n\n#\n")));
         assertEquals("s:\n  a: 1\nb: 1\n", write(read("s:\n  a: 1\n\n  #\nb: 1\n")));
     }
+
+    /**
+     * An empty line at the top of the footer of a section is a line of its text, as in TOML and as
+     * at the top of any other comment: it is written as a bare marker and read back.
+     */
+    @Test
+    public void testABareMarkerAtTheTopOfTheFooterOfASectionIsKept() {
+        String text = "s:\n  a: 1\n  #\n  # x\nb: 1\n";
+
+        assertEquals(text, write(read(text)));
+    }
 }

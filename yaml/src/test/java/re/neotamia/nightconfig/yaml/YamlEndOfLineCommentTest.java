@@ -51,6 +51,35 @@ public class YamlEndOfLineCommentTest {
         assertStable(written);
     }
 
+    /**
+     * The lines folded after a value come below the blank lines of what follows: written above
+     * them, the reader would take them for the comment of the next key with a blank line below it,
+     * and the second write would move the blank line.
+     */
+    @Test
+    public void testTheContinuationOfACommentIsWrittenBelowTheBlankLinesOfTheNextKey() {
+        String written = write(read("a: 1 # x\n     # y\n\nb: 2\n"));
+
+        assertEquals("a: 1 # x\n\n# y\nb: 2\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testTheContinuationOfACommentIsWrittenBelowTheBlankLinesOfTheFooter() {
+        String written = write(read("a: 1 # x\n     # y\n\n# eof\n"));
+
+        assertEquals("a: 1 # x\n\n# y\n# eof\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testTheContinuationOfACommentInAnItemIsAboveTheNextItem() {
+        String written = write(read("l:\n- k: 1 # x\n       # y\n- two\n"));
+
+        assertEquals("l:\n  - k: 1 # x\n  - # y\n    two\n", written);
+        assertStable(written);
+    }
+
     @Test
     public void testTheContinuationOfTheCommentOfASectionIsAboveItsFirstKey() {
         CommentedConfig config = read("a: # x\n   # y\n  b: 1\n");

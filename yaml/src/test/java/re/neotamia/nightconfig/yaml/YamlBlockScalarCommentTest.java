@@ -1,0 +1,108 @@
+package re.neotamia.nightconfig.yaml;
+
+import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
+import re.neotamia.nightconfig.core.CommentedConfig;
+
+import java.io.StringReader;
+import java.io.StringWriter;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+/**
+ * A block scalar, "|" or "&gt;", ends where a less indented line starts. SnakeYAML Engine gives the
+ * comment lines below it to the scalar as end of line comments, but they are on lines of their
+ * own: they belong to what follows, the next key, the next item or the end of the section. The
+ * writer has no line of its own for the end of line comment of a value it writes as a block
+ * scalar: it goes above the key. The first write is the fixed point (FR-013).
+ *
+ * @author NeoTamia
+ */
+public class YamlBlockScalarCommentTest {
+
+    private static CommentedConfig read(String text) {
+        return new YamlParser().parse(new StringReader(text));
+    }
+
+    private static String write(CommentedConfig config) {
+        StringWriter out = new StringWriter();
+        new YamlWriter().write(config, out);
+        return out.toString();
+    }
+
+    private static void assertStable(String written) {
+        assertEquals(written, write(read(written)), "a second write changes the file");
+    }
+
+    @Test
+    public void testACommentBelowALiteralBlockIsTheCommentOfTheNextKey() {
+        String text = "messages:\n  welcome: |\n    Hello\n  # shown on quit\n  quit: bye\n";
+        CommentedConfig config = read(text);
+
+        assertEquals("shown on quit", config.getComment("messages.quit"));
+        CommentedConfig messages = config.get("messages");
+        assertNull(messages.getCommentLayout()
+                .getComment("welcome", CommentTarget.VALUE, CommentPosition.INLINE));
+        String written = write(config);
+        assertEquals(text, written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testACommentBelowAFoldedBlockIsTheCommentOfTheNextKey() {
+        CommentedConfig config = read(
+                "messages:\n  welcome: >\n    Hello\n  # shown on quit\n  quit: bye\n");
+
+        assertEquals("shown on quit", config.getComment("messages.quit"));
+        String written = write(config);
+        assertEquals("messages:\n  welcome: |\n    Hello\n  # shown on quit\n  quit: bye\n",
+                written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testACommentBelowTheLastBlockOfASectionIsItsFooter() {
+        String text = "s:\n  a: |\n    x\n  # end of s\nb: 1\n";
+        CommentedConfig config = read(text);
+
+        CommentedConfig section = config.get("s");
+        assertEquals("end of s", section.getCommentLayout().getFooterComment());
+        String written = write(config);
+        assertEquals(text, written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testTheEndOfLineCommentOfAValueWrittenAsABlockGoesAboveItsKey() {
+        CommentedConfig config = read("s:\n  a: \"l1\\nl2\" # c\n  # d\n  b: 1\n");
+
+        String written = write(config);
+
+        assertEquals("s:\n  # c\n  a: |-\n    l1\n    l2\n  # d\n  b: 1\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testACommentBelowABlockItemIsTheCommentOfTheNextItem() {
+        CommentedConfig config = read("l:\n  - |\n    x\n  # c\n  - y\n");
+
+        String written = write(config);
+
+        assertEquals("l:\n  - |\n    x\n  - # c\n    y\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testTheEndOfLineCommentOfAnItemWrittenAsABlockGoesAboveIt() {
+        CommentedConfig config = read("l:\n  - \"l1\\nl2\" # c\n  - y\n");
+
+        String written = write(config);
+
+        assertEquals(List.of("l1\nl2", "y"), read(written).get("l"));
+        assertEquals(1, written.split("# c", -1).length - 1, written);
+        assertStable(written);
+    }
+}

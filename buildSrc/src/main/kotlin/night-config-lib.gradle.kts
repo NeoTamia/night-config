@@ -1,3 +1,5 @@
+import com.vanniktech.maven.publish.JavaLibrary
+import com.vanniktech.maven.publish.JavadocJar
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.gradle.configurationcache.extensions.capitalized
 
@@ -28,8 +30,12 @@ testing {
 	}
 }
 
-// The `-sources` and `-javadoc` jars are added to the publication by the Maven Publish Plugin,
-// see the `mavenPublishing` block at the end of this script.
+// When building the JAR, also build some additional jars.
+// The publications get them from the `java` component, see the `mavenPublishing` block below.
+java {
+    withJavadocJar()
+    withSourcesJar()
+}
 
 // Add Automatic-Module-Name for JPMS support, and some other attributes for OSGI
 tasks.jar {
@@ -113,22 +119,41 @@ project.afterEvaluate {
 group = "re.neotamia.night-config"
 version = findProperty("version")!!
 
-// Releases are published to Maven Central by the CI, which provides the credentials and the signing key
-// as `ORG_GRADLE_PROJECT_*` variables. Local builds and snapshot publications do not, so Central is only
-// targeted (and artifacts are only signed) when those properties are present.
-val signingKey = providers.gradleProperty("signingInMemoryKey")
-val mavenCentralTarget = providers.gradleProperty("mavenCentralPublishing")
+// Publishing to Maven Central is opt-in: only the release workflow passes `-PmavenCentral=true`, together
+// with the Central credentials and the signing key as `ORG_GRADLE_PROJECT_*` variables. Credentials alone
+// never enable it, so a developer who happens to have a Central token in `~/.gradle/gradle.properties`
+// still publishes locally, or to repo.neotamia.re, with a plain `./gradlew publish`.
+val mavenCentralEnabled = providers.gradleProperty("mavenCentral")
     .map(String::toBoolean)
-    .orElse(providers.gradleProperty("mavenCentralUsername").map { it.isNotBlank() })
-    .orElse(false)
+    .getOrElse(false)
+val signingKey = providers.gradleProperty("signingInMemoryKey")
+
+// The plugin already acts on these properties, and finalizes the matching value while doing so:
+// setting it a second time fails with "The value for this property is final".
+val centralSetByProperty = providers.gradleProperty("mavenCentralPublishing").isPresent
+val signingSetByProperty = providers.gradleProperty("signAllPublications").isPresent ||
+    providers.gradleProperty("RELEASE_SIGNING_ENABLED").isPresent
+
+// Maven Central rejects snapshots, so catch that at configuration time rather than after the upload.
+require(!mavenCentralEnabled || !version.toString().endsWith("-SNAPSHOT")) {
+    "Maven Central does not accept snapshots: version is $version. " +
+        "Remove -PmavenCentral=true or publish a release version."
+}
 
 mavenPublishing {
     // The coordinates are the project ones: groupId `re.neotamia.night-config`,
     // artifactId `<module>`, version from `gradle.properties`.
-    if (mavenCentralTarget.get()) {
+    //
+    // The `-sources` and `-javadoc` jars come from the `java` component (see `java { ... }` above), so that
+    // the Gradle module metadata keeps its `sourcesElements` and `javadocElements` variants; the plugin must
+    // not add its own jars on top of them.
+    configure(JavaLibrary(javadocJar = JavadocJar.None(), sourcesJar = true))
+
+    if (mavenCentralEnabled && !centralSetByProperty) {
         publishToMavenCentral(automaticRelease = true)
     }
-    if (signingKey.isPresent) {
+    // CI passes empty secrets as empty environment variables, so a blank key must not enable signing.
+    if (!signingKey.getOrNull().isNullOrBlank() && !signingSetByProperty) {
         signAllPublications()
     }
 

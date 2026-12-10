@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentedConfig;
 
 import java.io.StringReader;
+import java.util.List;
 import java.io.StringWriter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -119,6 +120,17 @@ public class TomlEndOfFileCommentTest {
 
 		assertEquals("top = 1\n\n[section]\n\tfirst = 1\n\n\t[section.nested]\n\t\tinner = 1\n",
 				write(read(text)));
+	}
+
+	@Test
+	public void testAnEmptiedTableKeepsItsFooter() {
+		CommentedConfig config = read("[sec]\na = 1\n# sec footer\n\n[other]\nb = 2\n");
+		config.remove(List.of("sec", "a"));
+
+		String written = write(config);
+
+		assertEquals("[sec]\n\t# sec footer\n\n[other]\n\tb = 2\n", written);
+		assertEquals(written, write(read(written)));
 	}
 
 	@Test

@@ -143,7 +143,9 @@ final class TableWriter {
 		for (Entry entry : config.entrySet()) {
 			Object value = entry.getValue();
 			if (value instanceof UnmodifiableCommentedConfig sub) {
-                if (writer.writesInline(sub)) {
+				// an empty table is written inline, unless it carries comments of its own: an inline
+				// table has no line for a footer, and they would be lost
+				if (writer.writesInline(sub) && !hasOwnComments(sub)) {
 					simpleEntries.add(entry);
 				} else {
 					tablesEntries.add(entry);
@@ -161,6 +163,21 @@ final class TableWriter {
 
 		return new OrganizedTable(comment, config.getCommentLayout(), simpleEntries, tablesEntries,
 				tableArraysEntries);
+	}
+
+	/**
+	 * Tells whether a configuration carries comments of its own: a header, or anything in its comment
+	 * layout, a footer included.
+	 *
+	 * @param config the configuration to examine
+	 * @return {@code true} if it has comments
+	 */
+	private static boolean hasOwnComments(UnmodifiableCommentedConfig config) {
+		if (config.getHeaderComment() != null) {
+			return true;
+		}
+		UnmodifiableCommentLayout layout = config.getCommentLayout();
+		return layout != null && !layout.isEmpty();
 	}
 
 	/**

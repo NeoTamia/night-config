@@ -149,6 +149,11 @@ pied d'une racine est la fin du fichier. Il est donc rangé comme « après la v
 entrée de la racine, sa seule autre place, et relu là quand une ligne vide le sépare de l'entrée
 suivante — la position change une fois, puis le fichier est stable (FR-013). Les lignes vides entre
 deux blocs d'un même commentaire ne sont pas représentées : les lignes du commentaire se suivent.
+Quand la racine n'a **pas encore d'entrée** — les blocs sont entre l'en-tête et la première table — le
+bloc n'a personne à fermer : il est rangé dans le commentaire **avant la clé** de cette table, dans
+l'ordre du fichier et avant les lignes qui lui sont collées (data-model § 4, règle 4), de sorte que
+`# header`, puis `# orphan`, puis `# orphan2` reviennent au-dessus de `[a]` et qu'aucun texte n'est
+perdu ; les blocs se suivent alors sans ligne vide, et la seconde écriture est identique à la première.
 
 Un commentaire de fin de ligne posé sur une valeur qui n'est pas un scalaire reste sur la ligne de
 la valeur quand l'écrivain l'y écrit — les listes TOML restent en ligne — et passe sur la ligne de

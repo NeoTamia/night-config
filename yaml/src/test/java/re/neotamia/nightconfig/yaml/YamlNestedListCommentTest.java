@@ -66,6 +66,26 @@ public class YamlNestedListCommentTest {
         assertEquals(written, write(read(written)));
     }
 
+    /**
+     * An empty collection is written "{}" or "[]": a comment line emitted before it breaks the
+     * indentation, so the lines that wait for the next item go above the item after it.
+     */
+    @Test
+    public void testTheLinesAboveAnEmptyItemWaitForTheNextItem() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        CommentedConfig first = config.createSubConfig();
+        first.set("k", 1);
+        first.getCommentLayout().setFooterComment("end of first");
+        CommentedConfig last = config.createSubConfig();
+        last.set("k", 3);
+        config.set("l", java.util.List.of(first, config.createSubConfig(), last));
+
+        String written = write(config);
+
+        assertEquals("l:\n  - k: 1\n  - {\n    }\n  - # end of first\n    k: 3\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
     @Test
     public void testACommentInsideAMapOfANestedSequenceIsWrittenOnce() {
         String text = "a:\n  - - b: 1 # inline\n      c: 2\n";

@@ -174,7 +174,7 @@ public final class YamlWriter implements ConfigWriter {
                 writeCommentOnlyDocument(streamWriter, footer,
                         hasHeader ? Math.max(0, blankLinesBeforeFooter - 1) : blankLinesBeforeFooter);
             } else {
-                writeSection(emitter, commentedConfig, null, null, context);
+                writeSection(emitter, commentedConfig, null, null, false, 0, context);
                 emitter.emit(new DocumentEndEvent(settings.isExplicitEnd()));
                 emitter.emit(new StreamEndEvent());
             }
@@ -216,21 +216,30 @@ public final class YamlWriter implements ConfigWriter {
      * @param config      the section
      * @param keyInline   the end of line comment of the entry this section is the value of, written
      *                    on the line of the key; {@code null} for the root
+     * @param listItem    whether the section is an item of a list: the blank lines of its first
+     *                    entry are written by the item above, see {@link #writeItems}
+     * @param blankLinesAtEnd the blank lines the next item of the list asks for, written last
      */
     private void writeSection(Emitter emitter, UnmodifiableCommentedConfig config, String keyInline,
-                              String valueInline, WriteContext context) {
+                              String valueInline, boolean listItem, int blankLinesAtEnd,
+                              WriteContext context) {
         UnmodifiableCommentLayout layout = config.getCommentLayout();
         emitter.emit(new MappingStartEvent(Optional.empty(), Optional.of(Tag.MAP.getValue()), true,
                 FlowStyle.BLOCK));
         YamlCommentEvents.inline(emitter, keyInline);
         YamlCommentEvents.inline(emitter, valueInline);
+        boolean first = true;
         for (UnmodifiableCommentedConfig.Entry entry : config.entrySet()) {
-            writeEntry(emitter, entry, layout, context);
+            writeEntry(emitter, entry, layout, listItem && first, context);
+            first = false;
         }
         if (layout != null && !config.isEmpty()) {
             // an empty section is written as an empty flow mapping: it has no line for a footer
             YamlCommentEvents.blankLines(emitter, layout.getBlankLinesBeforeFooter());
             YamlCommentEvents.block(emitter, layout.getFooterComment());
+        }
+        if (!config.isEmpty()) {
+            YamlCommentEvents.blankLinesAtTheEnd(emitter, blankLinesAtEnd);
         }
         emitter.emit(new MappingEndEvent());
     }
@@ -240,7 +249,8 @@ public final class YamlWriter implements ConfigWriter {
      * the format lets it keep around the value.
      */
     private void writeEntry(Emitter emitter, UnmodifiableCommentedConfig.Entry entry,
-                            UnmodifiableCommentLayout layout, WriteContext context) {
+                            UnmodifiableCommentLayout layout, boolean firstOfAListItem,
+                            WriteContext context) {
         boolean firstOfTheDocument = !context.documentHasContent;
         context.documentHasContent = true;
         String key = entry.getKey();
@@ -251,8 +261,9 @@ public final class YamlWriter implements ConfigWriter {
         boolean byIndex = list != null && itemComments != null
                 && writesItemsByIndex(itemComments, list);
 
-        // no blank line at the top of the document, as in TOML: the header writes its own
-        int blankLines = layout == null || firstOfTheDocument ? 0
+        // no blank line at the top of the document, as in TOML: the header writes its own. The
+        // first entry of an item of a list has its blank lines written above the "- " of the item
+        int blankLines = layout == null || firstOfTheDocument || firstOfAListItem ? 0
                 : layout.getBlankLinesBefore(key);
         YamlCommentEvents.blankLines(emitter, blankLines);
 
@@ -297,7 +308,7 @@ public final class YamlWriter implements ConfigWriter {
 
         if (section) {
             // both end of line comments stay on the line of the key: the value has none of its own
-            writeSectionValue(emitter, value, keyInline, valueInline, context);
+            writeSectionValue(emitter, value, keyInline, valueInline, false, 0, context);
         } else if (list != null) {
             // written after the start of the sequence, still on the line of the key: written
             // before it, the engine would indent the items one level too deep
@@ -334,17 +345,35 @@ public final class YamlWriter implements ConfigWriter {
      */
     private void writeItems(Emitter emitter, List<?> list, UnmodifiableListComments comments,
                             boolean byIndex, WriteContext context) {
-        int index = 0;
-        for (Object item : list) {
+        for (int index = 0; index < list.size(); index++) {
+            Object item = list.get(index);
             if (byIndex) {
                 YamlCommentEvents.block(emitter, comments.getAbove(index));
             }
-            writeValue(emitter, item, context);
+            if (isSection(item)) {
+                // the engine writes a comment line emitted before an item after its "- ": the
+                // blank lines before the next item are written at the end of this one instead
+                int blankLinesAtEnd = index + 1 < list.size()
+                        ? blankLinesBeforeItem(list.get(index + 1)) : 0;
+                writeSectionValue(emitter, item, null, null, true, blankLinesAtEnd, context);
+            } else {
+                writeValue(emitter, item, context);
+            }
             if (byIndex) {
                 YamlCommentEvents.inline(emitter, comments.getInline(index));
             }
-            index++;
         }
+    }
+
+    /**
+     * The blank lines an item of a list asks for before its "- ": those of the first entry of a
+     * section, where the reader finds them.
+     */
+    private static int blankLinesBeforeItem(Object item) {
+        if (!(item instanceof UnmodifiableCommentedConfig section) || section.isEmpty()) return 0;
+        UnmodifiableCommentLayout layout = section.getCommentLayout();
+        return layout == null ? 0
+                : layout.getBlankLinesBefore(section.entrySet().iterator().next().getKey());
     }
 
     /**
@@ -367,15 +396,13 @@ public final class YamlWriter implements ConfigWriter {
         if (value == null || value == NULL_OBJECT) {
             emitter.emit(scalarEvent(Tag.NULL, "null", ScalarStyle.PLAIN));
         } else if (value instanceof UnmodifiableConfig sub) {
-            writeSectionValue(emitter, sub, null, null, context);
+            writeSectionValue(emitter, sub, null, null, false, 0, context);
         } else if (value instanceof Map<?, ?> map) {
             writeMap(emitter, map, null, null, context);
         } else if (value instanceof List<?> list) {
             emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()),
                     true, FlowStyle.BLOCK));
-            for (Object item : list) {
-                writeValue(emitter, item, context);
-            }
+            writeItems(emitter, list, null, false, context);
             emitter.emit(new SequenceEndEvent());
         } else if (value instanceof Enum<?> enumValue) {
             emitter.emit(scalarEvent(Tag.STR, enumValue.name(), ScalarStyle.PLAIN));
@@ -449,12 +476,14 @@ public final class YamlWriter implements ConfigWriter {
      * map.
      */
     private void writeSectionValue(Emitter emitter, Object value, String keyInline,
-                                   String valueInline, WriteContext context) {
+                                   String valueInline, boolean listItem, int blankLinesAtEnd,
+                                   WriteContext context) {
         if (value instanceof UnmodifiableCommentedConfig commented) {
-            writeSection(emitter, commented, keyInline, valueInline, context);
+            writeSection(emitter, commented, keyInline, valueInline, listItem, blankLinesAtEnd,
+                    context);
         } else if (value instanceof UnmodifiableConfig config) {
             writeSection(emitter, UnmodifiableCommentedConfig.fake(config), keyInline, valueInline,
-                    context);
+                    listItem, blankLinesAtEnd, context);
         } else {
             writeMap(emitter, (Map<?, ?>) value, keyInline, valueInline, context);
         }
@@ -469,6 +498,12 @@ public final class YamlWriter implements ConfigWriter {
         private final Writer writer;
         private final StringBuilder pending = new StringBuilder();
         private boolean lineHasText;
+        /** Whether the pending text ends with a comment marker, which may open the end mark. */
+        private boolean markerPending;
+        /** Whether the current line is the end mark of blank lines, which is not written. */
+        private boolean droppingLine;
+        /** Whether a line feed that comes next ends the line that was dropped. */
+        private boolean skipLineFeed;
 
         StreamWriter(Writer writer) {
             this.writer = writer;
@@ -483,7 +518,34 @@ public final class YamlWriter implements ConfigWriter {
         public void write(String str, int off, int len) {
             for (int i = off; i < off + len; i++) {
                 char c = str.charAt(i);
-                if (c == ' ' || c == '\t') {
+                if (skipLineFeed) {
+                    skipLineFeed = false;
+                    if (c == '\n') continue;
+                }
+                if (droppingLine) {
+                    // the end mark of blank lines, see YamlCommentEvents.blankLinesAtTheEnd: the
+                    // line is dropped with its line break
+                    if (c == '\n' || c == '\r') {
+                        droppingLine = false;
+                        skipLineFeed = c == '\r';
+                    }
+                    continue;
+                }
+                if (markerPending) {
+                    markerPending = false;
+                    if (c == YamlCommentEvents.END_OF_BLANK_LINES) {
+                        pending.setLength(0);
+                        droppingLine = true;
+                        continue;
+                    }
+                    flushPending();
+                    lineHasText = true;
+                }
+                if (c == '#' && !lineHasText) {
+                    // held back until the next character tells whether it is the end mark
+                    pending.append(c);
+                    markerPending = true;
+                } else if (c == ' ' || c == '\t') {
                     pending.append(c);
                 } else if (c == '\n' || c == '\r') {
                     pending.setLength(0); // a blank line keeps no indentation
@@ -514,6 +576,11 @@ public final class YamlWriter implements ConfigWriter {
 
         @Override
         public void flush() {
+            if (markerPending) {
+                // a marker that nothing followed is text
+                markerPending = false;
+                flushPending();
+            }
             try {
                 writer.flush();
             } catch (Exception e) {

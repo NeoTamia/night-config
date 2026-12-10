@@ -19,6 +19,13 @@ import java.util.Optional;
  * @author NeoTamia
  */
 final class YamlCommentEvents {
+    /**
+     * The text of the comment line that ends the blank lines written at the end of a section, see
+     * {@link #blankLinesAtTheEnd}. YAML refuses this character in a document, so no comment of a
+     * configuration that can be read back holds it.
+     */
+    static final char END_OF_BLANK_LINES = '\u0000';
+
     /** The separator of the lines of a comment that spans several lines. */
     private static final String LINE_SEPARATOR = "\n";
 
@@ -135,6 +142,22 @@ final class YamlCommentEvents {
         for (int i = 0; i < count; i++) {
             emitter.emit(comment(CommentType.BLANK_LINE, ""));
         }
+    }
+
+    /**
+     * Emits the given number of blank line events at the end of a section that the engine follows
+     * with a line less indented, the "- " of the next item of a list. The engine writes the
+     * indentation of the section after a blank line, then breaks that line again before the less
+     * indented one: the last blank line would be written twice. A comment line that holds only
+     * {@link #END_OF_BLANK_LINES} ends them, and the stream of the writer drops it.
+     *
+     * @param emitter the emitter to feed
+     * @param count   the number of blank lines to write, 0 or less writes none
+     */
+    static void blankLinesAtTheEnd(Emitter emitter, int count) {
+        if (count <= 0) return;
+        blankLines(emitter, count);
+        emitter.emit(comment(CommentType.BLOCK, String.valueOf(END_OF_BLANK_LINES)));
     }
 
     /**

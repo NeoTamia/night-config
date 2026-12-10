@@ -309,6 +309,60 @@ public final class YamlWriter implements ConfigWriter {
     }
 
     /**
+     * The comments of one entry, as the writer places them: the lines above its key, and the
+     * positions that stay where they are. A position the engine has no place for is folded above
+     * the key, after what is there already, and taken away from its own place.
+     */
+    private static final class EntryComments {
+        private final List<String> aboveTheKey;
+        private String keyInline;
+        private String valueInline;
+        private String afterKey;
+        private String beforeValue;
+        private final String afterValue;
+
+        /**
+         * @param aboveTheKey the lines that go above the key already, before its own comment
+         */
+        EntryComments(List<String> aboveTheKey, UnmodifiableCommentedConfig.Entry entry,
+                      UnmodifiableCommentLayout layout) {
+            this.aboveTheKey = aboveTheKey;
+            YamlCommentEvents.collect(aboveTheKey, entry.getComment());
+            String key = entry.getKey();
+            keyInline = layout == null ? null
+                    : layout.getComment(key, CommentTarget.KEY, CommentPosition.INLINE);
+            valueInline = layout == null ? null
+                    : layout.getComment(key, CommentTarget.VALUE, CommentPosition.INLINE);
+            afterKey = layout == null ? null
+                    : layout.getComment(key, CommentTarget.KEY, CommentPosition.AFTER);
+            beforeValue = layout == null ? null
+                    : layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE);
+            afterValue = layout == null ? null
+                    : layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER);
+        }
+
+        void foldKeyInline() {
+            YamlCommentEvents.collect(aboveTheKey, keyInline);
+            keyInline = null;
+        }
+
+        void foldValueInline() {
+            YamlCommentEvents.collect(aboveTheKey, valueInline);
+            valueInline = null;
+        }
+
+        void foldAfterKey() {
+            YamlCommentEvents.collect(aboveTheKey, afterKey);
+            afterKey = null;
+        }
+
+        void foldBeforeValue() {
+            YamlCommentEvents.collect(aboveTheKey, beforeValue);
+            beforeValue = null;
+        }
+    }
+
+    /**
      * Writes one entry: the comments that go above its key, its key, its value, and the comments
      * the format lets it keep around the value.
      */
@@ -319,7 +373,6 @@ public final class YamlWriter implements ConfigWriter {
         context.documentHasContent = true;
         String key = entry.getKey();
         Object value = entry.getValue();
-        boolean section = isSection(value);
         List<?> list = value instanceof List<?> items ? items : null;
         UnmodifiableListComments itemComments = layout == null ? null : layout.getListComments(key);
         boolean byIndex = list != null && itemComments != null
@@ -331,92 +384,85 @@ public final class YamlWriter implements ConfigWriter {
                 || context.afterABlock ? 0 : layout.getBlankLinesBefore(key);
         YamlCommentEvents.blankLines(emitter, blankLines);
 
-        String keyInline = layout == null ? null
-                : comment(layout, key, CommentTarget.KEY, CommentPosition.INLINE);
-        String valueInline = layout == null ? null
-                : comment(layout, key, CommentTarget.VALUE, CommentPosition.INLINE);
-        String afterKey = layout == null ? null
-                : comment(layout, key, CommentTarget.KEY, CommentPosition.AFTER);
-        String beforeValue = layout == null ? null
-                : comment(layout, key, CommentTarget.VALUE, CommentPosition.BEFORE);
         // the lines after the value of the entry above, below the blank lines of this one
-        List<String> aboveTheKey = context.takeLinesAfterTheValue();
-        YamlCommentEvents.collect(aboveTheKey, entry.getComment());
+        EntryComments comments = new EntryComments(context.takeLinesAfterTheValue(), entry, layout);
         if (layout != null) {
-            if (section) {
-                // a comment line between "section:" and its first key belongs to that key
-                YamlCommentEvents.collect(aboveTheKey, afterKey);
-            } else if (list != null) {
-                // a comment line before the first "- " belongs to item 0
-                YamlCommentEvents.collect(aboveTheKey, afterKey);
-                YamlCommentEvents.collect(aboveTheKey, beforeValue);
-                if (!byIndex) {
-                    collectItemComments(aboveTheKey, itemComments);
-                }
-            }
-            if (!isSimpleKey(key)) {
-                // a key that is empty, too long or on several lines is written "? key" then
-                // ": value", with no place for a comment between them nor on their lines
-                if (!section && list == null) {
-                    YamlCommentEvents.collect(aboveTheKey, keyInline);
-                    YamlCommentEvents.collect(aboveTheKey, afterKey);
-                    YamlCommentEvents.collect(aboveTheKey, beforeValue);
-                    afterKey = null;
-                    beforeValue = null;
-                } else {
-                    YamlCommentEvents.collect(aboveTheKey, keyInline);
-                }
-                YamlCommentEvents.collect(aboveTheKey, valueInline);
-                keyInline = null;
-                valueInline = null;
-            } else if (isEmptyCollection(value)) {
-                // an empty collection is written "{}" or "[]", and the engine has no place for a
-                // comment on that line: both end of line comments go above the key
-                YamlCommentEvents.collect(aboveTheKey, keyInline);
-                YamlCommentEvents.collect(aboveTheKey, valueInline);
-                keyInline = null;
-                valueInline = null;
-            } else if (isWrittenAsABlock(value)) {
-                // a block scalar ends with its last line: the engine writes a comment emitted after
-                // it on a line of its own, which is read back as the comment of what follows
-                YamlCommentEvents.collect(aboveTheKey, valueInline);
-                valueInline = null;
-            } else if ((section || list != null) && keyInline != null && valueInline != null) {
-                // a collection has one line for both: two end of line comments written one below
-                // the other are read back as one comment on two lines, so the one of the value
-                // goes above the key
-                YamlCommentEvents.collect(aboveTheKey, valueInline);
-                valueInline = null;
-            }
+            foldAboveTheKey(comments, key, value, byIndex ? null : itemComments);
         }
-        YamlCommentEvents.block(emitter, aboveTheKey);
+        YamlCommentEvents.block(emitter, comments.aboveTheKey);
         emitter.emit(scalarEvent(Tag.STR, key, ScalarStyle.PLAIN));
         context.afterABlock = false;
 
-        if (section) {
-            // both end of line comments stay on the line of the key: the value has none of its own
-            writeSectionValue(emitter, value, keyInline, valueInline, null, context);
-        } else if (list != null) {
+        if (isSection(value)) {
+            // both end of line comments stay on the line of the key: the value has none of its
+            // own, and no position of the value is written (FR-005)
+            writeSectionValue(emitter, value, comments.keyInline, comments.valueInline, null,
+                    context);
+            return;
+        }
+        if (list != null) {
             // written after the start of the sequence, still on the line of the key: written
             // before it, the engine would indent the items one level too deep
             emitter.emit(new SequenceStartEvent(Optional.empty(),
                     Optional.of(Tag.SEQ.getValue()), true, FlowStyle.BLOCK));
-            YamlCommentEvents.inline(emitter, keyInline);
-            YamlCommentEvents.inline(emitter, valueInline);
+            YamlCommentEvents.inline(emitter, comments.keyInline);
+            YamlCommentEvents.inline(emitter, comments.valueInline);
             writeItems(emitter, list, itemComments, byIndex, context);
             emitter.emit(new SequenceEndEvent());
-            if (layout != null) {
-                context.after(comment(layout, key, CommentTarget.VALUE, CommentPosition.AFTER));
-            }
         } else {
-            YamlCommentEvents.inline(emitter, keyInline);
-            YamlCommentEvents.block(emitter, afterKey);
-            YamlCommentEvents.block(emitter, beforeValue);
+            YamlCommentEvents.inline(emitter, comments.keyInline);
+            YamlCommentEvents.block(emitter, comments.afterKey);
+            YamlCommentEvents.block(emitter, comments.beforeValue);
             writeValue(emitter, value, context);
-            YamlCommentEvents.inline(emitter, valueInline);
-            if (layout != null) {
-                context.after(comment(layout, key, CommentTarget.VALUE, CommentPosition.AFTER));
+            YamlCommentEvents.inline(emitter, comments.valueInline);
+        }
+        context.after(comments.afterValue);
+    }
+
+    /**
+     * Folds above the key the positions of an entry that the engine has no place for, in the order
+     * of the file (data-model § 6 bis).
+     *
+     * @param itemComments the comments of the items of a list that are not written on their item,
+     *                     or {@code null}
+     */
+    private void foldAboveTheKey(EntryComments comments, String key, Object value,
+                                 UnmodifiableListComments itemComments) {
+        boolean section = isSection(value);
+        boolean list = value instanceof List;
+        if (section) {
+            // a comment line between "section:" and its first key belongs to that key
+            comments.foldAfterKey();
+        } else if (list) {
+            // a comment line before the first "- " belongs to item 0
+            comments.foldAfterKey();
+            comments.foldBeforeValue();
+            collectItemComments(comments.aboveTheKey, itemComments);
+        }
+        if (!isSimpleKey(key)) {
+            // a key that is empty, too long or on several lines is written "? key" then
+            // ": value", with no place for a comment between them nor on their lines
+            comments.foldKeyInline();
+            if (!section) {
+                comments.foldAfterKey();
+                comments.foldBeforeValue();
             }
+            comments.foldValueInline();
+        } else if (isEmptyCollection(value)) {
+            // an empty collection is written "{}" or "[]", and the engine has no place for a
+            // comment on that line: both end of line comments go above the key
+            comments.foldKeyInline();
+            comments.foldValueInline();
+        } else if (isWrittenAsABlock(value)) {
+            // a block scalar ends with its last line: the engine writes a comment emitted after
+            // it on a line of its own, which is read back as the comment of what follows
+            comments.foldValueInline();
+        } else if ((section || list) && comments.keyInline != null
+                && comments.valueInline != null) {
+            // a collection has one line for both: two end of line comments written one below
+            // the other are read back as one comment on two lines, so the one of the value
+            // goes above the key
+            comments.foldValueInline();
         }
     }
 
@@ -620,11 +666,6 @@ public final class YamlWriter implements ConfigWriter {
                 new org.snakeyaml.engine.v2.events.ImplicitTuple(tag.equals(plainTag),
                         tag.equals(defaultTag)),
                 value, style);
-    }
-
-    private static String comment(UnmodifiableCommentLayout layout, String key, CommentTarget node,
-                                  CommentPosition position) {
-        return layout.getComment(key, node, position);
     }
 
     /**

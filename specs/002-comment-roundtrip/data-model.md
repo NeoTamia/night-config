@@ -179,7 +179,12 @@ valeur), plus le pied, l'en-tête et les lignes vides.
 Conséquence pour une configuration lue puis écrite : rien ne se perd en texte, une position se
 simplifie, et la seconde écriture est identique à la première (FR-013).
 
-Trois autres limites, propres à YAML :
+Quatre autres limites, propres à YAML :
+
+- **ligne vide après un bloc scalaire** (`|` ou `>`) : le moteur lit cette ligne vide comme la fin du
+  bloc, pas comme une ligne vide du document, et elle n'arrive donc pas dans les `blockComments` de la
+  clé suivante. La ligne vide est perdue, et le fichier reste stable sans elle (cas
+  `multiline-values.*` du corpus) ;
 
 - **après la valeur** : le moteur n'écrit un commentaire de bloc qu'à l'indentation de l'entrée, pas sur la
   ligne de la valeur ; l'écrivain l'écrit donc à cette indentation et la relecture le rend comme le

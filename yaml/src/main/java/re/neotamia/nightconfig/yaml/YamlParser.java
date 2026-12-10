@@ -654,12 +654,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             return;
         }
 
-        int firstKeyComment = separator + 1; // the blank line itself isn't part of any comment
-        while (firstKeyComment < blockComments.size()
-                && blockComments.get(firstKeyComment).getCommentType() == CommentType.BLANK_LINE)
-            firstKeyComment++;
+        // the blank line itself isn't part of any comment, and the writer writes it after the
+        // header: the blank lines below it are the ones of the first entry
         firstKeyNode.setBlockComments(
-                new ArrayList<>(blockComments.subList(firstKeyComment, blockComments.size())));
+                new ArrayList<>(blockComments.subList(separator + 1, blockComments.size())));
 
         // a header made only of empty comment lines is dropped, like the TOML parser does
         String header = text(blockComments.subList(start, separator));

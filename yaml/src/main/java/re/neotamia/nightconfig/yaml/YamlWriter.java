@@ -405,12 +405,10 @@ public final class YamlWriter implements ConfigWriter {
 
         if (isSection(value)) {
             // both end of line comments stay on the line of the key: the value has none of its
-            // own, and no position of the value is written (FR-005)
+            // own
             writeSectionValue(emitter, value, comments.keyInline, comments.valueInline, null,
                     context);
-            return;
-        }
-        if (list != null) {
+        } else if (list != null) {
             // written after the start of the sequence, still on the line of the key: written
             // before it, the engine would indent the items one level too deep
             emitter.emit(new SequenceStartEvent(Optional.empty(),
@@ -441,8 +439,11 @@ public final class YamlWriter implements ConfigWriter {
         boolean section = isSection(value);
         boolean list = value instanceof List;
         if (section) {
-            // a comment line between "section:" and its first key belongs to that key
+            // a comment line between "section:" and its first key belongs to that key. The reader
+            // gives a section no position of its value (FR-005), but one set by code, or read in
+            // TOML, is kept: the one before it goes above the key too
             comments.foldAfterKey();
+            comments.foldBeforeValue();
         } else if (list) {
             // a comment line before the first "- " belongs to item 0
             comments.foldAfterKey();
@@ -453,10 +454,8 @@ public final class YamlWriter implements ConfigWriter {
             // a key that is empty, too long or on several lines is written "? key" then
             // ": value", with no place for a comment between them nor on their lines
             comments.foldKeyInline();
-            if (!section) {
-                comments.foldAfterKey();
-                comments.foldBeforeValue();
-            }
+            comments.foldAfterKey();
+            comments.foldBeforeValue();
             comments.foldValueInline();
         } else if (isEmptyCollection(value)) {
             // an empty collection is written "{}" or "[]", and the engine has no place for a

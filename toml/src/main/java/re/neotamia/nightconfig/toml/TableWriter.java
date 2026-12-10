@@ -104,15 +104,36 @@ final class TableWriter {
 
 		/**
 		 * The comment at the end of the line of the header of the entry, or null: TOML has one place
-		 * for the end of the line, so the one a value carries comes back on the header of its table.
+		 * for the end of the line, so the one of the key and the one of the value are written one
+		 * after the other, as on the line of a simple entry (data-model § 6).
 		 */
 		String commentOf(Entry entry) {
 			if (layout == null) {
 				return null;
 			}
-			String comment = layout.getComment(entry.getKey(), CommentTarget.KEY, CommentPosition.INLINE);
-			return comment != null ? comment
-					: layout.getComment(entry.getKey(), CommentTarget.VALUE, CommentPosition.INLINE);
+			String key = layout.getComment(entry.getKey(), CommentTarget.KEY, CommentPosition.INLINE);
+			String value = layout.getComment(entry.getKey(), CommentTarget.VALUE, CommentPosition.INLINE);
+			if (key == null || key.isEmpty()) {
+				return value;
+			}
+			return value == null || value.isEmpty() ? key : key + " # " + value;
+		}
+
+		/**
+		 * The lines written above the header of the entry: its comment, then the positions a header
+		 * has no line for, in the order of the file: after the key, before the value, after the
+		 * value. They are read back as the comment of the key, so no text is lost.
+		 */
+		String aboveOf(Entry entry) {
+			List<String> lines = new ArrayList<>();
+			addComment(lines, entry.getComment());
+			if (layout != null) {
+				String key = entry.getKey();
+				addComment(lines, layout.getComment(key, CommentTarget.KEY, CommentPosition.AFTER));
+				addComment(lines, layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE));
+				addComment(lines, layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER));
+			}
+			return String.join("\n", lines);
 		}
 
 		/** The blank lines the entry asks for before its header. */
@@ -132,6 +153,12 @@ final class TableWriter {
 					+ arraysOfTables + ", comment=" + comment + ", canBeSkipped()=" + canBeSkipped() + "]";
 		}
 
+	}
+
+	private static void addComment(List<String> lines, String comment) {
+		if (comment != null && !comment.isEmpty()) {
+			lines.add(comment);
+		}
 	}
 
 	/** Separate the table in three groups: simple values, sub-configurations, and arrays of tables. */
@@ -409,7 +436,7 @@ final class TableWriter {
 			Entry entry = it.next();
 			UnmodifiableCommentedConfig sub = UnmodifiableCommentedConfig.fake(entry.getRawValue());
 			configPath.add(entry.getKey());
-			endsWithComment = writeWithHeader(sub, entry.getComment(), table.commentOf(entry),
+			endsWithComment = writeWithHeader(sub, table.aboveOf(entry), table.commentOf(entry),
 					table.blankLinesBefore(entry), false, true, configPath, output, writer);
 			configPath.removeLast();
 
@@ -447,7 +474,7 @@ final class TableWriter {
 				// the model holds one comment per key of the parent: the comments of the header of
 				// each element are folded in it, so they are written above the first element only
 				endsWithComment = writeWithHeader(UnmodifiableCommentedConfig.fake(sub),
-						first ? entry.getComment() : null, first ? table.commentOf(entry) : null,
+						first ? table.aboveOf(entry) : null, first ? table.commentOf(entry) : null,
 						first ? table.blankLinesBefore(entry) : 0, true, true, configPath, output,
 						writer);
 				first = false;

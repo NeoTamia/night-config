@@ -189,6 +189,52 @@ final class TableWriter {
 		return lines.isEmpty() ? null : String.join("\n", lines);
 	}
 
+	/**
+	 * The comments of the sections inside a value written on one line, an array or an inline table,
+	 * as a configuration read in YAML keeps them: TOML has no place for a comment there, so they are
+	 * folded above the entry, in the order of the file.
+	 *
+	 * @return the lines of the comments, or {@code null} if there is none
+	 */
+	private static String commentsInside(Object value) {
+		List<String> lines = new ArrayList<>();
+		collectCommentsInside(value, lines);
+		return lines.isEmpty() ? null : String.join("\n", lines);
+	}
+
+	private static void collectCommentsInside(Object value, List<String> lines) {
+		if (value instanceof List<?> list) {
+			for (Object item : list) {
+				collectCommentsInside(item, lines);
+			}
+		} else if (value instanceof UnmodifiableCommentedConfig config) {
+			UnmodifiableCommentLayout layout = config.getCommentLayout();
+			for (Entry entry : config.entrySet()) {
+				String key = entry.getKey();
+				addComment(lines, entry.getComment());
+				if (layout != null) {
+					addComment(lines,
+							layout.getComment(key, CommentTarget.KEY, CommentPosition.INLINE));
+					addComment(lines,
+							layout.getComment(key, CommentTarget.KEY, CommentPosition.AFTER));
+					addComment(lines,
+							layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE));
+					addComment(lines,
+							layout.getComment(key, CommentTarget.VALUE, CommentPosition.INLINE));
+					addComment(lines, itemComments(layout, key));
+				}
+				collectCommentsInside(entry.getValue(), lines);
+				if (layout != null) {
+					addComment(lines,
+							layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER));
+				}
+			}
+			if (layout != null) {
+				addComment(lines, layout.getFooterComment());
+			}
+		}
+	}
+
 	private static void addComment(List<String> lines, String comment) {
 		if (comment != null && !comment.isEmpty()) {
 			lines.add(comment);
@@ -402,6 +448,7 @@ final class TableWriter {
 						CommentPosition.BEFORE), output);
 				writer.writeIndentedComment(itemComments(layout, key), output);
 			}
+			writer.writeIndentedComment(commentsInside(entry.getValue()), output);
 			writer.writeIndentedKey(key, output);
 			output.write(KEY_VALUE_SEPARATOR);
 			ValueWriter.write(entry.getValue(), output, writer);

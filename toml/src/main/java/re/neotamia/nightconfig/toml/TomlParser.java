@@ -769,11 +769,12 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 */
 	private void setFooter(CommentedConfig config, List<CommentLine> group) {
 		CommentLayout layout = config.getCommentLayout();
-		if (group.isEmpty() || layout == null) {
+		String footer = join(group);
+		// a block made only of bare markers is dropped with its blank lines, like such a header
+		if (footer.isBlank() || layout == null) {
 			return;
 		}
 		String previous = footersWritten.add(config) ? null : layout.getFooterComment();
-		String footer = join(group);
 		layout.setFooterComment(previous == null || previous.isEmpty()
 				? footer : previous + '\n' + footer);
 		if (group.getFirst().blankLinesBefore > 0) {

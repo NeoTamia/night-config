@@ -47,7 +47,8 @@ final class YamlCommentEvents {
     }
 
     /**
-     * Appends the lines of a comment to a list of block lines. A null or empty comment adds nothing.
+     * Appends the lines of a comment to a list of block lines. A null or empty comment adds
+     * nothing.
      *
      * @param target  the lines collected so far
      * @param comment the comment to append
@@ -111,8 +112,8 @@ final class YamlCommentEvents {
 
     /**
      * @param line one line of a comment
-     * @return the text the engine expects after the marker: a space, then the line, which is what it
-     * reads back; a line without text is written as a bare marker
+     * @return the text the engine expects after the marker: a space, then the line, which is what
+     * it reads back; a line without text is written as a bare marker
      */
     private static String value(String line) {
         return line.isEmpty() ? "" : " " + line;

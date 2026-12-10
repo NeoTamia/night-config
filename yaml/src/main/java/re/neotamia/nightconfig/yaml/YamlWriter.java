@@ -45,9 +45,9 @@ import static re.neotamia.nightconfig.yaml.YamlFormat.DUMP_SETTINGS;
  * <p>
  * A writer built from {@link DumpSettings} produces the events itself and feeds the emitter of the
  * engine: the comments of the layout are written at the place of the format that holds them, the
- * footers of the sections are indented like their keys, and the comments of the items of a list stay
- * on their item. A writer built from a {@link Dump} writes the node graph of the configuration, the
- * way the engine does, because a {@code Dump} does not expose its settings.
+ * footers of the sections are indented like their keys, and the comments of the items of a list
+ * stay on their item. A writer built from a {@link Dump} writes the node graph of the
+ * configuration, the way the engine does, because a {@code Dump} does not expose its settings.
  *
  * @author TheElectronWill
  */
@@ -102,11 +102,13 @@ public final class YamlWriter implements ConfigWriter {
      * Writes the node graph of the configuration, with the comments the engine reads from the nodes
      * it is given.
      */
-    private void writeNodes(UnmodifiableConfig config, Writer writer, StreamDataWriter streamWriter) {
+    private void writeNodes(UnmodifiableConfig config, Writer writer,
+                            StreamDataWriter streamWriter) {
         if (config instanceof UnmodifiableCommentedConfig commentedConfig) {
             // create yaml nodes with comments
             try {
-                if (commentedConfig.getHeaderComment() != null && !commentedConfig.getHeaderComment().trim().isEmpty())
+                if (commentedConfig.getHeaderComment() != null
+                        && !commentedConfig.getHeaderComment().trim().isEmpty())
                     writer.write(processHeaderComment(commentedConfig.getHeaderComment()));
                 Node rootNode = createNodeWithComments(commentedConfig);
                 yaml.dumpNode(rootNode, streamWriter);
@@ -130,8 +132,8 @@ public final class YamlWriter implements ConfigWriter {
      * writer put every comment where the format can hold it.
      */
     private void writeEvents(UnmodifiableConfig config, StreamDataWriter streamWriter) {
-        UnmodifiableCommentedConfig commentedConfig = config instanceof UnmodifiableCommentedConfig commented
-                ? commented
+        UnmodifiableCommentedConfig commentedConfig =
+                config instanceof UnmodifiableCommentedConfig commented ? commented
                 : UnmodifiableCommentedConfig.fake(config);
         try {
             Emitter emitter = new Emitter(settings, streamWriter);
@@ -177,8 +179,8 @@ public final class YamlWriter implements ConfigWriter {
     }
 
     /**
-     * Writes one entry: the comments that go above its key, its key, its value, and the comments the
-     * format lets it keep around the value.
+     * Writes one entry: the comments that go above its key, its key, its value, and the comments
+     * the format lets it keep around the value.
      */
     private void writeEntry(Emitter emitter, UnmodifiableCommentedConfig.Entry entry,
                             UnmodifiableCommentLayout layout) {
@@ -187,7 +189,8 @@ public final class YamlWriter implements ConfigWriter {
         boolean section = isSection(value);
         List<?> list = value instanceof List<?> items ? items : null;
         UnmodifiableListComments itemComments = layout == null ? null : layout.getListComments(key);
-        boolean byIndex = list != null && itemComments != null && writesItemsByIndex(itemComments, list);
+        boolean byIndex = list != null && itemComments != null
+                && writesItemsByIndex(itemComments, list);
 
         YamlCommentEvents.blankLines(emitter, layout == null ? 0 : layout.getBlankLinesBefore(key));
 
@@ -223,13 +226,13 @@ public final class YamlWriter implements ConfigWriter {
             if (keyInline != null || valueInline != null) {
                 // written after the start of the sequence, still on the line of the key: written
                 // before it, the engine would indent the items one level too deep
-                emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()), true,
-                        FlowStyle.BLOCK));
+                emitter.emit(new SequenceStartEvent(Optional.empty(),
+                        Optional.of(Tag.SEQ.getValue()), true, FlowStyle.BLOCK));
                 YamlCommentEvents.inline(emitter, keyInline);
                 YamlCommentEvents.inline(emitter, valueInline);
             } else {
-                emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()), true,
-                        FlowStyle.BLOCK));
+                emitter.emit(new SequenceStartEvent(Optional.empty(),
+                        Optional.of(Tag.SEQ.getValue()), true, FlowStyle.BLOCK));
             }
             writeItems(emitter, list, itemComments, byIndex);
             emitter.emit(new SequenceEndEvent());
@@ -256,10 +259,11 @@ public final class YamlWriter implements ConfigWriter {
     }
 
     /**
-     * Writes the items of a list, with the comment of each item when the list is the one its comments
-     * were read from.
+     * Writes the items of a list, with the comment of each item when the list is the one its
+     * comments were read from.
      */
-    private void writeItems(Emitter emitter, List<?> list, UnmodifiableListComments comments, boolean byIndex) {
+    private void writeItems(Emitter emitter, List<?> list, UnmodifiableListComments comments,
+                            boolean byIndex) {
         int index = 0;
         for (Object item : list) {
             if (byIndex) {
@@ -297,8 +301,8 @@ public final class YamlWriter implements ConfigWriter {
         } else if (value instanceof Map<?, ?> map) {
             writeMap(emitter, map, null, null);
         } else if (value instanceof List<?> list) {
-            emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()), true,
-                    FlowStyle.BLOCK));
+            emitter.emit(new SequenceStartEvent(Optional.empty(), Optional.of(Tag.SEQ.getValue()),
+                    true, FlowStyle.BLOCK));
             for (Object item : list) {
                 writeValue(emitter, item);
             }
@@ -337,14 +341,15 @@ public final class YamlWriter implements ConfigWriter {
     }
 
     /**
-     * Builds a scalar event whose tag is omitted exactly when the resolver of the schema detects it,
-     * which is what the representer of the engine does.
+     * Builds a scalar event whose tag is omitted exactly when the resolver of the schema detects
+     * it, which is what the representer of the engine does.
      */
     private ScalarEvent scalarEvent(Tag tag, String value, ScalarStyle style) {
         Tag plainTag = settings.getSchema().getScalarResolver().resolve(value, true);
         Tag defaultTag = settings.getSchema().getScalarResolver().resolve(value, false);
         return new ScalarEvent(Optional.empty(), Optional.of(tag.getValue()),
-                new org.snakeyaml.engine.v2.events.ImplicitTuple(tag.equals(plainTag), tag.equals(defaultTag)),
+                new org.snakeyaml.engine.v2.events.ImplicitTuple(tag.equals(plainTag),
+                        tag.equals(defaultTag)),
                 value, style);
     }
 
@@ -366,7 +371,8 @@ public final class YamlWriter implements ConfigWriter {
      * Writes a value that is written as a block mapping: a section of the configuration, or a plain
      * map.
      */
-    private void writeSectionValue(Emitter emitter, Object value, String keyInline, String valueInline) {
+    private void writeSectionValue(Emitter emitter, Object value, String keyInline,
+                                   String valueInline) {
         if (value instanceof UnmodifiableCommentedConfig commented) {
             writeSection(emitter, commented, keyInline, valueInline);
         } else if (value instanceof UnmodifiableConfig config) {
@@ -377,9 +383,9 @@ public final class YamlWriter implements ConfigWriter {
     }
 
     /**
-     * A stream that never ends a line with the indentation of a blank comment line: the engine writes
-     * the indentation before it knows that the line has no comment, and the format has no trailing
-     * space. The spaces of a line that has text are kept.
+     * A stream that never ends a line with the indentation of a blank comment line: the engine
+     * writes the indentation before it knows that the line has no comment, and the format has no
+     * trailing space. The spaces of a line that has text are kept.
      */
     private static final class StreamWriter implements StreamDataWriter {
         private final Writer writer;

@@ -68,7 +68,8 @@ class HoconParserTest {
 
 		// the header and the comment above the key are the two places HOCON has, and only those
 		assertEquals("# the header\n\n# above a\na: 1\n", written.toString());
-		assertTrue(written.toString().endsWith(expected.toString().substring(expected.toString().indexOf("a: 1"))));
+		String withoutComments = expected.toString().substring(expected.toString().indexOf("a: 1"));
+		assertTrue(written.toString().endsWith(withoutComments));
 	}
 
 	@Test

@@ -202,7 +202,8 @@ final class TableWriter {
 
 			// body
 			writer.increaseIndentLevel();
-			boolean endsWithBlankLine = writeSimpleEntries(table.simples, config, hasTablesBelow, output, writer);
+			boolean endsWithBlankLine = writeSimpleEntries(table.simples, config, hasTablesBelow,
+					output, writer);
 
 			// the footer of the table goes after its last simple entry; when sub-tables follow, it is
 			// written glued above the first of them, and TOML has no other place for it
@@ -277,7 +278,8 @@ final class TableWriter {
 	/**
 	 * Writes the footer of a table, with the blank lines the reader found before it.
 	 */
-	private static void writeFooter(UnmodifiableCommentedConfig config, CharacterOutput output, TomlWriter writer) {
+	private static void writeFooter(UnmodifiableCommentedConfig config, CharacterOutput output,
+									TomlWriter writer) {
 		UnmodifiableCommentLayout layout = config.getCommentLayout();
 		if (layout == null || layout.getFooterComment() == null) return;
 		writer.writeBlankLines(layout.getBlankLinesBeforeFooter(), output);
@@ -288,8 +290,9 @@ final class TableWriter {
 	 * Writes the footer of a table that has sub-tables: the blank line that separates it from the last
 	 * entry of the table, then the comment, which stays glued to the header that follows.
 	 */
-	private static void writeFooterBelowBlankLine(UnmodifiableCommentedConfig config, boolean blankLineWritten,
-												 CharacterOutput output, TomlWriter writer) {
+	private static void writeFooterBelowBlankLine(UnmodifiableCommentedConfig config,
+												  boolean blankLineWritten, CharacterOutput output,
+												  TomlWriter writer) {
 		UnmodifiableCommentLayout layout = config.getCommentLayout();
 		if (!blankLineWritten) {
 			writer.writeBlankLines(Math.max(1, layout.getBlankLinesBeforeFooter()), output);
@@ -308,8 +311,8 @@ final class TableWriter {
 			Entry entry = it.next();
 			UnmodifiableCommentedConfig sub = UnmodifiableCommentedConfig.fake(entry.getRawValue());
 			configPath.add(entry.getKey());
-			writeWithHeader(sub, entry.getComment(), table.commentOf(entry), table.blankLinesBefore(entry), false,
-					true, configPath, output, writer);
+			writeWithHeader(sub, entry.getComment(), table.commentOf(entry),
+					table.blankLinesBefore(entry), false, true, configPath, output, writer);
 			configPath.removeLast();
 
 			// separate the tables

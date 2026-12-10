@@ -44,7 +44,8 @@ final class ArrayParser {
 
 	/**
 	 * Reads the next useful character, giving the parser the comments found on the way: TOML has no
-	 * place for a comment inside a list, they are folded in the comments before the value of the entry.
+	 * place for a comment inside a list, they are folded in the comments before the value of the
+	 * entry.
 	 */
 	private static char readUseful(CharacterInput input, TomlParser parser) {
 		List<CharsWrapper> comments = new ArrayList<>(2);

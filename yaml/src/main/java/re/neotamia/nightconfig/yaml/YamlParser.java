@@ -99,8 +99,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 parsingMode.prepareParsing(destination);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 List<Section> sections = new ArrayList<>();
-                parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(), parsingMode,
-                        sections);
+                parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(),
+                        parsingMode, sections);
             } catch (ParsingException e) {
                 throw e;
             } catch (Exception e) {
@@ -178,8 +178,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             Node valueNode = tuple.getValueNode();
 
             if (!(keyNode instanceof ScalarNode scalarKeyNode)) {
-                throw new ParsingException("a YAML key must be a scalar, found " + keyNode.getNodeType()
-                        + " at " + position(keyNode));
+                throw new ParsingException("a YAML key must be a scalar, found "
+                        + keyNode.getNodeType() + " at " + position(keyNode));
             }
             String key = scalarKeyNode.getValue();
             List<String> keyPath = new ArrayList<>(path);
@@ -206,8 +206,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      *
      * @return the number of blank lines that remain before the entry itself
      */
-    private int readAboveTheKey(Node keyNode, CommentLayout layout, List<Section> sections, int keyColumn,
-                                List<String> beforeKey) {
+    private int readAboveTheKey(Node keyNode, CommentLayout layout, List<Section> sections,
+                                int keyColumn, List<String> beforeKey) {
         List<CommentLine> blockComments = keyNode.getBlockComments();
         if (blockComments == null || blockComments.isEmpty()) return 0;
 
@@ -229,26 +229,31 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Reads the comments of an entry: the end of the line of the key, the comments after the key and
-     * the value, and the comments of the items of a list.
+     * Reads the comments of an entry: the end of the line of the key, the comments after the key
+     * and the value, and the comments of the items of a list.
      */
     private void readEntryComments(CommentLayout layout, String key, Node keyNode, Node valueNode,
                                    Object value, int blankLines) {
         if (blankLines > 0)
             layout.setBlankLinesBefore(key, blankLines);
-        layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE, text(keyNode.getInLineComments()));
-        layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, text(keyNode.getEndComments()));
+        layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE,
+                text(keyNode.getInLineComments()));
+        layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER,
+                text(keyNode.getEndComments()));
 
-        // a comment on the line of a value that is a collection, "{a: 1} # ..." as in "server: # ...",
-        // is read on the value node: it is written back on the line of the key
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, text(valueNode.getInLineComments()));
+        // a comment on the line of a value that is a collection, "{a: 1} # ..." as in
+        // "server: # ...", is read on the value node: it is written back on the line of the key
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE,
+                text(valueNode.getInLineComments()));
         if (valueNode instanceof MappingNode) {
-            // A section has no other position of its own: a line between the key and its first key is
-            // the comment before that first key.
+            // A section has no other position of its own: a line between the key and its first
+            // key is the comment before that first key.
             return;
         }
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, text(valueNode.getBlockComments()));
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER, text(valueNode.getEndComments()));
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE,
+                text(valueNode.getBlockComments()));
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER,
+                text(valueNode.getEndComments()));
 
         if (valueNode instanceof SequenceNode sequenceNode && value instanceof List<?> list) {
             readItemComments(layout, key, sequenceNode, list);
@@ -256,10 +261,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Reads the comments of the items of a list, by index, with the fingerprint of the list they were
-     * read from. A list of sections has none: each of its items is a section.
+     * Reads the comments of the items of a list, by index, with the fingerprint of the list they
+     * were read from. A list of sections has none: each of its items is a section.
      */
-    private void readItemComments(CommentLayout layout, String key, SequenceNode sequenceNode, List<?> list) {
+    private void readItemComments(CommentLayout layout, String key, SequenceNode sequenceNode,
+                                  List<?> list) {
         List<Node> items = sequenceNode.getValue();
         if (items.isEmpty() || items.stream().anyMatch(node -> node instanceof MappingNode)) {
             return;
@@ -288,8 +294,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Reads the comment lines the engine put at the end of a section: the deepest section whose keys
-     * have the column of the line takes it as its footer, and the section itself takes the others.
+     * Reads the comment lines the engine put at the end of a section: the deepest section whose
+     * keys have the column of the line takes it as its footer, and the section itself takes the
+     * others.
      */
     private void readEndComments(MappingNode mappingNode, Section section, List<Section> sections) {
         List<CommentLine> endComments = mappingNode.getEndComments();
@@ -323,8 +330,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Finds the section a comment line at the end of the document closes: the deepest one whose keys
-     * have the column of the line, and the section that holds the line otherwise.
+     * Finds the section a comment line at the end of the document closes: the deepest one whose
+     * keys have the column of the line, and the section that holds the line otherwise.
      */
     private static Section footerFor(List<Section> sections, int column, Section fallback) {
         for (int i = sections.size() - 1; i >= 0; i--) {
@@ -339,7 +346,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         if (layout == null) return;
         String previous = layout.getFooterComment();
         String lineText = text(line);
-        layout.setFooterComment(previous == null || previous.isEmpty() ? lineText : previous + "\n" + lineText);
+        layout.setFooterComment(previous == null || previous.isEmpty()
+                ? lineText : previous + "\n" + lineText);
         if (blankLines > 0)
             layout.setBlankLinesBeforeFooter(blankLines);
     }
@@ -434,7 +442,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                                   List<Section> sections) {
         if (valueNode instanceof MappingNode mappingNode) {
             CommentedConfig subConfig = parentConfig.createSubConfig();
-            parseMapping(mappingNode, subConfig, Collections.emptyList(), ParsingMode.MERGE, sections);
+            parseMapping(mappingNode, subConfig, Collections.emptyList(), ParsingMode.MERGE,
+                    sections);
             return subConfig;
         } else if (valueNode instanceof SequenceNode sequenceNode) {
             List<Object> list = new ArrayList<>();

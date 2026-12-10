@@ -283,7 +283,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	private CharsWrapper tableInlineComment;
 	/** The comments read inside the value of the entry being parsed. */
 	private final List<String> valueComments = new ArrayList<>();
-	/** The first useful character, read while the header of the file was; -1 at the end of the data. */
+	/** The first useful character, read while the header of the file was; -1 at the end of the
+	 * data. */
 	private int firstUsefulChar;
 	private boolean resumeAfterHeader;
 
@@ -465,8 +466,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * @param parent      the table that holds the declared table
 	 * @param key         the key of the declared table
 	 */
-	void applyTableComments(CommentedConfig endingTable, boolean endingTableIsRoot, CommentedConfig parent,
-							List<String> key) {
+	void applyTableComments(CommentedConfig endingTable, boolean endingTableIsRoot,
+							CommentedConfig parent, List<String> key) {
 		List<CommentLine> group = takePendingComments();
 		int trailing = takeTrailingBlankLines();
 		CommentLayout layout = parent.getCommentLayout();
@@ -514,10 +515,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	}
 
 	/**
-	 * Places the comments left at the end of the file: the first block closes the last table, and the
-	 * blocks that follow it, separated by a blank line, are the footer of the root, which is the end of
-	 * the file. A file written by hand does not indent the entries of its tables, so a line in column 0
-	 * is still at the indentation of the last table; only a block after it tells the root apart.
+	 * Places the comments left at the end of the file: the first block closes the last table, and
+	 * the blocks that follow it, separated by a blank line, are the footer of the root, which is the
+	 * end of the file. A file written by hand does not indent the entries of its tables, so a line in
+	 * column 0 is still at the indentation of the last table; only a block after it tells the root
+	 * apart.
 	 *
 	 * @param lastTable the table the last entries belong to
 	 * @param root      the root of the configuration
@@ -574,7 +576,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 		String previous = layout.getFooterComment();
 		String footer = join(group);
-		layout.setFooterComment(previous == null || previous.isEmpty() ? footer : previous + '\n' + footer);
+		layout.setFooterComment(previous == null || previous.isEmpty()
+				? footer : previous + '\n' + footer);
 		if (group.getFirst().blankLinesBefore > 0) {
 			layout.setBlankLinesBeforeFooter(group.getFirst().blankLinesBefore);
 		}

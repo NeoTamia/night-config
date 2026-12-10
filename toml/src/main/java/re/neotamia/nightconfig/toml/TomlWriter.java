@@ -201,7 +201,8 @@ public final class TomlWriter implements ConfigWriter {
 	void writeEndOfLineComment(UnmodifiableCommentLayout layout, String key, CharacterOutput output) {
 		if (layout == null) return;
 		writeEndOfLineComment(layout.getComment(key, CommentTarget.KEY, CommentPosition.INLINE), output);
-		writeEndOfLineComment(layout.getComment(key, CommentTarget.VALUE, CommentPosition.INLINE), output);
+		writeEndOfLineComment(layout.getComment(key, CommentTarget.VALUE, CommentPosition.INLINE),
+				output);
 	}
 
 	/**

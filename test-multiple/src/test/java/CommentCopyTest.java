@@ -18,12 +18,13 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * Copies the comments of a configuration the way an integrator would: the file of the corpus is read
- * once, an empty configuration of the same shape is built from it, {@link ConfigComments#copyAll}
- * carries the comments over, and the result is written back and compared with the expected file.
+ * Copies the comments of a configuration the way an integrator would: the file of the corpus is
+ * read once, an empty configuration of the same shape is built from it,
+ * {@link ConfigComments#copyAll} carries the comments over, and the result is written back and
+ * compared with the expected file.
  * <p>
- * The text of the file is never read again: only the configuration and its comments are copied, so a
- * comment that only survives in the text of the file would be lost here (SC-005).
+ * The text of the file is never read again: only the configuration and its comments are copied, so
+ * a comment that only survives in the text of the file would be lost here (SC-005).
  *
  * @author NeoTamia
  */
@@ -51,7 +52,8 @@ public class CommentCopyTest {
 		ConfigParser<? extends CommentedConfig> parser = format.createParser();
 		ConfigWriter writer = format.createWriter();
 		for (String caseName : cases) {
-			CommentedConfig source = parser.parse(new StringReader(CommentCorpus.input(caseName, extension)));
+			String text = CommentCorpus.input(caseName, extension);
+			CommentedConfig source = parser.parse(new StringReader(text));
 			CommentedConfig target = rebuild(source);
 			ConfigComments.copyAll(source, target);
 

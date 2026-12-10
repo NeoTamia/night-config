@@ -347,12 +347,13 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
     /**
      * Reads the comments of the items of a list, by index, with the fingerprint of the list they
-     * were read from. A list of sections has none: each of its items is a section.
+     * were read from. An item that is a section keeps the comments of its entries in its own
+     * layout: only the comments of the item itself are read here.
      */
     private void readItemComments(CommentLayout layout, String key, SequenceNode sequenceNode,
                                   List<?> list) {
         List<Node> items = sequenceNode.getValue();
-        if (items.isEmpty() || items.stream().anyMatch(node -> node instanceof MappingNode)) {
+        if (items.isEmpty()) {
             return;
         }
         ListComments comments = layout.getOrCreateListComments(key);

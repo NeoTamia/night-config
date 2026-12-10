@@ -347,8 +347,13 @@ public final class YamlWriter implements ConfigWriter {
                             boolean byIndex, WriteContext context) {
         for (int index = 0; index < list.size(); index++) {
             Object item = list.get(index);
+            boolean scalar = !isSection(item) && !(item instanceof List);
             if (byIndex) {
                 YamlCommentEvents.block(emitter, comments.getAbove(index));
+                if (!scalar) {
+                    // a collection has no line of its own for an end of line comment
+                    YamlCommentEvents.block(emitter, comments.getInline(index));
+                }
             }
             if (isSection(item)) {
                 // the engine writes a comment line emitted before an item after its "- ": the
@@ -359,7 +364,7 @@ public final class YamlWriter implements ConfigWriter {
             } else {
                 writeValue(emitter, item, context);
             }
-            if (byIndex) {
+            if (byIndex && scalar) {
                 YamlCommentEvents.inline(emitter, comments.getInline(index));
             }
         }
@@ -456,9 +461,18 @@ public final class YamlWriter implements ConfigWriter {
         return layout.getComment(key, node, position);
     }
 
+    /**
+     * Tells whether the comments of the items are written on their item: the list must be the one
+     * they were read from, and no commented item may be an empty collection, which the engine
+     * writes "{}" or "[]" with no place for a comment around it.
+     */
     private static boolean writesItemsByIndex(UnmodifiableListComments comments, List<?> list) {
         UnmodifiableListComments.ListFingerprint fingerprint = comments.getFingerprint();
-        return fingerprint != null && !comments.isEmpty() && fingerprint.matches(list);
+        if (fingerprint == null || comments.isEmpty() || !fingerprint.matches(list)) return false;
+        for (int index : comments.indices()) {
+            if (index >= list.size() || isEmptyCollection(list.get(index))) return false;
+        }
+        return true;
     }
 
     private static boolean isEmptyCollection(Object value) {

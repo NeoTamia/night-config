@@ -9,7 +9,7 @@ multiRelease {
 
 dependencies {
 	api(project(":core"))
-	// api: YamlFormat.configuredInstance takes LoadSettings and DumpSettings
+	// api: YamlFormat, YamlParser and YamlWriter expose snakeyaml-engine types in their public API
 	api(libs.snakeYamlEngine)
 
 	testImplementation(project(":test-shared"))

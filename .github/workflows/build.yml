@@ -35,7 +35,7 @@ concurrency:
 jobs:
   build-and-publish:
     name: Build and Publish
-    uses: NeoTamia/actions/.github/workflows/jvm-build-and-publish.yml@main
+    uses: NeoTamia/actions/.github/workflows/jvm-build-and-publish.yml@b0f22eeefccfb92d2980fbbf9f3d24d62a126405 # main
     with:
       # Only tags publish, and always as a release: a branch run must not overwrite a release on
       # repo.neotamia.re with the branch's code under the current version.

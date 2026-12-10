@@ -106,8 +106,20 @@ plusieurs lignes). Les commentaires à l'intérieur d'un tableau entre crochets 
 surtout dans des configurations de mod, et night-config d'origine (utilisé par NeoForge) ne les a
 jamais pris en charge.
 
-Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[array]]` en TOML) : leurs
-éléments sont des sections, qui ont leur propre mise en page.
+Ce point ne concerne pas les entrées des listes de sections (liste de tables en YAML, `[[array]]` en
+TOML) : leurs éléments sont des sections, qui ont leur propre mise en page. En YAML, les commentaires
+des **autres** éléments d'une liste qui contient une section restent lus par index, et ceux que porte
+l'élément-section lui-même (fin de ligne d'un `{…}`) sont repliés dans son `above`.
+
+**YAML, élément commenté qui est une collection vide** (`- {} # …`, `- []`) : le moteur l'écrit `{}` ou
+`[]` sans place pour un commentaire autour (une ligne de bloc émise avant lui casse l'indentation).
+Tous les commentaires d'éléments de la liste sont alors repliés au-dessus de la clé, comme pour une
+liste modifiée ; le cas `mixed-list-empty.*` du corpus le montre. Un commentaire de fin de ligne posé
+par programme sur un élément qui est une collection est écrit au-dessus de l'élément.
+
+**TOML, lecture d'un YAML** : les `listComments` lus en YAML sont écrits par l'écrivain TOML dans les
+lignes « avant la valeur » de l'entrée, `above` puis `inline` par index, que la liste soit écrite en
+ligne (`x = [1, 2]`) ou en `[[array]]` (au-dessus du premier en-tête).
 
 **TOML, `[[array]]` : une limite du modèle.** Le modèle n'a **qu'un commentaire par clé** de la
 section parente, et une liste de tables est une seule clé. Les commentaires écrits au-dessus de
@@ -142,6 +154,12 @@ test du module `toml`).
    premier bloc, suivi d'une ligne vide, est l'en-tête, et le reste est le pied de la racine ; sans
    ligne vide, tout le bloc est ce pied, comme en TOML. L'écrivain réécrit alors ces lignes seules,
    sans `{}`.
+4 bis. YAML : SnakeYAML Engine lit une ligne de commentaire **alignée** sur le `#` d'un commentaire de
+   fin de ligne comme la suite de celui-ci (`a: 1 # x` puis `     # y`). Une fin de ligne n'a qu'une
+   ligne : la première reste en fin de ligne, les suivantes vont à la place de bloc qui suit la ligne
+   dans le fichier — « après la valeur » d'un scalaire (« après la clé » si la valeur est sur la ligne
+   suivante), le commentaire avant la première clé d'une section (« après la clé » si elle est vide),
+   « avant la valeur » d'une liste (écrite au-dessus de la clé), l'`above` d'un élément de liste.
 5. Les commentaires des éléments d'une liste YAML sont mémorisés **par élément** (§ 3) ; en TOML, et
    en YAML quand l'empreinte de la liste ne correspond plus, ils sont repliés dans **avant la
    valeur** de l'entrée.
@@ -183,6 +201,19 @@ table qui n'a **aucune** entrée simple n'a pas de ligne à lui : son pied est �
 premier en-tête de sous-table, et relu comme le commentaire avant la clé de cette sous-table (limite du
 format).
 
+Une entrée écrite comme une `[table]` ou un `[[array]]` n'a qu'une ligne, son en-tête : « après la clé »,
+« avant la valeur », les commentaires d'éléments (§ 3) et « après la valeur » sont écrits au-dessus de
+l'en-tête, après le commentaire avant la clé, et relus comme ce commentaire ; les deux fins de ligne
+sont écrites sur l'en-tête, `[t] # clé # valeur`, comme sur la ligne d'une entrée simple. Une table qui
+ne contient que des sous-tables garde son en-tête quand il porte un commentaire de fin de ligne,
+qui n'a pas d'autre ligne.
+
+Les lignes vides de part et d'autre d'un commentaire sont toutes comptées (FR-015) : celles au-dessus
+d'un commentaire qui ferme l'entrée du dessus (« après la valeur ») sont écrites sous lui, avant
+l'entrée suivante ; celles sous un commentaire collé à la clé suivante sont écrites au-dessus de lui.
+Le nombre est gardé, la place change une fois. Avant un `[[array]]`, l'écrivain écrit exactement les
+lignes vides lues, sans en compter une pour le séparateur qu'il n'écrit pas.
+
 Un commentaire de fin de ligne posé sur une valeur qui n'est **pas** un scalaire reste sur la ligne de
 la valeur quand l'écrivain y écrit la valeur — les listes TOML restent en ligne, `x = [1, 2] # …` — et
 passe sur la ligne de l'**en-tête** quand la valeur devient une `[table]` (`[t] # …`, FR-005, E2). Il
@@ -208,7 +239,21 @@ retient que `blankLinesBefore`, donc avant le bloc. L'écrivain l'écrit **au-de
 commentaire), et la relecture la garde là : le nombre de lignes vides est conservé, sa place change une
 fois, puis le fichier est stable (FR-013, FR-015).
 
-Quatre autres limites, propres à YAML :
+Autres limites, propres à YAML :
+
+- **une seule fin de ligne par ligne** : deux commentaires de fin de ligne écrits l'un sous l'autre
+  seraient relus comme un seul sur deux lignes (§ 4, règle 4 bis). Pour une section ou une liste qui
+  porte à la fois « fin de ligne de la clé » et « fin de ligne de la valeur », la seconde est écrite
+  au-dessus de la clé ;
+- **collection vide** (`{}`, `[]`) : le moteur n'a pas de place pour un commentaire sur sa ligne ; ses
+  deux fins de ligne sont écrites au-dessus de la clé ;
+- **clé qui n'est pas une clé simple** (vide, plus longue que la limite des réglages, sur plusieurs
+  lignes) : le moteur l'écrit `? clé` puis `: valeur`, sans place entre les deux ni sur leurs lignes ;
+  toutes les positions de l'entrée, sauf « après la valeur », sont écrites au-dessus de la clé ;
+- **lignes vides entre les éléments-sections d'une liste** : le moteur écrit une ligne émise avant un
+  élément après son `- ` ; elles sont écrites à la fin de l'élément du dessus. Les lignes vides entre
+  la clé et le premier `- `, ou avant un élément qui suit un scalaire, n'ont pas de place et sont
+  perdues ;
 
 - **ligne vide après un bloc scalaire** (`|` ou `>`) : le moteur lit cette ligne vide comme la fin du
   bloc, pas comme une ligne vide du document, et elle n'arrive donc pas dans les `blockComments` de la

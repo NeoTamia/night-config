@@ -308,6 +308,15 @@ Some positions have no place of their own, and the writer falls back on the clos
   of the key and of the value share one `#`, and "after the key" and "after the value" share the lines
   after the entry. The comments of a TOML list are folded above the key of the list, the list stays on
   one line;
+- a YAML end of line comment has one line: a comment line aligned below it, which the engine reads as
+  its continuation, goes to the block place that follows; an empty collection (`{}`, `[]`) and a key
+  that is empty, very long or on several lines (`? key`) have no place for a comment on their line,
+  so their comments are written above the key; when a section or a list carries an end of line
+  comment on both its key and its value, the one of the value is written above the key;
+- the blank lines between the sections of a YAML list are written at the end of the item above; a
+  blank line between the key and the first `- ` is not kept;
+- an entry written as a TOML table has one line, its header: the comments after the key, before and
+  after the value are written above the header, and both end of line comments on it;
 - a comment inside an inline collection (`[1, 2]`, `{a: 1}`) is neither read nor written, in both
   formats.
 

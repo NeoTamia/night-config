@@ -274,6 +274,20 @@ retrouvés quand la liste n'a pas changé, repli sans perte de texte sinon, seco
 
 ---
 
+## Phase 9: Revue de la PR #26
+
+**Purpose** : corriger les régressions et les pertes relevées par la revue, chacune avec son test d'abord.
+
+- [X] T063 [P] YAML : lire un commentaire de fin de ligne continué sur la ligne suivante (première ligne en fin de ligne, la suite repliée, `data-model.md` § 4, règle 4 bis) et ne jamais écrire deux fins de ligne l'une sous l'autre — `YamlEndOfLineCommentTest`
+- [X] T064 [P] YAML : écrire la fin de ligne d'une collection vide et celle d'une clé qui n'est pas une clé simple au-dessus de la clé, au lieu d'échouer — `YamlEndOfLineCommentTest`
+- [X] T065 YAML : garder les lignes vides entre les éléments-sections d'une liste (corpus `list-of-sections.*`) et les commentaires des éléments d'une liste qui contient une section (corpus `mixed-list.*`, `mixed-list-empty.*`), FR-014, FR-015
+- [X] T066 YAML : écrire une configuration sans commentaires avec le `Dump` du moteur, comme `origin/dev`, et les valeurs d'une configuration commentée (grands nombres, tableaux, ensembles, `NaN`, infinis) par le représentant du moteur ; relire `.nan`, `.inf` et les grands entiers (FR-024) — `YamlWriterValueTest`
+- [X] T067 [P] TOML : garder la ligne `#` vide en tête d'un bloc, les lignes vides des deux côtés d'un commentaire et avant un `[[array]]` (FR-012, FR-015) — `TomlCommentTextTest`, `TomlBlankLinesTest`
+- [X] T068 [P] TOML : écrire toutes les positions d'une entrée écrite comme une table, garder l'en-tête d'une table de sous-tables qui a une fin de ligne, replier les commentaires d'éléments lus en YAML (`data-model.md` § 3, § 6) — `TomlTableCommentTest`, `YamlToTomlCommentTest`
+- [X] T069 TOML : relire un fichier dans un `StampedConfig` en `REPLACE` sans doubler les commentaires des tables — `TomlCommentReloadTest`
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

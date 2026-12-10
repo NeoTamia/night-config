@@ -302,6 +302,13 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	private int rootFooterBlankLines;
 	/** The tables whose footer this parse has written already: a footer is set, never appended. */
 	private final Set<CommentedConfig> footersWritten = Collections.newSetFromMap(new IdentityHashMap<>());
+	/**
+	 * The positions this parse has placed a comment at, per table. A key declared several times,
+	 * an element of an array of tables, appends its comment to the one placed before it; a comment
+	 * the table kept from a previous parse is replaced: {@code StampedConfig.clear()} and
+	 * {@code MERGE} keep the comments of the entries.
+	 */
+	private final Map<CommentedConfig, Set<String>> placedComments = new IdentityHashMap<>();
 
 	private void clearComments() {
 		currentComment = null;
@@ -316,6 +323,21 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		rootFooter.clear();
 		rootFooterBlankLines = 0;
 		footersWritten.clear();
+		placedComments.clear();
+	}
+
+	/**
+	 * Records that this parse places a comment at a position of a table.
+	 *
+	 * @return {@code true} if this parse placed one there already, which the new one is appended to
+	 */
+	private boolean placedAlready(CommentedConfig table, String position, String key) {
+		return !placedComments.computeIfAbsent(table, t -> new HashSet<>()).add(position + '\0' + key);
+	}
+
+	/** Appends a comment to the one placed before it, or replaces it. */
+	private static String append(String previous, String text) {
+		return previous == null || previous.isEmpty() ? text : previous + '\n' + text;
 	}
 
 	/**
@@ -350,14 +372,12 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 		String text = normalizeComment(tableInlineComment);
 		tableInlineComment = null;
-		String previous = layout.getComment(key.getFirst(), CommentTarget.KEY,
-				CommentPosition.INLINE);
-		if (previous == null || previous.isEmpty()) {
+		if (!placedAlready(parent, "inline", key.getFirst())) {
 			layout.setComment(key.getFirst(), CommentTarget.KEY, CommentPosition.INLINE, text);
 			return;
 		}
-		String before = parent.getComment(key);
-		parent.setComment(key, before == null || before.isEmpty() ? text : before + '\n' + text);
+		String before = placedAlready(parent, "before", key.getFirst()) ? parent.getComment(key) : null;
+		parent.setComment(key, append(before, text));
 	}
 
 	/**
@@ -400,9 +420,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		if (layout == null) {
 			return;
 		}
-		String previous = layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE);
-		layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE,
-				previous == null || previous.isEmpty() ? text : previous + "\n" + text);
+		String previous = placedAlready(config, "beforeValue", key)
+				? layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE) : null;
+		layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, append(previous, text));
 	}
 
 	void setLastEntry(CommentedConfig config, String key) {
@@ -598,10 +618,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			return 0;
 		}
 		String text = join(group);
-		String previous = endingLayout.getComment(lastEntryKey, CommentTarget.VALUE,
-				CommentPosition.AFTER);
+		String previous = placedAlready(lastEntryConfig, "afterValue", lastEntryKey)
+				? endingLayout.getComment(lastEntryKey, CommentTarget.VALUE, CommentPosition.AFTER)
+				: null;
 		endingLayout.setComment(lastEntryKey, CommentTarget.VALUE, CommentPosition.AFTER,
-				previous == null || previous.isEmpty() ? text : previous + '\n' + text);
+				append(previous, text));
 		return group.getFirst().blankLinesBefore;
 	}
 
@@ -657,8 +678,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		// a key that is declared several times, an element of an array of tables, has one comment
 		// for all of them: the blocks are folded in the order of the file, so none is lost
 		String text = join(group);
-		String previous = parent.getComment(key);
-		parent.setComment(key, previous == null || previous.isEmpty() ? text : previous + '\n' + text);
+		String previous = placedAlready(parent, "before", key.getFirst()) ? parent.getComment(key) : null;
+		parent.setComment(key, append(previous, text));
 		CommentLayout layout = parent.getCommentLayout();
 		if (layout != null && group.getFirst().blankLinesBefore > 0) {
 			layout.setBlankLinesBefore(key.getFirst(), group.getFirst().blankLinesBefore);

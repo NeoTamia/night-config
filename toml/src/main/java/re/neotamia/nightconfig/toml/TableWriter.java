@@ -10,6 +10,7 @@ import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig.Entry;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.UnmodifiableListComments;
 import re.neotamia.nightconfig.core.io.CharacterOutput;
 import re.neotamia.nightconfig.core.io.WritingException;
 
@@ -131,6 +132,7 @@ final class TableWriter {
 				String key = entry.getKey();
 				addComment(lines, layout.getComment(key, CommentTarget.KEY, CommentPosition.AFTER));
 				addComment(lines, layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE));
+				addComment(lines, itemComments(layout, key));
 				addComment(lines, layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER));
 			}
 			return String.join("\n", lines);
@@ -161,6 +163,26 @@ final class TableWriter {
 					+ arraysOfTables + ", comment=" + comment + ", canBeSkipped()=" + canBeSkipped(null) + "]";
 		}
 
+	}
+
+	/**
+	 * The comments of the items of a list, as a configuration read in YAML keeps them: TOML has no
+	 * place per item, so they are folded in the lines before the value, in the order of the file,
+	 * the comment above an item then the one at the end of its line (data-model § 3).
+	 *
+	 * @return the lines of the comments, or {@code null} if there is none
+	 */
+	private static String itemComments(UnmodifiableCommentLayout layout, String key) {
+		UnmodifiableListComments comments = layout.getListComments(key);
+		if (comments == null || comments.isEmpty()) {
+			return null;
+		}
+		List<String> lines = new ArrayList<>();
+		for (int index : comments.indices()) {
+			addComment(lines, comments.getAbove(index));
+			addComment(lines, comments.getInline(index));
+		}
+		return lines.isEmpty() ? null : String.join("\n", lines);
 	}
 
 	private static void addComment(List<String> lines, String comment) {
@@ -374,6 +396,7 @@ final class TableWriter {
 			if (layout != null) {
 				writer.writeIndentedComment(layout.getComment(key, CommentTarget.VALUE,
 						CommentPosition.BEFORE), output);
+				writer.writeIndentedComment(itemComments(layout, key), output);
 			}
 			writer.writeIndentedKey(key, output);
 			output.write(KEY_VALUE_SEPARATOR);

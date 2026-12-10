@@ -8,6 +8,7 @@ import java.util.List;
 import java.io.StringWriter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * The comments at the end of a TOML file: the footer of the last table, which is indented or glued
@@ -104,6 +105,48 @@ public class TomlEndOfFileCommentTest {
 		String written = write(read(text));
 
 		assertEquals("x = 1\n# about x\n# about y\n\n# about t\n[t]\n\ty = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testTheBlocksBetweenTheHeaderAndTheFirstTableAllSurvive() {
+		// the root has no entry yet: a block that would close it is the comment before the key of
+		// the table that follows, in the order of the file (data-model § 4, rule 4)
+		String text = "# header\n\n# orphan\n\n# orphan2\n\n[a]\nx = 1\n";
+
+		CommentedConfig config = read(text);
+		String written = write(config);
+
+		assertEquals("header", config.getHeaderComment());
+		assertEquals("orphan\norphan2", config.getComment("a"));
+		assertEquals("# header\n\n# orphan\n# orphan2\n[a]\n\tx = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testThreeBlocksBetweenTheHeaderAndTheFirstTableAllSurvive() {
+		String text = "# header\n\n# one\n\n# two\n\n# three\n\n[a]\nx = 1\n";
+
+		CommentedConfig config = read(text);
+		String written = write(config);
+
+		assertEquals("header", config.getHeaderComment());
+		assertEquals("one\ntwo\nthree", config.getComment("a"));
+		assertEquals("# header\n\n# one\n# two\n# three\n[a]\n\tx = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testTheBlocksBeforeTheFirstTableWithoutHeaderAllSurvive() {
+		// a blank line before the first block: no block is the header, and the root has no entry
+		String text = "\n# one\n\n# two\n\n[a]\nx = 1\n";
+
+		CommentedConfig config = read(text);
+		String written = write(config);
+
+		assertNull(config.getHeaderComment());
+		assertEquals("one\ntwo", config.getComment("a"));
+		assertEquals("# one\n# two\n[a]\n\tx = 1\n", written);
 		assertEquals(written, write(read(written)));
 	}
 

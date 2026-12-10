@@ -122,6 +122,16 @@ public class TomlEndOfFileCommentTest {
 	}
 
 	@Test
+	public void testABlankLineBetweenACommentAndItsKeyIsKeptAboveTheComment() {
+		String text = "[server]\n# about\n\nport = 1\n";
+
+		String written = write(read(text));
+
+		assertEquals("[server]\n\n\t# about\n\tport = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
 	public void testTheBlockAboveASiblingTableIsTheFooterOfTheTableItCloses() {
 		String text = "[a]\nx = 1\n\n# footer a\n\n[b]\ny = 1\n";
 

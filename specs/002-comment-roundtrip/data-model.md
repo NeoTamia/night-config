@@ -169,9 +169,11 @@ table qui n'a **aucune** entrée simple n'a pas de ligne à lui : son pied est �
 premier en-tête de sous-table, et relu comme le commentaire avant la clé de cette sous-table (limite du
 format).
 
-Un commentaire de fin de ligne posé sur une valeur qui n'est **pas** un scalaire (`x = [1, 2] # …`,
-`t = { a = 1 } # …`) ne tient pas sur la ligne : il est replié au-dessus de la ligne de la clé, comme
-en YAML (R5), et relu « avant la clé ».
+Un commentaire de fin de ligne posé sur une valeur qui n'est **pas** un scalaire reste sur la ligne de
+la valeur quand l'écrivain y écrit la valeur — les listes TOML restent en ligne, `x = [1, 2] # …` — et
+passe sur la ligne de l'**en-tête** quand la valeur devient une `[table]` (`[t] # …`, FR-005, E2). Il
+est donc toujours relu en fin de ligne, de la valeur ou de la clé ; rien n'est replié au-dessus de la
+ligne, sauf les commentaires d'éléments de liste, qui n'ont pas de place à eux.
 
 ## 6 bis. Correspondance YAML : cinq places physiques pour six positions
 
@@ -184,6 +186,13 @@ valeur), plus le pied, l'en-tête et les lignes vides.
 
 Conséquence pour une configuration lue puis écrite : rien ne se perd en texte, une position se
 simplifie, et la seconde écriture est identique à la première (FR-013).
+
+Une limite commune aux deux formats : **une ligne vide entre un commentaire et la clé qu'il précède**
+(`port: 1` / `port = 1` après le commentaire et une ligne vide) n'a pas de place dans le modèle, qui ne
+retient que `blankLinesBefore`, donc avant le bloc. L'écrivain l'écrit **au-dessus du commentaire**
+(YAML `server:` puis ligne vide puis le commentaire ; TOML `[server]` puis ligne vide puis le
+commentaire), et la relecture la garde là : le nombre de lignes vides est conservé, sa place change une
+fois, puis le fichier est stable (FR-013, FR-015).
 
 Quatre autres limites, propres à YAML :
 

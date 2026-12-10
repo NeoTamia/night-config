@@ -503,7 +503,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			blankLinesBefore = trailing;
 		} else {
 			config.setComment(Collections.singletonList(key), join(group));
-			blankLinesBefore = group.getFirst().blankLinesBefore;
+			// the blank line above the comment, or the one below it: the model has one place for
+			// both, and the second is written above the comment rather than lost
+			blankLinesBefore = Math.max(group.getFirst().blankLinesBefore, trailing);
 		}
 		if (layout != null && blankLinesBefore > 0) {
 			layout.setBlankLinesBefore(key, blankLinesBefore);

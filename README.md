@@ -844,15 +844,16 @@ NightConfig is built with Gradle. The project is divided in several modules, the
 ## Publishing
 
 Releases are published to [Maven Central](https://central.sonatype.com/artifact/re.neotamia.night-config/core) and to
-`https://repo.neotamia.re/releases`; snapshots only go to `https://repo.neotamia.re/snapshots`. The Central
-publication is set up by the [`com.vanniktech.maven.publish`](https://vanniktech.github.io/gradle-maven-publish-plugin/)
-plugin in `buildSrc/src/main/kotlin/night-config-lib.gradle.kts`.
+`https://repo.neotamia.re/releases`. The Central publication is set up by the
+[`com.vanniktech.maven.publish`](https://vanniktech.github.io/gradle-maven-publish-plugin/) plugin in
+`buildSrc/src/main/kotlin/night-config-lib.gradle.kts`.
 
-Publishing happens on tags only (`v*`): the workflow then runs `./gradlew publish`, which uploads the release to
-`repo.neotamia.re/releases` (or to `repo.neotamia.re/snapshots` for other runs). Maven Central is a second,
-explicitly opted-in target: the CI runs `./gradlew publishAndReleaseToMavenCentral -PmavenCentral=true` when the
-`MAVEN_CENTRAL` repository variable is `true`. Credentials alone never enable it, so a build keeps working locally
-and never reaches Central by accident.
+The CI publishes on `v*` tags only; other runs (branches, pull requests, manual runs) only build and test. On a tag
+it runs `./gradlew publish -Drepository.name=releases` for `repo.neotamia.re/releases`. Maven Central is an explicit
+opt-in on top of that: when the `MAVEN_CENTRAL` repository variable is `true`, the CI first runs
+`./gradlew publishAndReleaseToMavenCentral -PmavenCentral=true`. Credentials alone never enable Central, so a
+developer with a Central token in `~/.gradle/gradle.properties` still publishes locally, or to repo.neotamia.re,
+with a plain `./gradlew publish`. Central never receives a `-SNAPSHOT` version.
 
 | Gradle property | Organization secret / variable |
 |-----------------|--------------------------------|

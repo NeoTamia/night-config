@@ -130,12 +130,12 @@ val signingKey = providers.gradleProperty("signingInMemoryKey")
 
 // The plugin already acts on these properties, and finalizes the matching value while doing so:
 // setting it a second time fails with "The value for this property is final".
-val centralSetByProperty = providers.gradleProperty("mavenCentralPublishing").isPresent
-val signingSetByProperty = providers.gradleProperty("signAllPublications").isPresent ||
-    providers.gradleProperty("RELEASE_SIGNING_ENABLED").isPresent
+fun booleanProperty(name: String) = providers.gradleProperty(name).map(String::toBoolean).getOrElse(false)
+val centralSetByProperty = booleanProperty("mavenCentralPublishing")
+val signingSetByProperty = booleanProperty("signAllPublications") || booleanProperty("RELEASE_SIGNING_ENABLED")
 
 // Maven Central rejects snapshots, so catch that at configuration time rather than after the upload.
-require(!mavenCentralEnabled || !version.toString().endsWith("-SNAPSHOT")) {
+require(!(mavenCentralEnabled || centralSetByProperty) || !version.toString().endsWith("-SNAPSHOT")) {
     "Maven Central does not accept snapshots: version is $version. " +
         "Remove -PmavenCentral=true or publish a release version."
 }

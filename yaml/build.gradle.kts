@@ -9,7 +9,8 @@ multiRelease {
 
 dependencies {
 	api(project(":core"))
-	implementation(libs.snakeYamlEngine)
+	// api: YamlFormat.configuredInstance takes LoadSettings and DumpSettings
+	api(libs.snakeYamlEngine)
 
 	testImplementation(project(":test-shared"))
 }

@@ -49,4 +49,30 @@ public class YamlLineEndingTest {
 
 		assertEquals(written, write(read(written)));
 	}
+
+	/**
+	 * The engine reads no blank line before the "- " of an item in a file whose lines end with a
+	 * lone CR: a writer set with that line break writes none there, so that the first write is the
+	 * fixed point.
+	 */
+	@Test
+	public void testAWriterThatEndsItsLinesWithACarriageReturnIsStable() {
+		org.snakeyaml.engine.v2.api.DumpSettings settings = org.snakeyaml.engine.v2.api.DumpSettings
+				.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setDumpComments(true)
+				.setBestLineBreak("\r")
+				.build();
+		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
+
+		String written = format.createWriter().writeToString(
+				read("l:\n  - a: 1\n\n\n  - b: 2\n\n\nc: 3\n"));
+
+		assertEquals("l:\r  - a: 1\r  - b: 2\r\r\rc: 3\r", written);
+		assertEquals(written, format.createWriter()
+				.writeToString(format.createParser().parse(new StringReader(written))));
+	}
 }

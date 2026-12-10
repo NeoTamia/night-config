@@ -277,7 +277,14 @@ public final class YamlWriter implements ConfigWriter {
                     collectItemComments(aboveTheKey, itemComments);
                 }
             }
-            if ((section || list != null) && keyInline != null && valueInline != null) {
+            if (isEmptyCollection(value)) {
+                // an empty collection is written "{}" or "[]", and the engine has no place for a
+                // comment on that line: both end of line comments go above the key
+                YamlCommentEvents.collect(aboveTheKey, keyInline);
+                YamlCommentEvents.collect(aboveTheKey, valueInline);
+                keyInline = null;
+                valueInline = null;
+            } else if ((section || list != null) && keyInline != null && valueInline != null) {
                 // a collection has one line for both: two end of line comments written one below
                 // the other are read back as one comment on two lines, so the one of the value
                 // goes above the key
@@ -425,6 +432,12 @@ public final class YamlWriter implements ConfigWriter {
     private static boolean writesItemsByIndex(UnmodifiableListComments comments, List<?> list) {
         UnmodifiableListComments.ListFingerprint fingerprint = comments.getFingerprint();
         return fingerprint != null && !comments.isEmpty() && fingerprint.matches(list);
+    }
+
+    private static boolean isEmptyCollection(Object value) {
+        return value instanceof UnmodifiableConfig config ? config.isEmpty()
+                : value instanceof Map<?, ?> map ? map.isEmpty()
+                : value instanceof List<?> list && list.isEmpty();
     }
 
     private static boolean isSection(Object value) {

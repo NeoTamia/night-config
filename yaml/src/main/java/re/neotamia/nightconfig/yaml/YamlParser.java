@@ -68,6 +68,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     private record Section(CommentedConfig config, int keyColumn) {
     }
 
+    /** The tag the engine gives to a document that holds nothing but comments. */
+    private static final String COMMENT_TAG = "tag:yaml.org,2002:comment";
+
     /** The root of the configuration being parsed: its footer is applied once, at the end. */
     private CommentedConfig rootConfig;
     /** The lines of the footer of the root, in the order of the document. */
@@ -118,6 +121,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 rootFooter.clear();
                 rootFooterBlankLines = 0;
                 footersWritten.clear();
+                if (isCommentOnly(rootNode)) {
+                    parseCommentOnlyDocument(rootNode, commentedConfig, parsingMode);
+                    return;
+                }
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 List<Section> sections = new ArrayList<>();
                 parseNodeWithComments(rootNode, commentedConfig, Collections.emptyList(),
@@ -169,8 +176,22 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
         Node rootNode = optionalNode.get();
         checkNoRecursion(rootNode);
-        applyTagPolicy(rootNode);
+        if (!isCommentOnly(rootNode)) {
+            applyTagPolicy(rootNode);
+        }
         return optionalNode;
+    }
+
+    /**
+     * Tells whether a document holds nothing but comments: the engine composes it as an empty node
+     * that carries the comment tag, whose comments are the lines of the document.
+     *
+     * @param node the composed root node
+     * @return {@code true} if the document is a block of comments only
+     */
+    private static boolean isCommentOnly(Node node) {
+        return COMMENT_TAG.equals(node.getTag().getValue())
+                && (!(node instanceof MappingNode mappingNode) || mappingNode.getValue().isEmpty());
     }
 
     /**
@@ -424,6 +445,49 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 ? lineText : previous + "\n" + lineText);
         if (blankLines > 0)
             layout.setBlankLinesBeforeFooter(blankLines);
+    }
+
+    /**
+     * Reads a document that holds nothing but comments: the first block is the header of the file
+     * when a blank line separates it from the rest, and the rest is the footer of the root, the end
+     * of the document. Without a blank line, the whole block is that footer, as in TOML.
+     *
+     * @param rootNode    the composed root node, which carries the comments
+     * @param config      the configuration to fill
+     * @param parsingMode how to put the header and the footer
+     */
+    private void parseCommentOnlyDocument(Node rootNode, CommentedConfig config,
+                                          ParsingMode parsingMode) {
+        List<String> lines = new ArrayList<>(); // a null stands for a blank line
+        for (CommentLine line : rootNode.getBlockComments()) {
+            lines.add(line.getCommentType() == CommentType.BLANK_LINE ? null : text(line));
+        }
+        int start = 0;
+        while (start < lines.size() && lines.get(start) == null) start++;
+        int separator = start;
+        while (separator < lines.size() && lines.get(separator) != null) separator++;
+
+        List<String> header = new ArrayList<>();
+        int footerBlankLines;
+        List<String> footer = new ArrayList<>();
+        if (separator == start || separator == lines.size()) {
+            // no blank line after the first block, or no block at all: the lines are the footer
+            footerBlankLines = start;
+            for (int i = start; i < lines.size(); i++) {
+                if (lines.get(i) != null) footer.add(lines.get(i));
+            }
+        } else {
+            header.addAll(lines.subList(start, separator));
+            int footerStart = separator;
+            while (footerStart < lines.size() && lines.get(footerStart) == null) footerStart++;
+            footerBlankLines = footerStart - separator;
+            for (int i = footerStart; i < lines.size(); i++) {
+                if (lines.get(i) != null) footer.add(lines.get(i));
+            }
+        }
+        parsingMode.putHeaderComment(config, header.isEmpty() ? null : String.join("\n", header));
+        parsingMode.putFooterComment(config,
+                footer.isEmpty() ? null : String.join("\n", footer), footerBlankLines);
     }
 
     /**

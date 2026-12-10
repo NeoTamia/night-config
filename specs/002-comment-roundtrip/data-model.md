@@ -138,6 +138,10 @@ test du module `toml`).
    une ligne en **colonne 0 précédée d'une ligne vide** ouvre le pied de la racine, qui va jusqu'à la
    fin du fichier (§ 6).
 4. Tout autre commentaire est le commentaire **avant la clé** de l'entrée qui le suit (FR-004).
+   Un fichier qui ne contient **que des commentaires**, ou rien, est une configuration vide : le
+   premier bloc, suivi d'une ligne vide, est l'en-tête, et le reste est le pied de la racine ; sans
+   ligne vide, tout le bloc est ce pied, comme en TOML. L'écrivain réécrit alors ces lignes seules,
+   sans `{}`.
 5. Les commentaires des éléments d'une liste YAML sont mémorisés **par élément** (§ 3) ; en TOML, et
    en YAML quand l'empreinte de la liste ne correspond plus, ils sont repliés dans **avant la
    valeur** de l'entrée.

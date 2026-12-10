@@ -150,6 +150,12 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             if (optionalNode.isEmpty()) return;
 
             Node rootNode = optionalNode.get();
+            if (isCommentOnly(rootNode)) {
+                // a document that holds nothing but comments is an empty configuration, as on the
+                // commented path
+                parsingMode.prepareParsing(destination);
+                return;
+            }
             Object loadedData = new StandardConstructor(loadSettings).constructSingleDocument(Optional.of(rootNode));
             if (loadedData == null) return;
 
@@ -183,15 +189,17 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * Tells whether a document holds nothing but comments: the engine composes it as an empty node
-     * that carries the comment tag, whose comments are the lines of the document.
+     * Tells whether a document holds nothing but comments: the engine composes it as an empty
+     * mapping that carries the comment tag, whose comments are the lines of the document. A node
+     * that carries the tag but holds entries is not such a document: its tag is checked like any
+     * other, so no document slips through the policy by wearing it.
      *
      * @param node the composed root node
      * @return {@code true} if the document is a block of comments only
      */
     private static boolean isCommentOnly(Node node) {
         return COMMENT_TAG.equals(node.getTag().getValue())
-                && (!(node instanceof MappingNode mappingNode) || mappingNode.getValue().isEmpty());
+                && node instanceof MappingNode mappingNode && mappingNode.getValue().isEmpty();
     }
 
     /**

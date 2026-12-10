@@ -453,9 +453,15 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         if (layout == null) return;
         String lineText = text(line);
         if (section.config() == context.rootConfig) {
-            // the footer of the root is the end of the document: it is applied at the end, once
+            // the footer of the root is the end of the document: it is applied at the end, once.
+            // The blank lines before its first block are counted, the ones between its blocks are
+            // an empty line of its text: nothing follows it to carry them (data-model § 5)
             if (context.rootFooter.isEmpty()) {
                 context.rootFooterBlankLines = blankLines;
+            } else {
+                for (int i = 0; i < blankLines; i++) {
+                    context.rootFooter.add("");
+                }
             }
             context.rootFooter.add(lineText);
             return;
@@ -496,21 +502,31 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         if (separator == start || separator == lines.size()) {
             // no blank line after the first block, or no block at all: the lines are the footer
             footerBlankLines = start;
-            for (int i = start; i < lines.size(); i++) {
-                if (lines.get(i) != null) footer.add(lines.get(i));
-            }
+            addFooterLines(footer, lines, start);
         } else {
             header.addAll(lines.subList(start, separator));
             int footerStart = separator;
             while (footerStart < lines.size() && lines.get(footerStart) == null) footerStart++;
             footerBlankLines = footerStart - separator;
-            for (int i = footerStart; i < lines.size(); i++) {
-                if (lines.get(i) != null) footer.add(lines.get(i));
-            }
+            addFooterLines(footer, lines, footerStart);
         }
         parsingMode.putHeaderComment(config, header.isEmpty() ? null : String.join("\n", header));
         parsingMode.putFooterComment(config,
                 footer.isEmpty() ? null : String.join("\n", footer), footerBlankLines);
+    }
+
+    /**
+     * Adds the lines of a footer, a blank line of the document becoming an empty line of its text.
+     *
+     * @param footer the lines of the footer so far
+     * @param lines  the lines of the document, a {@code null} standing for a blank line
+     * @param from   the index of the first line to add
+     */
+    private static void addFooterLines(List<String> footer, List<String> lines, int from) {
+        for (int i = from; i < lines.size(); i++) {
+            String line = lines.get(i);
+            footer.add(line == null ? "" : line);
+        }
     }
 
     /**

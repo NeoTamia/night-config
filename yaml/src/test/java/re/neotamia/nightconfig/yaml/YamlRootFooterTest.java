@@ -1,0 +1,68 @@
+package re.neotamia.nightconfig.yaml;
+
+import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentedConfig;
+
+import java.io.StringReader;
+import java.io.StringWriter;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+/**
+ * The footer of the root is the end of the document, from the last entry to the end of the file. A
+ * blank line inside it separates two blocks of comments: the text of the footer keeps an empty line
+ * for it, which is written as a bare marker (data-model § 4 and § 5).
+ *
+ * @author NeoTamia
+ */
+public class YamlRootFooterTest {
+
+    private static CommentedConfig read(String text) {
+        return new YamlParser().parse(new StringReader(text));
+    }
+
+    private static String write(CommentedConfig config) {
+        StringWriter out = new StringWriter();
+        new YamlWriter().write(config, out);
+        return out.toString();
+    }
+
+    @Test
+    public void testABlankLineInsideTheFooterOfTheRootIsKept() {
+        CommentedConfig config = read("a: 1\n\n# eof 1\n\n# eof 2\n");
+
+        assertEquals("eof 1\n\neof 2", config.getCommentLayout().getFooterComment());
+        assertEquals(1, config.getCommentLayout().getBlankLinesBeforeFooter());
+
+        String written = write(config);
+        assertEquals("a: 1\n\n# eof 1\n#\n# eof 2\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
+    @Test
+    public void testABlankLineInsideTheFooterOfACommentOnlyDocumentIsKept() {
+        CommentedConfig config = read("# header\n\n# eof 1\n\n# eof 2\n");
+
+        assertEquals("header", config.getHeaderComment());
+        assertEquals("eof 1\n\neof 2", config.getCommentLayout().getFooterComment());
+
+        String written = write(config);
+        assertEquals("# header\n\n# eof 1\n#\n# eof 2\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
+    @Test
+    public void testTheLeadingBlankLinesOfTheFooterAreCounted() {
+        CommentedConfig config = read("a: 1\n\n\n# eof\n");
+
+        assertEquals("eof", config.getCommentLayout().getFooterComment());
+        assertEquals(2, config.getCommentLayout().getBlankLinesBeforeFooter());
+        assertEquals("a: 1\n\n\n# eof\n", write(config));
+    }
+
+    @Test
+    public void testADocumentWithoutFooterHasNone() {
+        assertNull(read("a: 1\n").getCommentLayout().getFooterComment());
+    }
+}

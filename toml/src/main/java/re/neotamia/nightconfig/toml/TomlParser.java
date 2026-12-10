@@ -683,7 +683,17 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		if (rootFooter.isEmpty()) {
 			rootFooterBlankLines = group.getFirst().blankLinesBefore;
 		}
-		rootFooter.addAll(group);
+		for (CommentLine line : group) {
+			// the blank lines before the first block of the footer are counted, the ones between
+			// its blocks are an empty line of its text: nothing follows it to carry them
+			// (data-model § 5)
+			if (!rootFooter.isEmpty() && line.blankLinesBefore > 0) {
+				for (int i = 0; i < line.blankLinesBefore; i++) {
+					rootFooter.add(new CommentLine("", false, 0));
+				}
+			}
+			rootFooter.add(line);
+		}
 	}
 
 	private static String join(List<CommentLine> group) {

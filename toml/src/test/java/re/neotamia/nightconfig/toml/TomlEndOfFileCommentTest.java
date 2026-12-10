@@ -64,6 +64,18 @@ public class TomlEndOfFileCommentTest {
 	}
 
 	@Test
+	public void testABlankLineInsideTheRootFooterIsKept() {
+		String text = "a = 1\n\n# eof 1\n\n# eof 2\n";
+
+		CommentedConfig config = read(text);
+
+		assertEquals("eof 1\n\neof 2", config.getCommentLayout().getFooterComment());
+		String written = write(config);
+		assertEquals("a = 1\n\n# eof 1\n#\n# eof 2\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
 	public void testAFooterSetOnTheRootGoesAfterTheLastTableWithABlankLine() {
 		CommentedConfig config = CommentedConfig.inMemory();
 		config.set("x", 1);

@@ -68,4 +68,19 @@ public class TomlBlankLinesTest {
 			assertEquals(written, write(read(written)), text);
 		}
 	}
+
+	/**
+	 * The writer writes no blank line of its own before an array of tables that follows entries
+	 * without comment ({@code TomlWriterTest.noBlankLineBeforeAnArrayOfTablesWithoutComment}): the
+	 * blank lines the reader found there are all written.
+	 */
+	@Test
+	public void testTheBlankLinesBeforeAnArrayOfTablesAreKept() {
+		for (String text : List.of("k = 1\n\n[[a]]\n\tx = 1\n", "k = 1\n\n\n[[a]]\n\tx = 1\n",
+				"[t]\n\tk = 1\n\n\t[[t.a]]\n\t\tx = 1\n",
+				"[t]\n\tk = 1\n\n\t[t.s]\n\t\ty = 1\n\n\n\t[[t.a]]\n\t\tx = 1\n")) {
+			assertEquals(text, write(read(text)));
+		}
+		assertEquals("k = 1\n[[a]]\n\tx = 1\n", write(read("k = 1\n[[a]]\nx = 1\n")));
+	}
 }

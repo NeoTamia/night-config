@@ -430,8 +430,12 @@ public final class YamlWriter implements ConfigWriter {
             Object item = list.get(index);
             boolean scalar = !isSection(item) && !(item instanceof List)
                     && !isWrittenAsABlock(item);
-            // the lines after the last value of the item above
-            YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
+            if (!isEmptyCollection(item)) {
+                // the lines after the last value of the item above. An empty collection is written
+                // "{}" or "[]", and a comment line emitted before it breaks the indentation: they
+                // wait for the item after it
+                YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
+            }
             if (byIndex) {
                 YamlCommentEvents.block(emitter, comments.getAbove(index));
                 if (!scalar) {

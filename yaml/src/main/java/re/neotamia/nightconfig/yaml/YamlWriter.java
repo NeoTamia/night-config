@@ -29,17 +29,18 @@ import org.snakeyaml.engine.v2.events.SequenceStartEvent;
 import org.snakeyaml.engine.v2.events.StreamEndEvent;
 import org.snakeyaml.engine.v2.events.StreamStartEvent;
 import org.snakeyaml.engine.v2.nodes.*;
+import org.snakeyaml.engine.v2.api.LoadSettings;
+import org.snakeyaml.engine.v2.constructor.StandardConstructor;
 import org.snakeyaml.engine.v2.representer.StandardRepresenter;
-import org.snakeyaml.engine.v2.serializer.Serializer;
 
 import java.io.Writer;
+import java.lang.reflect.Array;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import static re.neotamia.nightconfig.core.NullObject.NULL_OBJECT;
 import static re.neotamia.nightconfig.yaml.YamlFormat.DUMP_SETTINGS;
@@ -61,8 +62,6 @@ public final class YamlWriter implements ConfigWriter {
      */
     private final DumpSettings settings;
     private final Dump yaml;
-    /** The prefix of the tags the engine gives to a Java class, "!!java.util.UUID". */
-    private static final String JAVA_TAG_PREFIX = Tag.PREFIX + "java";
     /** The length of the short form of the tag of a key, "!!str". */
     private static final int STR_TAG_LENGTH = "!!str".length();
 
@@ -112,6 +111,10 @@ public final class YamlWriter implements ConfigWriter {
          * last line breaks, "|+", would take it as one more. No blank line is written there.
          */
         private boolean afterABlock;
+        /** Represents the values the writer does not know, built on the first one. */
+        private StandardRepresenter representer;
+        /** Reads a represented value back, as the parser would, built on the first one. */
+        private StandardConstructor constructor;
 
         /** Adds the lines of a comment that follows the value just written. */
         void after(String comment) {
@@ -489,50 +492,85 @@ public final class YamlWriter implements ConfigWriter {
             emitter.emit(scalarEvent(Tag.INT, value.toString(), ScalarStyle.PLAIN));
         } else if (value instanceof Boolean bool) {
             emitter.emit(scalarEvent(Tag.BOOL, bool.toString(), ScalarStyle.PLAIN));
+        } else if (value.getClass().isArray()) {
+            // an array is a list of its items, each one written as any value
+            List<Object> items = new ArrayList<>();
+            for (int i = 0; i < Array.getLength(value); i++) {
+                items.add(Array.get(value, i));
+            }
+            writeValue(emitter, items, context);
         } else {
-            writeRepresented(emitter, value);
+            writeRepresented(emitter, value, context);
         }
     }
 
     /**
-     * Writes a value the way a {@link Dump} writes it: a floating point number, a big number, an
-     * array or a set is represented and serialized by the engine. A value the engine cannot
-     * represent, or only with a Java tag that no reader of the format accepts, is written as its
-     * text.
+     * Writes a value the writer does not know: a floating point number, a big number, or any other
+     * object. The engine represents it when the scalar it builds carries a standard tag and reads
+     * back as the value itself, or as a number of the same kind: a floating point number is read as
+     * a {@code Double}, an integer as the smallest type that holds it. Any other value is written as
+     * its text, as origin/dev wrote it: a tag the parser refuses, {@code !!set}, {@code !!binary} or
+     * a Java tag, is never written, nor a value that would come back different, a decimal as a
+     * {@code Double} or an atomic number as a floating point one.
      */
-    private void writeRepresented(Emitter emitter, Object value) {
+    private void writeRepresented(Emitter emitter, Object value, WriteContext context) {
         Node node;
         try {
-            node = new StandardRepresenter(settings).represent(value);
+            if (context.representer == null) {
+                context.representer = new StandardRepresenter(settings);
+            }
+            node = context.representer.represent(value);
         } catch (RuntimeException e) {
             node = null;
         }
-        if (node == null || hasJavaTag(node, Collections.newSetFromMap(new IdentityHashMap<>()))) {
+        if (node instanceof ScalarNode scalar && isStandardScalarTag(scalar.getTag())
+                && readsBackAs(value, readBack(scalar, context))) {
+            emitter.emit(scalarEvent(scalar.getTag(), scalar.getValue(), scalar.getScalarStyle()));
+        } else {
             emitter.emit(scalarEvent(Tag.STR, String.valueOf(value), ScalarStyle.PLAIN));
-            return;
         }
-        // the serializer writes a whole document: only the events of the node go to the emitter
-        new Serializer(settings, event -> {
-            if (!(event instanceof DocumentStartEvent) && !(event instanceof DocumentEndEvent)) {
-                emitter.emit(event);
-            }
-        }).serializeDocument(node);
     }
 
-    private static boolean hasJavaTag(Node node, Set<Node> visited) {
-        if (!visited.add(node)) return false;
-        if (node.getTag().getValue().startsWith(JAVA_TAG_PREFIX)) return true;
-        if (node instanceof SequenceNode sequence) {
-            for (Node item : sequence.getValue()) {
-                if (hasJavaTag(item, visited)) return true;
+    /**
+     * Reads a represented scalar back, as the constructor of the engine builds it for the parser.
+     *
+     * @return the value, or the scalar itself when the engine cannot build it, which matches no
+     * value
+     */
+    private Object readBack(ScalarNode scalar, WriteContext context) {
+        try {
+            if (context.constructor == null) {
+                context.constructor = new StandardConstructor(LoadSettings.builder()
+                        .setSchema(settings.getSchema()).build());
             }
-        } else if (node instanceof MappingNode mapping) {
-            for (NodeTuple tuple : mapping.getValue()) {
-                if (hasJavaTag(tuple.getKeyNode(), visited)
-                        || hasJavaTag(tuple.getValueNode(), visited)) return true;
-            }
+            return context.constructor.constructSingleDocument(Optional.of(scalar));
+        } catch (RuntimeException e) {
+            return scalar;
         }
-        return false;
+    }
+
+    private static boolean isStandardScalarTag(Tag tag) {
+        return Tag.STR.equals(tag) || Tag.INT.equals(tag) || Tag.FLOAT.equals(tag)
+                || Tag.BOOL.equals(tag) || Tag.NULL.equals(tag);
+    }
+
+    /**
+     * Tells whether a value read back stands for the value written: the same value, or a number of
+     * the same kind and the same value.
+     */
+    private static boolean readsBackAs(Object value, Object read) {
+        if (value instanceof Float number) {
+            return read instanceof Double readNumber
+                    && Float.compare(number, readNumber.floatValue()) == 0;
+        }
+        if (value instanceof Double number) {
+            return read instanceof Double readNumber && Double.compare(number, readNumber) == 0;
+        }
+        if (value instanceof BigInteger number) {
+            return (read instanceof Integer || read instanceof Long || read instanceof BigInteger)
+                    && new BigInteger(read.toString()).equals(number);
+        }
+        return value.equals(read);
     }
 
     /**

@@ -1,10 +1,12 @@
 package re.neotamia.nightconfig.yaml;
 
 import org.junit.jupiter.api.Test;
+import org.snakeyaml.engine.v2.api.Dump;
 import org.snakeyaml.engine.v2.api.DumpSettings;
 import re.neotamia.nightconfig.core.CommentedConfig;
 
 import java.io.StringReader;
+import java.io.StringWriter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -101,5 +103,18 @@ public class YamlDumpSettingsTest {
 		// the marker and the space that follows it are not part of the text
 		assertEquals("h", config.getHeaderComment());
 		assertEquals(1, config.getInt("a"));
+	}
+
+	@Test
+	public void testAWriterBuiltFromADumpDoesNotWriteTheCommentsOfTheLayout() {
+		// a Dump does not expose its settings, so such a writer dumps the node graph and leaves the
+		// positions of the layout alone
+		CommentedConfig config = YamlFormat.defaultInstance().createParser()
+				.parse(new StringReader("a: 1\n\n# eof\n"));
+		StringWriter out = new StringWriter();
+		new YamlWriter(new Dump(YamlFormat.DUMP_SETTINGS)).write(config, out);
+
+		assertEquals("a: 1\n", out.toString());
+		assertEquals("eof", config.getCommentLayout().getFooterComment());
 	}
 }

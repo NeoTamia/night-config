@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.yaml;
 
 import org.junit.jupiter.api.Test;
+import org.snakeyaml.engine.v2.api.DumpSettings;
 import re.neotamia.nightconfig.core.CommentedConfig;
 
 import java.io.StringReader;
@@ -67,5 +68,37 @@ public class YamlCommentOnlyDocumentTest {
 
 		assertTrue(config.isEmpty());
 		assertNull(config.getCommentLayout().getFooterComment());
+	}
+
+	@Test
+	public void testADocumentOfCommentsOnlyWritesTheMarkersTheSettingsAskFor() {
+		// the document has no node to write: the markers are written around the comments' lines
+		DumpSettings settings = DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setDumpComments(true)
+				.setExplicitStart(true)
+				.setExplicitEnd(true)
+				.build();
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.setHeaderComment("only header");
+		StringWriter out = new StringWriter();
+		new YamlWriter(settings).write(config, out);
+
+		assertEquals("# only header\n\n---\n...\n", out.toString());
+	}
+
+	@Test
+	public void testTheBlankLinesBetweenACommentOnlyDocumentAndItsFooterAreKept() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.getCommentLayout().setFooterComment("only footer");
+		config.getCommentLayout().setBlankLinesBeforeFooter(2);
+
+		StringWriter out = new StringWriter();
+		new YamlWriter().write(config, out);
+
+		assertEquals("\n\n# only footer\n", out.toString());
 	}
 }

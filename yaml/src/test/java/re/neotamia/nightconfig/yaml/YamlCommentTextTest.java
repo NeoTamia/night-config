@@ -111,6 +111,21 @@ public class YamlCommentTextTest {
         assertEquals(write(config), write(read(write(config))));
     }
 
+    @Test
+    public void testACarriageReturnInACommentSetByCodeSeparatesTwoLines() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("a", 1);
+        config.set("b", 2);
+        config.setComment("a", "one\rtwo\r\nthree");
+        config.getCommentLayout().setFooterComment("end\rof file");
+
+        String written = write(config);
+
+        // no raw carriage return in the file: each one ends a line of the comment
+        assertEquals("# one\n# two\n# three\na: 1\nb: 2\n# end\n# of file\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
     private static int count(String text, String line) {
         int count = 0;
         int index = text.indexOf(line);

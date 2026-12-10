@@ -98,4 +98,31 @@ public class YamlEndOfLineCommentTest {
         assertEquals("# value\ns: # key\n  k: 1\n", written);
         assertStable(written);
     }
+
+    @Test
+    public void testTheCommentOfTheLineOfAnEmptyCollectionIsWrittenAboveItsKey() {
+        CommentedConfig config = read("c: {} # none yet\nd: [] # add names\n");
+
+        String written = write(config);
+
+        // an empty collection has no line of its own for a comment: it goes above the key
+        assertEquals("# none yet\nc: {\n  }\n# add names\nd: [\n  ]\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testAnEndOfLineCommentSetOnAnEmptyCollectionIsWrittenAboveItsKey() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("c", config.createSubConfig());
+        config.set("d", new java.util.ArrayList<>());
+        CommentLayout layout = config.getCommentLayout();
+        layout.setComment("c", CommentTarget.KEY, CommentPosition.INLINE, "key c");
+        layout.setComment("c", CommentTarget.VALUE, CommentPosition.INLINE, "value c");
+        layout.setComment("d", CommentTarget.VALUE, CommentPosition.INLINE, "value d");
+
+        String written = write(config);
+
+        assertEquals("# key c\n# value c\nc: {\n  }\n# value d\nd: [\n  ]\n", written);
+        assertStable(written);
+    }
 }

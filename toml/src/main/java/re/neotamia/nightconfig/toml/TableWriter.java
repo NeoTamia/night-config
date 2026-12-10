@@ -53,9 +53,12 @@ final class TableWriter {
 			writer.writeNewline(output);// the header is always followed by a blank line
 		}
 		writeWithHeader(commentedConfig, null, null, 0, false, false, configPath, output, writer);
-		// the footer of the root is the end of the file: it comes after every table
+		// the footer of the root is the end of the file: it comes after every table. Without a
+		// table, it is written below the last entry, with the comment after it
 		UnmodifiableCommentLayout layout = commentedConfig.getCommentLayout();
-		if (layout != null && layout.getFooterComment() != null) {
+		boolean writtenBelowTheEntries = !commentedConfig.isEmpty()
+				&& !hasTables(commentedConfig, writer);
+		if (layout != null && layout.getFooterComment() != null && !writtenBelowTheEntries) {
 			// a table ends above it: a blank line keeps it from being read back as that table's
 			// footer, which is indented or glued to the last entry of the table
 			writer.writeBlankLines(hasTables(commentedConfig, writer)
@@ -303,6 +306,13 @@ final class TableWriter {
 	}
 
 	/**
+	 * The footer written right below the last simple entry of a table, with the blank lines before
+	 * it.
+	 */
+	private record Footer(String text, int blankLines) {
+	}
+
+	/**
 	 * Writes a table: the comment of its header, the header, its simple entries with their comments,
 	 * the footer of the table, then its sub-tables and its arrays of tables.
 	 *
@@ -385,15 +395,22 @@ final class TableWriter {
 
 			// body
 			writer.increaseIndentLevel();
-			EntriesEnd entriesEnd = writeSimpleEntries(table.simples, config, hasTablesBelow,
-					output, writer);
-
 			// the footer of the table goes after its last simple entry, then a blank line, so that it
-			// is read back as the footer of the table; a table without entry has no line of its own
-			// for it, and it is written glued above the first sub-table
-			boolean footerWritten = false;
-			if (tableHeader && footerOf(config) != null) {
-				if (hasTablesBelow && table.simples.isEmpty()) {
+			// is read back as the footer of the table; the one of the root goes there when no table
+			// follows. A table without entry has no line of its own for it, and it is written glued
+			// above the first sub-table
+			Footer footerBelow = null;
+			if (!table.simples.isEmpty() && footerOf(config) != null
+					&& (tableHeader || configPath.isEmpty() && !hasTablesBelow)) {
+				UnmodifiableCommentLayout layout = config.getCommentLayout();
+				footerBelow = new Footer(layout.getFooterComment(), layout.getBlankLinesBeforeFooter());
+			}
+			EntriesEnd entriesEnd = writeSimpleEntries(table.simples, config, hasTablesBelow,
+					footerBelow, output, writer);
+
+			boolean footerWritten = footerBelow != null && tableHeader;
+			if (tableHeader && footerOf(config) != null && footerBelow == null) {
+				if (hasTablesBelow) {
 					writeFooterBelowBlankLine(config, entriesEnd.blankLine(), output, writer);
 				} else {
 					writeFooter(config, output, writer);
@@ -429,10 +446,12 @@ final class TableWriter {
 	 * entry, the comments at the end of its line, and the comments after it, followed by a blank line
 	 * when another entry follows.
 	 *
+	 * @param footerBelow the footer written below the last entry, or {@code null}
 	 * @return what the last entry left at the end of the body
 	 */
 	private static EntriesEnd writeSimpleEntries(List<Entry> entries, UnmodifiableCommentedConfig config,
-												 boolean hasTablesBelow, CharacterOutput output, TomlWriter writer) {
+												 boolean hasTablesBelow, Footer footerBelow,
+												 CharacterOutput output, TomlWriter writer) {
 		EntriesEnd end = new EntriesEnd(false, false);
 		UnmodifiableCommentLayout layout = config.getCommentLayout();
 		for (int i = 0; i < entries.size(); i++) {
@@ -460,9 +479,19 @@ final class TableWriter {
 					: layout.getComment(key, CommentTarget.KEY, CommentPosition.AFTER);
 			String afterValue = layout == null ? null
 					: layout.getComment(key, CommentTarget.VALUE, CommentPosition.AFTER);
+			boolean hasAfter = afterKey != null || afterValue != null;
+			if (footerBelow != null && i + 1 == entries.size()) {
+				// the comments after the last value go right above the footer, below its blank lines:
+				// written above them, the reader would split the two blocks at the blank line
+				writer.writeBlankLines(footerBelow.blankLines(), output);
+				writer.writeIndentedComment(afterKey, output);
+				writer.writeIndentedComment(afterValue, output);
+				writer.writeIndentedComment(footerBelow.text(), output);
+				end = new EntriesEnd(false, true);
+				break;
+			}
 			writer.writeIndentedComment(afterKey, output);
 			writer.writeIndentedComment(afterValue, output);
-			boolean hasAfter = afterKey != null || afterValue != null;
 			int blankLines = 0;
 			if (hasAfter && (i + 1 < entries.size() || hasTablesBelow)) {
 				// the blank line after the comment, unless the entry that follows asks for one

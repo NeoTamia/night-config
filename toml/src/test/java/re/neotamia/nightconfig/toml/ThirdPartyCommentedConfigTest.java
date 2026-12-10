@@ -122,4 +122,14 @@ public class ThirdPartyCommentedConfigTest {
     public void testAConfigWithoutLayoutAndWithoutHeaderIsEmpty() {
         assertEquals("", write(new NoLayoutConfig()));
     }
+
+    @Test
+    public void testASectionWithoutLayoutIsWrittenAsATableWithNoBlankLineAndNoFooter() {
+        // the table the section belongs to keeps no layout either: the writer finds no blank line to
+        // put before the header and no end of line comment to put after it
+        UnmodifiableCommentedConfig section = new NoLayoutConfig().entry("b", 1, "above b");
+        UnmodifiableCommentedConfig config = new NoLayoutConfig().entry("a", section, "above a");
+
+        assertEquals("# above a\n[a]\n\t# above b\n\tb = 1\n", write(config));
+    }
 }

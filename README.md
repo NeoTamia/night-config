@@ -299,8 +299,15 @@ Some positions have no place of their own, and the writer falls back on the clos
   the key" of an entry whose value is a section, are written above the key of the entry, after the
   comment above it: the engine attaches any line between the key and the first item to that item;
 - "after the value" of a YAML scalar is written at the indentation of the entry, not on the line of the
-  value: the next read takes it as the comment above the following key, or as the footer of the
-  section when it closes one, so the position moves once and the file is then stable;
+  value, below the blank lines of what follows (the next key, the footer) or above the next item of a
+  list: the next read takes it as the comment above the following key, the start of the footer, or
+  the comment of the next item, so the position moves once, on the first write;
+- a YAML block scalar (`|`, `>`) ends with its last line: the comment at the end of the line of a value
+  written as a block goes above the key, the comment lines below a block belong to what follows it,
+  and no blank line is written below a block, which the engine would read as the end of the block;
+- an empty YAML section is written `{}`, with no line for a footer: the footer is written after it, as
+  "after the value"; the footer of a section that is an item of a list, followed by another item, is
+  written above that item, where the engine reads it back;
 - the comments of a YAML item that is itself a list are written above that item, and those written
   above the header of each element of a TOML array of tables are folded above the first element: the
   model holds one comment per key of the parent;
@@ -318,10 +325,18 @@ Some positions have no place of their own, and the writer falls back on the clos
 - an entry written as a TOML table has one line, its header: the comments after the key, before and
   after the value are written above the header, and both end of line comments on it;
 - a comment inside an inline collection (`[1, 2]`, `{a: 1}`) is neither read nor written, in both
-  formats.
+  formats; the comments of the sections of a YAML list that mixes sections and scalars, which TOML
+  writes as an array of inline tables, are folded above the TOML entry.
 
-Reading a file and writing it back keeps the text and settles the position: from the second write on,
-the output is stable.
+The values of a commented YAML configuration are written so that the parser reads them back: a value
+the engine would write with a tag the parser refuses (`!!set`, `!!binary`, a Java tag), or that would
+come back different (a `BigDecimal` as a `Double`, an `AtomicInteger` as a float), is written as its
+text, as before; an array is written as a list of its items. A configuration without comments is
+dumped by the engine, unchanged.
+
+Reading a file and writing it back keeps the text and settles the position on the first write: every
+write after it gives the same text, but for a few rare TOML layouts, listed with the other known
+limits in `specs/002-comment-roundtrip/data-model.md` § 8, which settle on the second write.
 
 ---
 

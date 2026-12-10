@@ -288,6 +288,28 @@ retrouvés quand la liste n'a pas changé, repli sans perte de texte sinon, seco
 
 ---
 
+## Phase 10: Seconde revue de la PR #26
+
+**Purpose** : la première écriture est le point fixe (FR-013), sur ce qu'a trouvé une revue par fuzzing (environ 600 000 documents, 21 variantes de `DumpSettings`) ; chaque correction a son test d'abord.
+
+- [X] T070 YAML : rendre les lignes placées sous un bloc scalaire (`|`, `>`) à ce qui suit, et écrire au-dessus de la clé, ou de l'élément, la fin de ligne d'une valeur écrite en bloc (`data-model.md` § 4, règle 4 ter) — `YamlBlockScalarCommentTest`
+- [X] T071 YAML : écrire « après la valeur » sous les lignes vides de l'entrée suivante ou du pied, ou au-dessus de l'élément suivant ; idem pour un commentaire TOML qui ferme une entrée — `YamlEndOfLineCommentTest`, `TomlToYamlCommentTest`
+- [X] T072 YAML : n'écrire aucune ligne vide sous un bloc scalaire — `YamlBlockScalarCommentTest`
+- [X] T073 YAML et TOML : garder les lignes vides sous la ligne vide de l'en-tête comme celles de la première entrée ; TOML : compter celle de l'en-tête avant une table — `YamlHeaderCommentTest`, `TomlHeaderCommentTest`, `TomlBlankLinesTest`
+- [X] T074 TOML : compter les lignes vides d'un `[[array]]` à son premier élément — `TomlBlankLinesTest`
+- [X] T075 TOML : replier les commentaires des éléments d'un `[[array]]` en temps linéaire, avec un seul utilitaire pour les quatre replis — `TomlParsingTimeTest` (100 000 éléments sous 10 s ; 10 000 et 40 000 éléments : 17 et 51 ms, contre 15 et 38 ms sur `origin/dev` et 183 et 3 588 ms avant)
+- [X] T076 YAML : écrire chaque valeur d'une configuration commentée de façon que le lecteur la relise (`data-model.md` § 7) ; un `Dump` sans commentaires reste celui d'`origin/dev` — `YamlWriterValueTest`
+- [X] T077 YAML : écrire un document `canonical` comme un graphe de nœuds — `YamlDumpSettingsTest`
+- [X] T078 YAML et TOML : abandonner un pied fait seulement de `#` vides avec ses lignes vides ; garder un `#` vide en tête du pied d'une section YAML — `YamlRootFooterTest`, `TomlBlankLinesTest`
+- [X] T079 YAML : écrire le pied d'une section vide après `{}`, garder « avant » et « après la valeur » d'une section ; TOML : replier les commentaires des sections d'une valeur en ligne — `YamlParserTest`, `TomlToYamlCommentTest`, `YamlToTomlCommentTest`
+- [X] T080 YAML : relire le pied d'une section d'un élément au-dessus d'un élément scalaire, écrire le pied d'un élément suivi d'un autre au-dessus de lui, et rien au-dessus d'un élément vide — `YamlNestedListCommentTest`
+- [X] T081 YAML : n'écrire aucune ligne vide entre deux commentaires que le moteur aligne (indentation de plus de deux colonnes) — `YamlDumpSettingsTest`
+- [X] T082 TOML : couper à sa dernière ligne vide le bloc au-dessus d'une entrée, et écrire « après la valeur » de la dernière entrée simple sous les lignes vides du pied — `TomlBlankLinesTest`, `YamlToTomlCommentTest`
+- [X] T083 Qualité : `writeEntry` découpé (replis, valeur), le représentant et le constructeur créés une fois par écriture, `comment()` remplacé par l'appel direct, la place d'une section dans une liste en un `record`. La sentinelle `\u0000` du flux reste : la remplacer par un compteur de lignes vides en attente demanderait de savoir où l'émetteur écrit le `- ` de l'élément suivant, ce que le flux seul ne dit pas
+  - _Note : limites restantes dans `data-model.md` § 8 (formes TOML rares, défaut de SnakeYAML Engine sur certains commentaires écrits à la main)._
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

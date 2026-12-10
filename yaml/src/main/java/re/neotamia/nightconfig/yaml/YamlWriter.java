@@ -94,10 +94,30 @@ public final class YamlWriter implements ConfigWriter {
 
     /**
      * The state one write keeps: whether the document it produces has content already, a header or
-     * an entry. Every call builds its own, so one writer can serve several threads.
+     * an entry, and the comment lines that follow the last value written. Every call builds its
+     * own, so one writer can serve several threads.
      */
     private static final class WriteContext {
         private boolean documentHasContent;
+        /**
+         * The lines after the last value written, which wait for what follows it: they are written
+         * below the blank lines of the next entry, of the footer, or above the next item. Written
+         * above those blank lines, they would be read back as the comment of what follows with a
+         * blank line below it, and the second write would move the blank line.
+         */
+        private List<String> linesAfterTheValue = new ArrayList<>();
+
+        /** Adds the lines of a comment that follows the value just written. */
+        void after(String comment) {
+            YamlCommentEvents.collect(linesAfterTheValue, comment);
+        }
+
+        /** @return the lines after the last value, which the caller writes now */
+        List<String> takeLinesAfterTheValue() {
+            List<String> lines = linesAfterTheValue;
+            linesAfterTheValue = new ArrayList<>();
+            return lines;
+        }
     }
 
     @Override
@@ -243,9 +263,18 @@ public final class YamlWriter implements ConfigWriter {
         if (layout != null && !config.isEmpty()) {
             // an empty section is written as an empty flow mapping: it has no line for a footer
             YamlCommentEvents.blankLines(emitter, layout.getBlankLinesBeforeFooter());
-            YamlCommentEvents.block(emitter, layout.getFooterComment());
+            String footer = layout.getFooterComment();
+            if (footer != null && !footer.isEmpty()) {
+                YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
+                YamlCommentEvents.block(emitter, footer);
+            }
         }
         if (!config.isEmpty()) {
+            if (!listItem) {
+                // nothing of this section follows its last value: the lines after it end it. Those
+                // of an item of a list go above the next item, where the reader finds them
+                YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
+            }
             YamlCommentEvents.blankLinesAtTheEnd(emitter, blankLinesAtEnd);
         }
         emitter.emit(new MappingEndEvent());
@@ -282,7 +311,8 @@ public final class YamlWriter implements ConfigWriter {
                 : comment(layout, key, CommentTarget.KEY, CommentPosition.AFTER);
         String beforeValue = layout == null ? null
                 : comment(layout, key, CommentTarget.VALUE, CommentPosition.BEFORE);
-        List<String> aboveTheKey = new ArrayList<>();
+        // the lines after the value of the entry above, below the blank lines of this one
+        List<String> aboveTheKey = context.takeLinesAfterTheValue();
         YamlCommentEvents.collect(aboveTheKey, entry.getComment());
         if (layout != null) {
             if (section) {
@@ -347,8 +377,7 @@ public final class YamlWriter implements ConfigWriter {
             writeItems(emitter, list, itemComments, byIndex, context);
             emitter.emit(new SequenceEndEvent());
             if (layout != null) {
-                YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
-                        CommentPosition.AFTER));
+                context.after(comment(layout, key, CommentTarget.VALUE, CommentPosition.AFTER));
             }
         } else {
             YamlCommentEvents.inline(emitter, keyInline);
@@ -357,8 +386,7 @@ public final class YamlWriter implements ConfigWriter {
             writeValue(emitter, value, context);
             YamlCommentEvents.inline(emitter, valueInline);
             if (layout != null) {
-                YamlCommentEvents.block(emitter, comment(layout, key, CommentTarget.VALUE,
-                        CommentPosition.AFTER));
+                context.after(comment(layout, key, CommentTarget.VALUE, CommentPosition.AFTER));
             }
         }
     }
@@ -373,6 +401,8 @@ public final class YamlWriter implements ConfigWriter {
             Object item = list.get(index);
             boolean scalar = !isSection(item) && !(item instanceof List)
                     && !isWrittenAsABlock(item);
+            // the lines after the last value of the item above
+            YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
             if (byIndex) {
                 YamlCommentEvents.block(emitter, comments.getAbove(index));
                 if (!scalar) {

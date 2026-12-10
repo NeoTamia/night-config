@@ -922,6 +922,44 @@ Available examples:
 
 NightConfig is built with Gradle. The project is divided in several modules, the "core" module plus one module per supported configuration format. Please [read the wiki for more information](https://github.com/TheElectronWill/Night-Config/wiki/Modules-and-dependencies).
 
+## Publishing
+
+Releases are published to `https://repo.neotamia.re/releases`, and also to
+[Maven Central](https://central.sonatype.com/artifact/re.neotamia.night-config/core) when the `MAVEN_CENTRAL`
+repository variable is `true`. The Central publication is set up by the
+[`com.vanniktech.maven.publish.base`](https://vanniktech.github.io/gradle-maven-publish-plugin/) plugin in
+`buildSrc/src/main/kotlin/night-config-lib.gradle.kts`.
+
+The CI publishes on `v*` tags only; other runs (branches, pull requests, manual runs on a branch) only build and
+test. On a tag, when `MAVEN_CENTRAL` is `true`, it first runs
+`./gradlew publishAndReleaseToMavenCentral -PmavenCentral=true`. That task uploads the deployment, then waits (up to
+15 minutes) until Central has validated it, and fails the job if Central rejects it. The CI then runs
+`./gradlew publish -Drepository.name=releases` for `repo.neotamia.re/releases`. Credentials alone never enable
+Central: only `-PmavenCentral=true` does, and it is refused for a `-SNAPSHOT` version, because Maven Central never
+accepts snapshots.
+
+| Gradle property | Organization secret / variable |
+|-----------------|--------------------------------|
+| `mavenCentralUsername` | `MAVEN_CENTRAL_USERNAME` (Central Portal user token) |
+| `mavenCentralPassword` | `MAVEN_CENTRAL_PASSWORD` |
+| `signingInMemoryKey` | `SIGNING_KEY` (ASCII-armored GPG private key) |
+| `signingInMemoryKeyPassword` | `SIGNING_PASSWORD` |
+
+The workflow passes them as `ORG_GRADLE_PROJECT_*` environment variables, together with `MAVEN_USERNAME` and
+`MAVEN_PASSWORD` for repo.neotamia.re. The artifacts are signed only when `SIGNING_KEY` is set, on every repository.
+So once `SIGNING_KEY` is set, a wrong `SIGNING_PASSWORD` makes every publication fail, repo.neotamia.re included.
+
+Locally, only `./gradlew publishToMavenLocal` works without credentials. `./gradlew publish` targets
+`https://repo.neotamia.re/snapshots` (`-Drepository.name=releases` for the releases) and needs the `MAVEN_USERNAME`
+and `MAVEN_PASSWORD` environment variables, or the `neotamiaSnapshotsUsername` / `neotamiaSnapshotsPassword`
+(`neotamiaReleases*`) Gradle properties.
+
+If Central accepted a release but the repo.neotamia.re step then failed, rerunning the job would publish the same
+version to Central again, which Central refuses. Instead, set the `MAVEN_CENTRAL` variable to `false`, start a new
+run of the workflow on the tag (Actions, *Run workflow*, pick the tag), then set the variable back to `true`. Or
+publish by hand from the tag with `./gradlew publish -Drepository.name=releases`, with the signing properties set so
+that the artifacts are signed like the CI ones.
+
 ## Old Android modules
 
 Older versions of Android (before Android Oreo) didn't provide the packages `java.util.function` and `java.nio.file`, which NightConfig heavily uses.

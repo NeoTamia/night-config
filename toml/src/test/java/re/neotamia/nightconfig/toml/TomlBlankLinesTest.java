@@ -83,4 +83,18 @@ public class TomlBlankLinesTest {
 		}
 		assertEquals("k = 1\n[[a]]\n\tx = 1\n", write(read("k = 1\n[[a]]\nx = 1\n")));
 	}
+
+	/**
+	 * The blank lines before an array of tables are those before its first element: the model has one
+	 * count per key, and the blank lines between two elements are not kept.
+	 */
+	@Test
+	public void testTheBlankLinesOfALaterElementDoNotReplaceThoseOfTheArray() {
+		String written = write(read("a = 1\n[[t]]\nx = 1\n# foot\n\n\n[[t]]\nx = 2\n"));
+
+		assertEquals("a = 1\n[[t]]\n\tx = 1\n\t# foot\n\n[[t]]\n\tx = 2\n", written);
+		assertEquals(written, write(read(written)), "a second write changes the file");
+		assertEquals("a = 1\n\n[[t]]\n\tx = 1\n[[t]]\n\tx = 2\n",
+				write(read("a = 1\n\n[[t]]\nx = 1\n\n\n\n[[t]]\nx = 2\n")));
+	}
 }

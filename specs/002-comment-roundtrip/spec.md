@@ -399,9 +399,14 @@ liste et vérifier le repli, sans perte de texte.
   en page du fichier d'origine ; repli au-dessus de la clé quand la liste a changé depuis la
   lecture ; repli TOML des commentaires d'éléments avec des listes qui restent en ligne ; les
   positions jumelles de TOML et les cinq positions de YAML ([data-model.md](data-model.md) § 6) ;
-  le pied d'une section vidée en YAML, gardé en mémoire et non écrit ; et le pied d'une section TOML
-  qui a des sous-sections, écrit au-dessus de la première et relu comme son commentaire avant la
-  clé. Cette documentation est le
+  le pied d'une section TOML qui a des sous-sections, écrit après sa dernière entrée simple puis
+  relu comme le pied de la section, et au-dessus de la première sous-section seulement quand la
+  section n'a aucune entrée simple ; le pied d'une section vidée en YAML, gardé en mémoire et non
+  écrit, alors qu'une table TOML vidée garde le sien en s'écrivant `[table]` ; les commentaires des
+  éléments d'une liste de tables TOML, repliés au-dessus du premier élément parce que la clé n'a
+  qu'un commentaire ; la ligne vide qu'un bloc scalaire YAML avale ; et les positions qui changent
+  une fois puis restent stables (« après la valeur » en YAML, ligne vide entre un commentaire et sa
+  clé). Cette documentation est le
   `README.md` du fork, section « CommentedConfig: Configuration with Comments », là où les autres
   limites de formats sont déjà décrites ; aucun nouveau document n'est créé pour elle.
 

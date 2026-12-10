@@ -287,7 +287,7 @@ not part of it, so a comment set by code with a leading space keeps it (`" Serve
 | End of the line of the key | the line of a section (`server: # …`) | the line of a table header (`[table] # …`) |
 | End of the line of the value | the line of the value | the line of the entry (`key = value # …`), or of the header when the value becomes a table |
 | After the key, after the value | lines after the entry, then a blank line | the footer of the section, or the lines above the next entry |
-| Footer of a section | lines at the indentation of the section, after its last entry | after its last entry, or above its first sub-table, which gives a blank line before the next header |
+| Footer of a section | lines at the indentation of the section, after its last entry | after its last entry, then a blank line before the next header; above its first sub-table when the section has no entry of its own |
 | End of the file | footer of the root | footer of the root: the block after the last table, in column 0 |
 
 Some positions have no place of their own, and the writer falls back on the closest one:

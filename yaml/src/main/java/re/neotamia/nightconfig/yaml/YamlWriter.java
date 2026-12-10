@@ -507,8 +507,11 @@ public final class YamlWriter implements ConfigWriter {
                 // the engine writes a comment line emitted before an item after its "- ": the
                 // blank lines before the next item are written at the end of this one instead
                 boolean followedByAnItem = index + 1 < list.size();
+                // the engine reads no blank line before a "- " when the lines end with a lone CR
+                boolean blankLinesRead = !"\r".equals(settings.getBestLineBreak());
                 ListItem listItem = new ListItem(followedByAnItem,
-                        followedByAnItem ? blankLinesBeforeItem(list.get(index + 1)) : 0);
+                        followedByAnItem && blankLinesRead
+                                ? blankLinesBeforeItem(list.get(index + 1)) : 0);
                 writeSectionValue(emitter, item, null, null, listItem, context);
             } else {
                 writeValue(emitter, item, context);

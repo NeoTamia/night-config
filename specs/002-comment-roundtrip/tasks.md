@@ -203,10 +203,10 @@ nouvelle.
 ### Implementation for User Story 4
 
 - [X] T046 [US4] Implémenter `core/src/main/java/re/neotamia/nightconfig/core/ConfigComments.java` : `copyAll`, `move`, `getComment` / `setComment` par chemin (`List<String>` et `"a.b.c"`), récursifs, avec les surcharges `(CommentTarget, CommentPosition)` du contrat § 4 (FR-021, FR-022, R2) ; `(KEY, BEFORE)` est traduit en `getComment` / `setComment` de la configuration ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
-- [ ] T047 [US4] Écrire `test-multiple/src/test/java/CommentCopyTest.java` : lire un fichier du corpus, reconstruire une configuration vide de même forme, `ConfigComments.copyAll`, réécrire, comparer au fichier attendu, sans jamais relire le texte du fichier (SC-005, [quickstart.md](quickstart.md) § 2)
+- [X] T047 [US4] Écrire `test-multiple/src/test/java/CommentCopyTest.java` : lire un fichier du corpus, reconstruire une configuration vide de même forme, `ConfigComments.copyAll`, réécrire, comparer au fichier attendu, sans jamais relire le texte du fichier (SC-005, [quickstart.md](quickstart.md) § 2)
+  - _Note : le test lit chaque cas du corpus, reconstruit une configuration de même forme sans aucun commentaire, copie avec `ConfigComments.copyAll` et compare le texte écrit au fichier attendu ; les cas posés par programme (`list-positions`, `section-positions`) en sont exclus, leur mise en page n'étant pas celle du fichier lu (elle est couverte par `ConfigCommentsTest`, T044)._
 - [X] T048 [US4] Lancer `./gradlew japicmp` et n'ajouter aucune exclusion dans `build.gradle.kts` : uniquement des ajouts (méthodes par défaut, types nouveaux) et le cas `METHOD_NEW_DEFAULT` déjà exclu (FR-023, [comment-layout-api](contracts/comment-layout-api.md) § 5)
   - _Note : `./gradlew japicmp` passe sans exclusion ajoutée : la spec n'ajoute que des types et des méthodes par défaut._
-  - Non vérifiable ici : `japicmp` ne démarre pas sans le jar de la version précédente et sans `snakeyaml-engine` dans son classpath (`Class not found: org.snakeyaml.engine.v2.api.StreamDataWriter`) ; la réparation appartient à la spec 001. Aucune exclusion n'a été ajoutée à `build.gradle.kts`.
 
 **Checkpoint** : l'intégrateur dispose des opérations de copie et de déplacement, la compatibilité est
 vérifiée.

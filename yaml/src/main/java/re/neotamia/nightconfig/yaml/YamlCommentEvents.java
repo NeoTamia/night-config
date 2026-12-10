@@ -3,6 +3,7 @@ package re.neotamia.nightconfig.yaml;
 import org.snakeyaml.engine.v2.comments.CommentType;
 import org.snakeyaml.engine.v2.emitter.Emitter;
 import org.snakeyaml.engine.v2.events.CommentEvent;
+import re.neotamia.nightconfig.core.utils.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,9 +27,6 @@ final class YamlCommentEvents {
      */
     static final char END_OF_BLANK_LINES = '\u0000';
 
-    /** The separator of the lines of a comment that spans several lines. */
-    private static final String LINE_SEPARATOR = "\n";
-
     private YamlCommentEvents() {
     }
 
@@ -39,17 +37,9 @@ final class YamlCommentEvents {
      * @return the lines of the comment, an empty line standing for a line without text
      */
     static List<String> lines(String comment) {
-        List<String> lines = new ArrayList<>();
-        if (comment == null || comment.isEmpty()) return lines;
-        int start = 0;
-        int index = comment.indexOf(LINE_SEPARATOR);
-        while (index >= 0) {
-            lines.add(comment.substring(start, index));
-            start = index + LINE_SEPARATOR.length();
-            index = comment.indexOf(LINE_SEPARATOR, start);
-        }
-        lines.add(comment.substring(start));
-        return lines;
+        if (comment == null || comment.isEmpty()) return new ArrayList<>();
+        // a carriage return ends a line too, as in TOML: no raw one reaches the file
+        return StringUtils.splitLines(comment);
     }
 
     /**

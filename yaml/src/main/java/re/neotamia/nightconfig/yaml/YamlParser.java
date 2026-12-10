@@ -378,6 +378,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     /**
      * Collects the comments a node carries, and those of the nodes it holds, in the order of the
      * document: the block comment above it, the one at the end of its line, then its items.
+     * <p>
+     * A mapping is not opened: the comments of its entries are read into its own layout, which
+     * writes them back where they were. Collecting them here as well would write them twice.
      *
      * @param node   the node to read
      * @param target the lines collected so far
@@ -386,12 +389,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         YamlCommentEvents.collect(target, text(node.getBlockComments()));
         YamlCommentEvents.collect(target, text(node.getInLineComments()));
         YamlCommentEvents.collect(target, text(node.getEndComments()));
-        if (node instanceof MappingNode mappingNode) {
-            for (NodeTuple tuple : mappingNode.getValue()) {
-                collectComments(tuple.getKeyNode(), target);
-                collectComments(tuple.getValueNode(), target);
-            }
-        } else if (node instanceof SequenceNode sequenceNode) {
+        if (node instanceof SequenceNode sequenceNode) {
             for (Node item : sequenceNode.getValue()) {
                 collectComments(item, target);
             }

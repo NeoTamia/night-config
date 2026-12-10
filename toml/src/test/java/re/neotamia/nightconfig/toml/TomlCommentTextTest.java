@@ -71,4 +71,17 @@ public class TomlCommentTextTest {
 		assertEquals(1, destination.<Integer>get("x"));
 		assertEquals(List.of(1), destination.get("sec.y"));
 	}
+
+	@Test
+	public void testTheEmptyLinesAroundABannerAreKept() {
+		String comment = "#\n# banner\n#\nk = 1\n";
+		String header = "#\n# header\n#\n\nk = 1\n";
+		String footer = "[t]\n\tk = 1\n\t#\n\t# end of t\n";
+		String rootFooter = "k = 1\n\n#\n# end\n";
+
+		assertEquals("\nbanner\n", read(comment).getComment("k"));
+		for (String text : List.of(comment, header, footer, rootFooter)) {
+			assertEquals(text, write(read(text)));
+		}
+	}
 }

@@ -704,16 +704,22 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             return null;
         if (Tag.BOOL.equals(tag))
             return Boolean.parseBoolean(value.getValue());
-        if (Tag.INT.equals(tag)) {
-            try {
-                return Integer.parseInt(value.getValue());
-            } catch (NumberFormatException e) {
-                // Fallback to Long if Integer parsing fails
-                return Long.parseLong(value.getValue());
+        try {
+            if (Tag.INT.equals(tag)) {
+                try {
+                    return Integer.parseInt(value.getValue());
+                } catch (NumberFormatException e) {
+                    // Fallback to Long if Integer parsing fails
+                    return Long.parseLong(value.getValue());
+                }
             }
+            if (Tag.FLOAT.equals(tag))
+                return Double.parseDouble(value.getValue());
+        } catch (NumberFormatException e) {
+            // a number Java does not parse, ".nan", ".inf" or one too big for a long, as the
+            // engine dumps them: the engine builds it, as on the path without comments
+            return new StandardConstructor(loadSettings).constructSingleDocument(Optional.of(value));
         }
-        if (Tag.FLOAT.equals(tag))
-            return Double.parseDouble(value.getValue());
         return value.getValue();
     }
 

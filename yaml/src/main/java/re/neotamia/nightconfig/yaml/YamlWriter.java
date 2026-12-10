@@ -29,13 +29,17 @@ import org.snakeyaml.engine.v2.events.SequenceStartEvent;
 import org.snakeyaml.engine.v2.events.StreamEndEvent;
 import org.snakeyaml.engine.v2.events.StreamStartEvent;
 import org.snakeyaml.engine.v2.nodes.*;
+import org.snakeyaml.engine.v2.representer.StandardRepresenter;
+import org.snakeyaml.engine.v2.serializer.Serializer;
 
 import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static re.neotamia.nightconfig.core.NullObject.NULL_OBJECT;
 import static re.neotamia.nightconfig.yaml.YamlFormat.DUMP_SETTINGS;
@@ -57,6 +61,8 @@ public final class YamlWriter implements ConfigWriter {
      */
     private final DumpSettings settings;
     private final Dump yaml;
+    /** The prefix of the tags the engine gives to a Java class, "!!java.util.UUID". */
+    private static final String JAVA_TAG_PREFIX = Tag.PREFIX + "java";
     /** The length of the short form of the tag of a key, "!!str". */
     private static final int STR_TAG_LENGTH = "!!str".length();
 
@@ -101,13 +107,14 @@ public final class YamlWriter implements ConfigWriter {
             config = stampedConfig.newAccumulatorCopy();
         }
         StreamDataWriter streamWriter = new StreamWriter(writer);
-        if (settings == null || !settings.getDumpComments()) {
+        if (settings == null || !settings.getDumpComments()
+                || !(config instanceof UnmodifiableCommentedConfig)) {
             // the emitter of the engine drops every comment event when the dump writes no comment:
             // the node path keeps the header of the file, which the settings of the format do not
-            // take away
+            // take away. A configuration without comments is dumped by the engine, as it always was
             writeNodes(config, writer, streamWriter);
         } else {
-            writeEvents(config, streamWriter);
+            writeEvents((UnmodifiableCommentedConfig) config, streamWriter);
         }
     }
 
@@ -144,10 +151,8 @@ public final class YamlWriter implements ConfigWriter {
      * Writes the configuration and its comments as a stream of events, which is what lets the
      * writer put every comment where the format can hold it.
      */
-    private void writeEvents(UnmodifiableConfig config, StreamDataWriter streamWriter) {
-        UnmodifiableCommentedConfig commentedConfig =
-                config instanceof UnmodifiableCommentedConfig commented ? commented
-                : UnmodifiableCommentedConfig.fake(config);
+    private void writeEvents(UnmodifiableCommentedConfig commentedConfig,
+                             StreamDataWriter streamWriter) {
         try {
             WriteContext context = new WriteContext();
             Emitter emitter = new Emitter(settings, streamWriter);
@@ -429,16 +434,55 @@ public final class YamlWriter implements ConfigWriter {
             // a string on several lines is written as a literal block
             emitter.emit(scalarEvent(Tag.STR, str,
                     str.contains("\n") ? ScalarStyle.LITERAL : ScalarStyle.PLAIN));
-        } else if (value instanceof Float || value instanceof Double) {
-            emitter.emit(scalarEvent(Tag.FLOAT, value.toString(), ScalarStyle.PLAIN));
         } else if (value instanceof Integer || value instanceof Long || value instanceof Short
                 || value instanceof Byte) {
             emitter.emit(scalarEvent(Tag.INT, value.toString(), ScalarStyle.PLAIN));
         } else if (value instanceof Boolean bool) {
             emitter.emit(scalarEvent(Tag.BOOL, bool.toString(), ScalarStyle.PLAIN));
         } else {
-            emitter.emit(scalarEvent(Tag.STR, String.valueOf(value), ScalarStyle.PLAIN));
+            writeRepresented(emitter, value);
         }
+    }
+
+    /**
+     * Writes a value the way a {@link Dump} writes it: a floating point number, a big number, an
+     * array or a set is represented and serialized by the engine. A value the engine cannot
+     * represent, or only with a Java tag that no reader of the format accepts, is written as its
+     * text.
+     */
+    private void writeRepresented(Emitter emitter, Object value) {
+        Node node;
+        try {
+            node = new StandardRepresenter(settings).represent(value);
+        } catch (RuntimeException e) {
+            node = null;
+        }
+        if (node == null || hasJavaTag(node, Collections.newSetFromMap(new IdentityHashMap<>()))) {
+            emitter.emit(scalarEvent(Tag.STR, String.valueOf(value), ScalarStyle.PLAIN));
+            return;
+        }
+        // the serializer writes a whole document: only the events of the node go to the emitter
+        new Serializer(settings, event -> {
+            if (!(event instanceof DocumentStartEvent) && !(event instanceof DocumentEndEvent)) {
+                emitter.emit(event);
+            }
+        }).serializeDocument(node);
+    }
+
+    private static boolean hasJavaTag(Node node, Set<Node> visited) {
+        if (!visited.add(node)) return false;
+        if (node.getTag().getValue().startsWith(JAVA_TAG_PREFIX)) return true;
+        if (node instanceof SequenceNode sequence) {
+            for (Node item : sequence.getValue()) {
+                if (hasJavaTag(item, visited)) return true;
+            }
+        } else if (node instanceof MappingNode mapping) {
+            for (NodeTuple tuple : mapping.getValue()) {
+                if (hasJavaTag(tuple.getKeyNode(), visited)
+                        || hasJavaTag(tuple.getValueNode(), visited)) return true;
+            }
+        }
+        return false;
     }
 
     /**

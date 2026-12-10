@@ -321,16 +321,25 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 
 	/**
 	 * Stores the comment read after the name of a declared table: TOML has one place at the end of the
-	 * line, and it is read back on the key of the table.
+	 * line, and it is read back on the key of the table. The model has one end of line comment per
+	 * key, so the one of a second element of an array of tables is folded in the comment before the
+	 * key rather than replacing the one of the first element.
 	 */
 	private void applyTableInlineComment(CommentedConfig parent, List<String> key) {
 		CommentLayout layout = parent.getCommentLayout();
 		if (tableInlineComment == null || layout == null) {
 			return;
 		}
-		layout.setComment(key.getFirst(), CommentTarget.KEY, CommentPosition.INLINE,
-				normalizeComment(tableInlineComment));
+		String text = normalizeComment(tableInlineComment);
 		tableInlineComment = null;
+		String previous = layout.getComment(key.getFirst(), CommentTarget.KEY,
+				CommentPosition.INLINE);
+		if (previous == null || previous.isEmpty()) {
+			layout.setComment(key.getFirst(), CommentTarget.KEY, CommentPosition.INLINE, text);
+			return;
+		}
+		String before = parent.getComment(key);
+		parent.setComment(key, before == null || before.isEmpty() ? text : before + '\n' + text);
 	}
 
 	/**
@@ -611,7 +620,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		if (group.isEmpty()) {
 			return;
 		}
-		parent.setComment(key, join(group));
+		// a key that is declared several times, an element of an array of tables, has one comment
+		// for all of them: the blocks are folded in the order of the file, so none is lost
+		String text = join(group);
+		String previous = parent.getComment(key);
+		parent.setComment(key, previous == null || previous.isEmpty() ? text : previous + '\n' + text);
 		CommentLayout layout = parent.getCommentLayout();
 		if (layout != null && group.getFirst().blankLinesBefore > 0) {
 			layout.setBlankLinesBefore(key.getFirst(), group.getFirst().blankLinesBefore);

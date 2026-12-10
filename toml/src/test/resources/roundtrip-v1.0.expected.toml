@@ -36,6 +36,7 @@ tags = ["toml", "config"]
 [[players]]
 	name = "alice"
 	score = 10
+
 [[players]]
 	name = "bob"
 	score = 20

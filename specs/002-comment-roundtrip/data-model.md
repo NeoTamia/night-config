@@ -97,6 +97,15 @@ jamais pris en charge.
 Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[array]]` en TOML) : leurs
 éléments sont des sections, qui ont leur propre mise en page.
 
+**TOML, `[[array]]` : une limite du modèle.** Le modèle n'a **qu'un commentaire par clé** de la
+section parente, et une liste de tables est une seule clé. Les commentaires écrits au-dessus de
+l'en-tête de chaque élément, et ceux de fin de ligne de ces en-têtes, se **replient donc dans le
+commentaire avant la clé**, dans l'ordre du fichier ; l'écrivain les écrit au-dessus du **premier**
+élément, et une ligne vide sépare les éléments — sans elle, l'en-tête d'un élément prendrait le pied
+de celui du dessus pour son propre commentaire. Aucun texte n'est perdu ni écrit deux fois, mais tous
+les en-têtes partagent la place du premier (`toml-array-of-tables` n'est pas au corpus : c'est un
+test du module `toml`).
+
 ## 4. Règles d'attribution à la lecture (communes aux deux formats)
 
 1. Un bloc en tête de fichier suivi d'une ligne vide est l'**en-tête** ; sinon il appartient à la

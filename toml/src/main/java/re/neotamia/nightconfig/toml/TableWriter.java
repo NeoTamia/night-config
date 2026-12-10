@@ -361,9 +361,17 @@ final class TableWriter {
 			List<? extends UnmodifiableConfig> array = entry.getRawValue();
 			boolean first = true;
 			for (UnmodifiableConfig sub : array) {
-				writeWithHeader(UnmodifiableCommentedConfig.fake(sub), entry.getComment(),
-						first ? table.commentOf(entry) : null, first ? table.blankLinesBefore(entry) : 0,
-						true, true, configPath, output, writer);
+				if (!first) {
+					// a blank line separates the elements, without which the header of an element
+					// would take the footer of the one above for its own comment
+					writer.writeNewline(output);
+				}
+				// the model holds one comment per key of the parent: the comments of the header of
+				// each element are folded in it, so they are written above the first element only
+				writeWithHeader(UnmodifiableCommentedConfig.fake(sub),
+						first ? entry.getComment() : null, first ? table.commentOf(entry) : null,
+						first ? table.blankLinesBefore(entry) : 0, true, true, configPath, output,
+						writer);
 				first = false;
 			}
 			configPath.removeLast();

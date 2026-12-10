@@ -292,8 +292,10 @@ final class TableWriter {
 			writer.decreaseIndentLevel();
 			return endsWithComment;
 		} else {
-			// the blank lines the parent asks for, the parent having written the separator already
-			writer.writeBlankLines(Math.max(0, blankLinesBefore - 1), output);
+			// the blank lines the parent asks for, but those it wrote already: the separator of the
+			// tables, which an array of tables below entries without comment has none of
+			writer.writeBlankLines(Math.max(0, blankLinesBefore - writer.blankLinesWritten(output)),
+					output);
 			// header comment
 			if (!table.comment.isEmpty()) {
 				writer.writeIndentedComment(tableComment, output);

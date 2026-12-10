@@ -11,6 +11,7 @@ import re.neotamia.nightconfig.core.io.*;
 
 import java.io.Reader;
 import java.util.*;
+import java.util.function.Consumer;
 
 /**
  * A configurable parser of TOML configurations. It is not thread-safe.
@@ -137,6 +138,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			}
 		}
 		applyEndComments(currentTable, currentTableIsRoot, commentedConfig);
+		applyFoldedComments();
 		// the footer of the root is the end of the file: it is set once, whatever the mode says
 		parsingMode.putFooterComment(commentedConfig,
 				rootFooter.isEmpty() ? null : join(rootFooter), rootFooterBlankLines);
@@ -309,6 +311,26 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * {@code MERGE} keep the comments of the entries.
 	 */
 	private final Map<CommentedConfig, Set<String>> placedComments = new IdentityHashMap<>();
+	/**
+	 * The comments this parse folds several blocks into, per table and position: the lines are
+	 * gathered here and each comment is set once, at the end of the parse, so that reading n
+	 * elements of an array of tables takes a time that grows with n, not with its square.
+	 */
+	private final Map<CommentedConfig, Map<String, FoldedComment>> foldedComments =
+			new IdentityHashMap<>();
+
+	/** The lines of a comment this parse folds blocks into, and how to set it on its table. */
+	private static final class FoldedComment {
+		private final StringBuilder text;
+		private final Consumer<String> setter;
+		/** Whether lines were added since the comment was set. */
+		private boolean pending;
+
+		private FoldedComment(String text, Consumer<String> setter) {
+			this.text = new StringBuilder(text);
+			this.setter = setter;
+		}
+	}
 
 	private void clearComments() {
 		currentComment = null;
@@ -324,6 +346,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		rootFooterBlankLines = 0;
 		footersWritten.clear();
 		placedComments.clear();
+		foldedComments.clear();
 	}
 
 	/**
@@ -336,9 +359,44 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				.add(position + '\0' + key);
 	}
 
-	/** Appends a comment to the one placed before it, or replaces it. */
-	private static String append(String previous, String text) {
-		return previous == null || previous.isEmpty() ? text : previous + '\n' + text;
+	/**
+	 * Places a comment at a position of a table. The first one this parse places there replaces the
+	 * comment the table may have kept, and is set at once; the next ones are appended to it, in the
+	 * order of the file, and the whole comment is set by {@link #applyFoldedComments()}.
+	 *
+	 * @param table    the table that holds the position
+	 * @param position the name of the position
+	 * @param key      the key of the entry
+	 * @param text     the lines to place
+	 * @param setter   sets the comment of the position on the table
+	 */
+	private void fold(CommentedConfig table, String position, String key, String text,
+					  Consumer<String> setter) {
+		Map<String, FoldedComment> positions =
+				foldedComments.computeIfAbsent(table, t -> new HashMap<>());
+		FoldedComment folded = positions.get(position + '\0' + key);
+		if (folded == null) {
+			positions.put(position + '\0' + key, new FoldedComment(text, setter));
+			setter.accept(text);
+			return;
+		}
+		if (!folded.text.isEmpty()) {
+			folded.text.append('\n');
+		}
+		folded.text.append(text);
+		folded.pending = true;
+	}
+
+	/** Sets the comments this parse appended blocks to, once each. */
+	private void applyFoldedComments() {
+		for (Map<String, FoldedComment> positions : foldedComments.values()) {
+			for (FoldedComment folded : positions.values()) {
+				if (folded.pending) {
+					folded.setter.accept(folded.text.toString());
+				}
+			}
+		}
+		foldedComments.clear();
 	}
 
 	/**
@@ -377,9 +435,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			layout.setComment(key.getFirst(), CommentTarget.KEY, CommentPosition.INLINE, text);
 			return;
 		}
-		String before = placedAlready(parent, "before", key.getFirst())
-				? parent.getComment(key) : null;
-		parent.setComment(key, append(before, text));
+		fold(parent, "before", key.getFirst(), text, comment -> parent.setComment(key, comment));
 	}
 
 	/**
@@ -422,9 +478,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		if (layout == null) {
 			return;
 		}
-		String previous = placedAlready(config, "beforeValue", key)
-				? layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE) : null;
-		layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, append(previous, text));
+		fold(config, "beforeValue", key, text, comment ->
+				layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, comment));
 	}
 
 	void setLastEntry(CommentedConfig config, String key) {
@@ -626,12 +681,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		if (endingLayout == null || lastEntryKey == null) {
 			return 0;
 		}
-		String text = join(group);
-		String previous = placedAlready(lastEntryConfig, "afterValue", lastEntryKey)
-				? endingLayout.getComment(lastEntryKey, CommentTarget.VALUE, CommentPosition.AFTER)
-				: null;
-		endingLayout.setComment(lastEntryKey, CommentTarget.VALUE, CommentPosition.AFTER,
-				append(previous, text));
+		String key = lastEntryKey;
+		fold(lastEntryConfig, "afterValue", key, join(group), comment ->
+				endingLayout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER, comment));
 		return group.getFirst().blankLinesBefore;
 	}
 
@@ -686,10 +738,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	private void setBeforeKey(CommentedConfig parent, List<String> key, List<CommentLine> group) {
 		// a key that is declared several times, an element of an array of tables, has one comment
 		// for all of them: the blocks are folded in the order of the file, so none is lost
-		String text = join(group);
-		String previous = placedAlready(parent, "before", key.getFirst())
-				? parent.getComment(key) : null;
-		parent.setComment(key, append(previous, text));
+		fold(parent, "before", key.getFirst(), join(group),
+				comment -> parent.setComment(key, comment));
 	}
 
 	/**

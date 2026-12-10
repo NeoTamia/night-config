@@ -344,9 +344,26 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	}
 
 	/**
+	 * Returns the table that holds an entry: the table it is declared in, or the sub-table that a
+	 * dotted key creates. TOML declares {@code a.b = 1} in the table {@code a}, so the layout of that
+	 * table carries the comments of the entry, under the key {@code b}.
+	 *
+	 * @param config the table the entry is declared in
+	 * @param key    the key of the entry, possibly dotted
+	 * @return the table that holds the entry
+	 */
+	CommentedConfig holderOf(CommentedConfig config, List<String> key) {
+		if (key.size() <= 1) {
+			return config;
+		}
+		Object sub = config.getRaw(key.subList(0, key.size() - 1));
+		return sub instanceof CommentedConfig commented ? commented : config;
+	}
+
+	/**
 	 * Places the comments read inside the value of the entry, after the ones before the key.
 	 */
-	void applyValueComments(CommentedConfig config, List<String> key) {
+	void applyValueComments(CommentedConfig config, String key) {
 		if (valueComments.isEmpty()) {
 			return;
 		}
@@ -356,8 +373,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		if (layout == null) {
 			return;
 		}
-		String previous = layout.getComment(key.getFirst(), CommentTarget.VALUE, CommentPosition.BEFORE);
-		layout.setComment(key.getFirst(), CommentTarget.VALUE, CommentPosition.BEFORE,
+		String previous = layout.getComment(key, CommentTarget.VALUE, CommentPosition.BEFORE);
+		layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE,
 				previous == null || previous.isEmpty() ? text : previous + "\n" + text);
 	}
 
@@ -443,10 +460,10 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * which has no other place for them.
 	 *
 	 * @param config      the table of the entry
-	 * @param key         the key of the entry
+	 * @param key         the key of the entry in that table
 	 * @param previousKey the key of the entry above it, or {@code null} if there is none
 	 */
-	void applyEntryComments(CommentedConfig config, List<String> key, List<String> previousKey) {
+	void applyEntryComments(CommentedConfig config, String key, String previousKey) {
 		List<CommentLine> group = takePendingComments();
 		int trailing = takeTrailingBlankLines();
 		CommentLayout layout = config.getCommentLayout();
@@ -455,15 +472,14 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			blankLinesBefore = trailing;
 		} else if (trailing > 0 && previousKey != null && layout != null) {
 			// a blank line separates the comment from the entry: it closes the one above
-			layout.setComment(previousKey.getFirst(), CommentTarget.VALUE, CommentPosition.AFTER,
-					join(group));
+			layout.setComment(previousKey, CommentTarget.VALUE, CommentPosition.AFTER, join(group));
 			blankLinesBefore = trailing;
 		} else {
-			config.setComment(key, join(group));
+			config.setComment(Collections.singletonList(key), join(group));
 			blankLinesBefore = group.getFirst().blankLinesBefore;
 		}
 		if (layout != null && blankLinesBefore > 0) {
-			layout.setBlankLinesBefore(key.getFirst(), blankLinesBefore);
+			layout.setBlankLinesBefore(key, blankLinesBefore);
 		}
 	}
 
@@ -582,13 +598,13 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * Stores the comment at the end of the line of a value: TOML does not separate the end of the line
 	 * of the key from the one of the value, so this text comes back in the value position.
 	 */
-	void setValueInlineComment(CommentedConfig config, List<String> key, CharsWrapper comment) {
+	void setValueInlineComment(CommentedConfig config, String key, CharsWrapper comment) {
 		CommentLayout layout = config.getCommentLayout();
 		if (layout == null || comment == null) {
 			return;
 		}
 		String text = normalizeComment(comment);
-		layout.setComment(key.getFirst(), CommentTarget.VALUE, CommentPosition.INLINE, text);
+		layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, text);
 	}
 
 	private void setBeforeKey(CommentedConfig parent, List<String> key, List<CommentLine> group) {

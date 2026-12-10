@@ -148,6 +148,11 @@ l'en-tête quand la valeur devient une `[table]`. Il est donc toujours relu en f
 valeur ou de la clé (FR-005, E2) ; rien n'est replié au-dessus de la ligne, sauf les commentaires
 d'éléments de liste, qui n'ont pas de place à eux en TOML.
 
+Une **clé pointée** déclare son entrée dans la sous-table qu'elle crée : `a.b = 1` est l'entrée `b`
+de la table `a`. Ses commentaires sont donc rangés dans la mise en page de `a`, sous la clé `b`, et
+l'écriture les rend avec cette table (`[a]` puis `b = 1 # …`) — sans quoi ils se retrouvaient sur
+`[a]` et disparaissaient.
+
 Les positions que TOML **ne peut pas** porter, et qui ne survivent qu'en YAML, sont listées dans
 [data-model.md](../data-model.md) § 6 : avant la valeur face à avant la clé, en fin de ligne de la clé
 face à en fin de ligne de la valeur, après la clé face à après la valeur.

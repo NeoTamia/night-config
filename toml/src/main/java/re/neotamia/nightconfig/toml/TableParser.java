@@ -135,10 +135,16 @@ final class TableParser {
 			Object value = ValueParser.parse(input, parser, config);
 			Object previous = parser.getParsingMode().put(config, key, value);
 			checkDuplicateKey(key, previous, parser.configWasEmpty());
+			// a dotted key declares its entry in the sub-table it creates: the comments of the entry
+			// belong to that table, with the last part of the key
+			CommentedConfig holder = parser.holderOf(config, key);
+			String entryKey = key.getLast();
+			String previousEntryKey = previousKey == null || parser.holderOf(config, previousKey) != holder
+					? null : previousKey.getLast();
 			// the comments read before the key, placed before the end of line comment is read
-			parser.applyEntryComments(config, key, previousKey);
-			parser.applyValueComments(config, key);
-			parser.setLastEntry(config, key.getFirst());
+			parser.applyEntryComments(holder, entryKey, previousEntryKey);
+			parser.applyValueComments(holder, entryKey);
+			parser.setLastEntry(holder, entryKey);
 
 			int after = Toml.readNonSpace(input, false);
 			if (after == -1) {// End of the stream
@@ -147,7 +153,7 @@ final class TableParser {
 			if (after == '#') {
 				// the end of the line of the value: TOML has no separate place for the key's one
 				CharsWrapper comment = parser.readEndOfLineComment(input);
-				parser.setValueInlineComment(config, key, comment);
+				parser.setValueInlineComment(holder, entryKey, comment);
 			} else if (after == '\n' || after == '\r') {
 				Toml.skipLineFeed(input, (char) after);
 			} else {

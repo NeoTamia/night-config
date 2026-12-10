@@ -700,11 +700,14 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 
 	private static String join(List<CommentLine> group) {
 		StringBuilder text = new StringBuilder();
+		boolean first = true;
 		for (CommentLine line : group) {
-			if (!text.isEmpty()) {
+			// an empty first line, the top of a banner, is a line of the comment too
+			if (!first) {
 				text.append('\n');
 			}
 			text.append(line.text);
+			first = false;
 		}
 		return text.toString();
 	}

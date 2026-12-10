@@ -70,4 +70,13 @@ public class TomlToYamlCommentTest {
 		assertEquals("k0:\n  x: 2\n\n# after k0\nk3: 1\n", written);
 		assertStable(written);
 	}
+
+	/** A document of comments whose footer is only a bare marker keeps its header alone. */
+	@Test
+	public void testAFooterMadeOnlyOfABareMarkerIsDroppedFromADocumentOfComments() {
+		String written = toYaml(readToml("# h\n\n\n\n#\n"));
+
+		assertEquals("# h\n\n", written);
+		assertStable(written);
+	}
 }

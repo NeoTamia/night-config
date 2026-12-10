@@ -235,8 +235,9 @@ liste et vérifier le repli, sans perte de texte.
 - Valeur sur plusieurs lignes (bloc YAML `|`, chaîne multi-ligne TOML, liste multi-ligne) suivie
   d'un commentaire en fin de ligne : le commentaire reste après la fin de la valeur.
 - Commentaire en fin de ligne sur une collection en ligne YAML ou une collection ou table en ligne
-  TOML (`{a: 1}`, `[1, 2]`) : il ne peut pas rester sur la ligne quand la valeur n'est pas un
-  scalaire, il est replié au-dessus de la ligne de la clé, sans perte de texte. Les commentaires
+  TOML (`{a: 1}`, `[1, 2]`) : il reste sur la ligne de la **clé**, parce que l'écrivain écrit la
+  collection en bloc, et il est relu en fin de ligne de la clé (FR-005, E2). Un commentaire posé sur
+  une valeur qui devient une table passe sur la ligne de l'en-tête (`[t] # …`). Les commentaires
   **à l'intérieur** de ces valeurs ne sont pas conservés (les formats ne les écrivent pas
   aujourd'hui).
 - Texte de commentaire contenant `#` ou des espaces significatives : conservé tel quel.
@@ -275,9 +276,12 @@ liste et vérifier le repli, sans perte de texte.
 - Section vidée par programme en YAML : le pied reste dans la mise en page, mais une section vide
   s'écrit `section: { }`, qui n'a pas de ligne où le poser : il n'est pas écrit, et il est perdu
   après un enregistrement puis une relecture (limite du format).
-- TOML : une section qui a des sous-sections n'a pas de place pour son pied, qui est écrit
-  au-dessus du premier en-tête de sous-section et relu comme le commentaire avant la clé de cette
-  sous-section (limite du format).
+- TOML : le pied d'une section qui a des sous-sections suit sa dernière entrée simple, puis une ligne
+  vide le sépare du premier en-tête de sous-section, et il est relu comme le pied de la section. Une
+  section qui n'a **aucune** entrée simple n'a pas de ligne à elle : son pied est écrit au-dessus du
+  premier en-tête de sous-section et relu comme le commentaire avant la clé de cette sous-section
+  (limite du format). Une table vidée par programme qui garde un pied s'écrit `[table]` et le garde,
+  au lieu de `table = {}`.
 - TOML : rien n'indique dans le texte où finit une table. Les commentaires entre la dernière clé
   d'une table et l'en-tête de la table suivante sont un pied de section s'ils sont séparés de cet
   en-tête par une ligne vide ; sinon ils sont le commentaire au-dessus de la table suivante (même

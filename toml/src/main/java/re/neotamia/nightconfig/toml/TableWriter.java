@@ -76,7 +76,7 @@ final class TableWriter {
 		for (Entry entry : config.entrySet()) {
 			Object value = entry.getValue();
 			if (value instanceof UnmodifiableCommentedConfig sub) {
-				if (!writer.writesInline(sub)) {
+				if (writesAsTable(sub, writer)) {
 					return true;
 				}
 			} else if (value instanceof List<?> list) {
@@ -143,12 +143,10 @@ final class TableWriter {
 		for (Entry entry : config.entrySet()) {
 			Object value = entry.getValue();
 			if (value instanceof UnmodifiableCommentedConfig sub) {
-				// an empty table is written inline, unless it carries comments of its own: an inline
-				// table has no line for a footer, and they would be lost
-				if (writer.writesInline(sub) && !hasOwnComments(sub)) {
-					simpleEntries.add(entry);
-				} else {
+				if (writesAsTable(sub, writer)) {
 					tablesEntries.add(entry);
+				} else {
+					simpleEntries.add(entry);
 				}
 			} else if (value instanceof List<?> list) {
                 if (!list.isEmpty() && list.stream().allMatch(UnmodifiableConfig.class::isInstance)) {
@@ -163,6 +161,18 @@ final class TableWriter {
 
 		return new OrganizedTable(comment, config.getCommentLayout(), simpleEntries, tablesEntries,
 				tableArraysEntries);
+	}
+
+	/**
+	 * Tells whether a sub-configuration is written as a table: an inline table has no line for a
+	 * comment, so a configuration that carries comments of its own is never written inline.
+	 *
+	 * @param config the sub-configuration to examine
+	 * @param writer the writer, which knows which sections are written inline
+	 * @return {@code true} if it is written as a table
+	 */
+	private static boolean writesAsTable(UnmodifiableCommentedConfig config, TomlWriter writer) {
+		return !writer.writesInline(config) || hasOwnComments(config);
 	}
 
 	/**

@@ -80,4 +80,14 @@ public class YamlRootFooterTest {
         assertEquals("a:\n  b: 1\n# deeper\n", written);
         assertEquals(written, write(read(written)));
     }
+
+    /**
+     * A footer made only of bare markers is dropped, like such a header: its blank lines go with
+     * it, and the first write is the fixed point.
+     */
+    @Test
+    public void testAFooterMadeOnlyOfBareMarkersIsDroppedWithItsBlankLines() {
+        assertEquals("k: 5\n", write(read("k: 5\n\n#\n")));
+        assertEquals("s:\n  a: 1\nb: 1\n", write(read("s:\n  a: 1\n\n  #\nb: 1\n")));
+    }
 }

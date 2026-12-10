@@ -780,21 +780,19 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			return;
 		}
 		List<CommentLine> header = separator < 0 ? group : group.subList(0, separator);
+		// the blank line that separates the header from what follows is the one the writer writes
+		// after it: it is not a blank line before the first entry, but the ones below it are
 		if (separator >= 0) {
-			// the blank line separates the header from what follows: it is not a blank line before the
-			// first entry, and the writer writes the one of the header by itself
 			List<CommentLine> firstEntryComments = group.subList(separator, group.size());
 			for (int i = 0; i < firstEntryComments.size(); i++) {
 				CommentLine line = firstEntryComments.get(i);
 				pendingComments.add(i == 0
-						? new CommentLine(line.text, line.indented, 0)
+						? new CommentLine(line.text, line.indented, line.blankLinesBefore - 1)
 						: line);
 			}
-			trailingBlankLines = 0;
+			trailingBlankLines = trailing;
 		} else {
-			// the blank line after the header is the one the writer writes after it: it is not a blank
-			// line before the first entry
-			trailingBlankLines = 0;
+			trailingBlankLines = trailing - 1;
 		}
 		// a header made only of empty comment lines is dropped, like the YAML parser does
 		String headerText = join(header);

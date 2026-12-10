@@ -97,4 +97,30 @@ public class TomlBlankLinesTest {
 		assertEquals("a = 1\n\n[[t]]\n\tx = 1\n[[t]]\n\tx = 2\n",
 				write(read("a = 1\n\n[[t]]\nx = 1\n\n\n\n[[t]]\nx = 2\n")));
 	}
+
+	/**
+	 * A blank line inside a block of comments above an entry splits it: the part above closes the
+	 * entry above, the rest is the comment of the entry, as above a table.
+	 */
+	@Test
+	public void testABlankLineInsideTheCommentsAboveAnEntrySplitsThem() {
+		String text = "a = 1\n# x\n\n# y\nb = 2\n";
+
+		assertEquals(text, write(read(text)));
+		String written = write(read("a = 1\n# x\n\nt = { k = 1 }\n# y\nb = 2\n"));
+		assertEquals(written, write(read(written)), "a second write changes the file");
+	}
+
+	/**
+	 * The writer counts the blank line of the header among the ones before a table: the parser counts
+	 * it too when a table follows the header.
+	 */
+	@Test
+	public void testTheBlankLinesBetweenTheHeaderAndATableAreKept() {
+		String text = "# h\n\n\n[t]\n\tx = 1\n";
+
+		assertEquals(text, write(read(text)));
+		String written = write(read("# h\n\n\n\nk1 = { x = 0 }\n"));
+		assertEquals(written, write(read(written)), "a second write changes the file");
+	}
 }

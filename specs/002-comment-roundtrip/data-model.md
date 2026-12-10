@@ -121,7 +121,9 @@ test du module `toml`).
 3. Les lignes de commentaire placées après la dernière entrée d'une section forment son **pied**.
    Elles ne remplissent donc pas « après la valeur » de cette dernière entrée : c'est la même place
    dans le fichier, et le pied l'emporte, pour rester réécrivable quand la section est vidée. En YAML,
-   l'indentation désigne la section. En TOML, seule la partie séparée de l'en-tête de table suivant
+   l'indentation désigne la section, et une section se referme dès qu'une clé de sa section parente
+   est lue : une ligne indentée comme ses clés qui vient après n'est plus son pied, mais le
+   commentaire avant la clé qui la suit. En TOML, seule la partie séparée de l'en-tête de table suivant
    par une ligne vide est un pied ; la partie collée est au-dessus de la table suivante (research R6).
    À la fin du fichier, les blocs se départagent : les lignes **indentées**, et celles en **colonne 0
    collées** à la dernière entrée de la dernière table (aucune ligne vide devant elles), sont le pied

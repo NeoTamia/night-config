@@ -199,6 +199,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 : column(mappingNode.getValue().get(0).getKeyNode());
         Section section = new Section(config, keyColumn);
         sections.add(section);
+        int depth = sections.size();
         for (NodeTuple tuple : mappingNode.getValue()) {
             Node keyNode = tuple.getKeyNode();
             Node valueNode = tuple.getValueNode();
@@ -213,6 +214,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
             List<String> beforeKey = new ArrayList<>();
             int blankLines = readAboveTheKey(keyNode, layout, sections, column(keyNode), beforeKey);
+            // the sections the value of the previous key opened end above this key: a comment that
+            // comes after it is no longer their footer
+            sections.subList(depth, sections.size()).clear();
 
             Object value = parseNodeValue(valueNode, config, keyPath, sections);
             parsingMode.put(config, keyPath, value);

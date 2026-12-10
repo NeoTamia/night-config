@@ -64,7 +64,7 @@ Pour chaque format et chaque fichier :
 | Au-dessus d'un élément de liste (Q2) | `blockComments` du nœud de l'**élément**, rangés par index | `CommentEvent(BLOCK)` avant le `ScalarEvent` de l'élément, si l'empreinte de la liste correspond ; le moteur écrit `- # …` et la valeur à la ligne suivante |
 | En fin de ligne d'un élément de liste (Q2) | `inLineComments` du nœud de l'**élément**, rangés par index | `CommentEvent(IN_LINE)` après le `ScalarEvent` de l'élément, sous la même condition |
 | Lignes vides (Q3) | nombre de `BLANK_LINE` dans les `blockComments` | autant de `CommentEvent(BLANK_LINE)` |
-| Pied | lignes dont la colonne est celle des clés de la section, prises dans les `blockComments` de la clé suivante de niveau supérieur ou dans les `endComments` de la racine | `CommentEvent(BLOCK)` juste avant le `MappingEndEvent` de la section |
+| Pied | lignes dont la colonne est celle des clés de la section, prises dans les `blockComments` de la clé suivante de niveau supérieur ou dans les `endComments` de la racine ; une section se referme dès qu'une clé de sa section parente est lue, donc une ligne indentée qui vient après une telle clé n'est plus son pied mais le commentaire avant la clé qui la suit | `CommentEvent(BLOCK)` juste avant le `MappingEndEvent` de la section |
 
 Un `IN_LINE` posé sur une valeur que l'écrivain n'écrit pas sur la ligne de la valeur — une
 collection, écrite en bloc — est écrit en `CommentEvent(IN_LINE)` après le `ScalarEvent` de la

@@ -181,6 +181,16 @@ public class CommentRoundTripTest {
 	}
 
 	@Test
+	public void testAnIndentedCommentAboveAKeyIsNotTheFooterOfAClosedSection() {
+		String text = "a:\n  b: 1\nc: 2\n  # above x\nx: 1\n";
+
+		String written = write(read(text));
+
+		assertEquals("a:\n  b: 1\nc: 2\n# above x\nx: 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
 	public void testTheBlankLinesAreCounted() {
 		CommentedConfig config = read(CommentCorpus.input("blank-lines", EXTENSION));
 		CommentLayout layout = config.getCommentLayout();

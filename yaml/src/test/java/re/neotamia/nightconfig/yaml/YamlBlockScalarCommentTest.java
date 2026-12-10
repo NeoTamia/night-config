@@ -105,4 +105,35 @@ public class YamlBlockScalarCommentTest {
         assertEquals(1, written.split("# c", -1).length - 1, written);
         assertStable(written);
     }
+
+    /**
+     * The engine reads a blank line below a block scalar as the end of the block, not as a blank
+     * line of the document: the writer does not write it, so that the first write is already the
+     * fixed point.
+     */
+    @Test
+    public void testNoBlankLineIsWrittenBelowABlockScalar() {
+        String written = write(read("a: \"l1\\nl2\"\n\nb: 1\n"));
+
+        assertEquals("a: |-\n  l1\n  l2\nb: 1\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testNoBlankLineIsWrittenBetweenABlockScalarAndAFooter() {
+        String written = write(read("s:\n  a: \"l1\\nl2\"\n\n  # end of s\nb: 1\n\n# eof\n"));
+
+        assertEquals("s:\n  a: |-\n    l1\n    l2\n  # end of s\nb: 1\n\n# eof\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testABlockThatKeepsItsLastLinesIsNotLengthened() {
+        CommentedConfig config = read("a: \"x\\n\\n\"\n\n\nb: 1\n\n# eof\n");
+
+        String written = write(config);
+
+        assertEquals("x\n\n", read(written).get("a"));
+        assertStable(written);
+    }
 }

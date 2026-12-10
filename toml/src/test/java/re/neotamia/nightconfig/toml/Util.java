@@ -87,12 +87,10 @@ public class Util {
             "	dateTime = 2024-05-02T13:17:38.000000777+01:00" + System.lineSeparator() + //
             "	sub = {}" + System.lineSeparator() + //
             "	string = \"test\"" + System.lineSeparator() + //
-            "" + System.lineSeparator() + //
             "[[table_array2]]" + System.lineSeparator() + //
             "	dateTime = 2024-05-02T13:17:38.000000777+01:00" + System.lineSeparator() + //
             "	sub = {}" + System.lineSeparator() + //
             "	string = \"test\"" + System.lineSeparator() + //
-            "" + System.lineSeparator() + //
             "[[table_array2]]" + System.lineSeparator() + //
             "	dateTime = 2024-05-02T13:17:38.000000777+01:00" + System.lineSeparator() + //
             "	sub = {}" + System.lineSeparator() + //
@@ -102,12 +100,10 @@ public class Util {
             "	dateTime = 2024-05-02T13:17:38.000000777+01:00" + System.lineSeparator() + //
             "	sub = {}" + System.lineSeparator() + //
             "	string = \"test\"" + System.lineSeparator() + //
-            "" + System.lineSeparator() + //
             "[[table_array]]" + System.lineSeparator() + //
             "	dateTime = 2024-05-02T13:17:38.000000777+01:00" + System.lineSeparator() + //
             "	sub = {}" + System.lineSeparator() + //
             "	string = \"test\"" + System.lineSeparator() + //
-            "" + System.lineSeparator() + //
             "[[table_array]]" + System.lineSeparator() + //
             "	dateTime = 2024-05-02T13:17:38.000000777+01:00" + System.lineSeparator() + //
             "	sub = {}" + System.lineSeparator() + //

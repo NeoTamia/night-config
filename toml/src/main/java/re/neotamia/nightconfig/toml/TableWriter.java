@@ -191,13 +191,23 @@ final class TableWriter {
 	}
 
 	/**
+	 * What the last simple entry of a table left at the end of its body: whether a blank line
+	 * follows its comments, and whether its comments are the last lines written.
+	 */
+	private record EntriesEnd(boolean blankLine, boolean comment) {
+	}
+
+	/**
 	 * Writes a table: the comment of its header, the header, its simple entries with their comments,
 	 * the footer of the table, then its sub-tables and its arrays of tables.
 	 *
 	 * @param blankLinesBefore the blank lines the parent asks for before this header, at least one
 	 *                         blank line separates a header from what precedes it
+	 * @return {@code true} if the last line written is a comment that belongs to this table, its
+	 *         footer or the comments after its last entry: a header written right below it would
+	 *         read it back as its own, so the caller separates them with a blank line
 	 */
-	private static void writeWithHeader(
+	private static boolean writeWithHeader(
 			UnmodifiableCommentedConfig config,
 			String tableComment,
 			String tableEndOfLineComment,
@@ -226,10 +236,14 @@ final class TableWriter {
 			// the footer of a table that has sub-tables is written above the first one, at its
 			// indentation: TOML has no other place for it. The one of the root is the end of the
 			// file, which writeTopLevel writes after every table
+			boolean endsWithComment = false;
 			if (!configPath.isEmpty()) {
 				writeFooter(config, output, writer);
+				endsWithComment = footerOf(config) != null;
 			}
-			writeSubTables(table, configPath, output, writer);
+			if (!table.subTables.isEmpty()) {
+				endsWithComment = writeSubTables(table, configPath, output, writer);
+			}
 			if (inArrayOfTables) {
 				writer.decreaseIndentLevel();
 			}
@@ -237,9 +251,13 @@ final class TableWriter {
 			// sub arrays of tables, if there is a comment we write it before them
 			if (!table.comment.isEmpty()) {
 				writer.writeIndentedComment(tableComment, output);
+				endsWithComment = true;
 			}
-			writeArraysOfTables(table, configPath, output, writer);
+			if (!table.arraysOfTables.isEmpty()) {
+				endsWithComment = writeArraysOfTables(table, configPath, output, writer);
+			}
 			writer.decreaseIndentLevel();
+			return endsWithComment;
 		} else {
 			// the blank lines the parent asks for, the parent having written the separator already
 			writer.writeBlankLines(Math.max(0, blankLinesBefore - 1), output);
@@ -260,7 +278,7 @@ final class TableWriter {
 
 			// body
 			writer.increaseIndentLevel();
-			boolean endsWithBlankLine = writeSimpleEntries(table.simples, config, hasTablesBelow,
+			EntriesEnd entriesEnd = writeSimpleEntries(table.simples, config, hasTablesBelow,
 					output, writer);
 
 			// the footer of the table goes after its last simple entry, then a blank line, so that it
@@ -269,19 +287,27 @@ final class TableWriter {
 			boolean footerWritten = false;
 			if (tableHeader && footerOf(config) != null) {
 				if (hasTablesBelow && table.simples.isEmpty()) {
-					writeFooterBelowBlankLine(config, endsWithBlankLine, output, writer);
+					writeFooterBelowBlankLine(config, entriesEnd.blankLine(), output, writer);
 				} else {
 					writeFooter(config, output, writer);
 				}
 				footerWritten = true;
 			}
-			if (hasTablesBelow && (footerWritten || !endsWithBlankLine)) {
+			if (hasTablesBelow && (footerWritten || !entriesEnd.blankLine())) {
 				writer.writeBlankLines(1, output);
 			}
-			writeSubTables(table, configPath, output, writer);
-			writeArraysOfTables(table, configPath, output, writer);
+			// nothing follows a last entry but its own comments, when no table comes below
+			boolean endsWithComment = !hasTablesBelow
+					&& (footerWritten || entriesEnd.comment());
+			if (!table.subTables.isEmpty()) {
+				endsWithComment = writeSubTables(table, configPath, output, writer);
+			}
+			if (!table.arraysOfTables.isEmpty()) {
+				endsWithComment = writeArraysOfTables(table, configPath, output, writer);
+			}
 			writer.decreaseIndentLevel();
 			// end of body
+			return endsWithComment;
 		}
 	}
 
@@ -289,10 +315,12 @@ final class TableWriter {
 	 * Writes the simple entries of a table: the blank lines and the comments above each of them, the
 	 * entry, the comments at the end of its line, and the comments after it, followed by a blank line
 	 * when another entry follows.
+	 *
+	 * @return what the last entry left at the end of the body
 	 */
-	private static boolean writeSimpleEntries(List<Entry> entries, UnmodifiableCommentedConfig config,
-											  boolean hasTablesBelow, CharacterOutput output, TomlWriter writer) {
-		boolean endsWithBlankLine = false;
+	private static EntriesEnd writeSimpleEntries(List<Entry> entries, UnmodifiableCommentedConfig config,
+												 boolean hasTablesBelow, CharacterOutput output, TomlWriter writer) {
+		EntriesEnd end = new EntriesEnd(false, false);
 		UnmodifiableCommentLayout layout = config.getCommentLayout();
 		for (int i = 0; i < entries.size(); i++) {
 			Entry entry = entries.get(i);
@@ -320,16 +348,18 @@ final class TableWriter {
 			writer.writeIndentedComment(afterKey, output);
 			writer.writeIndentedComment(afterValue, output);
 			boolean hasAfter = afterKey != null || afterValue != null;
+			int blankLines = 0;
 			if (hasAfter && (i + 1 < entries.size() || hasTablesBelow)) {
 				// the blank line after the comment, unless the entry that follows asks for one
 				int nextBlankLines = i + 1 < entries.size() && layout != null
 						? layout.getBlankLinesBefore(entries.get(i + 1).getKey()) : 0;
-				int blankLines = Math.max(0, 1 - nextBlankLines);
+				blankLines = Math.max(0, 1 - nextBlankLines);
 				writer.writeBlankLines(blankLines, output);
-				endsWithBlankLine = i + 1 == entries.size() && blankLines > 0;
 			}
+			end = new EntriesEnd(i + 1 == entries.size() && blankLines > 0,
+					hasAfter && blankLines == 0);
 		}
-		return endsWithBlankLine;
+		return end;
 	}
 
 	/**
@@ -362,24 +392,42 @@ final class TableWriter {
 		return layout == null ? null : layout.getFooterComment();
 	}
 
-	private static void writeSubTables(OrganizedTable table, List<String> configPath, CharacterOutput output, TomlWriter writer) {
+	/**
+	 * Writes the sub-tables of a table, a blank line between them.
+	 *
+	 * @return {@code true} if the last line written is a comment of the last sub-table, see
+	 *         {@link #writeWithHeader}
+	 */
+	private static boolean writeSubTables(OrganizedTable table, List<String> configPath, CharacterOutput output, TomlWriter writer) {
 		boolean hasArraysOfTables = !table.arraysOfTables.isEmpty();
+		boolean endsWithComment = false;
 		for (Iterator<Entry> it = table.subTables.iterator(); it.hasNext();) {
 			Entry entry = it.next();
 			UnmodifiableCommentedConfig sub = UnmodifiableCommentedConfig.fake(entry.getRawValue());
 			configPath.add(entry.getKey());
-			writeWithHeader(sub, entry.getComment(), table.commentOf(entry),
+			endsWithComment = writeWithHeader(sub, entry.getComment(), table.commentOf(entry),
 					table.blankLinesBefore(entry), false, true, configPath, output, writer);
 			configPath.removeLast();
 
 			// separate the tables
 			if (hasArraysOfTables || it.hasNext()) {
 				writer.writeNewline(output);
+				endsWithComment = false;
 			}
 		}
+		return endsWithComment;
 	}
 
-	private static void writeArraysOfTables(OrganizedTable table, List<String> configPath, CharacterOutput output, TomlWriter writer) {
+	/**
+	 * Writes the arrays of tables of a table. A blank line separates two elements only when the one
+	 * above ends with a comment: written glued, the header of the next element would take the footer
+	 * of the previous one, or the comment after its last entry, for its own comment. A file without
+	 * comments keeps the bytes it always had.
+	 *
+	 * @return {@code true} if the last line written is a comment of the last element
+	 */
+	private static boolean writeArraysOfTables(OrganizedTable table, List<String> configPath, CharacterOutput output, TomlWriter writer) {
+		boolean endsWithComment = false;
 		for (Iterator<Entry> it = table.arraysOfTables.iterator(); it.hasNext();) {
 			Entry entry = it.next();
 			configPath.add(entry.getKey());
@@ -387,14 +435,14 @@ final class TableWriter {
 			List<? extends UnmodifiableConfig> array = entry.getRawValue();
 			boolean first = true;
 			for (UnmodifiableConfig sub : array) {
-				if (!first) {
+				if (!first && endsWithComment) {
 					// a blank line separates the elements, without which the header of an element
 					// would take the footer of the one above for its own comment
 					writer.writeNewline(output);
 				}
 				// the model holds one comment per key of the parent: the comments of the header of
 				// each element are folded in it, so they are written above the first element only
-				writeWithHeader(UnmodifiableCommentedConfig.fake(sub),
+				endsWithComment = writeWithHeader(UnmodifiableCommentedConfig.fake(sub),
 						first ? entry.getComment() : null, first ? table.commentOf(entry) : null,
 						first ? table.blankLinesBefore(entry) : 0, true, true, configPath, output,
 						writer);
@@ -405,8 +453,10 @@ final class TableWriter {
 			// separate the arrays of tables
 			if (it.hasNext()) {
 				writer.writeNewline(output);
+				endsWithComment = false;
 			}
 		}
+		return endsWithComment;
 	}
 
 	private static void writeTableArrayName(List<String> name, CharacterOutput output, TomlWriter writer) {

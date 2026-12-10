@@ -216,16 +216,28 @@ public class TomlWriterTest {
 		assertEquals(join(
 				"[[firstArray]]",
 				"\tkey = \"value\"",
-				"",
 				"[[firstArray]]",
 				"\tkey = \"value\"",
 				"",
 				"[[secondArray]]",
 				"\tkey = \"value\"",
-				"",
 				"[[secondArray]]",
 				"\tkey = \"value\"",
 				""), written);
+	}
+
+	/**
+	 * A file without a single comment is written exactly as it was before the comment work: the blank
+	 * line between two elements of an array of tables is only needed when the element above ends with
+	 * a comment, which this file has none of.
+	 */
+	@Test
+	public void noBlankLineBetweenTheElementsOfAnArrayOfTablesWithoutComment() {
+		String text = "[[item]]\nid = 1\n\n[[item]]\nid = 2\n";
+
+		CommentedConfig config = new TomlParser().parse(new java.io.StringReader(text));
+
+		assertEquals("[[item]]\n\tid = 1\n[[item]]\n\tid = 2\n", new TomlWriter().writeToString(config));
 	}
 
 	@Test
@@ -272,7 +284,6 @@ public class TomlWriterTest {
 				"[[top.sub]]",
 				"a = 1",
 				"b = 2",
-				"",
 				"[[top.sub]]",
 				"a = 1",
 				"b = 2",
@@ -285,7 +296,6 @@ public class TomlWriterTest {
 				"[[top.sub]]",
 				"a = 1",
 				"b = 2",
-				"",
 				"[[top.sub]]",
 				"a = 1",
 				"b = 2",

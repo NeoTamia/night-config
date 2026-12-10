@@ -58,4 +58,16 @@ public class TomlToYamlCommentTest {
 		assertEquals("t0: {\n  }\n\n# c\nt1:\n  x: 1\n", written);
 		assertStable(written);
 	}
+
+	/**
+	 * A comment that closes an inline table is the comment after its value: YAML writes the table
+	 * as a section, which has no place of its own for it, so it is written after the section.
+	 */
+	@Test
+	public void testTheCommentAfterAnInlineTableIsKept() {
+		String written = toYaml(readToml("k0 = { x = 2 }\n# after k0\n\nk3 = 1\n"));
+
+		assertEquals("k0:\n  x: 2\n\n# after k0\nk3: 1\n", written);
+		assertStable(written);
+	}
 }

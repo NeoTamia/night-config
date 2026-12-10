@@ -498,14 +498,16 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		if (group.isEmpty()) {
 			blankLinesBefore = trailing;
 		} else if (trailing > 0 && previousKey != null && layout != null) {
-			// a blank line separates the comment from the entry: it closes the one above
+			// a blank line separates the comment from the entry: it closes the one above. The blank
+			// lines above it have no place there: they are written below it, with the others
+			// (data-model § 6 bis)
 			layout.setComment(previousKey, CommentTarget.VALUE, CommentPosition.AFTER, join(group));
-			blankLinesBefore = trailing;
+			blankLinesBefore = trailing + group.getFirst().blankLinesBefore;
 		} else {
 			config.setComment(Collections.singletonList(key), join(group));
-			// the blank line above the comment, or the one below it: the model has one place for
-			// both, and the second is written above the comment rather than lost
-			blankLinesBefore = Math.max(group.getFirst().blankLinesBefore, trailing);
+			// the blank lines above the comment and the ones below it: the model has one place for
+			// both, and the second are written above the comment rather than lost
+			blankLinesBefore = group.getFirst().blankLinesBefore + trailing;
 		}
 		if (layout != null && blankLinesBefore > 0) {
 			layout.setBlankLinesBefore(key, blankLinesBefore);
@@ -551,9 +553,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 		if (split < 0 && trailing > 0) {
 			// separated from the header by a blank line: the comment closes what precedes it
-			closeWithTheEndingTable(endingTable, endingTableIsRoot, group);
+			int unplaced = closeWithTheEndingTable(endingTable, endingTableIsRoot, group);
 			if (layout != null) {
-				layout.setBlankLinesBefore(key.getFirst(), trailing);
+				layout.setBlankLinesBefore(key.getFirst(), trailing + unplaced);
 			}
 			return;
 		}
@@ -563,8 +565,15 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 		// the part above the last blank line closes the table that ends, the rest is glued to the
 		// header of the declared table
-		closeWithTheEndingTable(endingTable, endingTableIsRoot, group.subList(0, split));
+		int unplaced = closeWithTheEndingTable(endingTable, endingTableIsRoot,
+				group.subList(0, split));
 		setBeforeKey(parent, key, group.subList(split, group.size()));
+		// the blank lines below the block and those the closed part could not carry are written
+		// above the comment of the declared table
+		if (layout != null && unplaced + trailing > 0) {
+			layout.setBlankLinesBefore(key.getFirst(),
+					layout.getBlankLinesBefore(key.getFirst()) + unplaced + trailing);
+		}
 	}
 
 	/**
@@ -575,22 +584,25 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 *
 	 * @param endingTable the table the previous entries belong to
 	 * @param group       the lines of the block
+	 * @return the blank lines above the block that the place it takes cannot carry: the caller
+	 *         writes them below it, before the declared table (data-model § 6 bis)
 	 */
-	private void closeWithTheEndingTable(CommentedConfig endingTable, boolean endingTableIsRoot,
-										 List<CommentLine> group) {
+	private int closeWithTheEndingTable(CommentedConfig endingTable, boolean endingTableIsRoot,
+										List<CommentLine> group) {
 		if (!endingTableIsRoot) {
 			setFooter(endingTable, group);
-			return;
+			return 0;
 		}
 		CommentLayout endingLayout = lastEntryConfig == null ? null : lastEntryConfig.getCommentLayout();
 		if (endingLayout == null || lastEntryKey == null) {
-			return;
+			return 0;
 		}
 		String text = join(group);
 		String previous = endingLayout.getComment(lastEntryKey, CommentTarget.VALUE,
 				CommentPosition.AFTER);
 		endingLayout.setComment(lastEntryKey, CommentTarget.VALUE, CommentPosition.AFTER,
 				previous == null || previous.isEmpty() ? text : previous + '\n' + text);
+		return group.getFirst().blankLinesBefore;
 	}
 
 	/**

@@ -55,9 +55,37 @@ final class TableWriter {
 		// the footer of the root is the end of the file: it comes after every table
 		UnmodifiableCommentLayout layout = commentedConfig.getCommentLayout();
 		if (layout != null && layout.getFooterComment() != null) {
-			writer.writeBlankLines(layout.getBlankLinesBeforeFooter(), output);
+			// a table ends above it: a blank line keeps it from being read back as that table's
+			// footer, which is indented or glued to the last entry of the table
+			writer.writeBlankLines(hasTables(commentedConfig, writer)
+					? Math.max(1, layout.getBlankLinesBeforeFooter())
+					: layout.getBlankLinesBeforeFooter(), output);
 			writer.writeIndentedComment(layout.getFooterComment(), output);
 		}
+	}
+
+	/**
+	 * Tells whether a table of the configuration is written below its simple entries: such a table
+	 * ends the file, and the footer of the root that follows it needs a blank line in between.
+	 *
+	 * @param config the configuration to examine
+	 * @param writer the writer, which knows which sections are written inline
+	 * @return {@code true} if a sub-table or an array of tables is written
+	 */
+	private static boolean hasTables(UnmodifiableCommentedConfig config, TomlWriter writer) {
+		for (Entry entry : config.entrySet()) {
+			Object value = entry.getValue();
+			if (value instanceof UnmodifiableCommentedConfig sub) {
+				if (!writer.writesInline(sub)) {
+					return true;
+				}
+			} else if (value instanceof List<?> list) {
+				if (!list.isEmpty() && list.stream().allMatch(UnmodifiableConfig.class::isInstance)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	static class OrganizedTable {

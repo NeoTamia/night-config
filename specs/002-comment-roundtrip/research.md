@@ -357,11 +357,13 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
     règle de ligne vide que pour l'en-tête du fichier (Q4, répondue). Ainsi `# Database` juste au-
     dessus de `[database]` reste son commentaire, comme aujourd'hui (FR-020) ;
   - commentaires restant à la fin du fichier : pied de la **racine** (fin de fichier), comme en YAML.
-    Après la dernière entrée de la dernière table, le **premier bloc** est le pied de la dernière
-    table, qu'il soit indenté, collé à cette entrée ou en colonne 0 après une ligne vide (les fichiers
-    écrits à la main n'indentent pas leurs tables) ; les blocs suivants, séparés de lui par une ligne
-    vide, jusqu'à la fin du fichier, sont le pied de la racine. Ce qui précède la première table
-    n'est jamais un pied : c'est le commentaire au-dessus de cette table (FR-004) ;
+    Après la dernière entrée de la dernière table, les lignes **indentées**, et celles en **colonne 0
+    collées** à cette entrée (aucune ligne vide devant elles), sont le pied de la dernière table ; une
+    ligne en **colonne 0 précédée d'une ligne vide** ouvre le pied de la racine, qui va jusqu'à la fin
+    du fichier. Un fichier écrit à la main n'indente pas ses tables, d'où la règle de la ligne vide ;
+    un fichier écrit par la bibliothèque indente le pied de ses tables, d'où la règle de l'indentation.
+    Ce qui précède la première table n'est jamais un pied : c'est le commentaire au-dessus de cette
+    table (FR-004) ;
   - en-tête : il n'est plus aussi attribué à la première entrée (Q4).
 - `ArrayParser` : il garde le texte des commentaires d'éléments, replié dans la position « avant la
   valeur » de l'entrée ; aucune lecture par index, TOML n'en veut pas (R3, décision Q2).
@@ -390,7 +392,7 @@ place physique y sont fusionnées à la lecture ([data-model.md](data-model.md) 
     autre entrée suit, pour qu'ils se relisent comme « après » et non comme « avant » de la suivante ;
   - le pied après la dernière entrée simple de la table ;
   - le pied de la racine en fin de fichier, après toutes les tables, en colonne 0 avec ses lignes
-    vides devant lui ;
+    vides devant lui, dont au moins une quand une table le précède ;
   - les lignes vides mémorisées (Q3, répondue).
 - `ArrayWriter` ne change pas la forme des listes : la forme actuelle (`x = [1, 2]`) reste, et les
   commentaires d'éléments s'écrivent au-dessus de la ligne de la clé, repliés dans les commentaires

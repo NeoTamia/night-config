@@ -109,11 +109,11 @@ Ce point ne concerne pas les listes de sections (liste de tables en YAML, `[[arr
    dans le fichier, et le pied l'emporte, pour rester réécrivable quand la section est vidée. En YAML,
    l'indentation désigne la section. En TOML, seule la partie séparée de l'en-tête de table suivant
    par une ligne vide est un pied ; la partie collée est au-dessus de la table suivante (research R6).
-   À la fin du fichier, les blocs se départagent : le **premier bloc** après la dernière entrée est le
-   pied de la dernière table, qu'il soit indenté, collé à cette entrée ou en colonne 0 après une ligne
-   vide (les fichiers écrits à la main n'indentent pas leurs tables, comme `footers.toml` et
-   `blank-lines.toml`) ; les **blocs suivants**, séparés de lui par une ligne vide, sont le pied de la
-   racine (§ 6).
+   À la fin du fichier, les blocs se départagent : les lignes **indentées**, et celles en **colonne 0
+   collées** à la dernière entrée de la dernière table (aucune ligne vide devant elles), sont le pied
+   de cette table (les fichiers écrits à la main n'indentent pas leurs tables, comme `footers.toml`) ;
+   une ligne en **colonne 0 précédée d'une ligne vide** ouvre le pied de la racine, qui va jusqu'à la
+   fin du fichier (§ 6).
 4. Tout autre commentaire est le commentaire **avant la clé** de l'entrée qui le suit (FR-004).
 5. Les commentaires des éléments d'une liste YAML sont mémorisés **par élément** (§ 3) ; en TOML, et
    en YAML quand l'empreinte de la liste ne correspond plus, ils sont repliés dans **avant la

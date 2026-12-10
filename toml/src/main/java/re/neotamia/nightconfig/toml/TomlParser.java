@@ -515,10 +515,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	}
 
 	/**
-	 * Places the comments left at the end of the file: the first block closes the last table, and
-	 * the blocks that follow it, separated by a blank line, are the footer of the root, which is the
-	 * end of the file. A file written by hand does not indent the entries of its tables, so a line in
-	 * column 0 is still at the indentation of the last table; only a block after it tells the root
+	 * Places the comments left at the end of the file: the lines that are indented, or that are at
+	 * column 0 and glued to the last entry, are the footer of the last table; a line at column 0 that
+	 * a blank line separates from what precedes it opens the footer of the root, which is the end of
+	 * the file. A file written by hand does not indent the entries of its tables, so a line in column
+	 * 0 is still at the indentation of the last table; only the blank line before it tells the root
 	 * apart.
 	 *
 	 * @param lastTable the table the last entries belong to
@@ -535,8 +536,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			return;
 		}
 		int rootStart = group.size();
-		for (int i = 1; i < group.size(); i++) {
-			if (group.get(i).blankLinesBefore > 0) {
+		for (int i = 0; i < group.size(); i++) {
+			CommentLine line = group.get(i);
+			// a line in column 0 after a blank line opens the footer of the root; an indented line,
+			// or one glued to the entry above, closes the last table
+			if (!line.indented && line.blankLinesBefore > 0) {
 				rootStart = i;
 				break;
 			}

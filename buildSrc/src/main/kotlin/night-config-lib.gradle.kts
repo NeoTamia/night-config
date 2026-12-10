@@ -1,7 +1,6 @@
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
 import org.gradle.api.tasks.testing.logging.TestLogEvent
-import org.gradle.configurationcache.extensions.capitalized
 
 plugins {
     `java-library`
@@ -24,7 +23,7 @@ val junitVersion = versionCatalog.findVersion("junit5")
 // Use JUnit5 for all tests (that support the Gradle "JVM test suite" API, see further)
 testing {
     suites {
-		val test by getting(JvmTestSuite::class) {
+		named<JvmTestSuite>("test") {
 			useJUnitJupiter(junitVersion)
 		}
 	}
@@ -191,7 +190,7 @@ publishing {
         mavenLocal()
         maven {
             var repository = System.getProperty("repository.name", "snapshots")
-            name = "neotamia${repository.capitalized()}"
+            name = "neotamia${repository.replaceFirstChar(Char::titlecase)}"
             url = uri("https://repo.neotamia.re/${repository}")
             credentials(PasswordCredentials::class) {
                 username = (findProperty("${name}Username") ?: System.getenv("MAVEN_USERNAME")) as String?

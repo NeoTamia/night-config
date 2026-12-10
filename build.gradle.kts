@@ -19,7 +19,7 @@ tasks.register("test-everything") {
 
 // The API compatibility baseline is the last release published on the snapshots repository.
 // It can be overridden with -PjapicmpBaselineVersion=<version>.
-val japicmpBaseline by configurations.creating
+val japicmpBaseline = configurations.create("japicmpBaseline")
 val japicmpBaselineVersion = providers.gradleProperty("japicmpBaselineVersion").orElse("latest.release")
 dependencies {
 	for (m in listOf("core", "hocon", "json", "toml", "yaml")) {

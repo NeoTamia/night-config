@@ -1,11 +1,16 @@
+import com.vanniktech.maven.publish.DeploymentValidation
+import com.vanniktech.maven.publish.JavaLibrary
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SourcesJar
 import org.gradle.api.tasks.testing.logging.TestLogEvent
-import org.gradle.configurationcache.extensions.capitalized
 
 plugins {
     `java-library`
-    `maven-publish`
-    signing
 	jacoco
+    // Applies `maven-publish`; `signAllPublications()` applies `signing`. Unlike `com.vanniktech.maven.publish`,
+    // the base plugin does nothing by itself: `mavenCentralPublishing`, `SONATYPE_HOST` or
+    // `RELEASE_SIGNING_ENABLED` cannot enable Central or signing, only the `mavenPublishing` block below.
+    id("com.vanniktech.maven.publish.base")
 }
 
 repositories {
@@ -21,13 +26,14 @@ val junitVersion = versionCatalog.findVersion("junit5")
 // Use JUnit5 for all tests (that support the Gradle "JVM test suite" API, see further)
 testing {
     suites {
-		val test by getting(JvmTestSuite::class) {
+		named<JvmTestSuite>("test") {
 			useJUnitJupiter(junitVersion)
 		}
 	}
 }
 
 // When building the JAR, also build some additional jars.
+// The publications get them from the `java` component, see the `mavenPublishing` block below.
 java {
     withJavadocJar()
     withSourcesJar()
@@ -115,46 +121,77 @@ project.afterEvaluate {
 group = "re.neotamia.night-config"
 version = findProperty("version")!!
 
-publishing {
-    publications {
-        create<MavenPublication>("mavenJava") {
-            // automatically set:
-            // groupId = project.group, artifactId = project.name, version = project.version
-            pom {
-                name = "NightConfig ${project.name}"
-                description = "A multi-format configuration library, ${project.name} module."
-                url = "https://github.com/NeoTamia/night-config"
+// Publishing to Maven Central is opt-in: only the release workflow passes `-PmavenCentral=true`, together
+// with the Central credentials and the signing key as `ORG_GRADLE_PROJECT_*` variables. Credentials alone
+// never enable it, so a developer who happens to have a Central token in `~/.gradle/gradle.properties`
+// still publishes locally, or to repo.neotamia.re, with a plain `./gradlew publish`.
+val mavenCentralEnabled = providers.gradleProperty("mavenCentral")
+    .map(String::toBoolean)
+    .getOrElse(false)
+val signingKey = providers.gradleProperty("signingInMemoryKey")
 
-                licenses {
-                    license {
-                        name = "GNU Lesser General Public License v3.0"
-                        url = "https://www.gnu.org/licenses/lgpl-3.0.txt"
-                    }
-                }
-                developers {
-                    developer {
-                        id = "TheElectronWill"
-                        url = "https://github.com/TheElectronWill"
-                    }
-                    developer {
-                        id = "NeoTamia"
-                        url = "https://github.com/NeoTamia"
-                    }
-                }
-                scm {
-                    connection = "scm:git:https://github.com/NeoTamia/night-config.git"
-                    developerConnection = "scm:git:ssh://git@github.com:NeoTamia/night-config.git"
-                    url = "https://github.com/NeoTamia/night-config"
-                }
+// Maven Central rejects snapshots, so catch that at configuration time rather than after the upload.
+require(!mavenCentralEnabled || !version.toString().endsWith("-SNAPSHOT")) {
+    "Maven Central does not accept snapshots: version is $version. " +
+        "Remove -PmavenCentral=true or publish a release version."
+}
+
+mavenPublishing {
+    // The coordinates are the project ones: groupId `re.neotamia.night-config`,
+    // artifactId `<module>`, version from `gradle.properties`.
+    //
+    // The `-sources` and `-javadoc` jars come from the `java` component (see `java { ... }` above), so that
+    // the Gradle module metadata keeps its `sourcesElements` and `javadocElements` variants; the plugin must
+    // not add its own jars on top of them.
+    configure(JavaLibrary(javadocJar = JavadocJar.None(), sourcesJar = SourcesJar.Sources()))
+
+    if (mavenCentralEnabled) {
+        // Wait until Central has validated the deployment, so that a rejection fails the build
+        // instead of only showing up on central.sonatype.com.
+        publishToMavenCentral(automaticRelease = true, validateDeployment = DeploymentValidation.VALIDATED)
+    }
+    // CI passes empty secrets as empty environment variables, so a blank key must not enable signing.
+    if (!signingKey.getOrNull().isNullOrBlank()) {
+        signAllPublications()
+    }
+
+    pom {
+        name = "NightConfig ${project.name}"
+        description = "A multi-format configuration library, ${project.name} module."
+        url = "https://github.com/NeoTamia/night-config"
+
+        licenses {
+            license {
+                name = "GNU Lesser General Public License v3.0"
+                url = "https://www.gnu.org/licenses/lgpl-3.0.txt"
             }
-            from(components["java"])
+        }
+        developers {
+            developer {
+                id = "TheElectronWill"
+                name = "TheElectronWill"
+                url = "https://github.com/TheElectronWill"
+            }
+            developer {
+                id = "NeoTamia"
+                name = "NeoTamia"
+                url = "https://github.com/NeoTamia"
+            }
+        }
+        scm {
+            connection = "scm:git:https://github.com/NeoTamia/night-config.git"
+            developerConnection = "scm:git:ssh://git@github.com:NeoTamia/night-config.git"
+            url = "https://github.com/NeoTamia/night-config"
         }
     }
+}
+
+publishing {
     repositories {
         mavenLocal()
         maven {
             var repository = System.getProperty("repository.name", "snapshots")
-            name = "neotamia${repository.capitalized()}"
+            name = "neotamia${repository.replaceFirstChar(Char::titlecase)}"
             url = uri("https://repo.neotamia.re/${repository}")
             credentials(PasswordCredentials::class) {
                 username = (findProperty("${name}Username") ?: System.getenv("MAVEN_USERNAME")) as String?

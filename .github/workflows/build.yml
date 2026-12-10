@@ -24,13 +24,9 @@ on:
       - 'gradle/**'
       - '**.gradle'
       - '**.kts'
+  # A manual run on a `v*` tag republishes that release (see the README's Publishing section);
+  # on a branch it only builds and tests.
   workflow_dispatch:
-    inputs:
-      release:
-        description: 'Publish a new release (default: to snapshots)'
-        required: false
-        type: boolean
-        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -41,5 +37,9 @@ jobs:
     name: Build and Publish
     uses: NeoTamia/actions/.github/workflows/jvm-build-and-publish.yml@main
     with:
-      release: ${{ startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release == 'true' }}
+      # Only tags publish, and always as a release: a branch run must not overwrite a release on
+      # repo.neotamia.re with the branch's code under the current version.
+      publish: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      release: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      maven-central: ${{ vars.MAVEN_CENTRAL == 'true' }}
     secrets: inherit

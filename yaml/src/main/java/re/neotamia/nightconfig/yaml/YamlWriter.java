@@ -136,11 +136,13 @@ public final class YamlWriter implements ConfigWriter {
             config = stampedConfig.newAccumulatorCopy();
         }
         StreamDataWriter streamWriter = new StreamWriter(writer);
-        if (settings == null || !settings.getDumpComments()
+        if (settings == null || !settings.getDumpComments() || settings.isCanonical()
                 || !(config instanceof UnmodifiableCommentedConfig)) {
             // the emitter of the engine drops every comment event when the dump writes no comment:
             // the node path keeps the header of the file, which the settings of the format do not
-            // take away. A configuration without comments is dumped by the engine, as it always was
+            // take away. A configuration without comments is dumped by the engine, as it always was.
+            // A canonical dump has no place for an end of line comment nor a blank line: it writes
+            // the node graph too, as origin/dev did
             writeNodes(config, writer, streamWriter);
         } else {
             writeEvents((UnmodifiableCommentedConfig) config, streamWriter);

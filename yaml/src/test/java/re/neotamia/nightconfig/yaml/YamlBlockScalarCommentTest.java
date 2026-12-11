@@ -127,6 +127,57 @@ public class YamlBlockScalarCommentTest {
         assertStable(written);
     }
 
+    /**
+     * The emitter writes a string on several lines between double quotes, on the line of its key,
+     * when a line of it ends with a space or it holds a tab: its end of line comment stays on that
+     * line, and the blank line below it is kept.
+     */
+    @Test
+    public void testAStringWithATrailingSpaceKeepsItsEndOfLineComment() {
+        String written = write(read("a: | # c\n  x \n  y\n"));
+
+        assertEquals("a: \"x \\ny\\n\" # c\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testAStringWithATabKeepsItsEndOfLineComment() {
+        String written = write(read("a: \"x\\t\\ny\" # c\nb: \"x\\ny\\t\" # d\n"));
+
+        assertEquals("a: \"x\\t\\ny\" # c\nb: \"x\\ny\\t\" # d\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testAnItemWithATrailingSpaceKeepsItsEndOfLineComment() {
+        String text = "l:\n  - \"x \\ny\" # c\n  - \"x\\t\\ny\" # d\n";
+
+        String written = write(read(text));
+
+        assertEquals(text, written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testTheBlankLineBelowAQuotedStringOnSeveralLinesIsKept() {
+        String text = "a: \"x \\ny\"\n\nb: 1\n";
+
+        String written = write(read(text));
+
+        assertEquals(text, written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testABlockWhoseFirstLineIsIndentedStaysABlock() {
+        String text = "a: |2-\n    x\n  y\n# c\nb: 1\n";
+
+        String written = write(read(text));
+
+        assertEquals(text, written);
+        assertStable(written);
+    }
+
     @Test
     public void testABlockThatKeepsItsLastLinesIsNotLengthened() {
         CommentedConfig config = read("a: \"x\\n\\n\"\n\n\nb: 1\n\n# eof\n");

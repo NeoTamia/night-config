@@ -180,9 +180,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				// Places the comments read before the declaration: the part the table that ends owns,
 				// then the comment of the new table
 				applyTableComments(currentTable, currentTableIsRoot, parentCommentedConfig, lastPath);
-				applyTableInlineComment(parentCommentedConfig, lastPath);
 				currentTableIsRoot = false;
 			}
+			applyTableInlineComment(parentConfig, lastPath);
 			if (isArray) {// It's an element of an array of tables
 				if (parentConfig == null) {
 					throw new ParsingException("Cannot create entry " + path + " because of an invalid " + "parent that isn't a table.");
@@ -545,13 +545,18 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * key, so the one of a second element of an array of tables is folded in the comment before the
 	 * key rather than replacing the one of the first element.
 	 */
-	private void applyTableInlineComment(CommentedConfig parent, List<String> key) {
-		CommentLayout layout = parent.getCommentLayout();
-		if (tableInlineComment == null || layout == null) {
+	private void applyTableInlineComment(Config parentConfig, List<String> key) {
+		if (tableInlineComment == null) {
 			return;
 		}
+		// the characters of a comment are checked whether a layout keeps it or not
 		String text = normalizeComment(tableInlineComment);
 		tableInlineComment = null;
+		if (!(parentConfig instanceof CommentedConfig parent)
+				|| parent.getCommentLayout() == null) {
+			return;
+		}
+		CommentLayout layout = parent.getCommentLayout();
 		if (!placedAlready(parent, "inline", key.getFirst())) {
 			layout.setComment(key.getFirst(), CommentTarget.KEY, CommentPosition.INLINE, text);
 			return;
@@ -873,11 +878,15 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * of the key from the one of the value, so this text comes back in the value position.
 	 */
 	void setValueInlineComment(CommentedConfig config, String key, CharsWrapper comment) {
-		CommentLayout layout = config.getCommentLayout();
-		if (layout == null || comment == null) {
+		if (comment == null) {
 			return;
 		}
+		// the characters of a comment are checked whether a layout keeps it or not
 		String text = normalizeComment(comment);
+		CommentLayout layout = config.getCommentLayout();
+		if (layout == null) {
+			return;
+		}
 		layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, text);
 	}
 

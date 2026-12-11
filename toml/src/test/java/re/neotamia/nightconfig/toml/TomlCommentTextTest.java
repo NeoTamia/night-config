@@ -60,6 +60,27 @@ public class TomlCommentTextTest {
 				exception.getMessage());
 	}
 
+	/**
+	 * A control character in a comment at the end of a line is refused, whether the destination
+	 * keeps the comment or not: a plain configuration has no layout, and the comment is still read.
+	 */
+	@Test
+	public void testAControlCharacterInAnEndOfLineCommentIsRefusedInEveryDestination() {
+		String[] texts = {"a = 1 #\u0000\n", "a = \"x\" # \u007f\n", "a = 1 # \u001f x\n",
+				"[t] #\u0000\nb = 1\n", "[[t]] # \u0010\nb = 1\n", "[a.b] #\u0000\nc = 1\n",
+				"[a]\n[a.b] #\u0000\n"};
+		for (String text : texts) {
+			for (ParsingMode mode : ParsingMode.values()) {
+				for (Config destination : new Config[] {Config.inMemory(),
+						CommentedConfig.inMemory()}) {
+					assertThrows(ParsingException.class,
+							() -> new TomlParser().parse(new StringReader(text), destination, mode),
+							mode + " " + destination.getClass().getSimpleName() + ": " + text);
+				}
+			}
+		}
+	}
+
 	@Test
 	public void testParsingIntoAPlainConfigKeepsTheDataAndDropsTheComments() {
 		// a plain configuration has no comment layout: there is no place for a comment, and the

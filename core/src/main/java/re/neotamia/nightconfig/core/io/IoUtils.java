@@ -366,17 +366,17 @@ public final class IoUtils {
 			if (utf8Length(s) <= maxBytes) {
 				return s;
 			}
+			// s is longer than maxBytes, so a code point that does not fit is always found before its end
 			int end = 0, bytes = 0;
-			while (end < s.length()) {
+			while (true) {
 				int cp = s.codePointAt(end);
 				int cpBytes = utf8Length(new String(Character.toChars(cp)));
 				if (bytes + cpBytes > maxBytes) {
-					break;
+					return s.substring(0, end);
 				}
 				bytes += cpBytes;
 				end += Character.charCount(cp);
 			}
-			return s.substring(0, end);
 		}
 	}
 

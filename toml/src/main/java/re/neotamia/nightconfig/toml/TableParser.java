@@ -46,9 +46,14 @@ final class TableParser {
 			// Forbid the insertion if a parent already exists
 			checkDuplicateKeyBecauseOfParents(key, config, configWasInitiallyEmpty);
 
+			// an inline table holds nothing but what it declares: in ADD, put tells no previous
+			// value
+			if (valueAt(config, key) != null) {
+				throw new ParsingException("Invalid TOML data: entry \"" + key
+						+ "\" defined twice in its table.");
+			}
 			Object value = ValueParser.parse(input, parser, config);
-			Object previous = parser.getParsingMode().put(config, key, value);
-			checkDuplicateKey(key, previous, true);
+			parser.getParsingMode().put(config, key, value);
 
 			char after = Toml.readNonSpaceChar(input, false);
 			if (after == '}') {
@@ -81,9 +86,14 @@ final class TableParser {
 			// Forbid the insertion if a parent already exists
 			checkDuplicateKeyBecauseOfParents(key, config, configWasInitiallyEmpty);
 
+			// an inline table holds nothing but what it declares: in ADD, put tells no previous
+			// value
+			if (valueAt(config, key) != null) {
+				throw new ParsingException("Invalid TOML data: entry \"" + key
+						+ "\" defined twice in its table.");
+			}
 			Object value = ValueParser.parse(input, parser, config);
-			Object previous = parser.getParsingMode().put(config, key, value);
-			checkDuplicateKey(key, previous, true);
+			parser.getParsingMode().put(config, key, value);
 
 			char after = Toml.readNonSpaceChar(input, false);
 			boolean expectComma = false;
@@ -121,7 +131,6 @@ final class TableParser {
 	}
 
 	static <T extends CommentedConfig> T parseNormal(CharacterInput input, TomlParser parser, T config) {
-		boolean configWasInitiallyEmpty = config.isEmpty();
 		List<String> previousKey = null;
 		while (true) {
 			int keyFirst = parser.readUseful(input);
@@ -131,11 +140,18 @@ final class TableParser {
 				return config;// No more data, or beginning of an other table
 			}
 			List<String> key = parseDottedKey(input, (char)keyFirst, parser);
-			checkDuplicateKeyBecauseOfParents(key, config, configWasInitiallyEmpty);
+			checkDeclaredParents(key, config, parser);
+			// the value the table holds before this entry: a value of the destination is replaced
+			// or kept by the parsing mode, one this parse declared is a key defined twice
+			Object existing = valueAt(config, key);
+			if (existing != null && parser.declared(config, key)) {
+				throw new ParsingException("Invalid TOML data: entry \"" + key
+						+ "\" defined twice in its table.");
+			}
 
 			Object value = ValueParser.parse(input, parser, config);
-			Object previous = parser.getParsingMode().put(config, key, value);
-			checkDuplicateKey(key, previous, parser.configWasEmpty());
+			parser.getParsingMode().put(config, key, value);
+			parser.declare(config, key);
 			// a dotted key declares its entry in the sub-table it creates: the comments of the entry
 			// belong to that table, with the last part of the key
 			CommentedConfig holder = parser.holderOf(config, key);
@@ -186,15 +202,39 @@ final class TableParser {
 		}
 	}
 
-	private static void checkDuplicateKey(Object key, Object previousValue, boolean emptyConfig) {
-		/*
-		If the config wasn't empty at the beginning of the parsing, there is no way to know if
-		previousValue isn't null because we parsed the data twice or because it was in the config
-		from the beginning.
-		 */
-		if (previousValue != null && emptyConfig) {
-			throw new ParsingException("Invalid TOML data: entry \"" + key + "\" defined twice in its table.");
+	/**
+	 * Refuses a dotted key whose first parts lead to a value this parse declared that is not a
+	 * table: "a = 1" then "a.b = 2".
+	 */
+	private static void checkDeclaredParents(List<String> key, Config config, TomlParser parser) {
+		Config current = config;
+		for (int i = 0; i < key.size() - 1; i++) {
+			Object sub = current.get(Collections.singletonList(key.get(i)));
+			if (sub == null) {
+				return;
+			}
+			if (!(sub instanceof Config subConfig)) {
+				if (parser.declared(current, key.get(i))) {
+					throw new ParsingException(String.format(
+							"Wrong duplicate key %s: intermediary level %s already exists", key,
+							key.subList(0, i + 1)));
+				}
+				return;
+			}
+			current = subConfig;
 		}
+	}
+
+	/** @return the value at a dotted key, or null if there is none */
+	private static Object valueAt(Config config, List<String> key) {
+		Object current = config;
+		for (String part : key) {
+			if (!(current instanceof Config table)) {
+				return null;
+			}
+			current = table.get(Collections.singletonList(part));
+		}
+		return current;
 	}
 
 	static CommentedConfig parseNormal(CommentedConfig parentConfig, CharacterInput input, TomlParser parser) {

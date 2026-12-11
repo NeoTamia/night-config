@@ -613,6 +613,69 @@ public class TomlParserTest {
 		});
 	}
 
+	/**
+	 * A key, a table or an array of tables the file declares twice is refused in every mode, into
+	 * an empty destination or not: what this parse declared is told apart from the values of the
+	 * destination, which the mode replaces or keeps.
+	 */
+	@Test
+	public void testAKeyTheFileDeclaresTwiceIsRefusedInEveryMode() {
+		String[] texts = {
+				"x = 1\nx = 2\n",
+				"a.b = 1\na.b = 2\n",
+				"a = 1\na.b = 2\n",
+				"a = {b = 1, b = 2}\n",
+				"a = 1\n[[a]]\nx = 1\n",
+				"a = 1\n[a]\n",
+				"[t]\nx = 1\n[t]\ny = 2\n",
+				"[[a]]\nx = 1\n[a]\ny = 2\n",
+				// toml-test: table/array-implicit, duplicate-key-03, duplicate-key-06,
+				// overwrite-bool-with-array
+				"[[albums.songs]]\nname = \"Glory Days\"\n\n[[albums]]\nname = \"Born\"\n",
+				"[fruit]\napple.color = \"red\"\n\n[[fruit.apple]]\n",
+				"[tbl]\n[[tbl]]\n",
+				"a=true\n[[a]]\n",
+		};
+		for (String text : texts) {
+			for (ParsingMode mode : ParsingMode.values()) {
+				for (boolean empty : new boolean[] {true, false}) {
+					CommentedConfig destination = CommentedConfig.inMemory();
+					if (!empty) {
+						destination.set("other", 0);
+					}
+					assertThrows(ParsingException.class,
+							() -> parseInto(destination, text, mode),
+							mode + (empty ? " into an empty config: " : ": ") + text);
+				}
+			}
+		}
+	}
+
+	/**
+	 * A key the destination holds and the file declares once is no duplicate: MERGE puts the value
+	 * of the file, ADD keeps the one of the destination, and reading the file again changes
+	 * nothing.
+	 */
+	@Test
+	public void testAKeyOfTheDestinationIsReplacedOrKeptByTheMode() {
+		String text = "x = 1\na.b = 2\n[[t]]\ny = 3\n";
+		for (ParsingMode mode : new ParsingMode[] {ParsingMode.MERGE, ParsingMode.ADD}) {
+			CommentedConfig destination = CommentedConfig.inMemory();
+			destination.set("x", 0);
+			destination.set("a.b", 0);
+			destination.set("t", 0);
+			for (int i = 0; i < 3; i++) {
+				parseInto(destination, text, mode);
+
+				boolean merge = mode == ParsingMode.MERGE;
+				assertEquals(merge ? 1 : 0, destination.<Integer>get("x"), mode.name());
+				assertEquals(merge ? 2 : 0, destination.<Integer>get("a.b"), mode.name());
+				Object t = destination.get("t");
+				assertEquals(merge ? "[{y=3};]" : "0", elements(t), mode.name());
+			}
+		}
+	}
+
 	@Test
 	public void testAnIncompleteTableDeclarationAtTheEndOfTheDataIsRefused() {
 		for (String text : new String[] {"[", "x = 1\n[", "x = 1\n[t]\ny = 2\n[", "# c\n\n["}) {

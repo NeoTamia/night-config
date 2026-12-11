@@ -8,6 +8,7 @@ import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.Config.Entry;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.io.*;
+import re.neotamia.nightconfig.core.utils.FakeCommentedConfig;
 
 import java.io.Reader;
 import java.util.*;
@@ -24,7 +25,6 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	private int initialStringBuilderCapacity = 16, initialListCapacity = 10;
 	private boolean lenientBareKeys = false;
 	private boolean lenientSeparators = false;
-	private boolean configWasEmpty = false;
 	private ParsingMode parsingMode;
 	private TomlVersion tomlVersion = TomlVersion.v1_0;
 
@@ -33,6 +33,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 
 	void registerInlineTable(Config table) {
 		inlineTables.add(table);
+		created(table);
 	}
 
 	boolean isInlineTable(Config table) {
@@ -52,23 +53,77 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		return arrays == null ? null : arrays.get(key);
 	}
 
+	/**
+	 * What this parse declares: the tables it creates, and the keys it declares in the other
+	 * tables, the ones the destination held before. A key declared twice by the file is an error in
+	 * every mode; a value that only comes from the destination is replaced or kept by the mode.
+	 */
+	private final Set<Config> createdTables = Collections.newSetFromMap(new IdentityHashMap<>());
+	private final Map<Config, Set<String>> declaredKeys = new IdentityHashMap<>();
+
+	/** The configuration a wrapper made for the parse stands for, the one the tables hold. */
+	private static Config unwrapped(Config table) {
+		return table instanceof FakeCommentedConfig fake ? fake.unwrap() : table;
+	}
+
+	void created(Config table) {
+		createdTables.add(unwrapped(table));
+	}
+
+	void declare(Config table, String key) {
+		declaredKeys.computeIfAbsent(unwrapped(table), t -> new HashSet<>()).add(key);
+	}
+
+	/** Tells whether this parse declared the key in the table, or created the table. */
+	boolean declared(Config table, String key) {
+		Config unwrapped = unwrapped(table);
+		if (createdTables.contains(unwrapped)) return true;
+		Set<String> keys = declaredKeys.get(unwrapped);
+		return keys != null && keys.contains(key);
+	}
+
+	/**
+	 * Tells whether this parse declared the value at the path, a dotted key: the last part of the
+	 * key, in the table its first parts lead to.
+	 */
+	boolean declared(Config table, List<String> path) {
+		Config holder = table;
+		for (String key : path.subList(0, path.size() - 1)) {
+			if (!(holder.get(Collections.singletonList(key)) instanceof Config sub)) {
+				return false;
+			}
+			holder = sub;
+		}
+		return declared(holder, path.getLast());
+	}
+
+	/** Notes that this parse declared each part of a dotted key, in the table it leads to. */
+	void declare(Config table, List<String> path) {
+		Config holder = table;
+		for (String key : path) {
+			declare(holder, key);
+			if (!(holder.get(Collections.singletonList(key)) instanceof Config sub)) {
+				return;
+			}
+			holder = sub;
+		}
+	}
+
 	private void clearParsingState() {
 		inlineTables.clear();
 		arraysOfTables.clear();
+		createdTables.clear();
+		declaredKeys.clear();
 	}
 
 	// --- Parser's methods ---
 	@Override
 	public CommentedConfig parse(Reader reader) {
-		configWasEmpty = true;
 		return parse(new ReaderInput(reader), TomlFormat.instance().createConfig(), ParsingMode.MERGE);
 	}
 
 	@Override
 	public void parse(Reader reader, Config destination, ParsingMode parsingMode) {
-		// a value already in the destination may be replaced or kept, by the parsing mode; one that
-		// this parse declared twice is an error
-		configWasEmpty = parsingMode == ParsingMode.REPLACE || destination.isEmpty();
         parse(new ReaderInput(reader), destination, parsingMode);
 	}
 
@@ -121,13 +176,14 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				}
 				CommentedConfig table = TableParser.parseNormal(commentedConfig, input, this);
 				currentTable = table;
+				created(table);
 				List<CommentedConfig> built = arrayOfTables(parentConfig, lastPath.getFirst());
 				if (built != null) {
 					// an element of an array of tables this parse declared
 					built.add(table);
 				} else {
 					Object existing = parentConfig.get(lastPath);
-					if (existing != null && configWasEmpty) {
+					if (existing != null && declared(parentConfig, lastPath.getFirst())) {
 						// a value this parse declared, which is not an array of tables
 						throw new ParsingException("Cannot create entry " + path
 								+ " because of an invalid parent that is not an array of tables");
@@ -143,6 +199,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 					}
 					arraysOfTables.computeIfAbsent(parentConfig, c -> new HashMap<>())
 							.put(lastPath.getFirst(), arrayOfTables);
+					declare(parentConfig, lastPath.getFirst());
 				}
 			} else {// It's a table
 				if (parentConfig == null) {
@@ -154,7 +211,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				Object alreadyDeclared = parentConfig.get(lastPath);
 				if (alreadyDeclared == null) {
 					CommentedConfig table = TableParser.parseNormal(commentedConfig, input, this);
+					created(table);
 					parsingMode.put(parentConfig, lastPath, table);
+					declare(parentConfig, lastPath.getFirst());
 					currentTable = table;
 				} else {
 					if (alreadyDeclared instanceof Config table) {
@@ -163,7 +222,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 						CommentedConfig commentedTable = CommentedConfig.fake(table);
 						TableParser.parseNormal(input, this, commentedTable);
 						currentTable = commentedTable;
-					} else if (configWasEmpty) {
+					} else if (declared(parentConfig, lastPath.getFirst())) {
 						throw new ParsingException("Entry " + path + " has been defined twice.");
 					} else {
 						// the destination holds a value that is not a table: the parsing mode tells
@@ -171,7 +230,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 						// entries of the table are read either way
 						CommentedConfig table =
 								TableParser.parseNormal(commentedConfig, input, this);
+						created(table);
 						parsingMode.put(parentConfig, lastPath, table);
+						declare(parentConfig, lastPath.getFirst());
 						currentTable = table;
 					}
 				}
@@ -197,7 +258,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			Object value = built != null ? built : currentConfig.get(singleKey);
 			if (value == null) {
 				Config sub = parentTable.createSubConfig();
+				created(sub);
 				currentConfig.set(singleKey, sub);
+				declare(currentConfig, key);
 				currentConfig = sub;
 			} else if (value instanceof Config) {
 				currentConfig = (Config)value;
@@ -276,10 +339,6 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	@Override
 	public ConfigFormat<CommentedConfig> getFormat() {
 		return TomlFormat.instance();
-	}
-
-	boolean configWasEmpty() {
-		return configWasEmpty;
 	}
 
 	ParsingMode getParsingMode() {

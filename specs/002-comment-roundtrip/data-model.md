@@ -363,7 +363,7 @@ Autres limites, propres à YAML :
 - **commentaire aligné sur une fin de ligne, sous une ligne vide** : le moteur lit une ligne de
   commentaire alignée sur le `#` d'une fin de ligne comme sa suite, et échoue quand une ligne vide les
   sépare. Le commentaire de la première clé d'une section peut être aligné sur la fin de ligne de la
-  clé de la section quand cette clé a au plus l'indentation moins deux caractères (`k0: # x` avec
+  clé de la section quand cette clé a au plus l'indentation moins deux points de code (`k0: # x` avec
   une indentation de 4) : les lignes vides entre les deux ne sont alors pas écrites. Une clé plus
   longue garde ces lignes vides ;
 - **valeur écrite comme une section** : l'entrée ne reçoit aucune position de valeur (FR-005) ; le

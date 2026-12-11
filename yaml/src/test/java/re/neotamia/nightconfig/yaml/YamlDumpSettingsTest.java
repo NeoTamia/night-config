@@ -210,6 +210,37 @@ public class YamlDumpSettingsTest {
 		assertEquals(written, format.createWriter().writeToString(reread));
 	}
 
+	/**
+	 * The engine counts the columns of a line in code points: a key outside the basic plane is one
+	 * column long, and the comment of the first key of its section can be aligned with the one of
+	 * its line, so the blank lines between them are not written.
+	 */
+	@Test
+	public void testAKeyOutsideTheBasicPlaneIsMeasuredInCodePoints() {
+		String[][] cases = {{"\uD83D\uDE00", "3"}, {"\uD83D\uDE00a", "4"},
+				{"\uD83D\uDE00\uD83D\uDE00", "4"}, {"a\uD83D\uDE00b", "5"}};
+		for (String[] c : cases) {
+			int indent = Integer.parseInt(c[1]);
+			DumpSettings settings = DumpSettings.builder()
+					.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+					.setIndent(indent)
+					.setIndicatorIndent(2)
+					.setIndentWithIndicator(true)
+					.setDumpComments(true)
+					.build();
+			YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
+			CommentedConfig config = YamlFormat.defaultInstance().createParser()
+					.parse(new StringReader(c[0] + ": # ki\n\n  # c\n  a: 1\n"));
+
+			String written = format.createWriter().writeToString(config);
+
+			String pad = " ".repeat(indent);
+			assertEquals(c[0] + ": # ki\n" + pad + "# c\n" + pad + "a: 1\n", written);
+			CommentedConfig reread = format.createParser().parse(new StringReader(written));
+			assertEquals(written, format.createWriter().writeToString(reread));
+		}
+	}
+
 	/** Without a comment between them, the blank lines below the line of a section are kept. */
 	@Test
 	public void testTheBlankLinesBelowTheCommentOfTheLineOfASectionAreKeptWithoutAComment() {

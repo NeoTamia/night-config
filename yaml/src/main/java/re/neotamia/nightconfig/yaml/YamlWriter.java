@@ -408,7 +408,7 @@ public final class YamlWriter implements ConfigWriter {
         // of a section can be aligned with the one of the key of the section, and the blank lines
         // between them are not written. That comment is written ": " after the key, the first key
         // of the section one indentation to the right of the key: they can be aligned only when
-        // the key is at most that indentation less two columns long (it is longer when the emitter
+        // the key is at most that indentation less two code points long (longer when the emitter
         // quotes it, never shorter)
         boolean alignedComment = belowAnEndOfLineComment
                 && context.sectionKeyLength + 2 <= settings.getIndent()
@@ -431,7 +431,8 @@ public final class YamlWriter implements ConfigWriter {
             // both end of line comments stay on the line of the key: the value has none of its
             // own
             context.afterAComplexKey = !isSimpleKey(key);
-            context.sectionKeyLength = key.length();
+            // the engine counts the columns of a line in code points
+            context.sectionKeyLength = key.codePointCount(0, key.length());
             writeSectionValue(emitter, value, comments.keyInline, comments.valueInline, null,
                     context);
             context.afterAComplexKey = false;

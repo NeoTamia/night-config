@@ -2,7 +2,6 @@ package re.neotamia.nightconfig.toml;
 
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentedConfig;
-import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
@@ -136,22 +135,39 @@ public class ThirdPartyCommentedConfigTest {
 
     @Test
     public void testTablesAndArraysOfTablesWithoutLayoutKeepTheCommentsOfTheirKeys() {
-        // a modifiable configuration that keeps no layout, which the writer can write inline
-        CommentedConfig inline = CommentedConfig.fake(Config.inMemory());
-        inline.set("k", 3);
-        CommentedConfig empty = CommentedConfig.fake(Config.inMemory());
         UnmodifiableCommentedConfig onlySubTables = new NoLayoutConfig()
                 .entry("inner", new NoLayoutConfig().entry("x", 1, "above x"), "above inner");
         UnmodifiableCommentedConfig config = new NoLayoutConfig()
                 .entry("s", onlySubTables, null)
                 .entry("arr", List.of(new NoLayoutConfig().entry("y", 2, null)), "above arr")
-                .entry("mixed", List.of(1, inline), null)
-                .entry("empty", empty, null);
+                .entry("mixed", List.of(1, new NoLayoutConfig().entry("k", 3, null)), null)
+                .entry("empty", new NoLayoutConfig(), null);
 
         String written = write(config);
 
         // the table that only holds a sub-table is not written: its header is redundant
         assertEquals("mixed = [1, {k = 3}]\nempty = {}\n\n\t# above inner\n\t[s.inner]\n"
                 + "\t\t# above x\n\t\tx = 1\n\n# above arr\n[[arr]]\n\ty = 2\n", written);
+    }
+
+    /**
+     * A configuration that is not a {@code Config}, as a third party writes one, is written inline
+     * wherever a table is: inside an array, inside an array of arrays, or as an empty table.
+     */
+    @Test
+    public void testAnUnmodifiableConfigIsWrittenInline() {
+        UnmodifiableCommentedConfig item = new NoLayoutConfig().entry("k", 3, null);
+        UnmodifiableCommentedConfig config = new NoLayoutConfig()
+                .entry("mixed", List.of(1, item), null)
+                .entry("nested", List.of(List.of(item), List.of(2)), null)
+                .entry("empty", new NoLayoutConfig(), null)
+                .entry("inside", List.of(new NoLayoutConfig().entry("e", new NoLayoutConfig(), null)
+                        .entry("l", List.of(item), null), 4), null);
+
+        String written = write(config);
+
+        assertEquals("mixed = [1, {k = 3}]\nnested = [[{k = 3}], [2]]\nempty = {}\n"
+                + "inside = [{e = {}, l = [{k = 3}]}, 4]\n", written);
+        assertEquals(written, write(new TomlParser().parse(new java.io.StringReader(written))));
     }
 }

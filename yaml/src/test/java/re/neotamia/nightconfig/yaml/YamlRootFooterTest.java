@@ -142,7 +142,7 @@ public class YamlRootFooterTest {
     @Test
     public void testTheFooterOfASectionWithATagOrAnAnchorStaysItsFooter() {
         for (String value : new String[] {"!!map", "&x", "&x !!map"}) {
-            for (String firstKey : new String[] {"k: 1", "? k\n  : 1"}) {
+            for (String firstKey : new String[] {"k: 1", "? k\n  : 1", "?\n    k\n  : 1"}) {
                 String text = "a: " + value + "\n  " + firstKey + "\n  # foot\nb: 2\n";
                 CommentedConfig config = read(text);
 
@@ -164,6 +164,23 @@ public class YamlRootFooterTest {
             String anchored = "l:\n  - &x\n    " + firstKey + "\n    # foot\n  - 2\n";
 
             assertEquals(write(read(plain)), write(read(anchored)), anchored);
+        }
+    }
+
+    /**
+     * The column of the "?" of the first key of a section is found in the text, wherever the
+     * engine refills the window of its marks: one comment line of every length around the size of
+     * that window comes before the section.
+     */
+    @Test
+    public void testTheColumnOfTheQuestionMarkDoesNotDependOnTheWindowOfTheEngine() {
+        for (int length = 1000; length <= 1040; length++) {
+            String text = "# " + "x".repeat(length)
+                    + "\nz: 0\na: &x\n  ? k\n  : 1\n  # foot\nb: 2\n";
+            CommentedConfig config = read(text);
+
+            CommentedConfig section = config.get("a");
+            assertEquals("foot", section.getCommentLayout().getFooterComment(), "length " + length);
         }
     }
 }

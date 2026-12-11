@@ -26,6 +26,7 @@ import java.io.*;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -107,6 +108,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         private final Map<Node, int[]> extents = new IdentityHashMap<>();
         /** The lines of the text whose text starts with a comment marker. */
         private BitSet commentLines = new BitSet();
+        /** The "?" indicators of the text, by line, see {@link BlankLineReader#questionMarks}. */
+        private Map<Integer, int[]> questionMarks = Map.of();
 
         /** Sets the footer of each section, once. */
         void applyFooters() {
@@ -168,6 +171,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 }
                 restoreTheBlankLinesAfterPlainScalars(rootNode, source.blankLines());
                 context.commentLines = source.commentLines();
+                context.questionMarks = source.questionMarks();
                 moveTheLinesBelowBlockScalars(rootNode);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 measure(rootNode, context.extents);
@@ -379,9 +383,22 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     private static final class BlankLineReader extends FilterReader {
         private final BitSet blankLines = new BitSet();
         private final BitSet commentLines = new BitSet();
+        private final Map<Integer, int[]> questionMarks = new HashMap<>();
         private int line;
         private boolean lineHasText;
         private boolean afterCarriageReturn;
+        /** The column of the next character of the line, in code points, as the engine counts. */
+        private int column;
+        /** Whether the line holds only spaces and "- " or ": " indicators so far. */
+        private boolean inIndicators = true;
+        /** The indicator, "-", ":" or "?", that the next character may confirm, or 0. */
+        private char pendingIndicator;
+        private int pendingColumn;
+        /** The column of the "?" indicator of the line, or -1. */
+        private int questionColumn = -1;
+        /** Whether nothing but spaces follows that "?" so far, a comment aside. */
+        private boolean questionAlone;
+        private boolean afterQuestion;
 
         BlankLineReader(Reader reader) {
             super(reader);
@@ -395,6 +412,69 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         /** @return the lines read so far whose text starts with a comment marker */
         BitSet commentLines() {
             return commentLines;
+        }
+
+        /**
+         * The "?" indicators that open a line, after its indentation, the "- " of its items and the
+         * ": " of the value of a key that is not a simple key: by line, the column of the "?", and
+         * 1 when nothing but a comment follows it on its line.
+         *
+         * @return the indicators of the lines read, the last one included
+         */
+        Map<Integer, int[]> questionMarks() {
+            endLine(true);
+            return questionMarks;
+        }
+
+        /** Notes the "?" of the line that ends, and starts the next one. */
+        private void endLine(boolean last) {
+            if (pendingIndicator == '?') {
+                questionColumn = pendingColumn;
+                questionAlone = true;
+            }
+            if (questionColumn >= 0) {
+                questionMarks.put(line, new int[] {questionColumn, questionAlone ? 1 : 0});
+            }
+            if (last) return;
+            column = 0;
+            inIndicators = true;
+            pendingIndicator = 0;
+            questionColumn = -1;
+            questionAlone = false;
+            afterQuestion = false;
+        }
+
+        private void seeIndicator(char c) {
+            if (Character.isLowSurrogate(c)) {
+                return; // the second half of a code point the high surrogate counted
+            }
+            if (c == '\uFEFF') {
+                return;
+            }
+            boolean space = c == ' ' || c == '\t';
+            if (inIndicators) {
+                if (pendingIndicator != 0) {
+                    if (space && pendingIndicator == '?') {
+                        questionColumn = pendingColumn;
+                        questionAlone = true;
+                        afterQuestion = true;
+                        inIndicators = false;
+                    } else if (!space) {
+                        inIndicators = false;
+                    }
+                    pendingIndicator = 0;
+                } else if (c == '-' || c == ':' || c == '?') {
+                    pendingIndicator = c;
+                    pendingColumn = column;
+                } else if (!space) {
+                    inIndicators = false;
+                }
+            } else if (afterQuestion && !space) {
+                // a comment leaves the "?" alone on its line, anything else is its key
+                questionAlone = c == '#';
+                afterQuestion = false;
+            }
+            column++;
         }
 
         @Override
@@ -424,14 +504,18 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 if (!lineHasText) {
                     blankLines.set(line);
                 }
+                endLine(false);
                 line++;
                 lineHasText = false;
                 afterCarriageReturn = c == '\r';
-            } else if (c != ' ' && c != '\t' && c != '\uFEFF') {
-                if (!lineHasText && c == '#') {
-                    commentLines.set(line);
+            } else {
+                seeIndicator(c);
+                if (c != ' ' && c != '\t' && c != '\uFEFF') {
+                    if (!lineHasText && c == '#') {
+                        commentLines.set(line);
+                    }
+                    lineHasText = true;
                 }
-                lineHasText = true;
             }
         }
     }
@@ -528,7 +612,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         CommentLayout layout = config.getCommentLayout();
         int keyColumn = mappingNode.getValue().isEmpty() ? -1
                 : mappingNode.getFlowStyle() == FlowStyle.BLOCK
-                        ? keyColumn(mappingNode, mappingNode.getValue().get(0).getKeyNode())
+                        ? keyColumn(mappingNode.getValue().get(0).getKeyNode(), context)
                         : column(mappingNode.getValue().get(0).getKeyNode());
         int[] extent = context.extents.getOrDefault(mappingNode, new int[] {-1, -1});
         Section section = new Section(config, keyColumn, extent[0], extent[1]);
@@ -1318,30 +1402,24 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     /**
      * Finds the column of the keys of a block mapping: the one of the "?" of its first key when it
      * is not a simple key, whose node starts after the "? ", the one of that key otherwise. The
-     * mapping itself starts at its tag or its anchor when it has one, which says nothing of the
-     * column of its keys. The marks of the engine keep the window of the text they were made in.
+     * "?" is on the line of the key, or alone on the line above it. The mapping itself starts at
+     * its tag or its anchor when it has one, which says nothing of the column of its keys.
      *
      * @return the column, or -1 when the engine gives no position for the key
      */
-    private static int keyColumn(MappingNode mapping, Node firstKey) {
+    private static int keyColumn(Node firstKey, ParseContext context) {
         Mark keyMark = firstKey.getStartMark().orElse(null);
         if (keyMark == null) return -1;
-        int[] buffer = keyMark.getBuffer();
-        int pointer = keyMark.getPointer() - 1;
-        while (pointer >= 0 && pointer < buffer.length && buffer[pointer] == ' ') pointer--;
-        if (pointer >= 0 && pointer < keyMark.getPointer() - 1 && buffer[pointer] == '?') {
-            // "? key" on one line
-            return keyMark.getColumn() - (keyMark.getPointer() - pointer);
+        int keyColumn = keyMark.getColumn();
+        int[] onItsLine = context.questionMarks.get(keyMark.getLine());
+        if (onItsLine != null && onItsLine[0] < keyColumn) {
+            return onItsLine[0];
         }
-        Mark start = mapping.getStartMark().orElse(null);
-        if (start != null && start.getPointer() >= 0
-                && start.getPointer() < start.getBuffer().length
-                && start.getBuffer()[start.getPointer()] == '?'
-                && start.getPointer() != keyMark.getPointer()) {
-            // "?" alone on its line, the key below
-            return start.getColumn();
+        int[] above = context.questionMarks.get(keyMark.getLine() - 1);
+        if (above != null && above[1] == 1 && above[0] < keyColumn) {
+            return above[0];
         }
-        return keyMark.getColumn();
+        return keyColumn;
     }
 
     /**

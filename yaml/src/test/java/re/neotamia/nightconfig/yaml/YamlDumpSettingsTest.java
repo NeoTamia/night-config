@@ -241,6 +241,76 @@ public class YamlDumpSettingsTest {
 		}
 	}
 
+	/**
+	 * A key that holds a byte order mark is written between double quotes: the engine drops that
+	 * character at the start of the text only, and the key is read back whole wherever it is. The
+	 * quotes count in the columns of its line: the blank lines below its end of line comment are
+	 * written when the comment of the first key of its section cannot be aligned with it.
+	 */
+	@Test
+	public void testAKeyWithAByteOrderMarkIsReadBackWhole() {
+		for (String key : new String[] {"\uFEFFa", "a\uFEFF", "\uFEFF"}) {
+			for (boolean first : new boolean[] {true, false}) {
+				for (int indent = 2; indent <= 6; indent++) {
+					DumpSettings settings = DumpSettings.builder()
+							.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+							.setIndent(indent)
+							.setIndicatorIndent(2)
+							.setIndentWithIndicator(true)
+							.setDumpComments(true)
+							.build();
+					YamlFormat format =
+							YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
+					CommentedConfig config = CommentedConfig.inMemory();
+					if (!first) {
+						config.set("first", 0);
+					}
+					CommentedConfig section = config.createSubConfig();
+					section.set("a", 1);
+					section.setComment("a", "c");
+					section.getCommentLayout().setBlankLinesBefore("a", 1);
+					config.set(java.util.List.of(key), section);
+					config.setComment(java.util.List.of(key), "above");
+					config.getCommentLayout().setComment(key,
+							re.neotamia.nightconfig.core.CommentTarget.KEY,
+							re.neotamia.nightconfig.core.CommentPosition.INLINE, "ki");
+					String what = key.length() + " " + first + " " + indent;
+
+					String written = format.createWriter().writeToString(config);
+
+					assertTrue(written.contains("\"" + key + "\": # ki\n"), what + ": " + written);
+					CommentedConfig reread = format.createParser().parse(new StringReader(written));
+					CommentedConfig readSection = reread.get(java.util.List.of(key));
+					assertEquals(1, readSection.<Integer>get("a"), what);
+					assertEquals("c", readSection.getComment("a"), what);
+					assertEquals("above", reread.getComment(java.util.List.of(key)), what);
+					// the quoted key is two code points longer: aligned at indent length + 2
+					int expectedBlankLines = key.length() + 4 <= indent ? 0 : 1;
+					assertEquals(expectedBlankLines,
+							readSection.getCommentLayout().getBlankLinesBefore("a"), what);
+					assertEquals(written, format.createWriter().writeToString(reread), what);
+				}
+			}
+		}
+	}
+
+	/** A key with a byte order mark as the first line of the document is read back whole. */
+	@Test
+	public void testAFirstKeyWithAByteOrderMarkIsReadBackWhole() {
+		for (String key : new String[] {"\uFEFFa", "\uFEFF"}) {
+			CommentedConfig config = CommentedConfig.inMemory();
+			config.set(java.util.List.of(key), 1);
+
+			String written = new YamlWriter().writeToString(config);
+
+			assertEquals("\"" + key + "\": 1\n", written);
+			CommentedConfig reread = new YamlParser().parse(new StringReader(written));
+			assertEquals(1, reread.size());
+			assertEquals(1, reread.<Integer>get(java.util.List.of(key)));
+			assertEquals(written, new YamlWriter().writeToString(reread));
+		}
+	}
+
 	/** Without a comment between them, the blank lines below the line of a section are kept. */
 	@Test
 	public void testTheBlankLinesBelowTheCommentOfTheLineOfASectionAreKeptWithoutAComment() {

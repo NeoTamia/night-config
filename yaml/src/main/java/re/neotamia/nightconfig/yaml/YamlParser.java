@@ -399,6 +399,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         /** Whether nothing but spaces follows that "?" so far, a comment aside. */
         private boolean questionAlone;
         private boolean afterQuestion;
+        /** Whether a character other than a leading byte order mark was read. */
+        private boolean sawCharacter;
 
         BlankLineReader(Reader reader) {
             super(reader);
@@ -448,9 +450,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             if (Character.isLowSurrogate(c)) {
                 return; // the second half of a code point the high surrogate counted
             }
-            if (c == '\uFEFF') {
+            if (c == '\uFEFF' && line == 0 && !sawCharacter) {
+                // the engine drops a byte order mark at the start of the text, and only there
                 return;
             }
+            sawCharacter = true;
             boolean space = c == ' ' || c == '\t';
             if (inIndicators) {
                 if (pendingIndicator != 0) {

@@ -424,15 +424,16 @@ public final class YamlWriter implements ConfigWriter {
         }
         YamlCommentEvents.blankLines(emitter, blankLines);
         YamlCommentEvents.block(emitter, comments.aboveTheKey);
-        emitter.emit(scalarEvent(Tag.STR, key, ScalarStyle.PLAIN));
+        emitter.emit(scalarEvent(Tag.STR, key, keyStyle(key)));
         context.afterABlock = false;
 
         if (isSection(value)) {
             // both end of line comments stay on the line of the key: the value has none of its
             // own
             context.afterAComplexKey = !isSimpleKey(key);
-            // the engine counts the columns of a line in code points
-            context.sectionKeyLength = key.codePointCount(0, key.length());
+            // the engine counts the columns of a line in code points, the quotes of a key included
+            context.sectionKeyLength = key.codePointCount(0, key.length())
+                    + (keyStyle(key) == ScalarStyle.DOUBLE_QUOTED ? 2 : 0);
             writeSectionValue(emitter, value, comments.keyInline, comments.valueInline, null,
                     context);
             context.afterAComplexKey = false;
@@ -750,6 +751,15 @@ public final class YamlWriter implements ConfigWriter {
     }
 
     /**
+     * The style of a key: plain, or between double quotes when it holds a byte order mark, U+FEFF.
+     * The engine drops that character at the start of the text, and a plain key that starts with
+     * it there would lose it: between quotes, the key is read back whole wherever it is.
+     */
+    private static ScalarStyle keyStyle(String key) {
+        return key.indexOf('\uFEFF') >= 0 ? ScalarStyle.DOUBLE_QUOTED : ScalarStyle.PLAIN;
+    }
+
+    /**
      * Tells whether the engine writes a key on the line of its value, "key: value", rather than
      * "? key" then ": value": the key is not empty, has one line, and with its tag it is shorter
      * than the longest simple key of the settings.
@@ -928,7 +938,7 @@ public final class YamlWriter implements ConfigWriter {
             String comment = entry.getComment();
 
             // Create key node with comment
-            Node keyNode = new ScalarNode(Tag.STR, key, ScalarStyle.PLAIN);
+            Node keyNode = new ScalarNode(Tag.STR, key, keyStyle(key));
 
             // Attach comment to key node if present
             if (comment != null && !comment.trim().isEmpty()) {

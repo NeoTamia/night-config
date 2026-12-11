@@ -526,11 +526,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                               ParsingMode parsingMode, List<Section> sections,
                               ParseContext context) {
         CommentLayout layout = config.getCommentLayout();
-        // the keys of a block mapping start at its column, the "?" of a key that is not a simple
-        // key included: the node of such a key starts after the "? "
         int keyColumn = mappingNode.getValue().isEmpty() ? -1
-                : mappingNode.getFlowStyle() == FlowStyle.BLOCK ? column(mappingNode)
-                : column(mappingNode.getValue().get(0).getKeyNode());
+                : mappingNode.getFlowStyle() == FlowStyle.BLOCK
+                        ? keyColumn(mappingNode, mappingNode.getValue().get(0).getKeyNode())
+                        : column(mappingNode.getValue().get(0).getKeyNode());
         int[] extent = context.extents.getOrDefault(mappingNode, new int[] {-1, -1});
         Section section = new Section(config, keyColumn, extent[0], extent[1]);
         sections.add(section);
@@ -1314,6 +1313,35 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             }
         }
         ancestors.remove(node);
+    }
+
+    /**
+     * Finds the column of the keys of a block mapping: the one of the "?" of its first key when it
+     * is not a simple key, whose node starts after the "? ", the one of that key otherwise. The
+     * mapping itself starts at its tag or its anchor when it has one, which says nothing of the
+     * column of its keys. The marks of the engine keep the window of the text they were made in.
+     *
+     * @return the column, or -1 when the engine gives no position for the key
+     */
+    private static int keyColumn(MappingNode mapping, Node firstKey) {
+        Mark keyMark = firstKey.getStartMark().orElse(null);
+        if (keyMark == null) return -1;
+        int[] buffer = keyMark.getBuffer();
+        int pointer = keyMark.getPointer() - 1;
+        while (pointer >= 0 && pointer < buffer.length && buffer[pointer] == ' ') pointer--;
+        if (pointer >= 0 && pointer < keyMark.getPointer() - 1 && buffer[pointer] == '?') {
+            // "? key" on one line
+            return keyMark.getColumn() - (keyMark.getPointer() - pointer);
+        }
+        Mark start = mapping.getStartMark().orElse(null);
+        if (start != null && start.getPointer() >= 0
+                && start.getPointer() < start.getBuffer().length
+                && start.getBuffer()[start.getPointer()] == '?'
+                && start.getPointer() != keyMark.getPointer()) {
+            // "?" alone on its line, the key below
+            return start.getColumn();
+        }
+        return keyMark.getColumn();
     }
 
     /**

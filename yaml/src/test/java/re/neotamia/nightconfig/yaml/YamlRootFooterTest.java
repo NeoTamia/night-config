@@ -134,4 +134,36 @@ public class YamlRootFooterTest {
             assertEquals(text, write(config));
         }
     }
+
+    /**
+     * A section with a tag or an anchor starts at it, not at its keys: the comment line below the
+     * section, at the column of its keys, is still its footer.
+     */
+    @Test
+    public void testTheFooterOfASectionWithATagOrAnAnchorStaysItsFooter() {
+        for (String value : new String[] {"!!map", "&x", "&x !!map"}) {
+            for (String firstKey : new String[] {"k: 1", "? k\n  : 1"}) {
+                String text = "a: " + value + "\n  " + firstKey + "\n  # foot\nb: 2\n";
+                CommentedConfig config = read(text);
+
+                CommentedConfig section = config.get("a");
+                assertEquals("foot", section.getCommentLayout().getFooterComment(), text);
+                assertNull(config.getComment("b"), text);
+                String written = write(config);
+                assertEquals("a:\n  k: 1\n  # foot\nb: 2\n", written, text);
+                assertEquals(written, write(read(written)), text);
+            }
+        }
+    }
+
+    /** An item with an anchor reads its comments as the same item without it. */
+    @Test
+    public void testAnItemWithAnAnchorReadsItsCommentsAsWithoutIt() {
+        for (String firstKey : new String[] {"k: 1", "? k\n    : 1"}) {
+            String plain = "l:\n  - " + firstKey + "\n    # foot\n  - 2\n";
+            String anchored = "l:\n  - &x\n    " + firstKey + "\n    # foot\n  - 2\n";
+
+            assertEquals(write(read(plain)), write(read(anchored)), anchored);
+        }
+    }
 }

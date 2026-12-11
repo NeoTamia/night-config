@@ -84,7 +84,11 @@ lui pour un commentaire de fin de ligne, et les commentaires de ses propres él�
 par élément — le modèle n'a qu'un `above` et un `inline` par index. Leurs textes sont donc repliés dans
 le `above` de l'élément, dans l'ordre du fichier ; l'écrivain les écrit devant le `- ` de l'élément, le
 moteur les relit sur cet élément, et la seconde écriture est identique (FR-014, FR-013). Le cas
-`matrix` de `lists.*` le montre.
+`matrix` de `lists.*` le montre. Quand l'élément est une liste dont le premier élément, à n'importe
+quelle profondeur (`- - {x: 1} # c`, `- - - {x: 1}`), est une section non vide, le moteur relit une
+ligne écrite après le `- ` comme le commentaire de la première clé de cette section : l'écrivain y
+écrit donc ces lignes, au-dessus de cette clé, et la relecture les lui donne. La place change une
+fois (de l'élément à la clé), la première écriture est déjà stable.
 
 **YAML, liste modifiée** (empreinte différente : taille, ou hachage d'un élément) : les commentaires
 par élément ne sont pas perdus. Ils sont écrits dans le commentaire **avant la clé** de l'entrée, à
@@ -179,7 +183,13 @@ test du module `toml`).
 6. Les lignes vides avant un bloc (commentaire et entrée) sont comptées dans `blankLinesBefore`
    (Q3, répondue). TOML : une ligne vide **à l'intérieur** du bloc au-dessus d'une entrée le coupe,
    comme au-dessus d'une table : la partie au-dessus de la dernière ligne vide ferme l'entrée du
-   dessus (« après la valeur »), le reste est le commentaire avant la clé.
+   dessus (« après la valeur »), le reste est le commentaire avant la clé. YAML : après un scalaire
+   simple (sans guillemets), le scanner de SnakeYAML Engine 2.10 ne s'arrête avant les lignes vides,
+   qu'il rend alors, que si la ligne suivante est moins indentée, est un commentaire ou commence par
+   un mot qui finit par `:`. Au-dessus de `max players: 2`, ou du `- ` d'un élément, il les prend
+   pour des fins de ligne du scalaire et n'en rend aucune. Le lecteur les compte entre la fin du
+   scalaire et la clé suivante, sur les lignes où le moteur ne rend ni commentaire ni ligne vide, et
+   les met au-dessus de la clé comme celles que le moteur rend.
 6 bis. Un pied fait **seulement** de lignes `#` vides est abandonné avec ses lignes vides, comme un tel
    en-tête (YAML, et pied d'une table TOML) : sinon ses lignes vides seraient écrites une fois, puis
    perdues à la relecture.
@@ -296,7 +306,11 @@ Autres limites, propres à YAML :
   finit avec sa dernière ligne, et le moteur écrit un commentaire émis après lui sur une ligne à lui,
   relu comme le commentaire de ce qui suit. Ce commentaire est écrit **au-dessus de la clé** (ou de
   l'élément de liste), comme celui d'une collection vide ; « en fin de ligne de la clé » reste sur la
-  ligne de l'indicateur (`a: | # …`) ;
+  ligne de l'indicateur (`a: | # …`). C'est l'émetteur du moteur qui choisit le bloc : il écrit entre
+  guillemets doubles, sur la ligne de la clé, une chaîne dont l'analyse refuse le bloc (une espace
+  avant une fin de ligne ou à la fin, une tabulation, un retour chariot, un caractère qu'il n'écrit
+  pas tel quel). L'écrivain lui pose la question, sur la chaîne seule et avec ses réglages : une
+  telle chaîne garde sa fin de ligne et les lignes vides sous elle ;
 - **après la valeur** : le moteur n'écrit un commentaire de bloc qu'à l'indentation de l'entrée, pas sur la
   ligne de la valeur. L'écrivain l'écrit **sous les lignes vides de ce qui suit** — l'entrée suivante,
   le pied de la section — ou au-dessus de l'élément de liste suivant ; écrit au-dessus de ces lignes
@@ -391,14 +405,6 @@ Un document `canonical` n'a pas de place pour une fin de ligne, un pied ou une l
   fichier écrit à la main peut contenir, par exemple `--- # commentaire`, ou sous un bloc scalaire
   une ligne de commentaire indentée, une ligne vide puis une autre ligne indentée. Le lecteur rend
   alors une `ParsingException` ; l'écrivain n'écrit jamais ces formes.
-- YAML, liste dans une liste : le commentaire d'un élément qui est lui-même une liste commençant par
-  une section (`- - {x: 1} # c`) change de place une fois avant d'être stable (parfois deux).
-- YAML : une chaîne sur plusieurs lignes dont une ligne finit par une espace ou une tabulation est
-  écrite entre guillemets doubles et non en bloc `|` ; sa fin de ligne remonte au-dessus de la clé à
-  la seconde écriture.
-- YAML : une ligne vide avant une clé qui contient une espace, juste après une valeur simple
-  (`x: "word"`, ligne vide, `max players: 2`), n'est pas rendue par le moteur à la relecture : elle
-  disparaît à la seconde écriture.
 - YAML : un document qui n'a que des commentaires et un marqueur `---` (ou `{}` à la racine) perd ses
   commentaires ; `origin/dev` les perdait aussi.
 - YAML, alias : la fin de ligne d'une ligne d'alias (`b: *x # c`) est perdue, et le commentaire du

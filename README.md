@@ -304,13 +304,17 @@ Some positions have no place of their own, and the writer falls back on the clos
   the comment of the next item, so the position moves once, on the first write;
 - a YAML block scalar (`|`, `>`) ends with its last line: the comment at the end of the line of a value
   written as a block goes above the key, the comment lines below a block belong to what follows it,
-  and no blank line is written below a block, which the engine would read as the end of the block;
+  and no blank line is written below a block, which the engine would read as the end of the block. A
+  string on several lines that the emitter of the engine writes between double quotes (a space before
+  a line break or at the end, a tab, a carriage return) is on the line of its key, and keeps its end
+  of line comment and the blank lines below it;
 - an empty YAML section is written `{}`, with no line for a footer: the footer is written after it, as
   "after the value"; the footer of a section that is an item of a list, followed by another item, is
   written above that item, where the engine reads it back;
-- the comments of a YAML item that is itself a list are written above that item, and those written
-  above the header of each element of a TOML array of tables are folded above the first element: the
-  model holds one comment per key of the parent;
+- the comments of a YAML item that is itself a list are written above that item, or above the first
+  key of the section that list opens when its first item is a section, at any depth, where the engine
+  reads them back; those written above the header of each element of a TOML array of tables are
+  folded above the first element: the model holds one comment per key of the parent;
 - TOML has one place per line: "before the value" is merged into "before the key", the end of the line
   of the key and of the value share one `#`, and "after the key" and "after the value" share the lines
   after the entry. The comments of a TOML list are folded above the key of the list, the list stays on
@@ -336,10 +340,9 @@ infinities as `.nan` / `.inf`. A configuration that is not a `CommentedConfig` i
 unchanged; a `CommentedConfig` (the YAML default) follows these rules even without any comment.
 
 Reading a file and writing it back keeps the text and settles the position on the first write: every
-write after it gives the same text, except for a few rare layouts, in TOML (tables without a simple
-entry above sub-tables) and in YAML (a list inside a list, a multi-line string with trailing spaces, a
-blank line before a key that contains a space), listed with the other known limits in
-`specs/002-comment-roundtrip/data-model.md` § 8, which settle on a later write.
+write after it gives the same text, except for a few rare TOML layouts (tables without a simple entry
+above sub-tables), listed with the other known limits in `specs/002-comment-roundtrip/data-model.md`
+§ 8, which settle on a later write.
 
 ---
 

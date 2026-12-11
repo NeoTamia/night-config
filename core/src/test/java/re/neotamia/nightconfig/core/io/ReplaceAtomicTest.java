@@ -5,8 +5,13 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -18,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -400,5 +406,171 @@ public class ReplaceAtomicTest {
 		assertTrue(IoUtils.atomicWriteSync("flase"), "a typo keeps the force");
 		assertFalse(IoUtils.atomicWriteSync("false"));
 		assertFalse(IoUtils.atomicWriteSync(" FALSE "));
+	}
+
+	/** A writer that fails with an {@code IOException} (not wrapped in a {@code WritingException}). */
+	@Test
+	public void failingContentLeavesTheFileUntouched() throws IOException {
+		Path file = dir.resolve("config.yml");
+		Files.writeString(file, "key = old\n");
+		IOException boom = new IOException("boom");
+
+		IoUtils.IoConsumer<OutputStream> failing = output -> {
+			output.write("key = partial".getBytes(StandardCharsets.UTF_8));
+			output.flush();
+			throw boom;
+		};
+
+		WritingException thrown = assertThrows(WritingException.class, () -> IoUtils.replaceAtomically(file, failing));
+
+		assertSame(boom, thrown.getCause());
+		assertEquals("key = old\n", Files.readString(file));
+		assertEquals(List.of(file), entries(dir), "no temporary file is left behind");
+	}
+
+	@Test
+	public void failedCleanupIsAddedToTheFailure() throws IOException {
+		Path file = dir.resolve("config.yml");
+		Files.writeString(file, "key = old\n");
+		List<Path> before = entries(dir);
+		IOException boom = new IOException("boom");
+		List<Path> swapped = new ArrayList<>();
+
+		IoUtils.IoConsumer<OutputStream> failing = output -> {
+			// replace the temporary file with a non-empty directory, which cannot be deleted
+			for (Path p : entries(dir)) {
+				if (!before.contains(p)) {
+					try {
+						Files.delete(p);
+						Files.createDirectory(p);
+						Files.writeString(p.resolve("child"), "child");
+						swapped.add(p);
+					} catch (IOException e) {
+						// an open file cannot be deleted on some systems (Windows)
+					}
+				}
+			}
+			throw boom;
+		};
+
+		// the write fails whether or not the swap worked: only the assertions below depend on it
+		WritingException thrown = assertThrows(WritingException.class, () -> IoUtils.replaceAtomically(file, failing));
+		assumeTrue(swapped.size() == 1, "cannot replace the temporary file while it is open");
+
+		assertSame(boom, thrown.getCause());
+		assertEquals(1, boom.getSuppressed().length);
+		assertInstanceOf(DirectoryNotEmptyException.class, boom.getSuppressed()[0]);
+		assertEquals("key = old\n", Files.readString(file));
+		assertTrue(Files.isDirectory(swapped.get(0)));
+		assertEquals(2, entries(dir).size());
+	}
+
+	/** Returns the name of the temporary file that a write to {@code file} uses. */
+	private String temporaryName(Path file) throws IOException {
+		List<Path> before = entries(dir);
+		List<String> seen = new ArrayList<>();
+
+		IoUtils.replaceAtomically(file, output -> {
+			for (Path p : entries(dir)) {
+				if (!before.contains(p)) {
+					seen.add(p.getFileName().toString());
+				}
+			}
+			output.write("key = new\n".getBytes(StandardCharsets.UTF_8));
+		});
+
+		assertEquals("key = new\n", Files.readString(file));
+		assertEquals(List.of(file), entries(dir), "no temporary file is left behind");
+		assertEquals(1, seen.size(), "the temporary file exists during the write");
+		return seen.get(0);
+	}
+
+	@Test
+	public void temporaryNameKeepsTheExtension() throws IOException {
+		String name = temporaryName(dir.resolve("config.yml"));
+
+		assertTrue(name.matches("config\\.new\\.[0-9a-z]{6}\\.tmp\\.yml"), name);
+	}
+
+	@Test
+	public void temporaryNameWithoutExtension() throws IOException {
+		String name = temporaryName(dir.resolve("config"));
+
+		assertTrue(name.matches("config\\.new\\.[0-9a-z]{6}\\.tmp"), name);
+	}
+
+	/** An extension too long to be kept is dropped, rather than making the name too long. */
+	@Test
+	public void temporaryNameDropsAnExtensionTooLong() throws IOException {
+		String name = temporaryName(dir.resolve("a." + "x".repeat(253)));
+
+		assertTrue(name.matches("a\\.new\\.[0-9a-z]{6}\\.tmp"), name);
+	}
+
+	/**
+	 * The middle part ({@code .new.<6 random characters>.tmp}) takes 15 bytes, out of 255: an extension of 240
+	 * bytes (with its dot) leaves no room for the base name, so it is dropped.
+	 */
+	@Test
+	public void temporaryNameDropsAnExtensionAtTheLimit() throws IOException {
+		String name = temporaryName(dir.resolve("a." + "x".repeat(239)));
+
+		assertTrue(name.matches("a\\.new\\.[0-9a-z]{6}\\.tmp"), name);
+	}
+
+	/** One byte under the limit, the extension is kept, and the base name is shortened to the 1 byte left. */
+	@Test
+	public void temporaryNameKeepsAnExtensionJustUnderTheLimit() throws IOException {
+		String extension = "." + "x".repeat(238);
+		String name = temporaryName(dir.resolve("abc" + extension));
+
+		assertTrue(name.matches("a\\.new\\.[0-9a-z]{6}\\.tmp" + extension.replace(".", "\\.")), name);
+		assertEquals(255, name.length());
+	}
+
+	/** The zip file system has no POSIX permissions by default. */
+	@Test
+	public void newFileWithoutPosixPermissions() throws IOException {
+		Map<String, String> env = Map.of("create", "true");
+		try (FileSystem zip = FileSystems.newFileSystem(dir.resolve("configs.zip"), env)) {
+			assertFalse(zip.supportedFileAttributeViews().contains("posix"));
+			Path file = zip.getPath("/config.yml");
+
+			LINES.write(config("new"), file, WritingMode.REPLACE_ATOMIC);
+
+			assertEquals("key = new\n", Files.readString(file));
+			assertEquals(List.of(file), entries(zip.getPath("/")), "no temporary file is left behind");
+		}
+	}
+
+	/**
+	 * The zip file system cannot move a file over another one ({@code FileAlreadyExistsException}), with or
+	 * without POSIX permissions. Before the move, the metadata of the file is read without the {@code unix} view
+	 * (with POSIX permissions), or not at all (without them): the write must get to the move in both cases, then
+	 * fail without touching the file or leaving the temporary file behind.
+	 */
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	public void existingFileInZipIsRefused(boolean posix) throws IOException {
+		Map<String, String> env = Map.of("create", "true", "enablePosixFileAttributes", String.valueOf(posix));
+		try (FileSystem zip = FileSystems.newFileSystem(dir.resolve("configs.zip"), env)) {
+			assertEquals(posix, zip.supportedFileAttributeViews().contains("posix"));
+			assertFalse(zip.supportedFileAttributeViews().contains("unix"));
+			Path file = zip.getPath("/config.yml");
+			Files.writeString(file, "key = old\n");
+			if (posix) {
+				Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r-----"));
+			}
+
+			WritingException thrown = assertThrows(WritingException.class,
+					() -> LINES.write(config("new"), file, WritingMode.REPLACE_ATOMIC));
+
+			assertInstanceOf(FileAlreadyExistsException.class, thrown.getCause());
+			assertEquals("key = old\n", Files.readString(file));
+			if (posix) {
+				assertEquals("rw-r-----", permissions(file));
+			}
+			assertEquals(List.of(file), entries(zip.getPath("/")), "no temporary file is left behind");
+		}
 	}
 }

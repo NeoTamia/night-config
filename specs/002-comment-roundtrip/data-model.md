@@ -186,7 +186,8 @@ test du module `toml`).
    ligne : la première reste en fin de ligne, les suivantes vont à la place de bloc qui suit la ligne
    dans le fichier — « après la valeur » d'un scalaire (« après la clé » si la valeur est sur la ligne
    suivante), le commentaire avant la première clé d'une section (« après la clé » si elle est vide),
-   « avant la valeur » d'une liste (écrite au-dessus de la clé), l'`above` d'un élément de liste.
+   « avant la valeur » d'une liste (écrite au-dessus de la clé), et, pour la fin de ligne d'un élément
+   de liste, l'`above` de ce même élément, à la suite de celui qu'il porte déjà.
 4 ter. YAML : un **bloc scalaire** (`|` ou `>`) se termine là où commence une ligne moins indentée.
    SnakeYAML Engine donne les lignes de commentaire placées sous lui au scalaire, comme commentaires de
    fin de ligne, mais elles sont sur des lignes à elles : le lecteur les rend à ce qui suit, comme
@@ -308,7 +309,8 @@ Autres limites, propres à YAML :
   porte à la fois « fin de ligne de la clé » et « fin de ligne de la valeur », la seconde est écrite
   au-dessus de la clé ;
 - **collection vide** (`{}`, `[]`) : le moteur n'a pas de place pour un commentaire sur sa ligne ; ses
-  deux fins de ligne sont écrites au-dessus de la clé ;
+  deux fins de ligne sont écrites au-dessus de la clé, avant les lignes qui suivent la clé, dans
+  l'ordre du fichier (de même pour une collection sous une clé qui n'est pas une clé simple) ;
 - **clé qui n'est pas une clé simple** (vide, plus longue que la limite des réglages, sur plusieurs
   lignes) : le moteur l'écrit `? clé` puis `: valeur`, sans place entre les deux ni sur leurs lignes ;
   toutes les positions de l'entrée, sauf « après la valeur », sont écrites au-dessus de la clé ;
@@ -427,11 +429,21 @@ Un document `canonical` n'a pas de place pour une fin de ligne, un pied ou une l
   avant d'être stable.
 - YAML : SnakeYAML Engine échoue (`ClassCastException`) sur certaines suites de commentaires qu'un
   fichier écrit à la main peut contenir, par exemple `--- # commentaire`, ou sous un bloc scalaire
-  une ligne de commentaire indentée, une ligne vide puis une autre ligne indentée. Le lecteur rend
-  alors une `ParsingException` ; l'écrivain n'écrit jamais ces formes.
+  une ligne de commentaire indentée, une ligne vide puis une autre ligne indentée, ou un commentaire
+  sur la ligne de l'indicateur d'un bloc scalaire qui est directement un élément de liste
+  (`- | # c`) ; `a: | # c` et `- k: | # c` sont lus. `origin/dev` échoue de la même façon. Le
+  lecteur rend alors une `ParsingException` ; l'écrivain n'écrit jamais ces formes.
 - YAML : un document qui n'a que des commentaires et un marqueur `---` (ou `{}` à la racine) perd ses
   commentaires ; `origin/dev` les perdait aussi. Pour la même raison, une configuration sans entrée
   est écrite sans les directives des réglages (`setYamlDirective`, `setTagDirective`), qui
   demandent un marqueur `---` ; une configuration qui a des entrées les écrit, comme `origin/dev`.
 - YAML, alias : la fin de ligne d'une ligne d'alias (`b: *x # c`) est perdue, et le commentaire du
   nœud ancré est répété sur chaque alias. C'est le moteur qui les rend ainsi.
+- YAML : une ligne vide au-dessus d'un élément de liste scalaire, ou entre une clé et son premier
+  élément, est perdue : un élément n'a pas de `blankLinesBefore`, seule la première clé d'un élément
+  section en porte un (§ 4, règle 6). `origin/dev` les perdait aussi ; la première écriture est
+  stable.
+- YAML, `LoadSettings.setUseMarks(false)` : sans position, le lecteur ne départage plus un pied par sa
+  colonne et ne recompte pas les lignes vides que le scanner avale. Le pied d'une section est relu
+  au-dessus de la clé qui la suit (ou rejoint le pied de la section la plus profonde), et ces lignes
+  vides sont perdues. Aucun texte n'est perdu, la première écriture est stable.

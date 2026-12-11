@@ -22,6 +22,7 @@ import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
@@ -69,6 +70,8 @@ public final class IoUtils {
 	static class OptionHolder {
 		static final long RETRY_DELAY_MILLIS;
 		static final int RETRY_MAX_TIMES;
+		/** False to skip forcing {@link WritingMode#REPLACE_ATOMIC} writes to the disk. */
+		static final boolean ATOMIC_WRITE_SYNC = atomicWriteSync(System.getProperty("nightconfig.atomicWriteSync"));
 
 		static {
 			boolean isWindows = System.getProperty("os.name", "?").trim().toLowerCase().startsWith("windows");
@@ -96,6 +99,14 @@ public final class IoUtils {
 			RETRY_DELAY_MILLIS = delay;
 			RETRY_MAX_TIMES = times;
 		}
+	}
+
+	/**
+	 * Parses the {@code nightconfig.atomicWriteSync} property: only {@code false} (in any case) disables the force,
+	 * so that a typo does not silently lose durability.
+	 */
+	static boolean atomicWriteSync(String property) {
+		return property == null || !property.trim().equalsIgnoreCase("false");
 	}
 
 	static String[] splitOnce(String s, char c) {
@@ -141,9 +152,20 @@ public final class IoUtils {
 	 *                          is rethrown as is
 	 */
 	public static void replaceAtomically(Path file, IoConsumer<OutputStream> content) {
+		replaceAtomically(file, content, OptionHolder.ATOMIC_WRITE_SYNC);
+	}
+
+	/**
+	 * Like {@link #replaceAtomically(Path, IoConsumer)}, with an explicit choice to force the content to the disk.
+	 *
+	 * @param file        the file to replace
+	 * @param content     writes the new content to the given stream (closing it only flushes it)
+	 * @param forceToDisk true to force the content of the temporary file to the disk before the move
+	 */
+	static void replaceAtomically(Path file, IoConsumer<OutputStream> content, boolean forceToDisk) {
 		final String writeFailed = String.format("Failed to write (%s) the config to: %s", WritingMode.REPLACE_ATOMIC, file);
 		final Path target;
-		final PosixFileAttributes original;
+		final PosixMetadata original;
 		final TemporaryFile tmp;
 		try {
 			target = followSymbolicLinks(file);
@@ -153,10 +175,10 @@ public final class IoUtils {
 			}
 			final FileAttribute<?>[] attributes;
 			if (target.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-				original = exists ? Files.readAttributes(target, PosixFileAttributes.class) : null;
+				original = exists ? PosixMetadata.of(target) : null;
 				// The umask applies, so the temporary file may get fewer permissions than asked, never more.
 				attributes = new FileAttribute<?>[] {
-					PosixFilePermissions.asFileAttribute(exists ? original.permissions() : NEW_FILE_PERMISSIONS)
+					PosixFilePermissions.asFileAttribute(exists ? original.permissions : NEW_FILE_PERMISSIONS)
 				};
 			} else {
 				original = null;
@@ -174,8 +196,9 @@ public final class IoUtils {
 				content.accept(new FlushOnCloseOutputStream(output));
 				output.flush();
 				// Flush the content to the disk before the rename: otherwise, after a power loss, some file systems
-				// can show the renamed file empty.
-				if (tmp.channel != null) {
+				// can show the renamed file empty. The directory is not forced: it would double the cost, for the
+				// rename only (after a power loss, the file would hold either the old or the new content).
+				if (forceToDisk && tmp.channel != null) {
 					tmp.channel.force(true);
 				}
 			}
@@ -203,7 +226,6 @@ public final class IoUtils {
 			deleteAfterFailure(tmp.path, e);
 			throw e;
 		}
-		forceDirectory(tmp.path.getParent());
 	}
 
 	/**
@@ -211,26 +233,56 @@ public final class IoUtils {
 	 * to it. Best effort when the temporary file was created with the original permissions: it then has them minus
 	 * the umask, never more, and some file systems (vfat, CIFS, NFS...) refuse to change them.
 	 */
-	private static void copyGroupAndPermissions(PosixFileAttributes original, TemporaryFile tmp) throws IOException {
+	private static void copyGroupAndPermissions(PosixMetadata original, TemporaryFile tmp) throws IOException {
 		try {
-			PosixFileAttributes current = Files.readAttributes(tmp.path, PosixFileAttributes.class);
-			if (!original.group().equals(current.group())) {
+			PosixMetadata current = PosixMetadata.of(tmp.path);
+			if (!original.group.equals(current.group)) {
 				try {
 					// the group of the directory or of the user by default; only a group the user belongs to works
-					Files.setAttribute(tmp.path, "posix:group", original.group());
-				} catch (IOException | UnsupportedOperationException | SecurityException e) {
+					original.setGroup(tmp.path);
+				} catch (IOException | UnsupportedOperationException | SecurityException | ClassCastException e) {
 					// best effort: the file keeps the default group
 				}
 			}
-			if (!original.permissions().equals(current.permissions())) {
+			if (!original.permissions.equals(current.permissions)) {
 				// Give back the permissions that the umask removed (only toward the original ones).
-				Files.setPosixFilePermissions(tmp.path, original.permissions());
+				Files.setPosixFilePermissions(tmp.path, original.permissions);
 			}
 		} catch (IOException | UnsupportedOperationException e) {
 			if (!tmp.createdWithAttributes) {
 				// the file may be more readable than the original: do not write the content to it
 				throw e;
 			}
+		}
+	}
+
+	/** The permissions and the group of a file. */
+	private static final class PosixMetadata {
+		final Set<PosixFilePermission> permissions;
+		/**
+		 * The gid ({@code unix:gid}) when the file system has the {@code unix} view, else the {@code GroupPrincipal}:
+		 * {@code PosixFileAttributes.group()} looks up the group name, which can take milliseconds (NSS).
+		 */
+		final Object group;
+
+		private PosixMetadata(Set<PosixFilePermission> permissions, Object group) {
+			this.permissions = permissions;
+			this.group = group;
+		}
+
+		static PosixMetadata of(Path path) throws IOException {
+			if (path.getFileSystem().supportedFileAttributeViews().contains("unix")) {
+				Map<String, Object> unix = Files.readAttributes(path, "unix:permissions,gid");
+				@SuppressWarnings("unchecked")
+				Set<PosixFilePermission> permissions = (Set<PosixFilePermission>)unix.get("permissions");
+				return new PosixMetadata(permissions, unix.get("gid"));
+			}
+			PosixFileAttributes posix = Files.readAttributes(path, PosixFileAttributes.class);
+			return new PosixMetadata(posix.permissions(), posix.group());
+		}
+
+		void setGroup(Path path) throws IOException {
+			Files.setAttribute(path, (group instanceof Integer) ? "unix:gid" : "posix:group", group);
 		}
 	}
 
@@ -342,20 +394,6 @@ public final class IoUtils {
 		@Override
 		public void close() throws IOException {
 			flush();
-		}
-	}
-
-	/**
-	 * Flushes a directory to the disk, so that a rename in it survives a power loss. Best effort: some platforms,
-	 * like Windows, cannot open a directory, and the rename has already happened anyway.
-	 *
-	 * @param dir the directory
-	 */
-	private static void forceDirectory(Path dir) {
-		try (FileChannel channel = FileChannel.open(dir, StandardOpenOption.READ)) {
-			channel.force(true);
-		} catch (IOException e) {
-			// not supported here; the new content is already in place
 		}
 	}
 

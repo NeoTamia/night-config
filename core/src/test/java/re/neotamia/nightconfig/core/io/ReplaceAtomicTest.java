@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -378,5 +379,26 @@ public class ReplaceAtomicTest {
 			assertEquals(List.of(), s.filter(p -> p.getFileName().toString().startsWith(base)).collect(Collectors.toList()),
 					"no temporary file is left behind");
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	public void writesWithAndWithoutForce(boolean forceToDisk) throws IOException {
+		Path file = dir.resolve("config.yml");
+		Files.writeString(file, "key = old\n");
+
+		IoUtils.replaceAtomically(file, output -> output.write("key = new\n".getBytes(StandardCharsets.UTF_8)), forceToDisk);
+
+		assertEquals("key = new\n", Files.readString(file));
+		assertEquals(List.of(file), entries(dir));
+	}
+
+	@Test
+	public void atomicWriteSyncProperty() {
+		assertTrue(IoUtils.atomicWriteSync(null));
+		assertTrue(IoUtils.atomicWriteSync("true"));
+		assertTrue(IoUtils.atomicWriteSync("flase"), "a typo keeps the force");
+		assertFalse(IoUtils.atomicWriteSync("false"));
+		assertFalse(IoUtils.atomicWriteSync(" FALSE "));
 	}
 }

@@ -37,8 +37,11 @@ public enum WritingMode {
 	 * {@link WritingException} caused by an {@link java.nio.file.AccessDeniedException}. Unlike {@link #REPLACE},
 	 * a writable file in a read-only directory cannot be replaced either, since the temporary file cannot be
 	 * created.</li>
-	 * <li>The temporary file is flushed to the disk before the move, and the directory after it when the platform
-	 * allows (not on Windows), so that a power loss cannot leave an empty file.</li>
+	 * <li>The content of the temporary file is forced to the disk before the move, so that a power loss cannot leave
+	 * an empty file. This costs a few milliseconds per write on an SSD (about 6 ms on ext4 and NVMe, against
+	 * 0.1 ms without it), which adds up with a synchronous {@code autosave()} that saves on every change. Set the
+	 * system property {@code nightconfig.atomicWriteSync=false} to skip it: the write stays atomic for the other
+	 * processes, but a power loss may then leave an empty or old file.</li>
 	 * <li>If the write or the move fails, the temporary file is deleted and the existing file is left untouched.
 	 * If the file system cannot move the file atomically, the write fails: use {@link #REPLACE} instead.</li>
 	 * <li>The new file is a new inode, so only the permission bits (and the group, see above) of the old file are

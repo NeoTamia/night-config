@@ -176,8 +176,11 @@ It works the same with `sync()` and `async()`, and with `ConfigWriter.write(conf
 - **Read-only files** are refused with a `WritingException` caused by an `AccessDeniedException`, like `REPLACE`
   does, although a rename only needs the directory to be writable. Unlike `REPLACE`, a writable file in a read-only
   directory cannot be replaced either: the temporary file cannot be created there.
-- **Durability**: the temporary file is flushed to the disk before the rename, and the directory after it where the
-  platform allows (not on Windows), so a power loss cannot leave an empty file.
+- **Durability**: the content of the temporary file is forced to the disk before the rename, so a power loss cannot
+  leave an empty file. This costs a few milliseconds per write (about 6 ms on ext4 and NVMe, against 0.1 ms without
+  it), which adds up with a synchronous `autosave()` that saves on every change. Run with
+  `-Dnightconfig.atomicWriteSync=false` to skip it: writes stay atomic for other processes, but a power loss may then
+  leave an empty or old file.
 - **Failures**: if the write or the rename fails, the temporary file is deleted and the file is left untouched. A
   file system that cannot rename atomically makes the write fail; use `REPLACE` there.
 - **What is not kept**: the new file is a new inode. It belongs to the user who writes it; ACLs and extended

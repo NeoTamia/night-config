@@ -16,6 +16,7 @@ import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.api.lowlevel.Compose;
 import org.snakeyaml.engine.v2.comments.CommentLine;
 import org.snakeyaml.engine.v2.comments.CommentType;
+import org.snakeyaml.engine.v2.common.FlowStyle;
 import org.snakeyaml.engine.v2.common.ScalarStyle;
 import org.snakeyaml.engine.v2.constructor.StandardConstructor;
 import org.snakeyaml.engine.v2.exceptions.Mark;
@@ -147,6 +148,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                     parseCommentOnlyDocument(rootNode, commentedConfig, parsingMode);
                     return;
                 }
+                restoreTheBlankLinesAfterPlainScalars(rootNode);
                 moveTheLinesBelowBlockScalars(rootNode);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 // only the mapping of the document is read: a configuration has one entry per
@@ -227,6 +229,118 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     private static boolean isCommentOnly(Node node) {
         return COMMENT_TAG.equals(node.getTag().getValue())
                 && node instanceof MappingNode mappingNode && mappingNode.getValue().isEmpty();
+    }
+
+    /**
+     * Gives back to a key the blank lines the engine swallows above it. After a plain scalar, the
+     * scanner of SnakeYAML Engine 2.10 looks at the next line to tell whether the scalar goes on:
+     * it stops before the blank lines, which it then reports, only when that line is less
+     * indented, is a comment, or starts with a word that ends with ":". Above a key whose first
+     * word is followed by a space, "max players: 2", or above the "- " of an item, it takes the
+     * blank lines as the line breaks of the scalar, then ends the scalar on the less indented line
+     * and drops them: no event tells them. They are the lines between the end of the scalar and
+     * the key on which the engine reports nothing, and they are put above the key, as the engine
+     * does with the blank lines it reports (data-model § 4).
+     *
+     * @param root the composed root node
+     */
+    private static void restoreTheBlankLinesAfterPlainScalars(Node root) {
+        Set<Integer> commentLines = new HashSet<>();
+        collectCommentLines(root, commentLines, Collections.newSetFromMap(new IdentityHashMap<>()));
+        restoreBlankLines(root, null, commentLines, new int[] {-1});
+    }
+
+    /**
+     * Collects the lines on which the engine reports a comment or a blank line.
+     *
+     * @param visited the collections walked already: an alias is walked once
+     */
+    private static void collectCommentLines(Node node, Set<Integer> lines, Set<Node> visited) {
+        if (!visited.add(node)) return;
+        for (List<CommentLine> comments : List.of(listOrEmpty(node.getBlockComments()),
+                listOrEmpty(node.getInLineComments()), listOrEmpty(node.getEndComments()))) {
+            for (CommentLine comment : comments) {
+                comment.getStartMark().ifPresent(mark -> lines.add(mark.getLine()));
+            }
+        }
+        if (node instanceof MappingNode mapping) {
+            for (NodeTuple tuple : mapping.getValue()) {
+                collectCommentLines(tuple.getKeyNode(), lines, visited);
+                collectCommentLines(tuple.getValueNode(), lines, visited);
+            }
+        } else if (node instanceof SequenceNode sequence) {
+            for (Node item : sequence.getValue()) {
+                collectCommentLines(item, lines, visited);
+            }
+        }
+    }
+
+    private static List<CommentLine> listOrEmpty(List<CommentLine> lines) {
+        return lines == null ? List.of() : lines;
+    }
+
+    /**
+     * Walks the nodes in the order of the document and gives back the blank lines swallowed above
+     * each key of a block mapping.
+     *
+     * @param previous     the last node before this one in the document, {@code null} if unknown
+     * @param commentLines the lines on which the engine reports a comment or a blank line
+     * @param lastIndex    the furthest position of the document walked so far: a node that starts
+     *                     before it is an alias of a node met already, not the text at that place
+     * @return the last node of this one in the document, {@code null} if unknown
+     */
+    private static Node restoreBlankLines(Node node, Node previous, Set<Integer> commentLines,
+                                          int[] lastIndex) {
+        int start = node.getStartMark().map(Mark::getIndex).orElse(-1);
+        if (start < 0 || start < lastIndex[0]) {
+            // an alias: the node stands elsewhere in the document
+            return null;
+        }
+        lastIndex[0] = start;
+        if (node instanceof MappingNode mapping && mapping.getFlowStyle() == FlowStyle.BLOCK) {
+            for (NodeTuple tuple : mapping.getValue()) {
+                Node key = tuple.getKeyNode();
+                restoreBlankLinesAbove(key, previous, commentLines);
+                restoreBlankLines(key, previous, commentLines, lastIndex);
+                // the ":" that follows a key ends it: the engine reports the lines after it
+                previous = restoreBlankLines(tuple.getValueNode(), null, commentLines, lastIndex);
+            }
+            return previous;
+        }
+        if (node instanceof SequenceNode sequence && sequence.getFlowStyle() == FlowStyle.BLOCK) {
+            for (Node item : sequence.getValue()) {
+                previous = restoreBlankLines(item, previous, commentLines, lastIndex);
+            }
+            return previous;
+        }
+        // a scalar, or a flow collection, whose lines hold no key
+        node.getEndMark().ifPresent(mark -> lastIndex[0] = Math.max(lastIndex[0], mark.getIndex()));
+        return node;
+    }
+
+    /**
+     * Puts above a key the blank lines the engine swallowed between it and the plain scalar before
+     * it, if any.
+     */
+    private static void restoreBlankLinesAbove(Node key, Node previous, Set<Integer> commentLines) {
+        if (!(previous instanceof ScalarNode scalar) || scalar.getScalarStyle() != ScalarStyle.PLAIN
+                || scalar.getValue().isEmpty()
+                || (key.getBlockComments() != null && !key.getBlockComments().isEmpty())) {
+            return;
+        }
+        int end = line(scalar.getEndMark());
+        int keyLine = line(key.getStartMark());
+        if (end < 0 || keyLine <= end + 1) return;
+        List<CommentLine> blankLines = new ArrayList<>();
+        for (int line = end + 1; line < keyLine; line++) {
+            if (commentLines.contains(line)) {
+                // the engine reports what is between them: nothing was swallowed
+                return;
+            }
+            blankLines.add(new CommentLine(Optional.empty(), Optional.empty(), "\n",
+                    CommentType.BLANK_LINE));
+        }
+        key.setBlockComments(blankLines);
     }
 
     /**

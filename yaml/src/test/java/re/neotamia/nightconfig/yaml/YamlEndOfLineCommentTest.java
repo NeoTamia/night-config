@@ -5,6 +5,7 @@ import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentPosition;
 import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentedConfig;
+import re.neotamia.nightconfig.core.UnmodifiableListComments;
 
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -101,6 +102,55 @@ public class YamlEndOfLineCommentTest {
     }
 
     @Test
+    public void testTheContinuationOfTheCommentOfAListItemFollowsTheCommentAboveIt() {
+        CommentedConfig config = read("l:\n  # above\n  - a # x\n      # y\n  - b\n");
+
+        UnmodifiableListComments comments = config.getCommentLayout().getListComments("l");
+        assertEquals("above\ny", comments.getAbove(0));
+        assertEquals("x", comments.getInline(0));
+        String written = write(config);
+        assertEquals("l:\n  - # above\n    # y\n    a # x\n  - b\n", written);
+        assertStable(written);
+    }
+
+    /**
+     * An empty section is written "{}", with no line for a comment: the comment of its line and the
+     * lines that continue it are written above its key, and none is lost.
+     */
+    @Test
+    public void testTheContinuationOfTheCommentOfAnEmptySectionIsKept() {
+        CommentedConfig config = read("a: {} # x\n      # y\nb: 1\n");
+        CommentLayout layout = config.getCommentLayout();
+
+        assertEquals("x", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+        assertEquals("y", layout.getComment("a", CommentTarget.KEY, CommentPosition.AFTER));
+        String written = write(config);
+        assertTrue(written.contains("# x\n"), written);
+        assertTrue(written.contains("# y\n"), written);
+        assertStable(written);
+    }
+
+    /**
+     * A bare marker aligned with an end of line comment continues it with an empty line: a comment
+     * without text, which is no comment (data-model § 5, rule 6 bis), and nothing is folded.
+     */
+    @Test
+    public void testABareMarkerThatContinuesAnEndOfLineCommentIsDropped() {
+        assertEquals("a: 1 # x\nb: 2\n", write(read("a: 1 # x\n     #\nb: 2\n")));
+        assertEquals("l: # x\n  - 1\n", write(read("l: # x\n   #\n  - 1\n")));
+        assertEquals("s: # x\n  k: 1\n", write(read("s: # x\n   #\n  k: 1\n")));
+        assertEquals("l:\n  - # above\n    a # x\n  - b\n",
+                write(read("l:\n  # above\n  - a # x\n      #\n  - b\n")));
+
+        CommentedConfig config = read("a: # x\n   #\n  # after\n  1\n");
+        assertEquals("after", config.getCommentLayout()
+                .getComment("a", CommentTarget.VALUE, CommentPosition.BEFORE));
+        String written = write(config);
+        assertEquals("a: # x\n  # after\n  1\n", written);
+        assertStable(written);
+    }
+
+    @Test
     public void testTheTwoEndOfLineCommentsOfAListAreNotWrittenOneBelowTheOther() {
         CommentedConfig config = CommentedConfig.inMemory();
         config.set("l", List.of(1, 2));
@@ -173,7 +223,8 @@ public class YamlEndOfLineCommentTest {
      */
     @Test
     public void testTheCommentsOfAKeyThatIsNotASimpleKeyAreKept() {
-        for (String key : List.of("", "x".repeat(130), "two\nlines")) {
+        for (String key : List.of("", "x".repeat(130), "two\nlines", "two\rlines",
+                "two\u0085lines", "two\u2028lines", "two\u2029lines")) {
             for (String kind : List.of("scalar", "list", "section")) {
                 for (CommentTarget target : CommentTarget.values()) {
                     for (CommentPosition position : CommentPosition.values()) {

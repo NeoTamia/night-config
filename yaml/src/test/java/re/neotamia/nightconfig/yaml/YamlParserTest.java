@@ -109,4 +109,14 @@ logging:
         assertTrue(exception.getMessage().contains("a YAML key must be a scalar"),
                 exception.getMessage());
     }
+
+    @Test
+    public void testAnIntegerTooBigForAnIntIsReadAsALong() {
+        CommentedConfig config = new YamlParser().parse(new StringReader(
+                "small: 7 # c\nbig: 3000000000\nnegative: -3000000000\n"));
+
+        assertEquals(7, config.<Integer>get("small"));
+        assertEquals(3000000000L, config.<Long>get("big"));
+        assertEquals(-3000000000L, config.<Long>get("negative"));
+    }
 }

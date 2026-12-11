@@ -98,4 +98,18 @@ public class YamlFooterAfterAnEmptyValueTest {
         assertEquals("l:\n  - # d\n    null\n  - a: null\n    # e\nz: 1\n", written);
         assertStable(written);
     }
+
+    /**
+     * A value with a tag, an anchor or quotes is no empty value, even without text: the engine
+     * marks it on the line of its key, and the comment below it is the footer of its section too.
+     */
+    @Test
+    public void testACommentAfterAnEmptyValueWithATagAnAnchorOrQuotesIsTheFooterOfItsSection() {
+        for (String value : List.of("&anchor", "!!str", "''", "\"\"")) {
+            CommentedConfig config = read("s:\n  a: " + value + "\n  # foot\nz: 1\n");
+
+            assertEquals("foot", footer(config, "s"), value);
+            assertStable(write(config));
+        }
+    }
 }

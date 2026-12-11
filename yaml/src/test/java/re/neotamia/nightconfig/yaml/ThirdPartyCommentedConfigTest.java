@@ -145,4 +145,27 @@ public class ThirdPartyCommentedConfigTest {
         CommentedConfig section = destination.get("a");
         assertEquals("b: 1\n", new YamlWriter().writeToString(section));
     }
+
+    @Test
+    public void testReplacingAConfigWithoutLayoutReplacesItsDataAndSetsTheHeader() {
+        NoLayout destination = new NoLayout();
+        destination.set("old", 1);
+        new YamlParser().parse(new StringReader("# header\n\na: 1 # c\n# end of file\n"),
+                destination, ParsingMode.REPLACE);
+
+        assertEquals(Map.of("a", 1), destination.valueMap());
+        assertEquals("header", destination.getHeaderComment());
+    }
+
+    @Test
+    public void testAListOfSectionsWithoutLayoutIsWrittenWithoutBlankLines() {
+        NoLayout first = new NoLayout();
+        first.set("k", 1);
+        NoLayout second = new NoLayout();
+        second.set("k", 2);
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("l", List.of(first, second));
+
+        assertEquals("l:\n  - k: 1\n  - k: 2\n", write(config));
+    }
 }

@@ -91,6 +91,21 @@ public class YamlRootFooterTest {
         assertEquals("s:\n  a: 1\nb: 1\n", write(read("s:\n  a: 1\n\n  #\nb: 1\n")));
     }
 
+    /** A footer set by code that holds only spaces is dropped too, with its blank lines. */
+    @Test
+    public void testAFooterOfSpacesSetByCodeIsDroppedWithItsBlankLines() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("s.a", 1);
+        config.set("b", 1);
+        config.getCommentLayout().setFooterComment("  ");
+        config.getCommentLayout().setBlankLinesBeforeFooter(2);
+        CommentedConfig section = config.get("s");
+        section.getCommentLayout().setFooterComment(" \t ");
+        section.getCommentLayout().setBlankLinesBeforeFooter(1);
+
+        assertEquals("s:\n  a: 1\nb: 1\n", write(config));
+    }
+
     /**
      * An empty line at the top of the footer of a section is a line of its text, as in TOML and as
      * at the top of any other comment: it is written as a bare marker and read back.

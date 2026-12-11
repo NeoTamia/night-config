@@ -120,6 +120,17 @@ public class YamlBlockScalarCommentTest {
     }
 
     @Test
+    public void testNoBlankLineIsWrittenBetweenAnItemThatEndsWithABlockScalarAndTheNextItem() {
+        CommentedConfig config = read("l:\n  - a: \"l1\\nl2\"\n\n  - b: 1\n");
+
+        CommentedConfig second = config.<List<CommentedConfig>>get("l").get(1);
+        assertEquals(1, second.getCommentLayout().getBlankLinesBefore("b"));
+        String written = write(config);
+        assertEquals("l:\n  - a: |-\n      l1\n      l2\n  - b: 1\n", written);
+        assertStable(written);
+    }
+
+    @Test
     public void testNoBlankLineIsWrittenBetweenABlockScalarAndAFooter() {
         String written = write(read("s:\n  a: \"l1\\nl2\"\n\n  # end of s\nb: 1\n\n# eof\n"));
 
@@ -258,6 +269,59 @@ public class YamlBlockScalarCommentTest {
         String written = write(config);
 
         assertEquals("x\n\n", read(written).get("a"));
+        assertStable(written);
+    }
+
+    @Test
+    public void testACommentBelowTheLastBlockOfTheDocumentClosesTheSectionOfItsColumn() {
+        String text = "s:\n  a: |\n    text\n  # end of s\n";
+        CommentedConfig config = read(text);
+
+        CommentedConfig section = config.get("s");
+        assertEquals("end of s", section.getCommentLayout().getFooterComment());
+        assertNull(config.getCommentLayout().getFooterComment());
+        String written = write(config);
+        assertEquals(text, written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testACommentBelowTheLastBlockOfTheDocumentIsTheFooterOfTheRoot() {
+        String text = "a: |\n  text\n# end of file\n";
+        CommentedConfig config = read(text);
+
+        assertEquals("end of file", config.getCommentLayout().getFooterComment());
+        String written = write(config);
+        assertEquals(text, written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testTheCommentOnTheLineOfABlockIndicatorStaysOnThatLine() {
+        CommentedConfig config = read("a: > # on its line\n  folded\n  text\n# below\nb: 1\n");
+
+        // the engine gives the comment of the line of the indicator to the key
+        assertEquals("on its line", config.getCommentLayout()
+                .getComment("a", CommentTarget.KEY, CommentPosition.INLINE));
+        assertEquals("below", config.getComment("b"));
+        String written = write(config);
+        assertEquals("a: | # on its line\n  folded text\n# below\nb: 1\n", written);
+        assertStable(written);
+    }
+
+    /**
+     * The lines below the last block of a section go to the section and to the sections around it
+     * by their column, the footer of the section first.
+     */
+    @Test
+    public void testTheLinesBelowTheLastBlockOfASectionCloseTheSectionsByTheirColumn() {
+        CommentedConfig config = read("s:\n  a: >\n    text\n  # end of s\n# end of file\n");
+
+        CommentedConfig section = config.get("s");
+        assertEquals("end of s", section.getCommentLayout().getFooterComment());
+        assertEquals("end of file", config.getCommentLayout().getFooterComment());
+        String written = write(config);
+        assertEquals("s:\n  a: |\n    text\n  # end of s\n# end of file\n", written);
         assertStable(written);
     }
 }

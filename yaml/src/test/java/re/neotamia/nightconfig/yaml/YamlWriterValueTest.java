@@ -3,6 +3,7 @@ package re.neotamia.nightconfig.yaml;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.NullObject;
 
 import re.neotamia.nightconfig.core.io.ParsingException;
 import re.neotamia.nightconfig.core.io.WritingException;
@@ -78,6 +79,38 @@ public class YamlWriterValueTest {
     }
 
     /**
+     * A plain map, or a list, holds any value: a null, a configuration without comments, another
+     * plain map. Each one is written as the entry of a configuration would be, and read back.
+     */
+    @Test
+    public void testTheValuesInsideAPlainMapOrAListAreWrittenAsAnyValue() {
+        Config plain = Config.inMemory();
+        plain.set("x", 1);
+        Map<String, Object> inner = new LinkedHashMap<>();
+        inner.put("y", 2);
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("config", plain);
+        map.put("map", inner);
+        map.put("none", null);
+        // the object a configuration stores for a null value, as a map copied from one holds it
+        map.put("nullObject", NullObject.NULL_OBJECT);
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("m", map);
+        config.set("l", java.util.Arrays.asList(1, null));
+        config.set("c", plain);
+
+        String written = write(config);
+
+        assertEquals("m:\n  config:\n    x: 1\n  map:\n    y: 2\n  none: null\n"
+                + "  nullObject: null\nl:\n  - 1\n  - null\nc:\n  x: 1\n", written);
+        CommentedConfig read = read(written);
+        assertEquals(1, read.<Integer>get("m.config.x"));
+        assertEquals(2, read.<Integer>get("m.map.y"));
+        assertEquals(java.util.Arrays.asList(1, null), read.get("l"));
+        assertEquals(1, read.<Integer>get("c.x"));
+    }
+
+    /**
      * The values the representer of the engine knows, and that the writer of origin/dev wrote with
      * a {@code Dump}: a big number keeps its kind, an array and a set are collections, and the
      * special values of a floating point number have their YAML form.
@@ -131,6 +164,9 @@ public class YamlWriterValueTest {
                 {new byte[] {1, 2, 3}, "v:\n  - 1\n  - 2\n  - 3\n", List.of(1, 2, 3)},
                 {new BigDecimal("1.50"), "v: '1.50'\n", "1.50"},
                 {new BigInteger("5"), "v: 5\n", 5},
+                {new BigInteger("3000000000"), "v: 3000000000\n", 3000000000L},
+                {(short) 7, "v: 7\n", 7},
+                {(byte) 8, "v: 8\n", 8},
                 {new BigInteger("123456789012345678901234567890"),
                         "v: 123456789012345678901234567890\n",
                         new BigInteger("123456789012345678901234567890")},
@@ -183,6 +219,9 @@ public class YamlWriterValueTest {
                 {new byte[] {1, 2, 3}, "v: !!binary |-\n  AQID\n", null},
                 {new BigDecimal("1.50"), "v: 1.50\n", 1.5},
                 {new BigInteger("5"), "v: 5\n", 5},
+                {new BigInteger("3000000000"), "v: 3000000000\n", 3000000000L},
+                {(short) 7, "v: 7\n", 7},
+                {(byte) 8, "v: 8\n", 8},
                 {new AtomicInteger(5), "v: !!float '5'\n", 5.0},
                 {'c', "v: c\n", "c"},
                 {DayOfWeek.MONDAY, "v: MONDAY\n", "MONDAY"},

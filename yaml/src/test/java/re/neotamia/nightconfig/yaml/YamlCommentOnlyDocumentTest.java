@@ -101,4 +101,15 @@ public class YamlCommentOnlyDocumentTest {
 
 		assertEquals("\n\n# only footer\n", out.toString());
 	}
+
+	@Test
+	public void testADocumentOfAHeaderFollowedByBlankLinesOnlyHasNoFooter() {
+		CommentedConfig config = read("# header\n\n\n");
+
+		assertEquals("header", config.getHeaderComment());
+		assertNull(config.getCommentLayout().getFooterComment());
+		String written = write(config);
+		assertEquals("# header\n\n", written);
+		assertEquals(written, write(read(written)));
+	}
 }

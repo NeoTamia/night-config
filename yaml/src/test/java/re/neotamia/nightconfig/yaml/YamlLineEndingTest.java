@@ -75,4 +75,29 @@ public class YamlLineEndingTest {
 		assertEquals(written, format.createWriter()
 				.writeToString(format.createParser().parse(new StringReader(written))));
 	}
+
+	/**
+	 * The blank lines between the items of a list are written with the line break of the settings,
+	 * CRLF too, and read back.
+	 */
+	@Test
+	public void testAWriterThatEndsItsLinesWithCrlfKeepsTheBlankLinesBetweenItems() {
+		org.snakeyaml.engine.v2.api.DumpSettings settings = org.snakeyaml.engine.v2.api.DumpSettings
+				.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setDumpComments(true)
+				.setBestLineBreak("\r\n")
+				.build();
+		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
+
+		String written = format.createWriter().writeToString(
+				read("l:\n  - a: 1\n\n\n  - b: 2\n\n\nc: 3\n"));
+
+		assertEquals("l:\r\n  - a: 1\r\n\r\n\r\n  - b: 2\r\n\r\n\r\nc: 3\r\n", written);
+		assertEquals(written, format.createWriter()
+				.writeToString(format.createParser().parse(new StringReader(written))));
+	}
 }

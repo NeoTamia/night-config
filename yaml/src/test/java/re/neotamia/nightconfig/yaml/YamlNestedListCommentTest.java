@@ -309,6 +309,40 @@ public class YamlNestedListCommentTest {
         assertEquals(written, write(read(written)));
     }
 
+    /**
+     * In a list inside a list, a line alone below the footer written after the "- ", at the column
+     * of the keys of the section, closes that section too: both lines are its footer.
+     */
+    @Test
+    public void testALineAloneBelowAFooterWrittenAfterTheDashIsPartOfThatFooter() {
+        String text = "a:\n  -   - k: 1\n      - # f\n        # g\n        v9\n";
+
+        CommentedConfig config = read(text);
+
+        CommentedConfig section = config.<java.util.List<java.util.List<CommentedConfig>>>get("a")
+                .get(0).get(0);
+        assertEquals("f\ng", section.getCommentLayout().getFooterComment());
+        String written = write(config);
+        assertEquals(text, written);
+        assertEquals(written, write(read(written)));
+    }
+
+    /**
+     * The blank lines above the footer of a section inside an item are counted, as anywhere else.
+     */
+    @Test
+    public void testTheBlankLinesAboveTheFooterOfASectionInsideAnItemAreKept() {
+        String text = "l:\n  - k:\n      a: 1\n\n      # end of k\n  - two\n";
+        CommentedConfig config = read(text);
+
+        CommentedConfig section = config.<java.util.List<CommentedConfig>>get("l").get(0).get("k");
+        assertEquals("end of k", section.getCommentLayout().getFooterComment());
+        assertEquals(1, section.getCommentLayout().getBlankLinesBeforeFooter());
+        String written = write(config);
+        assertEquals(text, written);
+        assertEquals(written, write(read(written)));
+    }
+
     private static int count(String text, String line) {
         int count = 0;
         int index = text.indexOf(line);

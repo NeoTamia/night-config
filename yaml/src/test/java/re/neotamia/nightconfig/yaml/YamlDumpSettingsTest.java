@@ -182,4 +182,65 @@ public class YamlDumpSettingsTest {
 		CommentedConfig reread = format.createParser().parse(new StringReader(written));
 		assertEquals(written, format.createWriter().writeToString(reread));
 	}
+
+	/** Without a comment between them, the blank lines below the line of a section are kept. */
+	@Test
+	public void testTheBlankLinesBelowTheCommentOfTheLineOfASectionAreKeptWithoutAComment() {
+		DumpSettings settings = DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(4)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setDumpComments(true)
+				.build();
+		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
+		CommentedConfig config = YamlFormat.defaultInstance().createParser()
+				.parse(new StringReader("k0: # x\n\n  k3: 1\n"));
+
+		String written = format.createWriter().writeToString(config);
+
+		assertEquals("k0: # x\n\n    k3: 1\n", written);
+		CommentedConfig reread = format.createParser().parse(new StringReader(written));
+		assertEquals(written, format.createWriter().writeToString(reread));
+	}
+
+	/** A header that holds only spaces is no header, in a dump that writes no comment too. */
+	@Test
+	public void testADumpThatWritesNoCommentDropsAHeaderOfSpaces() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.setHeaderComment("   ");
+		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS,
+				DumpSettings.builder()
+						.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+						.setDumpComments(false)
+						.build());
+
+		assertEquals("a: 1\n", format.createWriter().writeToString(config));
+	}
+
+	/**
+	 * The failsafe schema builds no number: a floating point number or a big integer, which the
+	 * writer checks by reading it back, is written as its text, and an integer with its tag, as the
+	 * engine does.
+	 */
+	@Test
+	public void testTheFailsafeSchemaWritesTheNumbersItCannotReadBackAsTheirText() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("d", 1.5);
+		config.set("f", 2.5f);
+		config.set("big", new java.math.BigInteger("123456789012345678901"));
+		config.set("nan", Double.NaN);
+		config.set("i", 3);
+		config.setComment("d", "c");
+		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS,
+				DumpSettings.builder()
+						.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+						.setDumpComments(true)
+						.setSchema(new org.snakeyaml.engine.v2.schema.FailsafeSchema())
+						.build());
+
+		assertEquals("# c\nd: 1.5\nf: 2.5\nbig: 123456789012345678901\nnan: NaN\ni: !!int '3'\n",
+				format.createWriter().writeToString(config));
+	}
 }

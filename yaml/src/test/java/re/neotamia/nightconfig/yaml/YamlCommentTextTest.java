@@ -1,6 +1,8 @@
 package re.neotamia.nightconfig.yaml;
 
 import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 
@@ -36,6 +38,44 @@ public class YamlCommentTextTest {
 
         assertEquals("x", config.getComment("b"));
         assertEquals("a: 1\n# x\nb: 2\n", write(config));
+    }
+
+    @Test
+    public void testTheTabsAtTheEndOfACommentAreDroppedAndTheOthersKept() {
+        CommentedConfig config = read("a: 1 # x\t \t\n# one\ttwo\t\nb: 2\n");
+
+        assertEquals("x", config.getCommentLayout()
+                .getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
+        assertEquals("one\ttwo", config.getComment("b"));
+        String written = write(config);
+        assertEquals("a: 1 # x\n# one\ttwo\nb: 2\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
+    @Test
+    public void testAnEndOfLineCommentWithoutTextIsDropped() {
+        CommentedConfig config = read("a: 1 #\nb: 2 #   \n");
+
+        assertEquals("a: 1\nb: 2\n", write(config));
+    }
+
+    @Test
+    public void testAnEmptyCommentSetByCodeWritesNoLine() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("a", 1);
+        config.set("l", List.of(1));
+        config.setComment("a", "");
+        config.setComment("l", "");
+
+        assertEquals("a: 1\nl:\n  - 1\n", write(config));
+    }
+
+    @Test
+    public void testAByteOrderMarkIsNoTextOfTheFirstLine() {
+        CommentedConfig config = read("\uFEFF# header\n\na: 1\n");
+
+        assertEquals("header", config.getHeaderComment());
+        assertEquals("# header\n\na: 1\n", write(config));
     }
 
     @Test
@@ -80,6 +120,15 @@ public class YamlCommentTextTest {
 
         assertEquals(List.of(1, 2), config.get("a"));
         assertEquals("a:\n  - 1\n  - 2\n", write(config));
+    }
+
+    @Test
+    public void testABlankLineBetweenAKeyAndItsFirstItemCarriesNoComment() {
+        CommentedConfig config = read("a:\n\n  - 1\n");
+
+        assertEquals(List.of(1), config.get("a"));
+        assertNull(config.getCommentLayout().getListComments("a"));
+        assertEquals("a:\n  - 1\n", write(config));
     }
 
     @Test

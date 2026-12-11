@@ -86,4 +86,16 @@ public class YamlFooterAfterAnEmptyValueTest {
         assertEquals("l:\n  - k: null\n    # c\nz: 1\n", written);
         assertStable(written);
     }
+
+    /** An empty item, "-" alone, is marked at the token that follows it too. */
+    @Test
+    public void testAnEmptyItemDoesNotCloseTheSectionOfTheNextItem() {
+        CommentedConfig config = read("l:\n  -\n  # d\n  - a:\n    # e\nz: 1\n");
+
+        CommentedConfig item = config.<List<CommentedConfig>>get("l").get(1);
+        assertEquals("e", item.getCommentLayout().getFooterComment());
+        String written = write(config);
+        assertEquals("l:\n  - # d\n    null\n  - a: null\n    # e\nz: 1\n", written);
+        assertStable(written);
+    }
 }

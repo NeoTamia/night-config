@@ -748,36 +748,25 @@ public final class YamlWriter implements ConfigWriter {
     /**
      * Tells whether a value is written as a block scalar, which ends with its last line. A string
      * on several lines is given to the emitter as a literal block, but the emitter writes it
-     * between double quotes, on the line of its key, when its analysis of the text refuses a block:
-     * a space before a line break or at the end of the text, a tab, a carriage return, a character
-     * it does not print. The emitter of the engine is asked, with the settings of this writer, so
-     * that the answer is the style it writes.
+     * between double quotes when its analysis of the text refuses a block. This is the rule of
+     * that analysis in SnakeYAML Engine 2.10 ({@code Emitter.analyzeScalar}, {@code allowBlock}):
+     * a space at the end of the text or before a line break, or a character other than a line
+     * feed and printable ASCII, unless it is a printable unicode character and the settings let
+     * the emitter write unicode. A tab and a carriage return are such characters.
      */
     private boolean isWrittenAsABlock(Object value) {
         if (!(value instanceof String str) || !str.contains("\n")) return false;
-        StringBuilder text = new StringBuilder();
-        Emitter probe = new Emitter(settings, new StreamDataWriter() {
-            @Override
-            public void write(String data) {
-                text.append(data);
-            }
-
-            @Override
-            public void write(String data, int off, int len) {
-                text.append(data, off, off + len);
-            }
-        });
-        probe.emit(new StreamStartEvent());
-        probe.emit(new DocumentStartEvent(false, Optional.empty(), Collections.emptyMap()));
-        probe.emit(scalarEvent(Tag.STR, str, ScalarStyle.LITERAL));
-        probe.emit(new DocumentEndEvent(false));
-        probe.emit(new StreamEndEvent());
-        // the emitter may open the document with its marker, on the line of the scalar
-        String written = text.toString();
-        if (written.startsWith("---")) {
-            written = written.substring(3).stripLeading();
+        if (str.endsWith(" ") || str.contains(" \n")) return false;
+        boolean allowUnicode = settings.isUseUnicodeEncoding();
+        for (int i = 0; i < str.length(); ) {
+            int c = str.codePointAt(i);
+            boolean printable = c == '\n' || (0x20 <= c && c <= 0x7E)
+                    || (allowUnicode && (c == 0x85 || (0xA0 <= c && c <= 0xD7FF)
+                            || (0xE000 <= c && c <= 0xFFFD) || (0x10000 <= c && c <= 0x10FFFF)));
+            if (!printable) return false;
+            i += Character.charCount(c);
         }
-        return written.startsWith("|");
+        return true;
     }
 
     private static boolean isSection(Object value) {

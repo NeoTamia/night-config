@@ -191,6 +191,56 @@ public class YamlBlockScalarCommentTest {
         assertStable(written);
     }
 
+    /**
+     * The writer tells a block from double quotes by the rule of the analysis of the emitter: it
+     * agrees with the emitter of the engine on any text, with and without unicode.
+     */
+    @Test
+    public void testTheWriterAndTheEmitterAgreeOnTheBlocks() {
+        String[] texts = {"a\nb", "a\nb\n", "a \nb", "a\nb ", "a\tb\nc", "a\r\nb", " a\nb",
+                "a\n b", "\u00e9\nb", "\u0085\nb", "\uD83D\uDE00\nb", "\u0007\nb", "\uFEFF\nb",
+                "\u2028\nb", "a\n\n", "---\nb", "# a\nb", "a\n\tb", "\uD800\nb"};
+        for (boolean unicode : new boolean[] {true, false}) {
+            org.snakeyaml.engine.v2.api.DumpSettings settings =
+                    org.snakeyaml.engine.v2.api.DumpSettings.builder()
+                            .setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+                            .setIndent(2)
+                            .setIndicatorIndent(2)
+                            .setIndentWithIndicator(true)
+                            .setDumpComments(true)
+                            .setUseUnicodeEncoding(unicode)
+                            .build();
+            for (String text : texts) {
+                CommentedConfig config = CommentedConfig.inMemory();
+                config.set("a", text);
+                config.setComment("a", "c");
+                StringWriter out = new StringWriter();
+                new YamlWriter(settings).write(config, out);
+                StringBuilder dumped = new StringBuilder();
+                new org.snakeyaml.engine.v2.api.Dump(settings).dumpNode(
+                        new org.snakeyaml.engine.v2.nodes.ScalarNode(
+                                org.snakeyaml.engine.v2.nodes.Tag.STR, text,
+                                org.snakeyaml.engine.v2.common.ScalarStyle.LITERAL),
+                        new org.snakeyaml.engine.v2.api.StreamDataWriter() {
+                            @Override
+                            public void write(String str) {
+                                dumped.append(str);
+                            }
+
+                            @Override
+                            public void write(String str, int off, int len) {
+                                dumped.append(str, off, off + len);
+                            }
+                        });
+                String written = out.toString();
+                String value = written.substring(written.indexOf("a: ") + 3);
+                assertEquals(dumped.toString().replaceFirst("^--- ", "").startsWith("|"),
+                        value.startsWith("|"), text + " / unicode " + unicode + ": " + written
+                                + " / " + dumped);
+            }
+        }
+    }
+
     @Test
     public void testABlockWhoseFirstLineIsIndentedStaysABlock() {
         String text = "a: |2-\n    x\n  y\n# c\nb: 1\n";

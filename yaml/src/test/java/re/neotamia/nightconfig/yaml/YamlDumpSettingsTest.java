@@ -183,6 +183,33 @@ public class YamlDumpSettingsTest {
 		assertEquals(written, format.createWriter().writeToString(reread));
 	}
 
+	/**
+	 * A key longer than the indentation less two columns puts the comment of its line to the right
+	 * of the first key of its section: the two cannot be aligned, and the blank lines between them
+	 * are written.
+	 */
+	@Test
+	public void testTheBlankLinesBelowTheCommentOfTheLineOfALongKeyAreKept() {
+		DumpSettings settings = DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(4)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setDumpComments(true)
+				.build();
+		YamlFormat format = YamlFormat.configuredInstance(YamlFormat.LOAD_SETTINGS, settings);
+		CommentedConfig config = YamlFormat.defaultInstance().createParser()
+				.parse(new StringReader("simple: # ki\n\n  # c\n  a: 1\n"));
+
+		String written = format.createWriter().writeToString(config);
+
+		assertEquals("simple: # ki\n\n    # c\n    a: 1\n", written);
+		CommentedConfig reread = format.createParser().parse(new StringReader(written));
+		assertEquals(1, reread.<CommentedConfig>get("simple").getCommentLayout()
+				.getBlankLinesBefore("a"));
+		assertEquals(written, format.createWriter().writeToString(reread));
+	}
+
 	/** Without a comment between them, the blank lines below the line of a section are kept. */
 	@Test
 	public void testTheBlankLinesBelowTheCommentOfTheLineOfASectionAreKeptWithoutAComment() {

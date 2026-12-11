@@ -116,6 +116,8 @@ public final class YamlWriter implements ConfigWriter {
          * key" then ": value": the engine writes that section on the line of the ":".
          */
         private boolean afterAComplexKey;
+        /** The length of the key of the section whose first entry is written next. */
+        private int sectionKeyLength;
         /** Represents the values the writer does not know, built on the first one. */
         private StandardRepresenter representer;
         /** Reads a represented value back, as the parser would, built on the first one. */
@@ -402,10 +404,14 @@ public final class YamlWriter implements ConfigWriter {
         // no blank line at the top of the document, as in TOML: the header writes its own. The
         // first entry of an item of a list has its blank lines written above the "- " of the item.
         // The engine reads a comment line aligned with the end of line comment above it as its
-        // continuation, and fails when a blank line separates them: with an indentation of more
-        // than two columns, the comment of the first key of a section can be aligned with the one
-        // of the key of the section, and the blank lines between them are not written
-        boolean alignedComment = belowAnEndOfLineComment && settings.getIndent() > 2
+        // continuation, and fails when a blank line separates them: the comment of the first key
+        // of a section can be aligned with the one of the key of the section, and the blank lines
+        // between them are not written. That comment is written ": " after the key, the first key
+        // of the section one indentation to the right of the key: they can be aligned only when
+        // the key is at most that indentation less two columns long (it is longer when the emitter
+        // quotes it, never shorter)
+        boolean alignedComment = belowAnEndOfLineComment
+                && context.sectionKeyLength + 2 <= settings.getIndent()
                 && !comments.aboveTheKey.isEmpty();
         int blankLines = layout == null || firstOfTheDocument || firstOfAListItem
                 || context.afterABlock || alignedComment ? 0 : layout.getBlankLinesBefore(key);
@@ -425,6 +431,7 @@ public final class YamlWriter implements ConfigWriter {
             // both end of line comments stay on the line of the key: the value has none of its
             // own
             context.afterAComplexKey = !isSimpleKey(key);
+            context.sectionKeyLength = key.length();
             writeSectionValue(emitter, value, comments.keyInline, comments.valueInline, null,
                     context);
             context.afterAComplexKey = false;

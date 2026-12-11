@@ -128,15 +128,16 @@ public class YamlBlockScalarCommentTest {
     }
 
     /**
-     * The emitter writes a string on several lines between double quotes, on the line of its key,
-     * when a line of it ends with a space or it holds a tab: its end of line comment stays on that
-     * line, and the blank line below it is kept.
+     * The emitter writes a string on several lines between double quotes when a line of it ends
+     * with a space or it holds a tab: it is written as such, and its comments stay where they are,
+     * as those of a plain value: the end of the line of the key above the value, the end of the
+     * line of the value on its line. The blank line below it is kept.
      */
     @Test
     public void testAStringWithATrailingSpaceKeepsItsEndOfLineComment() {
         String written = write(read("a: | # c\n  x \n  y\n"));
 
-        assertEquals("a: \"x \\ny\\n\" # c\n", written);
+        assertEquals("a: # c\n  \"x \\ny\\n\"\n", written);
         assertStable(written);
     }
 
@@ -161,6 +162,28 @@ public class YamlBlockScalarCommentTest {
     @Test
     public void testTheBlankLineBelowAQuotedStringOnSeveralLinesIsKept() {
         String text = "a: \"x \\ny\"\n\nb: 1\n";
+
+        String written = write(read(text));
+
+        assertEquals(text, written);
+        assertStable(written);
+    }
+
+    /**
+     * Both end of line comments of a string the emitter writes between double quotes: the value
+     * goes below the key, as a plain value with both comments does.
+     */
+    @Test
+    public void testAQuotedStringWithBothEndOfLineCommentsIsStable() {
+        String written = write(read("k: # c1\n  \"a\n\n  b \" # c2\nz: 1\n"));
+
+        assertEquals("k: # c1\n  \"a\\nb \" # c2\nz: 1\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testAStringOnSeveralLinesWithOtherCharactersIsStable() {
+        String text = "a: |- # c\n  \u00e9t\u00e9\n  \u00fc\nb: \"x\\ay\\nz\" # d\n";
 
         String written = write(read(text));
 

@@ -156,8 +156,29 @@ public class YamlCommentTextTest {
         assertNull(config.get("a.b"));
         assertEquals(0, ((Config) config.get("a")).size());
         // an empty section is written as an empty flow mapping
-        assertEquals("a: {\n  }\nb: 1\n", write(config));
+        assertEquals("a: {}\nb: 1\n", write(config));
         assertEquals(write(config), write(read(write(config))));
+    }
+
+    /**
+     * An empty collection is written "{}" or "[]" on the line of its key, in a section, in a list,
+     * or under a key that is not a simple key, and the comments of its line go above it.
+     */
+    @Test
+    public void testAnEmptyCollectionIsWrittenOnTheLineOfItsKey() {
+        String[][] cases = {
+                {"s:\n  a: {} # x\n  b: [] # y\n  # foot\nz: 1\n",
+                        "s:\n  # x\n  a: {}\n  # y\n  b: []\n  # foot\nz: 1\n"},
+                {"l:\n  - {} # c\n  - [] # d\n  - x\n", "# c\n# d\nl:\n  - {}\n  - []\n  - x\n"},
+                {"m:\n  \"\": [] # c\n  k: 1\n", "m:\n  # c\n  ? ''\n  : []\n  k: 1\n"},
+                {"l:\n  - - {}\n    - []\n", "l:\n  -   - {}\n      - []\n"},
+        };
+        for (String[] c : cases) {
+            String written = write(read(c[0]));
+
+            assertEquals(c[1], written, c[0]);
+            assertEquals(written, write(read(written)), c[0]);
+        }
     }
 
     @Test

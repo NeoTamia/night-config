@@ -111,7 +111,7 @@ public class ThirdPartyCommentedConfigTest {
     @Test
     public void testAConfigWithoutLayoutAndWithoutHeaderIsWrittenLikeAnyEmptyConfig() {
         // no comment at all: the empty mapping an empty document has always been
-        assertEquals("{\n  }\n", write(new NoLayoutConfig()));
+        assertEquals("{}\n", write(new NoLayoutConfig()));
     }
 
     /**

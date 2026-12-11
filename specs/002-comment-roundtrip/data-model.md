@@ -399,8 +399,11 @@ position : les positions vides restent vides.
 
 Une configuration qui **n'est pas** une `CommentedConfig` est écrite par le `Dump` du moteur, octet
 pour octet comme `origin/dev` (y compris `!!set`, `!!binary` ou une étiquette Java, que le lecteur
-refuse). Une `CommentedConfig`, même sans aucun commentaire (c'est le type par défaut du format YAML),
-est écrite événement par événement, et chaque valeur doit être relue par le lecteur du format :
+refuse), à une exception près : les réglages du format n'écrivent plus une collection en ligne sur
+plusieurs lignes (`setMultiLineFlow(false)`), et une collection vide s'écrit `{}` ou `[]` sur la
+ligne de sa clé, et non plus `{` puis `}` sur la ligne suivante, dans les deux écrivains. Une
+`CommentedConfig`, même sans aucun commentaire (c'est le type par défaut du format YAML), est écrite
+événement par événement, et chaque valeur doit être relue par le lecteur du format :
 
 - un nombre entier, un booléen, une énumération (son nom), une chaîne, une liste, une section : comme
   avant ;

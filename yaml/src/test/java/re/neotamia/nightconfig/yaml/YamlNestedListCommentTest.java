@@ -82,7 +82,7 @@ public class YamlNestedListCommentTest {
 
         String written = write(config);
 
-        assertEquals("l:\n  - k: 1\n  - {\n    }\n  - # end of first\n    k: 3\n", written);
+        assertEquals("l:\n  - k: 1\n  - {}\n  - # end of first\n    k: 3\n", written);
         assertEquals(written, write(read(written)));
     }
 

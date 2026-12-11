@@ -97,7 +97,7 @@ logging:
         // as the comment of the next key
         StringWriter stringWriter = new StringWriter();
         new YamlWriter().write(config, stringWriter);
-        assertEquals("section: {\n  }\n# end of section\ntop: 2\n", stringWriter.toString());
+        assertEquals("section: {}\n# end of section\ntop: 2\n", stringWriter.toString());
     }
 
     @Test

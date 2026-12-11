@@ -115,9 +115,9 @@ public class YamlEndOfLineCommentTest {
     }
 
     /**
-     * An empty collection is written as an empty flow collection, "{" and "}" (or "[" and "]") on
-     * two lines, with no place for a comment: the comment of its line and the lines that continue it
-     * are written above its key, in the order of the file, and none is lost.
+     * An empty collection is written as an empty flow collection, "{}" or "[]", with no place for a
+     * comment: the comment of its line and the lines that continue it are written above its key, in
+     * the order of the file, and none is lost.
      */
     @Test
     public void testTheContinuationOfTheCommentOfAnEmptyCollectionIsKeptInOrder() {
@@ -127,11 +127,11 @@ public class YamlEndOfLineCommentTest {
         assertEquals("x", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
         assertEquals("y", layout.getComment("a", CommentTarget.KEY, CommentPosition.AFTER));
         String written = write(config);
-        assertEquals("# x\n# y\na: {\n  }\nb: 1\n", written);
+        assertEquals("# x\n# y\na: {}\nb: 1\n", written);
         assertStable(written);
 
         written = write(read("a: [] # x\n      # y\nb: 1\n"));
-        assertEquals("# x\n# y\na: [\n  ]\nb: 1\n", written);
+        assertEquals("# x\n# y\na: []\nb: 1\n", written);
         assertStable(written);
     }
 
@@ -247,7 +247,7 @@ public class YamlEndOfLineCommentTest {
         String written = write(config);
 
         // an empty collection has no line of its own for a comment: it goes above the key
-        assertEquals("# none yet\nc: {\n  }\n# add names\nd: [\n  ]\n", written);
+        assertEquals("# none yet\nc: {}\n# add names\nd: []\n", written);
         assertStable(written);
     }
 
@@ -263,7 +263,7 @@ public class YamlEndOfLineCommentTest {
 
         String written = write(config);
 
-        assertEquals("# key c\n# value c\nc: {\n  }\n# value d\nd: [\n  ]\n", written);
+        assertEquals("# key c\n# value c\nc: {}\n# value d\nd: []\n", written);
         assertStable(written);
     }
 

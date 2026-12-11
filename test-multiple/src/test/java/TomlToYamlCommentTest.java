@@ -50,12 +50,12 @@ public class TomlToYamlCommentTest {
 	public void testTheFooterOfAnEmptyTableIsKept() {
 		String written = toYaml(readToml("[t0]\n# c\n"));
 
-		assertEquals("t0: {\n  }\n# c\n", written);
+		assertEquals("t0: {}\n# c\n", written);
 		assertStable(written);
 
 		written = toYaml(readToml("[t0]\n# c\n\n[t1]\nx = 1\n"));
 
-		assertEquals("t0: {\n  }\n\n# c\nt1:\n  x: 1\n", written);
+		assertEquals("t0: {}\n\n# c\nt1:\n  x: 1\n", written);
 		assertStable(written);
 	}
 

@@ -34,7 +34,7 @@ public final class YamlFormat implements ConfigFormat<CommentedConfig> {
             .setIndent(2)
             .setCanonical(false)
             .setDumpComments(true)
-            .setMultiLineFlow(true)
+            .setMultiLineFlow(false)
             .setIndicatorIndent(2)
             .setIndentWithIndicator(true)
             .build();

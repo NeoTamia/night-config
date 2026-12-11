@@ -186,6 +186,51 @@ public class YamlNestedListCommentTest {
         assertEquals(written, write(read(written)));
     }
 
+    /**
+     * A comment line below a list inside a list, at the column of the keys of a section of an item
+     * before the last one, is not the footer of that section: it is closed. The first write is the
+     * fixed point.
+     */
+    @Test
+    public void testACommentBelowANestedListIsNotTheFooterOfAClosedSection() {
+        String written = write(read("a:\n  - - k: 1\n    - v9\n  - - 24\n      # q11\n"));
+
+        assertEquals(1, count(written, "# q11"));
+        assertEquals(written, write(read(written)));
+    }
+
+    /**
+     * The footer of a section in a list inside a list, followed by a scalar item, is written above
+     * that item, after its "- ": it is read back as the footer of the section.
+     */
+    @Test
+    public void testTheFooterOfASectionInANestedListIsStable() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        CommentedConfig section = config.createSubConfig();
+        section.set("k", 1);
+        section.getCommentLayout().setFooterComment("f");
+        config.set("a", java.util.List.of(java.util.List.of(section, "v9"), java.util.List.of(24)));
+
+        String written = write(config);
+
+        assertEquals("a:\n  -   - k: 1\n      - # f\n        v9\n  -   - 24\n", written);
+        CommentedConfig read = read(written);
+        CommentedConfig readSection = read.<java.util.List<java.util.List<CommentedConfig>>>get("a")
+                .get(0).get(0);
+        assertEquals("f", readSection.getCommentLayout().getFooterComment());
+        assertEquals(written, write(read));
+    }
+
+    @Test
+    public void testTheFooterOfASectionInANestedListStaysBelowIt() {
+        String text = "a:\n  - # c\n    - x: 1\n      # foot\n    - 2\n";
+
+        String written = write(read(text));
+
+        assertEquals("a:\n  -   - # c\n        x: 1\n      - # foot\n        2\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
     private static int count(String text, String line) {
         int count = 0;
         int index = text.indexOf(line);

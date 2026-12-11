@@ -107,4 +107,56 @@ public class YamlBlankLineAfterAPlainScalarTest {
 
         assertEquals(1, config.getCommentLayout().getBlankLinesBefore("max players"));
     }
+
+    /**
+     * A line between the scalar and the key that holds an indicator, "-" or "?", a tag or an
+     * anchor, is not a blank line: no blank line is read, as origin/dev wrote none.
+     */
+    @Test
+    public void testADashAloneOnItsLineIsNotABlankLine() {
+        String written = write(read("servers:\n  -\n    name: a\n    port: 1\n  -\n    name: b\n"));
+
+        assertEquals("servers:\n  - name: a\n    port: 1\n  - name: b\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testAQuestionMarkAloneOnItsLineIsNotABlankLine() {
+        String written = write(read("a: word\n?\n  c d\n: 1\n"));
+
+        assertEquals("a: word\nc d: 1\n", written);
+        assertStable(written);
+    }
+
+    @Test
+    public void testATagOrAnAnchorAloneOnItsLineIsNotABlankLine() {
+        assertEquals("l:\n  - name: a\n    port: 1\n  - name: b\n",
+                write(read("l:\n  - name: a\n    port: 1\n  - !!map\n    name: b\n")));
+        assertEquals("l:\n  - name: a\n    port: 1\n  - name: b\n",
+                write(read("l:\n  - name: a\n    port: 1\n  - &b\n    name: b\n")));
+    }
+
+    @Test
+    public void testADashAloneOnItsLineIsNotABlankLineWithCrlfOrCr() {
+        String text = "servers:\n  -\n    name: a\n    port: 1\n  -\n    name: b\n";
+
+        for (String lineBreak : new String[] {"\r\n", "\r"}) {
+            assertEquals("servers:\n  - name: a\n    port: 1\n  - name: b\n",
+                    write(read(text.replace("\n", lineBreak))), lineBreak);
+        }
+    }
+
+    @Test
+    public void testASwallowedBlankLineIsReadWithCr() {
+        CommentedConfig config = read("x: word\r\rmax players: 2\r");
+
+        assertEquals(1, config.getCommentLayout().getBlankLinesBefore("max players"));
+    }
+
+    @Test
+    public void testALineOfSpacesIsABlankLine() {
+        CommentedConfig config = read("x: word\n   \nmax players: 2\n");
+
+        assertEquals(1, config.getCommentLayout().getBlankLinesBefore("max players"));
+    }
 }

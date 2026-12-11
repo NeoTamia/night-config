@@ -826,6 +826,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         if (node instanceof MappingNode mapping) {
             for (NodeTuple tuple : mapping.getValue()) {
                 last = Math.max(last, measure(tuple.getKeyNode(), extents, waiting, lastIndex));
+                if (isEmptyValue(tuple.getValueNode())) {
+                    // the engine marks an empty value at the token that follows it, below the
+                    // comment lines after its key: it stands on the line of its key
+                    continue;
+                }
                 last = Math.max(last, measure(tuple.getValueNode(), extents, waiting, lastIndex));
             }
             int[] extent = {last, -1};
@@ -837,6 +842,16 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             }
         }
         return last;
+    }
+
+    /**
+     * Tells whether a node is a value left empty in the text, "key:" with nothing after it: a plain
+     * scalar without text, tag nor anchor.
+     */
+    private static boolean isEmptyValue(Node node) {
+        return node instanceof ScalarNode scalar && scalar.getValue().isEmpty()
+                && scalar.getScalarStyle() == ScalarStyle.PLAIN && Tag.NULL.equals(scalar.getTag())
+                && scalar.getAnchor().isEmpty();
     }
 
     private void appendFooter(Section section, CommentLine line, int blankLines,

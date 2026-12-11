@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.nio.file.Path;
 import java.nio.file.Files;
 
@@ -78,19 +81,24 @@ public class JsonWriterTest {
         Util.populateTest(config);
 
         Path configFile = tmp.resolve("config.json");
-        Path tmpFile = tmp.resolve("config.json.new.tmp");
         assertFalse(Files.exists(configFile));
-        assertFalse(Files.exists(tmpFile));
 
         new FancyJsonWriter().write(config, configFile, WritingMode.REPLACE_ATOMIC);
-        assertFalse(Files.exists(tmpFile));
+        assertEquals(List.of(), temporaryFiles(), "no temporary file is left behind");
         assertTrue(Files.exists(configFile));
         assertEquals(Util.EXPECTED_SERIALIZED_FANCY, Files.readString(configFile));
 
         new MinimalJsonWriter().write(config, configFile, WritingMode.REPLACE_ATOMIC);
-        assertFalse(Files.exists(tmpFile));
+        assertEquals(List.of(), temporaryFiles(), "no temporary file is left behind");
         assertTrue(Files.exists(configFile));
         assertEquals(Util.EXPECTED_SERIALIZED_MINIMAL, Files.readString(configFile));
     }
 
+
+    /** The temporary files of REPLACE_ATOMIC, named like {@code config.new.k3x9qa.tmp.json}. */
+    private List<Path> temporaryFiles() throws IOException {
+        try (Stream<Path> files = Files.list(tmp)) {
+            return files.filter(p -> p.getFileName().toString().startsWith("config.new.")).collect(Collectors.toList());
+        }
+    }
 }

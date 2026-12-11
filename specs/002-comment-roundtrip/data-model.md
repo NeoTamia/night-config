@@ -155,12 +155,21 @@ test du module `toml`).
    d'un élément de liste à l'élément suivant : quand c'est un scalaire, celles qui sont indentées
    comme les clés d'une section ouverte par l'élément du dessus en sont le pied, comme au-dessus
    d'une clé ; le pied de l'élément lui-même n'a pas d'indentation qui le distingue, il est relu
-   au-dessus de l'élément suivant. Dans une liste qui est elle-même un élément de liste, dont les
-   éléments n'ont pas de commentaire à eux, une ligne à la colonne de l'élément scalaire suivant
-   (le moteur y écrit le pied, après le `- `) est aussi ce pied. Une ligne ne ferme qu'une section
-   que le document n'a pas dépassée : sous le début de son dernier nœud et au-dessus du nœud qui la
-   suit ; la section d'un élément d'avant le précédent, ou d'une liste déjà finie, ne prend pas de
-   pied, quelle que soit sa colonne. Un pied qui commence par une ligne `#` vide la garde. En TOML,
+   au-dessus de l'élément suivant. Une ligne **seule sur sa ligne** au-dessus du `- ` d'un élément,
+   indentée comme les clés de la section de l'élément du dessus (qui sont aussi celles de
+   l'élément), ferme cette section ; une ligne écrite après le `- ` est le commentaire de l'élément,
+   ainsi que toutes celles qui la suivent. Quand l'élément est lui-même une liste, le moteur donne
+   ces lignes à son premier scalaire, lu de la même façon. Dans une liste qui est elle-même un
+   élément de liste, dont les éléments n'ont pas de commentaire à eux, une ligne écrite après le
+   `- ` de l'élément suivant (le moteur y écrit le pied) est aussi ce pied : à la colonne de
+   l'élément scalaire, à n'importe quelle colonne quand l'élément est une liste. Les pieds d'un
+   bloc de lignes sont ses premières lignes : dès qu'une ligne ne ferme rien, les suivantes non
+   plus, et les pieds restent au-dessus du commentaire de ce qui suit. Une ligne ne ferme qu'une
+   section que le document n'a pas dépassée : sous le début de son dernier nœud et au-dessus du
+   nœud qui la suit ; la section d'un élément d'avant le précédent, ou d'une liste déjà finie, ne
+   prend pas de pied, quelle que soit sa colonne. Une valeur laissée vide (`clé:`), que le moteur
+   place sur le jeton qui la suit, sous les lignes de commentaire, compte pour la ligne de sa clé.
+   Un pied qui commence par une ligne `#` vide la garde. En TOML,
    seule la partie séparée de l'en-tête de table suivant par une ligne vide est un pied ; la partie
    collée est au-dessus de la table suivante (research R6). À la fin du fichier, les blocs se
    départagent : les lignes **indentées**, et celles en **colonne 0 collées** à la dernière entrée

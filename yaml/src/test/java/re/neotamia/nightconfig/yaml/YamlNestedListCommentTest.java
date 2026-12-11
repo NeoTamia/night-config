@@ -281,7 +281,8 @@ public class YamlNestedListCommentTest {
         assertEquals("k0:\n  - k0: s4\n    k1:\n      k0: s8\n      # c0\n  - # c1\n"
                 + "      -   - s7\n          - s0\n      - 5\n", written);
         CommentedConfig read = read(written);
-        CommentedConfig readInner = read.<java.util.List<CommentedConfig>>get("k0").get(0).get("k1");
+        CommentedConfig readInner =
+                read.<java.util.List<CommentedConfig>>get("k0").get(0).get("k1");
         assertEquals("c0", readInner.getCommentLayout().getFooterComment());
         assertEquals(written, write(read));
     }

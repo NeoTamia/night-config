@@ -105,6 +105,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
          * it starts, see {@link #measure}.
          */
         private final Map<Node, int[]> extents = new IdentityHashMap<>();
+        /** The lines of the text whose text starts with a comment marker. */
+        private BitSet commentLines = new BitSet();
 
         /** Sets the footer of each section, once. */
         void applyFooters() {
@@ -165,6 +167,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                     return;
                 }
                 restoreTheBlankLinesAfterPlainScalars(rootNode, source.blankLines());
+                context.commentLines = source.commentLines();
                 moveTheLinesBelowBlockScalars(rootNode);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 measure(rootNode, context.extents);
@@ -369,12 +372,13 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
-     * A reader that notes the lines of the text that hold only spaces or tabs, numbered as the
-     * engine numbers them: a line ends with "\n", "\r\n" or a lone "\r". The marks of the engine
-     * do not give the text back, its window slides.
+     * A reader that notes the lines of the text that hold only spaces or tabs, and those that hold
+     * only a comment, numbered as the engine numbers them: a line ends with "\n", "\r\n" or a
+     * lone "\r". The marks of the engine do not give the text back, its window slides.
      */
     private static final class BlankLineReader extends FilterReader {
         private final BitSet blankLines = new BitSet();
+        private final BitSet commentLines = new BitSet();
         private int line;
         private boolean lineHasText;
         private boolean afterCarriageReturn;
@@ -386,6 +390,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         /** @return the lines read so far that hold only spaces or tabs, and a line break */
         BitSet blankLines() {
             return blankLines;
+        }
+
+        /** @return the lines read so far whose text starts with a comment marker */
+        BitSet commentLines() {
+            return commentLines;
         }
 
         @Override
@@ -419,6 +428,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 lineHasText = false;
                 afterCarriageReturn = c == '\r';
             } else if (c != ' ' && c != '\t' && c != '\uFEFF') {
+                if (!lineHasText && c == '#') {
+                    commentLines.set(line);
+                }
                 lineHasText = true;
             }
         }
@@ -560,12 +572,13 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         if (blockComments == null || blockComments.isEmpty()) return 0;
 
         int blankLines = 0;
+        FooterReader footers = new FooterReader(sections, context);
         for (CommentLine line : blockComments) {
             if (line.getCommentType() == CommentType.BLANK_LINE) {
                 blankLines++;
                 continue;
             }
-            Section footer = footerOf(sections, line, keyColumn);
+            Section footer = footers.next(line, keyColumn);
             if (footer != null) {
                 appendFooter(footer, line, blankLines, context);
                 blankLines = 0;
@@ -728,26 +741,28 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * section too: the engine writes a comment line emitted before a scalar item after its "- ",
      * at the column of the keys of a section item above it, and an item of such a list has no
      * comment of its own, so the line would be folded above the item that holds the list and
-     * written elsewhere.
+     * written elsewhere. When the item is itself a list, the engine gives the line to the first
+     * scalar of that list, and writes it after the "- " of the item, the list starting on the next
+     * line: a line at any column can close such a section.
      *
-     * @param item       the scalar item
-     * @param sections   the sections the item above opened
-     * @param nestedList whether the list is an item of a list
+     * @param item     the scalar item, or the first scalar of the list that is the item
+     * @param sections the sections the item above opened
+     * @param column   the column a line must pass to close a section
      */
-    private void readFootersAbove(Node item, List<Section> sections, boolean nestedList,
+    private void readFootersAbove(Node item, List<Section> sections, int column,
                                   ParseContext context) {
         List<CommentLine> blockComments = item.getBlockComments();
         if (sections.isEmpty() || blockComments == null || blockComments.isEmpty()) return;
 
         List<CommentLine> above = new ArrayList<>();
         List<CommentLine> blankLines = new ArrayList<>();
+        FooterReader footers = new FooterReader(sections, context);
         for (CommentLine line : blockComments) {
             if (line.getCommentType() == CommentType.BLANK_LINE) {
                 blankLines.add(line);
                 continue;
             }
-            Section footer = footerOf(sections, line,
-                    nestedList ? column(item) - 1 : column(item));
+            Section footer = footers.next(line, column);
             if (footer != null) {
                 appendFooter(footer, line, blankLines.size(), context);
             } else {
@@ -761,16 +776,55 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
     }
 
     /**
+     * Reads, in the order of the document, the lines of a block of comments the engine put above a
+     * key or an item: the first ones may close sections, the rest is the comment of what follows.
+     * Once a line closes nothing, the lines after it close nothing either, so that the footers stay
+     * above the comment. A line alone on its own line before the "- " of an item, indented like
+     * the keys of the section of the item above, which are those of the item too, closes that
+     * section; a line after the "- " is the comment of the item, and so is every line below it.
+     */
+    private static final class FooterReader {
+        private final List<Section> sections;
+        private final ParseContext context;
+        private boolean closing = true;
+        private boolean afterTheDash;
+
+        FooterReader(List<Section> sections, ParseContext context) {
+            this.sections = sections;
+            this.context = context;
+        }
+
+        /**
+         * @param keyColumn the column a line after the "- ", or above a key, must pass to close a
+         *                  section
+         * @return the section the line closes, or {@code null}
+         */
+        Section next(CommentLine line, int keyColumn) {
+            if (!closing) return null;
+            int lineNumber = line(line.getStartMark());
+            boolean alone = lineNumber >= 0 && context.commentLines.get(lineNumber);
+            if (!alone) {
+                afterTheDash = true;
+            }
+            Section footer = footerOf(sections, line,
+                    alone && !afterTheDash ? Integer.MIN_VALUE : keyColumn);
+            closing = footer != null;
+            return footer;
+        }
+    }
+
+    /**
      * Finds the section a comment line closes, among the sections that are open: the innermost one
      * whose keys have the column of the line, and that the line is below. A line at the column of
      * the key it is above, or above it, closes nothing.
      *
+     * @param keyColumn the column of the key or the item the line is above
      * @return the section, or {@code null} if the line is not a footer
      */
     private static Section footerOf(List<Section> sections, CommentLine line, int keyColumn) {
         int column = column(line);
-        if (column <= keyColumn) return null;
         int lineNumber = line(line.getStartMark());
+        if (column <= keyColumn) return null;
         for (int i = sections.size() - 1; i >= 0; i--) {
             Section section = sections.get(i);
             if (section.keyColumn() == column && section.isOpenAt(lineNumber)) return section;
@@ -1072,7 +1126,21 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             List<Section> previousItemSections = List.of();
             for (Node itemNode : sequenceNode.getValue()) {
                 if (itemNode instanceof ScalarNode) {
-                    readFootersAbove(itemNode, previousItemSections, item, context);
+                    readFootersAbove(itemNode, previousItemSections,
+                            item ? column(itemNode) - 1 : column(itemNode), context);
+                } else if (itemNode instanceof SequenceNode) {
+                    Node first = itemNode;
+                    while (first instanceof SequenceNode inner && !inner.getValue().isEmpty()) {
+                        first = inner.getValue().get(0);
+                    }
+                    if (first instanceof ScalarNode) {
+                        // the engine moves the list below the "- " of the item: in a list inside
+                        // a list, a line after it at any column closes a section; in a list of a
+                        // key, it is the comment of the item, and only the lines above the "- "
+                        // close one
+                        readFootersAbove(first, previousItemSections,
+                                item ? -1 : Integer.MAX_VALUE, context);
+                    }
                 }
                 int opened = sections.size();
                 list.add(parseNodeValue(itemNode, parentConfig, path, sections, true, context));

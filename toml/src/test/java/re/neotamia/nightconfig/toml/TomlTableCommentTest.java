@@ -86,4 +86,59 @@ public class TomlTableCommentTest {
 		assertKept("[a] # note\n[[a.b]]\nk = 1\n", List.of("note"));
 		assertKept("nested = { in = { deep = [1,2] } } # c\n", List.of("c"));
 	}
+
+	/**
+	 * A list that mixes values and sections is written on one line, where TOML has no place for a
+	 * comment: the comments of its sections, as a configuration read in YAML keeps them, are folded
+	 * above the entry, in the order of the file.
+	 */
+	@Test
+	public void testTheCommentsOfTheSectionsOfAnArrayWrittenOnOneLineAreFoldedAboveIt() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig section = config.createSubConfig();
+		section.set("k", 1);
+		section.setComment("k", "above k");
+		CommentLayout layout = section.getCommentLayout();
+		layout.setComment("k", CommentTarget.KEY, CommentPosition.INLINE, "key inline");
+		layout.setComment("k", CommentTarget.VALUE, CommentPosition.AFTER, "after k");
+		layout.setFooterComment("end of section");
+		config.set("mixed", List.of(0, section));
+
+		String written = write(config);
+
+		assertEquals("# above k\n# key inline\n# after k\n# end of section\n"
+				+ "mixed = [0, {k = 1}]\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	/** The comment after the key of a simple entry, read in YAML, is written below the entry. */
+	@Test
+	public void testTheCommentAfterTheKeyOfASimpleEntryIsWrittenBelowIt() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.set("b", 2);
+		config.getCommentLayout().setComment("a", CommentTarget.KEY, CommentPosition.AFTER,
+				"after a");
+
+		String written = write(config);
+
+		assertEquals("a = 1\n# after a\n\nb = 2\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	/**
+	 * A writer that does not hide the redundant levels writes the header of a table that only holds
+	 * sub-tables, with the comment above the sub-table.
+	 */
+	@Test
+	public void testATableOfSubTablesKeepsItsHeaderWhenTheLevelsAreNotHidden() {
+		TomlWriter writer = new TomlWriter();
+		writer.setHideRedundantLevels(false);
+		CommentedConfig config = read("[a]\n# above b\n[a.b]\nk = 1\n");
+
+		String written = writer.writeToString(config);
+
+		assertEquals("[a]\n\n\t# above b\n\t[a.b]\n\t\tk = 1\n", written);
+		assertEquals(written, writer.writeToString(read(written)));
+	}
 }

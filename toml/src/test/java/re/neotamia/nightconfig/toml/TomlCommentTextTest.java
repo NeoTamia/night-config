@@ -72,6 +72,39 @@ public class TomlCommentTextTest {
 		assertEquals(List.of(1), destination.get("sec.y"));
 	}
 
+	/**
+	 * Every place a comment can take, read into a plain configuration in each parsing mode: the
+	 * comments have no place to go, and the data is read as without them.
+	 */
+	@Test
+	public void testParsingACommentedFileIntoAPlainConfigKeepsTheDataInEveryMode() {
+		String text = "# header\n\n# above a\na = 1 # c\n\n# after a\n\nb = [1, # in\n 2]\n"
+				+ "d.e = 3 # dotted\n\n# closes d.e\n\n"
+				+ "[t] # t\n# above x\nx = 1\n  # foot t\n[[arr]] # e\ny = 1\n[[arr]] # f\ny = 2\n"
+				+ "\n# eof\n";
+		for (ParsingMode mode : ParsingMode.values()) {
+			Config destination = Config.inMemory();
+			destination.set("a", 0);
+			new TomlParser().parse(new StringReader(text), destination, mode);
+
+			assertEquals(mode == ParsingMode.ADD ? 0 : 1, destination.<Integer>get("a"),
+					mode.name());
+			assertEquals(List.of(1, 2), destination.get("b"), mode.name());
+			assertEquals(3, destination.<Integer>get("d.e"), mode.name());
+			assertEquals(1, destination.<Integer>get("t.x"), mode.name());
+			assertEquals(2, destination.<List<Config>>get("arr").size(), mode.name());
+		}
+	}
+
+	@Test
+	public void testAnEmptyCommentSetByCodeWritesNoLine() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.setComment("a", "");
+
+		assertEquals("a = 1\n", write(config));
+	}
+
 	@Test
 	public void testTheEmptyLinesAroundABannerAreKept() {
 		String comment = "#\n# banner\n#\nk = 1\n";

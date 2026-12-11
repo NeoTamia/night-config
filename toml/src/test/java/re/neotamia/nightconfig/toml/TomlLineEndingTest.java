@@ -1,6 +1,9 @@
 package re.neotamia.nightconfig.toml;
 
 import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentedConfig;
 
 import java.io.StringReader;
@@ -56,5 +59,23 @@ public class TomlLineEndingTest {
 		String text = "x = 1\ry = 2\r[t]\ra = 1\r";
 
 		assertEquals("x = 1\ny = 2\n\n[t]\n\ta = 1\n", write(read(text)));
+	}
+
+	@Test
+	public void testALoneCarriageReturnOnALineOfItsOwnIsABlankLine() {
+		CommentedConfig config = read("x = 1\r\ry = 2\r");
+
+		assertEquals(1, config.getCommentLayout().getBlankLinesBefore("y"));
+		assertEquals("x = 1\n\ny = 2\n", write(config));
+	}
+
+	@Test
+	public void testTheCommentOfATableHeaderOnTheLastLineIsKept() {
+		CommentedConfig config = read("[t] # c\r\nb = 1\r\n[u] # d");
+
+		CommentLayout layout = config.getCommentLayout();
+		assertEquals("c", layout.getComment("t", CommentTarget.KEY, CommentPosition.INLINE));
+		assertEquals("d", layout.getComment("u", CommentTarget.KEY, CommentPosition.INLINE));
+		assertEquals(1, config.<Integer>get("t.b"));
 	}
 }

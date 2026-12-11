@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.toml;
 
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentedConfig;
+import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
@@ -131,5 +132,26 @@ public class ThirdPartyCommentedConfigTest {
         UnmodifiableCommentedConfig config = new NoLayoutConfig().entry("a", section, "above a");
 
         assertEquals("# above a\n[a]\n\t# above b\n\tb = 1\n", write(config));
+    }
+
+    @Test
+    public void testTablesAndArraysOfTablesWithoutLayoutKeepTheCommentsOfTheirKeys() {
+        // a modifiable configuration that keeps no layout, which the writer can write inline
+        CommentedConfig inline = CommentedConfig.fake(Config.inMemory());
+        inline.set("k", 3);
+        CommentedConfig empty = CommentedConfig.fake(Config.inMemory());
+        UnmodifiableCommentedConfig onlySubTables = new NoLayoutConfig()
+                .entry("inner", new NoLayoutConfig().entry("x", 1, "above x"), "above inner");
+        UnmodifiableCommentedConfig config = new NoLayoutConfig()
+                .entry("s", onlySubTables, null)
+                .entry("arr", List.of(new NoLayoutConfig().entry("y", 2, null)), "above arr")
+                .entry("mixed", List.of(1, inline), null)
+                .entry("empty", empty, null);
+
+        String written = write(config);
+
+        // the table that only holds a sub-table is not written: its header is redundant
+        assertEquals("mixed = [1, {k = 3}]\nempty = {}\n\n\t# above inner\n\t[s.inner]\n"
+                + "\t\t# above x\n\t\tx = 1\n\n# above arr\n[[arr]]\n\ty = 2\n", written);
     }
 }

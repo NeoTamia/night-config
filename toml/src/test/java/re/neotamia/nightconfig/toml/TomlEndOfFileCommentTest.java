@@ -255,4 +255,36 @@ public class TomlEndOfFileCommentTest {
 		// the blank line keeps the footer from being read back as the footer of the last element
 		assertEquals("root footer", read(written).getCommentLayout().getFooterComment());
 	}
+
+	@Test
+	public void testTheRootFooterAfterAnEmptyArrayKeepsItsBlankLines() {
+		String text = "a = []\n\n# eof\n";
+		CommentedConfig config = read(text);
+
+		assertEquals("eof", config.getCommentLayout().getFooterComment());
+		assertEquals(text, write(config));
+	}
+
+	@Test
+	public void testTheFooterOfAConfigWithoutEntryIsWrittenAlone() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.getCommentLayout().setFooterComment("only a footer");
+		config.getCommentLayout().setBlankLinesBeforeFooter(2);
+
+		String written = write(config);
+
+		assertEquals("# only a footer\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	/**
+	 * A footer made only of bare markers is dropped, like such a header (data-model § 4, 6 bis).
+	 */
+	@Test
+	public void testAFooterOfATableMadeOnlyOfBareMarkersIsDropped() {
+		CommentedConfig config = read("[t]\nx = 1\n  #\n  #\n");
+
+		assertNull(config.<CommentedConfig>get("t").getCommentLayout().getFooterComment());
+		assertEquals("[t]\n\tx = 1\n", write(config));
+	}
 }

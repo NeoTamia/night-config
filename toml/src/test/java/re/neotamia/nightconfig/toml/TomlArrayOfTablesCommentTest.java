@@ -2,6 +2,8 @@ package re.neotamia.nightconfig.toml;
 
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentedConfig;
+import re.neotamia.nightconfig.core.ListComments;
+import re.neotamia.nightconfig.core.UnmodifiableListComments;
 
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -135,6 +137,56 @@ public class TomlArrayOfTablesCommentTest {
 		String written = write(read(text));
 
 		assertEquals("\t[[a]]\n\t\t[a.b]\n\t\t\tx = 1\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	/**
+	 * The comments of the items of a list, as a configuration read in YAML keeps them, have no
+	 * place per element in TOML: they are folded above the first header, in the order of the
+	 * items.
+	 */
+	@Test
+	public void testTheCommentsOfTheItemsAreFoldedAboveTheFirstHeader() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig first = config.createSubConfig();
+		first.set("id", 1);
+		CommentedConfig second = config.createSubConfig();
+		second.set("id", 2);
+		List<CommentedConfig> items = List.of(first, second);
+		config.set("item", items);
+		config.setComment("item", "the items");
+		ListComments comments = config.getCommentLayout().getOrCreateListComments("item");
+		comments.setAbove(0, "above 0");
+		comments.setInline(0, "inline 0");
+		comments.setAbove(1, "above 1");
+		comments.setFingerprint(UnmodifiableListComments.ListFingerprint.of(items));
+
+		String written = write(config);
+
+		assertEquals("# the items\n# above 0\n# inline 0\n# above 1\n[[item]]\n\tid = 1\n"
+				+ "[[item]]\n\tid = 2\n", written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testAnArrayOfTablesWithEmptyItemCommentsHasNoComment() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		CommentedConfig first = config.createSubConfig();
+		first.set("id", 1);
+		config.set("item", List.of(first));
+		config.getCommentLayout().getOrCreateListComments("item");
+
+		assertEquals("[[item]]\n\tid = 1\n", write(config));
+	}
+
+	/** A bare marker alone above the first header is no comment: it adds no line to the fold. */
+	@Test
+	public void testABareMarkerAboveTheFirstHeaderAddsNoLineToTheFoldedComment() {
+		CommentedConfig config = read("#\n[[a]]\nx = 1\n# second\n[[a]]\nx = 2\n");
+
+		assertEquals("second", config.getComment("a"));
+		String written = write(config);
+		assertEquals("# second\n[[a]]\n\tx = 1\n[[a]]\n\tx = 2\n", written);
 		assertEquals(written, write(read(written)));
 	}
 }

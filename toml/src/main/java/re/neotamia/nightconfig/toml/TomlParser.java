@@ -127,11 +127,20 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
         parse(new ReaderInput(reader), destination, parsingMode);
 	}
 
-	@SuppressWarnings("unchecked")
 	private <T extends Config> T parse(CharacterInput input, T destination, ParsingMode parsingMode) {
+		try {
+			return parseData(input, destination, parsingMode);
+		} finally {
+			// the tables this parse declared hold the destination: a failed parse forgets them too
+			clearParsingState();
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private <T extends Config> T parseData(CharacterInput input, T destination,
+										   ParsingMode parsingMode) {
 		this.parsingMode = parsingMode;
 		clearComments();// forgets the comments that a previous parse may have left pending
-		clearParsingState();// and the tables of a previous parse that failed
 		parsingMode.prepareParsing(destination);
 		CommentedConfig commentedConfig = CommentedConfig.fake(destination);
 		if (parsingMode == ParsingMode.REPLACE) {
@@ -243,7 +252,6 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		// the footer of the root is the end of the file: it is set once, whatever the mode says
 		parsingMode.putFooterComment(commentedConfig,
 				rootFooter.isEmpty() ? null : join(rootFooter), rootFooterBlankLines);
-		clearParsingState();
 		return destination;
 	}
 

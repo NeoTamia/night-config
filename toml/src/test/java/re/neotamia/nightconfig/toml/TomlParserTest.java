@@ -676,6 +676,20 @@ public class TomlParserTest {
 		}
 	}
 
+	/** A parse that fails forgets what it declared: the parser reads the next file as new. */
+	@Test
+	public void testAParseThatFailsLeavesNothingToTheNextOne() {
+		TomlParser parser = new TomlParser();
+		CommentedConfig destination = CommentedConfig.inMemory();
+		destination.set("other", 0);
+		assertThrows(ParsingException.class, () -> parser.parse(
+				new StringReader("x = 1\nx = 2\n"), destination, ParsingMode.MERGE));
+
+		parser.parse(new StringReader("x = 3\n"), destination, ParsingMode.MERGE);
+
+		assertEquals(3, destination.<Integer>get("x"));
+	}
+
 	@Test
 	public void testAnIncompleteTableDeclarationAtTheEndOfTheDataIsRefused() {
 		for (String text : new String[] {"[", "x = 1\n[", "x = 1\n[t]\ny = 2\n[", "# c\n\n["}) {

@@ -489,13 +489,21 @@ public final class YamlWriter implements ConfigWriter {
             Object item = list.get(index);
             boolean scalar = !isSection(item) && !(item instanceof List)
                     && !isWrittenAsABlock(item);
-            if (!isEmptyCollection(item)) {
+            // a list whose first item opens a section, at any depth: the engine reads a comment
+            // line written before it, after its "- ", as the comment of the first key of that
+            // section. The lines wait for that section and are written above its first key, where
+            // the second write puts them too
+            boolean opensASection = leadsToASection(item);
+            if (!isEmptyCollection(item) && !opensASection) {
                 // the lines after the last value of the item above. An empty collection is written
                 // "{}" or "[]", and a comment line emitted before it breaks the indentation: they
                 // wait for the item after it
                 YamlCommentEvents.block(emitter, context.takeLinesAfterTheValue());
             }
-            if (byIndex) {
+            if (byIndex && opensASection) {
+                context.after(comments.getAbove(index));
+                context.after(comments.getInline(index));
+            } else if (byIndex) {
                 YamlCommentEvents.block(emitter, comments.getAbove(index));
                 if (!scalar) {
                     // a collection, or a block scalar, has no line of its own for an end of line
@@ -520,6 +528,18 @@ public final class YamlWriter implements ConfigWriter {
                 YamlCommentEvents.inline(emitter, comments.getInline(index));
             }
         }
+    }
+
+    /**
+     * Tells whether an item is a list whose first item, or the first item of that one and so on,
+     * is a section with an entry.
+     */
+    private static boolean leadsToASection(Object item) {
+        Object first = item;
+        while (first instanceof List<?> items && !items.isEmpty()) {
+            first = items.get(0);
+        }
+        return first != item && isSection(first) && !isEmptyCollection(first);
     }
 
     /**

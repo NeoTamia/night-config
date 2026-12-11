@@ -32,6 +32,8 @@ public enum WritingMode {
 	 * the temporary file gets the default permissions of the directory.</li>
 	 * <li>An existing file that is not writable is refused, like {@link #REPLACE} does: the write fails with a
 	 * {@link WritingException} caused by an {@link java.nio.file.AccessDeniedException}.</li>
+	 * <li>The temporary file is flushed to the disk before the move, and the directory after it when the platform
+	 * allows (not on Windows), so that a power loss cannot leave an empty file.</li>
 	 * <li>If the write or the move fails, the temporary file is deleted and the existing file is left untouched.
 	 * If the file system cannot move the file atomically, the write fails: use {@link #REPLACE} instead.</li>
 	 * <li>The new file is a new inode. It belongs to the user who writes it (not necessarily the owner of the old

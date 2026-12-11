@@ -173,6 +173,8 @@ It works the same with `sync()` and `async()`, and with `ConfigWriter.write(conf
   ends up with one complete write, the last one.
 - **Read-only files** are refused with a `WritingException` caused by an `AccessDeniedException`, like `REPLACE`
   does, although a rename only needs the directory to be writable.
+- **Durability**: the temporary file is flushed to the disk before the rename, and the directory after it where the
+  platform allows (not on Windows), so a power loss cannot leave an empty file.
 - **Failures**: if the write or the rename fails, the temporary file is deleted and the file is left untouched. A
   file system that cannot rename atomically makes the write fail; use `REPLACE` there.
 - **Owner and hard links**: the new file belongs to the user who writes it, and other hard links to the old file

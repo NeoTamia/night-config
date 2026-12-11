@@ -5,12 +5,14 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -123,7 +125,8 @@ public final class IoUtils {
 	/**
 	 * Writes a file with {@link WritingMode#REPLACE_ATOMIC}: the content is written to a new temporary file in the
 	 * same directory, which is then atomically moved over the file. Readers see either the old content or the new
-	 * one, never a partial write.
+	 * one, never a partial write. The content of the temporary file is flushed to the disk before the move, and the
+	 * directory after it when the platform allows, so that a power loss cannot leave an empty file.
 	 * <ul>
 	 * <li>Symbolic links are followed (relative ones are resolved against the directory of the link): the file at
 	 * the end of the chain is replaced and the links are kept. A dangling link creates its target.</li>
@@ -180,6 +183,11 @@ public final class IoUtils {
 			try (OutputStream output = Files.newOutputStream(tmp, WRITE, TRUNCATE_EXISTING)) {
 				content.accept(output);
 			}
+			// Flush the content to the disk before the rename: otherwise, after a power loss, some file systems
+			// can show the renamed file empty. Reopened because `content` may close the stream.
+			try (FileChannel channel = FileChannel.open(tmp, WRITE)) {
+				channel.force(true);
+			}
 		} catch (IOException e) {
 			deleteAfterFailure(tmp, e);
 			throw new WritingException(writeFailed, e);
@@ -203,6 +211,21 @@ public final class IoUtils {
 		} catch (RuntimeException | Error e) {
 			deleteAfterFailure(tmp, e);
 			throw e;
+		}
+		forceDirectory(tmp.getParent());
+	}
+
+	/**
+	 * Flushes a directory to the disk, so that a rename in it survives a power loss. Best effort: some platforms,
+	 * like Windows, cannot open a directory, and the rename has already happened anyway.
+	 *
+	 * @param dir the directory
+	 */
+	private static void forceDirectory(Path dir) {
+		try (FileChannel channel = FileChannel.open(dir, StandardOpenOption.READ)) {
+			channel.force(true);
+		} catch (IOException e) {
+			// not supported here; the new content is already in place
 		}
 	}
 

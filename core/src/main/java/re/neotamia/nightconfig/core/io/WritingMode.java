@@ -24,7 +24,7 @@ public enum WritingMode {
 	 * at the end of the chain is replaced, next to which the temporary file is created, and the links are kept.
 	 * A dangling link creates its target. A cycle of links fails.</li>
 	 * <li>Each write uses its own temporary file, named after the file with a random part (for instance
-	 * {@code config.new.123456789.tmp.toml}), so concurrent writes to the same file do not clobber each other:
+	 * {@code config.new.k3x9qa.tmp.toml}), so concurrent writes to the same file do not clobber each other:
 	 * the file holds the content of one of them, the last one to finish.</li>
 	 * <li>On a file system with POSIX permissions, the temporary file is created with the permissions of the
 	 * existing file: the new file keeps them, and the new content is never more readable than the old one, not

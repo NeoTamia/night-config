@@ -12,6 +12,7 @@ import java.io.StringWriter;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -132,6 +133,43 @@ public class YamlEndOfLineCommentTest {
         written = write(read("a: [] # x\n      # y\nb: 1\n"));
         assertEquals("# x\n# y\na: [\n  ]\nb: 1\n", written);
         assertStable(written);
+    }
+
+    /**
+     * The engine writes the first key of a section whose key is not a simple key on the line of its
+     * ":": the comment above that first key, and its blank lines, are written below the ":", where
+     * they are read back as the ones of that first key, and not as the end of line comment of the
+     * section.
+     */
+    @Test
+    public void testTheCommentOfTheFirstKeyOfASectionUnderAKeyThatIsNotSimpleKeepsItsOwner() {
+        String written = write(read("\"\":\n  # c\n  a: 1\n"));
+
+        assertEquals("? ''\n:\n  # c\n  a: 1\n", written);
+        assertStable(written);
+        for (String key : List.of("", "x".repeat(130), "two\nlines")) {
+            for (int blankLines = 0; blankLines <= 1; blankLines++) {
+                CommentedConfig config = CommentedConfig.inMemory();
+                CommentedConfig section = config.createSubConfig();
+                section.set("a", 1);
+                section.set("b", 2);
+                section.setComment("a", "c");
+                section.getCommentLayout().setBlankLinesBefore("a", blankLines);
+                config.set(List.of(key), section);
+                config.set("next", 3);
+
+                written = write(config);
+
+                CommentedConfig read = read(written);
+                CommentedConfig readSection = read.get(List.of(key));
+                assertEquals("c", readSection.getComment("a"), written);
+                assertEquals(blankLines, readSection.getCommentLayout().getBlankLinesBefore("a"),
+                        written);
+                assertNull(read.getCommentLayout()
+                        .getComment(key, CommentTarget.KEY, CommentPosition.INLINE), written);
+                assertStable(written);
+            }
+        }
     }
 
     /**

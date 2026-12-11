@@ -111,6 +111,11 @@ public final class YamlWriter implements ConfigWriter {
          * last line breaks, "|+", would take it as one more. No blank line is written there.
          */
         private boolean afterABlock;
+        /**
+         * Whether the next entry is the first one of a section whose key is not a simple key, "?
+         * key" then ": value": the engine writes that section on the line of the ":".
+         */
+        private boolean afterAComplexKey;
         /** Represents the values the writer does not know, built on the first one. */
         private StandardRepresenter representer;
         /** Reads a represented value back, as the parser would, built on the first one. */
@@ -380,6 +385,8 @@ public final class YamlWriter implements ConfigWriter {
                             boolean belowAnEndOfLineComment, WriteContext context) {
         boolean firstOfTheDocument = !context.documentHasContent;
         context.documentHasContent = true;
+        boolean afterAComplexKey = context.afterAComplexKey;
+        context.afterAComplexKey = false;
         String key = entry.getKey();
         Object value = entry.getValue();
         List<?> list = value instanceof List<?> items ? items : null;
@@ -402,6 +409,13 @@ public final class YamlWriter implements ConfigWriter {
                 && !comments.aboveTheKey.isEmpty();
         int blankLines = layout == null || firstOfTheDocument || firstOfAListItem
                 || context.afterABlock || alignedComment ? 0 : layout.getBlankLinesBefore(key);
+        if (afterAComplexKey && (blankLines > 0 || !comments.aboveTheKey.isEmpty())) {
+            // the engine writes the first key of the section on the line of the ":" of its
+            // parent, and the lines above it there too: a comment line would be read back as the
+            // end of line comment of the parent. A line break first puts them on lines of their
+            // own, below the ":", where they are read back as those of this entry
+            YamlCommentEvents.blankLines(emitter, 1);
+        }
         YamlCommentEvents.blankLines(emitter, blankLines);
         YamlCommentEvents.block(emitter, comments.aboveTheKey);
         emitter.emit(scalarEvent(Tag.STR, key, ScalarStyle.PLAIN));
@@ -410,8 +424,10 @@ public final class YamlWriter implements ConfigWriter {
         if (isSection(value)) {
             // both end of line comments stay on the line of the key: the value has none of its
             // own
+            context.afterAComplexKey = !isSimpleKey(key);
             writeSectionValue(emitter, value, comments.keyInline, comments.valueInline, null,
                     context);
+            context.afterAComplexKey = false;
         } else if (list != null) {
             // written after the start of the sequence, still on the line of the key: written
             // before it, the engine would indent the items one level too deep

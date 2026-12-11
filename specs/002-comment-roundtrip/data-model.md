@@ -314,7 +314,10 @@ Autres limites, propres à YAML :
   l'ordre du fichier (de même pour une collection sous une clé qui n'est pas une clé simple) ;
 - **clé qui n'est pas une clé simple** (vide, plus longue que la limite des réglages, sur plusieurs
   lignes) : le moteur l'écrit `? clé` puis `: valeur`, sans place entre les deux ni sur leurs lignes ;
-  toutes les positions de l'entrée, sauf « après la valeur », sont écrites au-dessus de la clé ;
+  toutes les positions de l'entrée, sauf « après la valeur », sont écrites au-dessus de la clé. Le
+  moteur écrit la première clé d'une section valeur sur la ligne du `:` : quand cette clé a un
+  commentaire ou des lignes vides au-dessus d'elle, l'écrivain passe d'abord à la ligne, et ils sont
+  relus comme ceux de cette clé, et non comme la fin de ligne de la section ;
 - **lignes vides entre les éléments-sections d'une liste** : le moteur écrit une ligne émise avant un
   élément après son `- ` ; elles sont écrites à la fin de l'élément du dessus. Les lignes vides entre
   la clé et le premier `- `, ou avant un élément qui suit un scalaire, n'ont pas de place et sont

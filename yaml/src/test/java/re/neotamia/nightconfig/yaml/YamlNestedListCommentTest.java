@@ -231,6 +231,83 @@ public class YamlNestedListCommentTest {
         assertEquals(written, write(read(written)));
     }
 
+    /**
+     * The footer of a section in a list inside a list, followed by an item that is itself a list:
+     * the engine gives the line written after the "- " of that item to the first scalar of the
+     * list, which takes it back as the footer.
+     */
+    @Test
+    public void testTheFooterOfASectionFollowedByAListIsStable() {
+        Object[] nextItems = {java.util.List.of("x", 2), java.util.List.of(java.util.List.of("x")),
+                java.util.List.of(java.util.List.of(java.util.List.of(3)))};
+        for (Object next : nextItems) {
+            CommentedConfig config = CommentedConfig.inMemory();
+            CommentedConfig section = config.createSubConfig();
+            section.set("k", 1);
+            section.getCommentLayout().setFooterComment("f");
+            config.set("a", java.util.List.of(java.util.List.of(section, next), "z"));
+
+            String written = write(config);
+
+            assertEquals(1, count(written, "# f"), written);
+            assertEquals(written, write(read(written)), written);
+        }
+    }
+
+    /**
+     * The footer of a section deep inside an item, followed by an item that is a list, is written
+     * on a line of its own above the "- " of that item: it closes the section again.
+     */
+    @Test
+    public void testTheFooterOfASectionInsideAnItemFollowedByAListIsStable() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        CommentedConfig item = config.createSubConfig();
+        CommentedConfig inner = config.createSubConfig();
+        inner.set("k0", "s8");
+        inner.getCommentLayout().setFooterComment("c0");
+        item.set("k0", "s4");
+        item.set("k1", inner);
+        java.util.List<Object> list = java.util.List.of(item, java.util.List.of(
+                java.util.List.of("s7", "s0"), 5));
+        config.set("k0", list);
+        re.neotamia.nightconfig.core.ListComments comments =
+                config.getCommentLayout().getOrCreateListComments("k0");
+        comments.setAbove(1, "c1");
+        comments.setFingerprint(
+                re.neotamia.nightconfig.core.UnmodifiableListComments.ListFingerprint.of(list));
+
+        String written = write(config);
+
+        assertEquals("k0:\n  - k0: s4\n    k1:\n      k0: s8\n      # c0\n  - # c1\n"
+                + "      -   - s7\n          - s0\n      - 5\n", written);
+        CommentedConfig read = read(written);
+        CommentedConfig readInner = read.<java.util.List<CommentedConfig>>get("k0").get(0).get("k1");
+        assertEquals("c0", readInner.getCommentLayout().getFooterComment());
+        assertEquals(written, write(read));
+    }
+
+    /**
+     * A comment line alone on its line above the "- " of an item, indented like the keys of the
+     * section of the item above, closes that section; a line after the "- " is the comment of the
+     * item, and the footers stay above it.
+     */
+    @Test
+    public void testALineAboveTheDashClosesTheSectionOfTheItemAbove() {
+        String text = "a:\n  -   - k0: s7\n        # c3\n      - # c4\n        k0: 5\n";
+
+        CommentedConfig config = read(text);
+
+        CommentedConfig first = config.<java.util.List<java.util.List<CommentedConfig>>>get("a")
+                .get(0).get(0);
+        CommentedConfig second = config.<java.util.List<java.util.List<CommentedConfig>>>get("a")
+                .get(0).get(1);
+        assertEquals("c3", first.getCommentLayout().getFooterComment());
+        assertEquals("c4", second.getComment("k0"));
+        String written = write(config);
+        assertEquals("a:\n  -   - k0: s7\n      - # c3\n        # c4\n        k0: 5\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
     private static int count(String text, String line) {
         int count = 0;
         int index = text.indexOf(line);

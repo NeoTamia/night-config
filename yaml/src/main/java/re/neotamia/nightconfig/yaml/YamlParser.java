@@ -66,9 +66,18 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
     /**
      * A section of the document: the configuration it fills, and the column of its keys. A comment
-     * line whose column is that of the keys of a section is the footer of that section.
+     * line whose column is that of the keys of a section is the footer of that section, when it is
+     * below the last value of the section and above the node that follows it in the document.
+     *
+     * @param lastLine the line where the last node of the section starts, -1 if unknown
+     * @param nextLine the line where the node after the section starts, -1 if none or unknown
      */
-    private record Section(CommentedConfig config, int keyColumn) {
+    private record Section(CommentedConfig config, int keyColumn, int lastLine, int nextLine) {
+        /** Tells whether a comment line on this line can close the section. */
+        boolean isOpenAt(int line) {
+            return line < 0 || lastLine < 0
+                    || (line > lastLine && (nextLine < 0 || line < nextLine));
+        }
     }
 
     /** The tag the engine gives to a document that holds nothing but comments. */
@@ -91,6 +100,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
          * reading a document again does not write the previous one again.
          */
         private final Map<CommentedConfig, List<String>> footers = new IdentityHashMap<>();
+        /**
+         * For each mapping, the line where its last node starts and the line where the node after
+         * it starts, see {@link #measure}.
+         */
+        private final Map<Node, int[]> extents = new IdentityHashMap<>();
 
         /** Sets the footer of each section, once. */
         void applyFooters() {
@@ -153,6 +167,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 restoreTheBlankLinesAfterPlainScalars(rootNode, source.blankLines());
                 moveTheLinesBelowBlockScalars(rootNode);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
+                measure(rootNode, context.extents);
                 // only the mapping of the document is read: a configuration has one entry per
                 // key, and a document whose root is a scalar or a sequence has no key
                 if (rootNode instanceof MappingNode mappingNode) {
@@ -501,7 +516,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         CommentLayout layout = config.getCommentLayout();
         int keyColumn = mappingNode.getValue().isEmpty() ? -1
                 : column(mappingNode.getValue().get(0).getKeyNode());
-        Section section = new Section(config, keyColumn);
+        int[] extent = context.extents.getOrDefault(mappingNode, new int[] {-1, -1});
+        Section section = new Section(config, keyColumn, extent[0], extent[1]);
         sections.add(section);
         int depth = sections.size();
         for (NodeTuple tuple : mappingNode.getValue()) {
@@ -520,7 +536,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             // comes after it is no longer their footer
             sections.subList(depth, sections.size()).clear();
 
-            Object value = parseNodeValue(valueNode, config, keyPath, sections, context);
+            Object value = parseNodeValue(valueNode, config, keyPath, sections, false, context);
             parsingMode.put(config, keyPath, value);
             if (!beforeKey.isEmpty())
                 config.setComment(keyPath, String.join("\n", beforeKey));
@@ -549,7 +565,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 blankLines++;
                 continue;
             }
-            Section footer = footerOf(sections, column(line), keyColumn);
+            Section footer = footerOf(sections, line, keyColumn);
             if (footer != null) {
                 appendFooter(footer, line, blankLines, context);
                 blankLines = 0;
@@ -698,7 +714,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 blankLines++;
                 continue;
             }
-            appendFooter(footerFor(sections, column(line), section), line, blankLines, context);
+            appendFooter(footerFor(sections, line, section), line, blankLines, context);
             blankLines = 0;
         }
     }
@@ -707,11 +723,19 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * Reads the footers the engine gives to a scalar item of a list: a comment line above it that
      * is indented like the keys of a section the item above opened closes that section, as it would
      * above a key. The other lines stay above the item.
+     * <p>
+     * In a list that is itself an item of a list, a line at the column of the item closes such a
+     * section too: the engine writes a comment line emitted before a scalar item after its "- ",
+     * at the column of the keys of a section item above it, and an item of such a list has no
+     * comment of its own, so the line would be folded above the item that holds the list and
+     * written elsewhere.
      *
-     * @param item     the scalar item
-     * @param sections the sections the item above opened
+     * @param item       the scalar item
+     * @param sections   the sections the item above opened
+     * @param nestedList whether the list is an item of a list
      */
-    private void readFootersAbove(Node item, List<Section> sections, ParseContext context) {
+    private void readFootersAbove(Node item, List<Section> sections, boolean nestedList,
+                                  ParseContext context) {
         List<CommentLine> blockComments = item.getBlockComments();
         if (sections.isEmpty() || blockComments == null || blockComments.isEmpty()) return;
 
@@ -722,7 +746,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 blankLines.add(line);
                 continue;
             }
-            Section footer = footerOf(sections, column(line), column(item));
+            Section footer = footerOf(sections, line,
+                    nestedList ? column(item) - 1 : column(item));
             if (footer != null) {
                 appendFooter(footer, line, blankLines.size(), context);
             } else {
@@ -737,30 +762,81 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
     /**
      * Finds the section a comment line closes, among the sections that are open: the innermost one
-     * whose keys have the column of the line. A line at the column of the key it is above, or above
-     * it, closes nothing.
+     * whose keys have the column of the line, and that the line is below. A line at the column of
+     * the key it is above, or above it, closes nothing.
      *
      * @return the section, or {@code null} if the line is not a footer
      */
-    private static Section footerOf(List<Section> sections, int column, int keyColumn) {
+    private static Section footerOf(List<Section> sections, CommentLine line, int keyColumn) {
+        int column = column(line);
         if (column <= keyColumn) return null;
+        int lineNumber = line(line.getStartMark());
         for (int i = sections.size() - 1; i >= 0; i--) {
             Section section = sections.get(i);
-            if (section.keyColumn() == column) return section;
+            if (section.keyColumn() == column && section.isOpenAt(lineNumber)) return section;
         }
         return null;
     }
 
     /**
      * Finds the section a comment line at the end of the document closes: the deepest one whose
-     * keys have the column of the line, and the section that holds the line otherwise.
+     * keys have the column of the line, and that the line is below, and the section that holds the
+     * line otherwise.
      */
-    private static Section footerFor(List<Section> sections, int column, Section fallback) {
+    private static Section footerFor(List<Section> sections, CommentLine line, Section fallback) {
+        int column = column(line);
+        int lineNumber = line(line.getStartMark());
         for (int i = sections.size() - 1; i >= 0; i--) {
             Section section = sections.get(i);
-            if (section.keyColumn() == column) return section;
+            if (section.keyColumn() == column && section.isOpenAt(lineNumber)) return section;
         }
         return fallback;
+    }
+
+    /**
+     * Measures where each mapping ends: the line where its last node starts, and the line where the
+     * node after it in the document starts. A comment line closes a section only between the two:
+     * a section the document has gone past, as the one of an item above the previous one, takes no
+     * footer, whatever the column of the line.
+     *
+     * @param root    the composed root node
+     * @param extents the measures, filled by mapping
+     */
+    private static void measure(Node root, Map<Node, int[]> extents) {
+        measure(root, extents, new ArrayList<>(), new int[] {-1});
+    }
+
+    /**
+     * @param waiting   the measures of the mappings whose next node is not met yet
+     * @param lastIndex the furthest position of the document walked so far: a node that starts
+     *                  before it is an alias of a node met already
+     * @return the line where the last node of this one starts, -1 if unknown
+     */
+    private static int measure(Node node, Map<Node, int[]> extents, List<int[]> waiting,
+                               int[] lastIndex) {
+        int index = node.getStartMark().map(Mark::getIndex).orElse(-1);
+        if (index < 0 || index < lastIndex[0]) return -1;
+        lastIndex[0] = index;
+        int start = line(node.getStartMark());
+        for (int[] extent : waiting) {
+            extent[1] = start;
+        }
+        waiting.clear();
+        int last = start;
+        if (node instanceof MappingNode mapping) {
+            for (NodeTuple tuple : mapping.getValue()) {
+                last = Math.max(last, measure(tuple.getKeyNode(), extents, waiting, lastIndex));
+                last = Math.max(last, measure(tuple.getValueNode(), extents, waiting, lastIndex));
+            }
+            int[] extent = {last, -1};
+            extents.put(mapping, extent);
+            waiting.add(extent);
+        } else if (node instanceof SequenceNode sequence) {
+            for (Node item : sequence.getValue()) {
+                last = Math.max(last, measure(item, extents, waiting, lastIndex));
+            }
+        }
+        return last;
     }
 
     private void appendFooter(Section section, CommentLine line, int blankLines,
@@ -966,9 +1042,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
     /**
      * Parses a value node, handling different node types.
+     *
+     * @param item whether the node is an item of a list
      */
     private Object parseNodeValue(Node valueNode, CommentedConfig parentConfig, List<String> path,
-                                  List<Section> sections, ParseContext context) {
+                                  List<Section> sections, boolean item, ParseContext context) {
         if (valueNode instanceof MappingNode mappingNode) {
             CommentedConfig subConfig = parentConfig.createSubConfig();
             parseMapping(mappingNode, subConfig, Collections.emptyList(), ParsingMode.MERGE,
@@ -979,10 +1057,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             List<Section> previousItemSections = List.of();
             for (Node itemNode : sequenceNode.getValue()) {
                 if (itemNode instanceof ScalarNode) {
-                    readFootersAbove(itemNode, previousItemSections, context);
+                    readFootersAbove(itemNode, previousItemSections, item, context);
                 }
                 int opened = sections.size();
-                list.add(parseNodeValue(itemNode, parentConfig, path, sections, context));
+                list.add(parseNodeValue(itemNode, parentConfig, path, sections, true, context));
                 previousItemSections = new ArrayList<>(sections.subList(opened, sections.size()));
             }
             return list;

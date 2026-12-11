@@ -446,4 +446,5 @@ Un document `canonical` n'a pas de place pour une fin de ligne, un pied ou une l
 - YAML, `LoadSettings.setUseMarks(false)` : sans position, le lecteur ne départage plus un pied par sa
   colonne et ne recompte pas les lignes vides que le scanner avale. Le pied d'une section est relu
   au-dessus de la clé qui la suit (ou rejoint le pied de la section la plus profonde), et ces lignes
-  vides sont perdues. Aucun texte n'est perdu, la première écriture est stable.
+  vides sont perdues. Aucun texte n'est perdu ; une ligne vide gardée à la première écriture peut
+  être perdue à la seconde (rarement à la troisième).

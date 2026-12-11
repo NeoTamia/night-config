@@ -17,7 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Load settings may tell the engine to keep no position, {@code setUseMarks(false)}: the parser
  * then knows neither the line nor the column of a node or a comment line. It cannot tell a footer
  * by its column, nor count the blank lines the engine swallows, but it reads every comment where
- * the engine puts it: no text is lost, and the first write is the fixed point (FR-013).
+ * the engine puts it: no text is lost. A blank line kept by the first write may be lost by the
+ * second one, rarely by the third (data-model § 8).
  *
  * @author NeoTamia
  */
@@ -66,5 +67,18 @@ public class YamlParserWithoutMarksTest {
         String written = write(config);
         assertEquals("l:\n  - a: 1\n  - # foot\n    x\nz: 1\n", written);
         assertEquals(written, write(read(written)), "a second write changes the file");
+    }
+
+    /**
+     * A blank line the engine reports after a quoted scalar is kept by the first write, which
+     * writes the scalar plain: the engine then swallows the blank line, which the parser cannot
+     * count without positions.
+     */
+    @Test
+    public void testABlankLineKeptByTheFirstWriteMayBeLostByTheSecond() {
+        String written = write(read("a: 'word'\n\nmax players: 2\n"));
+
+        assertEquals("a: word\n\nmax players: 2\n", written);
+        assertEquals("a: word\nmax players: 2\n", write(read(written)));
     }
 }

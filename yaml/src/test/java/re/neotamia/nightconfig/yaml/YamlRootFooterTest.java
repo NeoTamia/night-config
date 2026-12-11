@@ -116,4 +116,22 @@ public class YamlRootFooterTest {
 
         assertEquals(text, write(read(text)));
     }
+
+    /**
+     * The keys of a section start at its column, the "?" of a key that is not a simple key
+     * included: a comment line at that column below the section is its footer, whatever its first
+     * key.
+     */
+    @Test
+    public void testTheFooterOfASectionWhoseFirstKeyIsNotSimpleStaysItsFooter() {
+        for (String text : new String[] {"k:\n  ? ''\n  : str\n  # c0\n",
+                "k:\n  ? ''\n  : str\n  a: 1\n  # c0\nz: 1\n"}) {
+            CommentedConfig config = read(text);
+
+            CommentedConfig section = config.get("k");
+            assertEquals("c0", section.getCommentLayout().getFooterComment(), text);
+            assertNull(config.getCommentLayout().getFooterComment(), text);
+            assertEquals(text, write(config));
+        }
+    }
 }

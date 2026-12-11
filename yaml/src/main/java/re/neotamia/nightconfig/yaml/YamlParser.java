@@ -526,7 +526,10 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                               ParsingMode parsingMode, List<Section> sections,
                               ParseContext context) {
         CommentLayout layout = config.getCommentLayout();
+        // the keys of a block mapping start at its column, the "?" of a key that is not a simple
+        // key included: the node of such a key starts after the "? "
         int keyColumn = mappingNode.getValue().isEmpty() ? -1
+                : mappingNode.getFlowStyle() == FlowStyle.BLOCK ? column(mappingNode)
                 : column(mappingNode.getValue().get(0).getKeyNode());
         int[] extent = context.extents.getOrDefault(mappingNode, new int[] {-1, -1});
         Section section = new Section(config, keyColumn, extent[0], extent[1]);

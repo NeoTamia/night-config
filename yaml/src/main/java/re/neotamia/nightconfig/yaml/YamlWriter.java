@@ -443,6 +443,15 @@ public final class YamlWriter implements ConfigWriter {
                                  UnmodifiableListComments itemComments) {
         boolean section = isSection(value);
         boolean list = value instanceof List;
+        boolean simpleKey = isSimpleKey(key);
+        if ((section || list) && (!simpleKey || isEmptyCollection(value))) {
+            // the comments of the line of a collection come before the lines below its key, in the
+            // file: they are folded first. An empty collection is written "{}" or "[]", and a key
+            // that is not a simple key "? key" then ": value": the engine has no place for an end
+            // of line comment on such a line
+            comments.foldKeyInline();
+            comments.foldValueInline();
+        }
         if (section) {
             // a comment line between "section:" and its first key belongs to that key. The reader
             // gives a section no position of its value (FR-005), but one set by code, or read in
@@ -455,17 +464,12 @@ public final class YamlWriter implements ConfigWriter {
             comments.foldBeforeValue();
             collectItemComments(comments.aboveTheKey, itemComments);
         }
-        if (!isSimpleKey(key)) {
+        if (!simpleKey) {
             // a key that is empty, too long or on several lines is written "? key" then
             // ": value", with no place for a comment between them nor on their lines
             comments.foldKeyInline();
             comments.foldAfterKey();
             comments.foldBeforeValue();
-            comments.foldValueInline();
-        } else if (isEmptyCollection(value)) {
-            // an empty collection is written "{}" or "[]", and the engine has no place for a
-            // comment on that line: both end of line comments go above the key
-            comments.foldKeyInline();
             comments.foldValueInline();
         } else if (isWrittenAsABlock(value)) {
             // a block scalar ends with its last line: the engine writes a comment emitted after

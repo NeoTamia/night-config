@@ -114,19 +114,43 @@ public class YamlEndOfLineCommentTest {
     }
 
     /**
-     * An empty section is written "{}", with no line for a comment: the comment of its line and the
-     * lines that continue it are written above its key, and none is lost.
+     * An empty collection is written as an empty flow collection, "{" and "}" (or "[" and "]") on
+     * two lines, with no place for a comment: the comment of its line and the lines that continue it
+     * are written above its key, in the order of the file, and none is lost.
      */
     @Test
-    public void testTheContinuationOfTheCommentOfAnEmptySectionIsKept() {
+    public void testTheContinuationOfTheCommentOfAnEmptyCollectionIsKeptInOrder() {
         CommentedConfig config = read("a: {} # x\n      # y\nb: 1\n");
         CommentLayout layout = config.getCommentLayout();
 
         assertEquals("x", layout.getComment("a", CommentTarget.VALUE, CommentPosition.INLINE));
         assertEquals("y", layout.getComment("a", CommentTarget.KEY, CommentPosition.AFTER));
         String written = write(config);
-        assertTrue(written.contains("# x\n"), written);
-        assertTrue(written.contains("# y\n"), written);
+        assertEquals("# x\n# y\na: {\n  }\nb: 1\n", written);
+        assertStable(written);
+
+        written = write(read("a: [] # x\n      # y\nb: 1\n"));
+        assertEquals("# x\n# y\na: [\n  ]\nb: 1\n", written);
+        assertStable(written);
+    }
+
+    /**
+     * A key that is not a simple key is written "? key" then ": value": the comments of the line of
+     * a collection, then the lines below its key, are written above it in the order of the file.
+     */
+    @Test
+    public void testTheCommentsOfTheLineOfACollectionWithAKeyThatIsNotSimpleComeFirst() {
+        String key = "two\nlines";
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set(List.of(key), List.of(1));
+        CommentLayout layout = config.getCommentLayout();
+        layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE, "key inline");
+        layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, "value inline");
+        layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, "after key");
+
+        String written = write(config);
+
+        assertTrue(written.startsWith("# key inline\n# value inline\n# after key\n"), written);
         assertStable(written);
     }
 

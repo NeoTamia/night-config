@@ -404,6 +404,15 @@ public class TomlParserTest {
 	}
 
 	@Test
+	public void testATableDeclarationFollowedByAnythingButACommentOrANewlineIsRefused() {
+		ParsingException exception = assertThrows(ParsingException.class,
+				() -> new TomlParser().parse("[t] x = 1\n"));
+
+		assertTrue(exception.getMessage().contains("after a table declaration"),
+				exception.getMessage());
+	}
+
+	@Test
 	public void testAnEmptySubConfigThatOnlyCarriesAHeaderCommentIsWrittenInline() {
 		// the header belongs to the root in TOML: it has no place on a table, so the table is not
 		// written for it, which would drop the comment and change the shape at the second write

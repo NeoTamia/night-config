@@ -62,6 +62,13 @@ public class TomlLineEndingTest {
 	}
 
 	@Test
+	public void testTheElementsOfAnArrayOfTablesOfACrlfFileHaveNoBlankLineAdded() {
+		String text = "# first\r\n[[a]]\r\nx = 1\r\n[[a]]\r\nx = 2\r\n";
+
+		assertEquals("# first\n[[a]]\n\tx = 1\n[[a]]\n\tx = 2\n", write(read(text)));
+	}
+
+	@Test
 	public void testALoneCarriageReturnOnALineOfItsOwnIsABlankLine() {
 		CommentedConfig config = read("x = 1\r\ry = 2\r");
 

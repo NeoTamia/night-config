@@ -17,6 +17,25 @@ final class Toml {
 	private static final char[] FORBIDDEN_IN_ALL_BARE_KEYS = {'.', '[', ']', '#', '='};
 
 	/**
+	 * Shows a character in an error message: as itself when it can be read, otherwise as a
+	 * backslash, a "u" and its four hexadecimal digits: a control character, a surrogate, or the
+	 * one a read past the end of the data gives.
+	 *
+	 * @param c the character
+	 * @return the text to put in the message
+	 */
+	static String display(int c) {
+		char ch = (char) c;
+		int type = Character.getType(ch);
+		if (type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
+				|| type == Character.PRIVATE_USE || type == Character.UNASSIGNED
+				|| ch == '\uFFFD') {
+			return String.format("\\u%04X", (int) ch);
+		}
+		return String.valueOf(ch);
+	}
+
+	/**
 	 * Returns the next "useful" character. Skips comments, spaces and newlines.
 	 */
 	static char readUsefulChar(CharacterInput input) {

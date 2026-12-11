@@ -458,6 +458,31 @@ public class TomlParserTest {
 		}
 	}
 
+	/** A character that cannot be read is shown as its code in an error, not as itself. */
+	@Test
+	public void testACharacterThatCannotBeReadIsEscapedInTheError() {
+		ParsingException exception = assertThrows(ParsingException.class,
+				() -> new TomlParser().parse("a = \"s\" \u0000\n"));
+		assertTrue(exception.getMessage()
+						.startsWith("Invalid character '\\u0000' after table entry"),
+				exception.getMessage());
+
+		exception = assertThrows(ParsingException.class,
+				() -> new TomlParser().parse("[t] \uFFFD\n"));
+		assertTrue(exception.getMessage().startsWith("Invalid character '\\uFFFD' after a table"),
+				exception.getMessage());
+	}
+
+	@Test
+	public void testAnArrayCutByTheEndOfTheDataIsRefused() {
+		for (String text : new String[] {"x = [", "x = [1", "x = [1,", "x = [1, # c\n"}) {
+			ParsingException exception = assertThrows(ParsingException.class,
+					() -> new TomlParser().parse(text), text);
+			assertTrue(exception.getMessage().contains("the data ends inside it"),
+					exception.getMessage());
+		}
+	}
+
 	@Test
 	public void testAnIncompleteTableDeclarationAtTheEndOfTheDataIsRefused() {
 		for (String text : new String[] {"[", "x = 1\n[", "x = 1\n[t]\ny = 2\n[", "# c\n\n["}) {

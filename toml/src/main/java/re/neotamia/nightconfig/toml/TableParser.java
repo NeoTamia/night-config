@@ -55,7 +55,8 @@ final class TableParser {
 				return config;
 			}
 			if (after != ',') {
-				throw new ParsingException("Invalid entry separator '" + after + "' in inline table.");
+				throw new ParsingException("Invalid entry separator '" + Toml.display(after)
+						+ "' in inline table.");
 			}
 			expectNextElement = true;
 		}
@@ -97,7 +98,7 @@ final class TableParser {
 					expectComma = true;
 				} else {
 					throw new ParsingException(
-						"Invalid entry separator '" + after + "' in inline table.");
+						"Invalid entry separator '" + Toml.display(after) + "' in inline table.");
 				}
 			}
 			parser.setComment(commentsList);
@@ -111,7 +112,7 @@ final class TableParser {
 					return config;
 				} else if (after != ',') {
 					throw new ParsingException(
-						"Invalid entry separator '" + after + "' in inline table.");
+						"Invalid entry separator '" + Toml.display(after) + "' in inline table.");
 				}
 			}
 			
@@ -157,7 +158,8 @@ final class TableParser {
 			} else if (after == '\n' || after == '\r') {
 				Toml.skipLineFeed(input, (char) after);
 			} else {
-				throw new ParsingException("Invalid character '" + (char) after + "' after table entry \""
+				throw new ParsingException("Invalid character '" + Toml.display(after)
+										   + "' after table entry \""
 										   + key + "\" = " + value);
 			}
 			previousKey = key;
@@ -216,7 +218,7 @@ final class TableParser {
 					if (after != ']') {
 						throw new ParsingException("Invalid declaration of an element of an array"
 												   + " of tables: it ends by ]"
-												   + after
+												   + Toml.display(after)
 												   + " but should end by ]]");
 
 					}
@@ -232,12 +234,14 @@ final class TableParser {
 				} else if (after == '\n' || after == '\r') {
 					Toml.skipLineFeed(input, (char) after);
 				} else {
-					throw new ParsingException("Invalid character '" + (char) after + "' after a table "
+					throw new ParsingException("Invalid character '" + Toml.display(after)
+											   + "' after a table "
 											   + "declaration.");
 				}
 				return list;
 			} else if (separator != '.') {
-				throw new ParsingException("Invalid separator '" + separator + "' in table name.");
+				throw new ParsingException("Invalid separator '" + Toml.display(separator)
+										   + "' in table name.");
 			}
 		}
 	}
@@ -259,7 +263,8 @@ final class TableParser {
 			if (Toml.isKeyValueSeparator(sep, parser.isLenientWithSeparators())) {
 				return list;
 			} else if (sep != '.') {
-				throw new ParsingException("Invalid character '" + sep + "' after key " + list);
+				throw new ParsingException("Invalid character '" + Toml.display(sep)
+						+ "' after key " + list);
 			}
 			first = Toml.readNonSpaceChar(input, false);
 		}

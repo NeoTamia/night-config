@@ -36,7 +36,8 @@ final class ArrayParser {
 				return list;
 			}
 			if (after != ',') {// Invalid character between two elements of the array
-				throw new ParsingException("Invalid separator '" + after + "' in array.");
+				throw new ParsingException("Invalid separator '" + Toml.display(after)
+						+ "' in array.");
 			}
 			first = false;
 		}
@@ -50,6 +51,9 @@ final class ArrayParser {
 	private static char readUseful(CharacterInput input, TomlParser parser) {
 		List<CharsWrapper> comments = new ArrayList<>(2);
 		int next = Toml.readUseful(input, comments);
+		if (next == -1) {
+			throw new ParsingException("Invalid array: the data ends inside it, before its \"]\"");
+		}
 		parser.addValueComments(comments);
 		return (char) next;
 	}

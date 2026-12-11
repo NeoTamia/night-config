@@ -652,6 +652,54 @@ public class TomlParserTest {
 	}
 
 	/**
+	 * A header that leads to a table the destination holds declares that table for this parse: the
+	 * file cannot declare it again as an array of tables, in any mode.
+	 */
+	@Test
+	public void testAHeaderOverATableOfTheDestinationDeclaresIt() {
+		String[][] cases = {
+				// what the destination holds, then the file
+				{"[tbl]\n", "[tbl]\n[[tbl]]\n"},
+				{"[[albums.songs]]\nname = \"a\"\n",
+						"[[albums.songs]]\nname = \"Glory Days\"\n\n[[albums]]\nname = \"Born\"\n"},
+				{"[a]\nx = 0\n", "[a.b]\nq = 1\n[[a]]\n"},
+				{"[a]\n", "[a.b]\nq = 1\n[[a]]\n"},
+		};
+		for (String[] c : cases) {
+			for (ParsingMode mode : new ParsingMode[] {ParsingMode.MERGE, ParsingMode.ADD}) {
+				CommentedConfig destination = parseInto(CommentedConfig.inMemory(), c[0],
+						ParsingMode.REPLACE);
+				assertThrows(ParsingException.class, () -> parseInto(destination, c[1], mode),
+						mode + " over " + c[0] + ": " + c[1]);
+			}
+		}
+	}
+
+	/**
+	 * An array of tables under tables of the destination: reading the same file again gives the
+	 * same configuration.
+	 */
+	@Test
+	public void testAnArrayOfTablesUnderTablesOfTheDestinationIsReadAgainTheSameWay() {
+		String text = "[[a.b]]\nq = 1\n[[c.d.e]]\nr = 2\n";
+		for (ParsingMode mode : new ParsingMode[] {ParsingMode.MERGE, ParsingMode.ADD}) {
+			CommentedConfig destination = parseInto(CommentedConfig.inMemory(),
+					"[a]\nx = 0\n[c]\ny = 0\n", ParsingMode.REPLACE);
+			String first = null;
+			for (int i = 0; i < 3; i++) {
+				parseInto(destination, text, mode);
+				String written = new TomlWriter().writeToString(destination);
+				if (first == null) {
+					first = written;
+				}
+				assertEquals(first, written, mode.name());
+			}
+			assertEquals("[{q=1};]", elements(destination.get("a.b")), mode.name());
+			assertEquals(0, destination.<Integer>get("a.x"), mode.name());
+		}
+	}
+
+	/**
 	 * A key the destination holds and the file declares once is no duplicate: MERGE puts the value
 	 * of the file, ADD keeps the one of the destination, and reading the file again changes
 	 * nothing.

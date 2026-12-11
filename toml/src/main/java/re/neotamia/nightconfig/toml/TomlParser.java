@@ -29,7 +29,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	private TomlVersion tomlVersion = TomlVersion.v1_0;
 
 	// --- Parser's state for TOML compliance ---
-	private final Set<Config> inlineTables = Collections.newSetFromMap(new IdentityHashMap<>());
+	private Set<Config> inlineTables = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	void registerInlineTable(Config table) {
 		inlineTables.add(table);
@@ -45,7 +45,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * the list this parse built, never to a list the destination held before, and a list the
 	 * parsing mode did not keep, in ADD, still takes the next elements and the tables below them.
 	 */
-	private final Map<Config, Map<String, List<CommentedConfig>>> arraysOfTables =
+	private Map<Config, Map<String, List<CommentedConfig>>> arraysOfTables =
 			new IdentityHashMap<>();
 
 	private List<CommentedConfig> arrayOfTables(Config parent, String key) {
@@ -58,8 +58,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * tables, the ones the destination held before. A key declared twice by the file is an error in
 	 * every mode; a value that only comes from the destination is replaced or kept by the mode.
 	 */
-	private final Set<Config> createdTables = Collections.newSetFromMap(new IdentityHashMap<>());
-	private final Map<Config, Set<String>> declaredKeys = new IdentityHashMap<>();
+	private Set<Config> createdTables = Collections.newSetFromMap(new IdentityHashMap<>());
+	private Map<Config, Set<String>> declaredKeys = new IdentityHashMap<>();
 
 	/** The configuration a wrapper made for the parse stands for, the one the tables hold. */
 	private static Config unwrapped(Config table) {
@@ -109,11 +109,15 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 	}
 
+	/**
+	 * Forgets the state of a parse. The collections are allocated again rather than cleared: a
+	 * cleared identity map keeps the capacity a large file gave it, as long as the parser lives.
+	 */
 	private void clearParsingState() {
-		inlineTables.clear();
-		arraysOfTables.clear();
-		createdTables.clear();
-		declaredKeys.clear();
+		inlineTables = Collections.newSetFromMap(new IdentityHashMap<>());
+		arraysOfTables = new IdentityHashMap<>();
+		createdTables = Collections.newSetFromMap(new IdentityHashMap<>());
+		declaredKeys = new IdentityHashMap<>();
 	}
 
 	// --- Parser's methods ---
@@ -228,6 +232,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 					if (alreadyDeclared instanceof Config table) {
 						// check that there is no conflict with the existing declaration
                         checkContainsOnlySubtables(table, path);
+						declare(parentConfig, lastPath.getFirst());
 						CommentedConfig commentedTable = CommentedConfig.fake(table);
 						TableParser.parseNormal(input, this, commentedTable);
 						currentTable = commentedTable;
@@ -271,9 +276,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				declare(currentConfig, key);
 				currentConfig = sub;
 			} else if (value instanceof Config) {
+				declare(currentConfig, key);
 				currentConfig = (Config)value;
 			} else if (value instanceof List<?> list) {
                 if (!list.isEmpty() && list.stream().allMatch(Config.class::isInstance)) {// Arrays of tables
+					declare(currentConfig, key);
 					int lastIndex = list.size() - 1;
 					currentConfig = (Config)list.get(lastIndex);
 				} else {

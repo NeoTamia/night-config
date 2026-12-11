@@ -157,7 +157,8 @@ final class TableParser {
 			} else if (after == '\n' || after == '\r') {
 				Toml.skipLineFeed(input, (char) after);
 			} else {
-				throw new ParsingException("Invalid character '" + after + "' after table entry \"" + key + "\" = " + value);
+				throw new ParsingException("Invalid character '" + (char) after + "' after table entry \""
+										   + key + "\" = " + value);
 			}
 			previousKey = key;
 		}

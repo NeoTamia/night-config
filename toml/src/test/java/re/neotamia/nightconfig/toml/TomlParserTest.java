@@ -423,6 +423,15 @@ public class TomlParserTest {
 	}
 
 	@Test
+	public void testTheCharacterAfterAnEntryIsNamedInTheError() {
+		ParsingException exception = assertThrows(ParsingException.class,
+				() -> new TomlParser().parse("a = \"s\" x\n"));
+
+		assertTrue(exception.getMessage().startsWith("Invalid character 'x' after table entry"),
+				exception.getMessage());
+	}
+
+	@Test
 	public void testAnIncompleteTableDeclarationAtTheEndOfTheDataIsRefused() {
 		for (String text : new String[] {"[", "x = 1\n[", "x = 1\n[t]\ny = 2\n[", "# c\n\n["}) {
 			ParsingException exception = assertThrows(ParsingException.class,

@@ -9,6 +9,8 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.GroupPrincipal;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
@@ -305,5 +307,76 @@ public class ReplaceAtomicTest {
 
 		assertEquals(List.of(file), entries(dir), "no temporary file is left behind");
 		assertEquals(List.of(child), entries(file));
+	}
+
+	/** The temporary name must not make a long file name fail, when REPLACE can write it. */
+	@ParameterizedTest
+	@ValueSource(ints = { 244, 255 })
+	public void longFileName(int length) throws IOException {
+		Path file = dir.resolve("a".repeat(length - ".yml".length()) + ".yml");
+		LINES.write(config("old"), file, WritingMode.REPLACE);
+
+		LINES.write(config("new"), file, WritingMode.REPLACE_ATOMIC);
+
+		assertEquals("key = new\n", Files.readString(file));
+		assertEquals(List.of(file), entries(dir), "no temporary file is left behind");
+	}
+
+	@Test
+	public void keepsTheGroup() throws IOException, InterruptedException {
+		assumePosix(dir);
+		Path file = dir.resolve("config.yml");
+		Files.writeString(file, "key = old\n");
+		GroupPrincipal defaultGroup = Files.readAttributes(file, PosixFileAttributes.class).group();
+		GroupPrincipal otherGroup = null;
+		for (String name : userGroups()) {
+			try {
+				GroupPrincipal group = dir.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByGroupName(name);
+				if (!group.equals(defaultGroup)) {
+					Files.setAttribute(file, "posix:group", group);
+					otherGroup = group;
+					break;
+				}
+			} catch (IOException e) {
+				// not a group we can give the file to, try the next one
+			}
+		}
+		assumeTrue(otherGroup != null, "the user belongs to a single group");
+
+		LINES.write(config("new"), file, WritingMode.REPLACE_ATOMIC);
+
+		assertEquals(otherGroup, Files.readAttributes(file, PosixFileAttributes.class).group());
+		assertEquals("key = new\n", Files.readString(file));
+		assertEquals(List.of(file), entries(dir));
+	}
+
+	private static List<String> userGroups() throws InterruptedException {
+		try {
+			Process id = new ProcessBuilder("id", "-Gn").redirectErrorStream(true).start();
+			String out = new String(id.getInputStream().readAllBytes()).trim();
+			return id.waitFor() == 0 ? List.of(out.split("\\s+")) : List.of();
+		} catch (IOException e) {
+			return List.of();
+		}
+	}
+
+	@Test
+	public void relativePathWithoutParent() throws IOException {
+		// relative to the working directory, so that the path has no parent
+		Path file = Paths.get("replace-atomic-" + System.nanoTime() + ".yml");
+		assertNull(file.getParent());
+		Path cwd = file.toAbsolutePath().getParent();
+		try {
+			LINES.write(config("new"), file, WritingMode.REPLACE_ATOMIC);
+
+			assertEquals("key = new\n", Files.readString(file));
+		} finally {
+			Files.deleteIfExists(file);
+		}
+		String base = file.getFileName().toString().replace(".yml", "");
+		try (Stream<Path> s = Files.list(cwd)) {
+			assertEquals(List.of(), s.filter(p -> p.getFileName().toString().startsWith(base)).collect(Collectors.toList()),
+					"no temporary file is left behind");
+		}
 	}
 }

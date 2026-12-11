@@ -448,6 +448,11 @@ Un document `canonical` n'a pas de place pour une fin de ligne, un pied ou une l
   élément, est perdue : un élément n'a pas de `blankLinesBefore`, seule la première clé d'un élément
   section en porte un (§ 4, règle 6). `origin/dev` les perdait aussi ; la première écriture est
   stable.
+- YAML : une ligne qui ne tient qu'un `?`, dans le texte d'un bloc scalaire ou la suite d'un scalaire
+  simple, juste au-dessus de la première clé d'un élément section (`- |`, ` ?`, `- k: 1`), est prise
+  pour l'indicateur de cette clé : la colonne des clés de la section est mal lue, et son pied la
+  quitte (il est relu plus haut, par exemple comme pied de la racine). Le texte est gardé, la
+  première écriture est stable.
 - YAML, `LoadSettings.setUseMarks(false)` : sans position, le lecteur ne départage plus un pied par sa
   colonne et ne recompte pas les lignes vides que le scanner avale. Le pied d'une section est relu
   au-dessus de la clé qui la suit (ou rejoint le pied de la section la plus profonde), et ces lignes

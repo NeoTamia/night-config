@@ -110,6 +110,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         private BitSet commentLines = new BitSet();
         /** The "?" indicators of the text, by line, see {@link BlankLineReader#questionMarks}. */
         private Map<Integer, int[]> questionMarks = Map.of();
+        /** The lines that open with ": ", see {@link BlankLineReader#valueLines}. */
+        private BitSet valueLines = new BitSet();
 
         /** Sets the footer of each section, once. */
         void applyFooters() {
@@ -172,6 +174,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                 restoreTheBlankLinesAfterPlainScalars(rootNode, source.blankLines());
                 context.commentLines = source.commentLines();
                 context.questionMarks = source.questionMarks();
+                context.valueLines = source.valueLines();
                 moveTheLinesBelowBlockScalars(rootNode);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 measure(rootNode, context.extents);
@@ -384,6 +387,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         private final BitSet blankLines = new BitSet();
         private final BitSet commentLines = new BitSet();
         private final Map<Integer, int[]> questionMarks = new HashMap<>();
+        private final BitSet valueLines = new BitSet();
         private int line;
         private boolean lineHasText;
         private boolean afterCarriageReturn;
@@ -423,6 +427,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
          *
          * @return the indicators of the lines read, the last one included
          */
+        /** @return the lines that open with the ": " of the value of a key that is not simple */
+        BitSet valueLines() {
+            return valueLines;
+        }
+
         Map<Integer, int[]> questionMarks() {
             endLine(true);
             return questionMarks;
@@ -463,6 +472,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                         questionAlone = true;
                         afterQuestion = true;
                         inIndicators = false;
+                    } else if (space && pendingIndicator == ':') {
+                        valueLines.set(line);
                     } else if (!space) {
                         inIndicators = false;
                     }
@@ -1419,7 +1430,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         if (onItsLine != null && onItsLine[0] < keyColumn) {
             return onItsLine[0];
         }
-        int[] above = context.questionMarks.get(keyMark.getLine() - 1);
+        // a key on the line of the ": " of a key above is the value of that key, not its text
+        int[] above = context.valueLines.get(keyMark.getLine()) ? null
+                : context.questionMarks.get(keyMark.getLine() - 1);
         if (above != null && above[1] == 1 && above[0] < keyColumn) {
             return above[0];
         }

@@ -5,6 +5,7 @@ import re.neotamia.nightconfig.core.CommentedConfig;
 
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -181,6 +182,24 @@ public class YamlRootFooterTest {
 
             CommentedConfig section = config.get("a");
             assertEquals("foot", section.getCommentLayout().getFooterComment(), "length " + length);
+        }
+    }
+
+    /**
+     * A section on the line of the ": " of a key that is not simple, below a "?" alone on its line:
+     * that "?" is the one of the key above, not of the first key of the section.
+     */
+    @Test
+    public void testAQuestionMarkAboveTheValueOfAKeyIsNotTheOneOfItsFirstKey() {
+        for (String text : new String[] {"?\n: k: 1\n  # f\nb: 2\n",
+                "a:\n  ?\n  : k: 1\n    # f\n  b: 2\n"}) {
+            CommentedConfig config = read(text);
+
+            CommentedConfig parent = text.startsWith("a") ? config.get("a") : config;
+            CommentedConfig section = parent.get(List.of(""));
+            assertEquals("f", section.getCommentLayout().getFooterComment(), text);
+            String written = write(config);
+            assertEquals(written, write(read(written)), text);
         }
     }
 }

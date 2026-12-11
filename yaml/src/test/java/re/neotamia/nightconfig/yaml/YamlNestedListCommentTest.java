@@ -119,6 +119,73 @@ public class YamlNestedListCommentTest {
         assertEquals(written, write(read(written)));
     }
 
+    /**
+     * The engine reads a comment line written after the "- " of a list whose first item is a
+     * section as the comment of the first key of that section: the comment of such an item is
+     * written there, so that the first write is the fixed point (FR-013).
+     */
+    @Test
+    public void testTheCommentOfAListThatOpensASectionGoesAboveTheFirstKey() {
+        String written = write(read("a:\n  - - {x: 1} # c\n"));
+
+        assertEquals("a:\n  -   - # c\n        x: 1\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
+    @Test
+    public void testTheCommentOfAListThatOpensASectionTwoLevelsDownGoesAboveTheFirstKey() {
+        String written = write(read("a:\n  - - - {x: 1} # c\n"));
+
+        assertEquals("a:\n  -   -   - # c\n            x: 1\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
+    @Test
+    public void testTheCommentsOfBothLevelsOfANestedListAreKeptOnTheFirstWrite() {
+        String text = "a:\n  - - {x: 1} # c\n    - y\n  - - - {z: 2, w: 3} # d\n  - - k: 1 # e\n"
+                + "      # above m\n      m: 2\n";
+
+        String written = write(read(text));
+
+        for (String comment : new String[] {"# c", "# d", "# e", "# above m"}) {
+            assertEquals(1, count(written, comment), comment);
+        }
+        assertEquals(written, write(read(written)));
+    }
+
+    @Test
+    public void testTheCommentOfANestedListOfScalarsOrEmptyCollectionsIsStable() {
+        String text = "a:\n  - - 1 # c\n  - - - 2 # d\n  - - {} # e\n    - k: 1\n"
+                + "  - - [] # f\n    - - k: 1 # g\n";
+
+        String written = write(read(text));
+
+        for (String comment : new String[] {"# c", "# d", "# e", "# f", "# g"}) {
+            assertEquals(1, count(written, comment), comment);
+        }
+        assertEquals(written, write(read(written)));
+    }
+
+    /** A comment set by code on such an item settles on the first write too. */
+    @Test
+    public void testACommentSetByCodeOnAListThatOpensASectionIsStable() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        CommentedConfig section = config.createSubConfig();
+        section.set("x", 1);
+        java.util.List<Object> list = java.util.List.of(java.util.List.of(section), "y");
+        config.set("a", list);
+        re.neotamia.nightconfig.core.ListComments comments =
+                config.getCommentLayout().getOrCreateListComments("a");
+        comments.setAbove(0, "c");
+        comments.setFingerprint(
+                re.neotamia.nightconfig.core.UnmodifiableListComments.ListFingerprint.of(list));
+
+        String written = write(config);
+
+        assertEquals("a:\n  -   - # c\n        x: 1\n  - y\n", written);
+        assertEquals(written, write(read(written)));
+    }
+
     private static int count(String text, String line) {
         int count = 0;
         int index = text.indexOf(line);

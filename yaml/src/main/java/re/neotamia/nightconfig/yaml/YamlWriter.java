@@ -742,11 +742,38 @@ public final class YamlWriter implements ConfigWriter {
     }
 
     /**
-     * Tells whether a value is written as a block scalar: a string on several lines is written as a
-     * literal block, which ends with its last line.
+     * Tells whether a value is written as a block scalar, which ends with its last line. A string
+     * on several lines is given to the emitter as a literal block, but the emitter writes it
+     * between double quotes, on the line of its key, when its analysis of the text refuses a block:
+     * a space before a line break or at the end of the text, a tab, a carriage return, a character
+     * it does not print. The emitter of the engine is asked, with the settings of this writer, so
+     * that the answer is the style it writes.
      */
-    private static boolean isWrittenAsABlock(Object value) {
-        return value instanceof String str && str.contains("\n");
+    private boolean isWrittenAsABlock(Object value) {
+        if (!(value instanceof String str) || !str.contains("\n")) return false;
+        StringBuilder text = new StringBuilder();
+        Emitter probe = new Emitter(settings, new StreamDataWriter() {
+            @Override
+            public void write(String data) {
+                text.append(data);
+            }
+
+            @Override
+            public void write(String data, int off, int len) {
+                text.append(data, off, off + len);
+            }
+        });
+        probe.emit(new StreamStartEvent());
+        probe.emit(new DocumentStartEvent(false, Optional.empty(), Collections.emptyMap()));
+        probe.emit(scalarEvent(Tag.STR, str, ScalarStyle.LITERAL));
+        probe.emit(new DocumentEndEvent(false));
+        probe.emit(new StreamEndEvent());
+        // the emitter may open the document with its marker, on the line of the scalar
+        String written = text.toString();
+        if (written.startsWith("---")) {
+            written = written.substring(3).stripLeading();
+        }
+        return written.startsWith("|");
     }
 
     private static boolean isSection(Object value) {

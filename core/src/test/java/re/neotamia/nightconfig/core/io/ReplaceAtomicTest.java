@@ -13,6 +13,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.GroupPrincipal;
@@ -526,6 +527,43 @@ public class ReplaceAtomicTest {
 
 		assertTrue(name.matches("a\\.new\\.[0-9a-z]{6}\\.tmp" + extension.replace(".", "\\.")), name);
 		assertEquals(255, name.length());
+	}
+
+	/** Returns the path of {@code name} in the test directory, if the file system can store that name. */
+	private Path nonAsciiPath(String name) {
+		try {
+			Path path = dir.resolve(name);
+			assumeTrue(path.getFileName().toString().equals(name), "the file name is not kept");
+			return path;
+		} catch (InvalidPathException e) {
+			assumeTrue(false, "cannot store non-ASCII file names here (sun.jnu.encoding): " + e);
+			return null;
+		}
+	}
+
+	/** The base name is shortened by whole code points of 2 bytes: 236 bytes are left, 118 of them fit. */
+	@Test
+	public void temporaryNameTruncatesTwoByteCodePoints() throws IOException {
+		Path file = nonAsciiPath("\u00e9".repeat(125) + ".yml"); // 254 bytes
+
+		String name = temporaryName(file);
+
+		assertTrue(name.matches("\u00e9{118}\\.new\\.[0-9a-z]{6}\\.tmp\\.yml"), name);
+		assertEquals(255, name.getBytes(StandardCharsets.UTF_8).length);
+	}
+
+	/** A code point of 4 bytes (2 chars) that does not fit entirely is dropped, never split. */
+	@Test
+	public void temporaryNameDoesNotSplitACodePoint() throws IOException {
+		String emoji = "\ud83d\ude00";
+		Path file = nonAsciiPath("a" + emoji.repeat(62) + ".yml"); // 253 bytes
+
+		String name = temporaryName(file);
+
+		// 236 bytes are left for the base name: "a" and 58 emojis take 233, a 59th would take 237
+		assertTrue(name.startsWith("a" + emoji.repeat(58) + ".new."), name);
+		assertTrue(name.matches("a(" + emoji + "){58}\\.new\\.[0-9a-z]{6}\\.tmp\\.yml"), name);
+		assertEquals(252, name.getBytes(StandardCharsets.UTF_8).length);
 	}
 
 	/** The zip file system has no POSIX permissions by default. */

@@ -47,6 +47,28 @@ public class YamlDumpSettingsTest {
 		assertTrue(written.contains("# h"), written);
 	}
 
+	/** The directives of the settings are written, as the engine writes them. */
+	@Test
+	public void testTheDirectivesOfTheSettingsAreWritten() {
+		DumpSettings settings = DumpSettings.builder()
+				.setDefaultFlowStyle(YamlFormat.DUMP_SETTINGS.getDefaultFlowStyle())
+				.setIndent(2)
+				.setIndicatorIndent(2)
+				.setIndentWithIndicator(true)
+				.setDumpComments(true)
+				.setYamlDirective(java.util.Optional.of(
+						new org.snakeyaml.engine.v2.common.SpecVersion(1, 2)))
+				.setTagDirective(java.util.Map.of("!e!", "tag:example.com,2000:"))
+				.build();
+
+		String written = write(settings, "a: 1 # c\n");
+		String dumped = new YamlWriter(new Dump(settings)).writeToString(
+				YamlFormat.defaultInstance().createParser().parse(new StringReader("a: 1\n")));
+
+		assertEquals("%YAML 1.2\n%TAG !e! tag:example.com,2000:\n---\na: 1 # c\n", written);
+		assertTrue(dumped.startsWith("%YAML 1.2\n%TAG !e! tag:example.com,2000:\n---\n"), dumped);
+	}
+
 	@Test
 	public void testTheHeaderIsWrittenAboveTheDocumentMarker() {
 		// the writer that produces the events is the one that writes the comments of the layout

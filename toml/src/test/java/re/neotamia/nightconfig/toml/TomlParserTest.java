@@ -423,6 +423,19 @@ public class TomlParserTest {
 	}
 
 	@Test
+	public void testAnIncompleteTableDeclarationAtTheEndOfTheDataIsRefused() {
+		for (String text : new String[] {"[", "x = 1\n[", "x = 1\n[t]\ny = 2\n[", "# c\n\n["}) {
+			ParsingException exception = assertThrows(ParsingException.class,
+					() -> new TomlParser().parse(text), text);
+			assertTrue(exception.getMessage().contains("ends after its \"[\""),
+					exception.getMessage());
+		}
+		for (String text : new String[] {"[[", "x = 1\n[[", "x = 1\n[ ", "[t", "[[a]"}) {
+			assertThrows(ParsingException.class, () -> new TomlParser().parse(text), text);
+		}
+	}
+
+	@Test
 	public void testATableDeclarationFollowedByAnythingButACommentOrANewlineIsRefused() {
 		ParsingException exception = assertThrows(ParsingException.class,
 				() -> new TomlParser().parse("[t] x = 1\n"));

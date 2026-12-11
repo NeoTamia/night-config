@@ -76,7 +76,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		CommentedConfig currentTable = commentedConfig;// the table the last parsed entries belong to
 		boolean currentTableIsRoot = true;// whether that table is the root, which has no footer
 		int next;
-		while ((next = input.peek()) != -1) {
+		while ((next = input.peek()) != -1 || lastUsefulChar == '[') {
+			if (next == -1) {
+				// the "[" of a declaration is the last character of the data
+				throw new ParsingException("Invalid table declaration: the data ends after its \"[\"");
+			}
 			final boolean isArray = (next == '[');
 			if (isArray) {
 				input.skipPeeks();
@@ -298,6 +302,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	/** The first useful character, read while the header of the file was; -1 at the end of the
 	 * data. */
 	private int firstUsefulChar;
+	/**
+	 * The last character {@link #readUseful} returned: a table stops reading its entries on the
+	 * "[" that opens the next declaration, which it consumes.
+	 */
+	private int lastUsefulChar = -1;
 	private boolean resumeAfterHeader;
 	/** The lines of the footer of the root, built during the parse and set once at its end. */
 	private final List<CommentLine> rootFooter = new ArrayList<>();
@@ -336,6 +345,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		currentComment = null;
 		resumeAfterHeader = false;
 		firstUsefulChar = -1;
+		lastUsefulChar = -1;
 		tableInlineComment = null;
 		valueComments.clear();
 		pendingComments.clear();
@@ -498,6 +508,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * @return the next useful character, or -1 at the end of the data
 	 */
 	int readUseful(CharacterInput input) {
+		lastUsefulChar = readUsefulChar(input);
+		return lastUsefulChar;
+	}
+
+	private int readUsefulChar(CharacterInput input) {
 		if (resumeAfterHeader) {
 			// the header of the file was read with this method: its comments are the ones left
 			resumeAfterHeader = false;

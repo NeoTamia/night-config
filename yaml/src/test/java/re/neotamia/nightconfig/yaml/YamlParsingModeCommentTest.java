@@ -1,0 +1,100 @@
+package re.neotamia.nightconfig.yaml;
+
+import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentedConfig;
+import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.io.ParsingMode;
+
+import java.io.StringReader;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * The comments of an entry follow its value: ADD keeps the comments, the blank lines and the
+ * comments of the list items of a value it keeps, and drops those of the parsed value with it;
+ * MERGE puts the comments of the parsed entry over the ones of the destination, and keeps the ones
+ * of the destination where the parsed entry has none.
+ *
+ * @author NeoTamia
+ */
+public class YamlParsingModeCommentTest {
+
+	private static String parse(Config destination, String before, String text, ParsingMode mode) {
+		new YamlParser().parse(new StringReader(before), destination, ParsingMode.REPLACE);
+		new YamlParser().parse(new StringReader(text), destination, mode);
+		return new YamlWriter().writeToString(destination);
+	}
+
+	private static String parse(String before, String text, ParsingMode mode) {
+		return parse(CommentedConfig.inMemory(), before, text, mode);
+	}
+
+	@Test
+	public void testAddKeepsTheCommentsOfTheValuesItKeeps() {
+		String before = "# ca\na: 1 # ia\n\n\nb: 0\n";
+
+		assertEquals(before, parse(before, "# new\na: 2 # in\nb: 3 # ib\n", ParsingMode.ADD));
+		assertEquals(before, parse(before, "a: 2\n", ParsingMode.ADD));
+	}
+
+	@Test
+	public void testAddPutsTheCommentsOfTheEntriesItAdds() {
+		assertEquals("# ca\na: 1 # ia\n# cc\nc: 4 # ic\n",
+				parse("# ca\na: 1 # ia\n", "# new\na: 2\n# cc\nc: 4 # ic\n", ParsingMode.ADD));
+	}
+
+	@Test
+	public void testAddKeepsTheCommentsOfTheItemsOfAListItKeeps() {
+		String before = "a:\n  - 1 # i1\n  - 2\n";
+
+		assertEquals(before, parse(before, "a:\n  - 3 # i3\n", ParsingMode.ADD));
+	}
+
+	@Test
+	public void testAddKeepsTheCommentsOfASectionItKeeps() {
+		String before = "# cs\ns:\n  x: 1 # ix\n";
+
+		assertEquals(before, parse(before, "# new\ns: # is\n  y: 2 # iy\n", ParsingMode.ADD));
+	}
+
+	@Test
+	public void testMergePutsTheCommentsOfTheParsedEntries() {
+		assertEquals("# new\na: 2 # in\n",
+				parse("# ca\na: 1 # ia\n", "# new\na: 2 # in\n", ParsingMode.MERGE));
+		assertEquals("a:\n  - 3 # i3\n",
+				parse("a:\n  - 1 # i1\n  - 2\n", "a:\n  - 3 # i3\n", ParsingMode.MERGE));
+	}
+
+	@Test
+	public void testMergeKeepsTheCommentsTheParsedEntryHasNot() {
+		assertEquals("# ca\na: 2 # ia\n", parse("# ca\na: 1 # ia\n", "a: 2\n", ParsingMode.MERGE));
+	}
+
+	@Test
+	public void testMergeDropsTheCommentsOfTheItemsOfTheListItReplaces() {
+		assertEquals("a:\n  - 3\n", parse("a:\n  - 1 # i1\n  - 2\n", "a:\n  - 3\n",
+				ParsingMode.MERGE));
+		assertEquals("a: 3\n", parse("a:\n  - 1 # i1\n", "a: 3\n", ParsingMode.MERGE));
+	}
+
+	@Test
+	public void testAConcurrentConfigFollowsTheModeToo() {
+		String before = "# ca\na: 1 # ia\n";
+
+		assertEquals(before, parse(CommentedConfig.inMemoryConcurrent(), before,
+				"# new\na: 2 # in\n", ParsingMode.ADD));
+	}
+
+	@Test
+	public void testReadingAFileAgainChangesNothing() {
+		String text = "# header\n\n# ca\na: 1 # ia\n\nl:\n  - 1 # i1\n  - 2\ns:\n  x: 1 # ix\n";
+		for (ParsingMode mode : ParsingMode.values()) {
+			CommentedConfig config = new YamlParser().parse(text);
+			for (int i = 0; i < 3; i++) {
+				new YamlParser().parse(new StringReader(text), config, mode);
+			}
+
+			assertEquals(text, new YamlWriter().writeToString(config), mode.name());
+		}
+	}
+}

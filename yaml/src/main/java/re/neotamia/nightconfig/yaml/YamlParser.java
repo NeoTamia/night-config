@@ -650,7 +650,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             sections.subList(depth, sections.size()).clear();
 
             Object value = parseNodeValue(valueNode, config, keyPath, sections, false, context);
+            // the comments of an entry follow its value: ADD keeps those of a value it keeps
+            boolean putsComments = parsingMode.putsEntryComments(config, key);
             parsingMode.put(config, keyPath, value);
+            if (!putsComments)
+                continue;
             if (!beforeKey.isEmpty())
                 config.setComment(keyPath, String.join("\n", beforeKey));
 
@@ -692,10 +696,15 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
     /**
      * Reads the comments of an entry: the end of the line of the key, the comments after the key
-     * and the value, and the comments of the items of a list.
+     * and the value, and the comments of the items of a list. A position the entry has no comment
+     * at is left as it is: the destination of a MERGE keeps its comment there, and the other
+     * sections are new.
      */
     private void readEntryComments(CommentLayout layout, String key, Node keyNode, Node valueNode,
                                    Object value, int blankLines) {
+        // the comments of the items of a list belong to the list they were read with: the ones
+        // the destination of a MERGE has for its previous value are dropped, never mixed
+        layout.removeListComments(key);
         if (blankLines > 0)
             layout.setBlankLinesBefore(key, blankLines);
         // SnakeYAML Engine reads a comment line aligned with an end of line comment as its
@@ -704,10 +713,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         List<CommentLine> keyInline = keyNode.getInLineComments();
         List<CommentLine> valueInline = valueNode.getInLineComments();
         String continuation = join(continuation(keyInline), continuation(valueInline));
-        layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE, firstLine(keyInline));
+        setComment(layout, key, CommentTarget.KEY, CommentPosition.INLINE, firstLine(keyInline));
         // a comment on the line of a flow collection, "{a: 1} # ...", is read on the value node: it
         // is written back on the line of the key
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, firstLine(valueInline));
+        setComment(layout, key, CommentTarget.VALUE, CommentPosition.INLINE,
+                firstLine(valueInline));
         String afterKey = text(keyNode.getEndComments());
         if (valueNode instanceof MappingNode) {
             // A section has no other position of its own: a line between the key and its first
@@ -720,7 +730,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             } else {
                 afterKey = join(continuation, afterKey);
             }
-            layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
+            setComment(layout, key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
             return;
         }
         String beforeValue = text(valueNode.getBlockComments());
@@ -734,12 +744,20 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             afterKey = join(continuation(keyInline), afterKey);
             afterValue = join(continuation(valueInline), afterValue);
         }
-        layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, beforeValue);
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER, afterValue);
+        setComment(layout, key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
+        setComment(layout, key, CommentTarget.VALUE, CommentPosition.BEFORE, beforeValue);
+        setComment(layout, key, CommentTarget.VALUE, CommentPosition.AFTER, afterValue);
 
         if (valueNode instanceof SequenceNode sequenceNode && value instanceof List<?> list) {
             readItemComments(layout, key, sequenceNode, list);
+        }
+    }
+
+    /** Sets a comment of an entry, if there is one: no comment leaves the position as it is. */
+    private static void setComment(CommentLayout layout, String key, CommentTarget node,
+                                   CommentPosition position, String comment) {
+        if (comment != null && !comment.isEmpty()) {
+            layout.setComment(key, node, position, comment);
         }
     }
 

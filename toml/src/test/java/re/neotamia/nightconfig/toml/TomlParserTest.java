@@ -488,6 +488,131 @@ public class TomlParserTest {
 		}
 	}
 
+	private static CommentedConfig parseInto(CommentedConfig destination, String text,
+			ParsingMode mode) {
+		new TomlParser().parse(new StringReader(text), destination, mode);
+		return destination;
+	}
+
+	/** The tables of an array of tables, as text: "{x=1}" per element. */
+	private static String elements(Object value) {
+		if (!(value instanceof java.util.List<?> list)) {
+			return String.valueOf(value);
+		}
+		StringBuilder text = new StringBuilder("[");
+		for (Object item : list) {
+			text.append(item instanceof CommentedConfig table ? table.valueMap().toString() : item)
+					.append(';');
+		}
+		return text.append(']').toString();
+	}
+
+	/**
+	 * An array of tables declared over a value of the destination: MERGE puts the array of the
+	 * file, ADD keeps the value, REPLACE starts from an empty destination. The elements are never
+	 * added to a list the destination held before.
+	 */
+	@Test
+	public void testAnArrayOfTablesDeclaredOverAValueOfTheDestinationFollowsTheParsingMode() {
+		String text = "[[a]]\nx = 1\n";
+		Object[][] cases = {
+				// the value before, then what MERGE, ADD and REPLACE leave
+				{1, "[{x=1};]", "1", "[{x=1};]"},
+				{java.util.List.of(1, 2), "[{x=1};]", "[1;2;]", "[{x=1};]"},
+				{null, "[{x=1};]", "[{x=1};]", "[{x=1};]"},
+		};
+		for (Object[] c : cases) {
+			for (int i = 0; i < 3; i++) {
+				ParsingMode mode = ParsingMode.values()[i];
+				String expected = (String) c[mode == ParsingMode.MERGE ? 1
+						: mode == ParsingMode.ADD ? 2 : 3];
+				CommentedConfig destination = CommentedConfig.inMemory();
+				destination.set("other", 0);
+				if (c[0] != null) {
+					destination.set("a", c[0] instanceof java.util.List<?> l
+							? new java.util.ArrayList<>(l) : c[0]);
+				}
+
+				parseInto(destination, text, mode);
+
+				assertEquals(expected, elements(destination.get("a")), mode + " over " + c[0]);
+			}
+		}
+	}
+
+	@Test
+	public void testAnArrayOfTablesOfAPreviousParseIsReplacedOrKept() {
+		for (ParsingMode mode : ParsingMode.values()) {
+			CommentedConfig destination = parseInto(CommentedConfig.inMemory(),
+					"other = 0\n[[a]]\nx = 0\n", ParsingMode.MERGE);
+
+			parseInto(destination, "[[a]]\nx = 1\n", mode);
+
+			assertEquals(mode == ParsingMode.ADD ? "[{x=0};]" : "[{x=1};]",
+					elements(destination.get("a")), mode.name());
+		}
+	}
+
+	/** Reading the same file again gives the same arrays of tables, not longer ones. */
+	@Test
+	public void testReadingAFileAgainDoesNotLengthenItsArraysOfTables() {
+		String text = "[[a]]\nx = 1\n[[a]]\nx = 2\n";
+		for (ParsingMode mode : ParsingMode.values()) {
+			CommentedConfig destination = CommentedConfig.inMemory();
+			for (int i = 0; i < 3; i++) {
+				parseInto(destination, text, mode);
+			}
+
+			assertEquals("[{x=1};{x=2};]", elements(destination.get("a")), mode.name());
+		}
+	}
+
+	/**
+	 * The next elements of an array of tables, and the tables declared below its last element,
+	 * go to the array this parse built, even when ADD keeps the value of the destination: they
+	 * are read, and none of them leaks into the destination.
+	 */
+	@Test
+	public void testTheNextElementsGoToTheArrayOfTablesOfThisParse() {
+		String text = "[[a]]\nx = 1\n[[a]]\nx = 2\n[a.sub]\ny = 3\n[[a.list]]\nz = 4\n";
+		for (Object before : new Object[] {1, java.util.List.of(1, 2)}) {
+			for (ParsingMode mode : ParsingMode.values()) {
+				CommentedConfig destination = CommentedConfig.inMemory();
+				destination.set("other", 0);
+				destination.set("a", before instanceof java.util.List<?> l
+						? new java.util.ArrayList<>(l) : before);
+
+				parseInto(destination, text, mode);
+
+				if (mode == ParsingMode.ADD) {
+					assertEquals(elements(before), elements(destination.get("a")), mode.name());
+				} else {
+					java.util.List<CommentedConfig> a = destination.get("a");
+					assertEquals(2, a.size(), mode.name());
+					assertEquals(2, a.get(1).<Integer>get("x"), mode.name());
+					assertEquals(3, a.get(1).<Integer>get("sub.y"), mode.name());
+					assertEquals("[{z=4};]", elements(a.get(1).get("list")), mode.name());
+				}
+			}
+		}
+	}
+
+	/** A value this parse declared is no array of tables, in every mode. */
+	@Test
+	public void testAnArrayOfTablesDeclaredOverAValueOfTheSameFileIsRefused() {
+		String text = "a = 1\n[[a]]\nx = 1\n";
+		assertThrows(ParsingException.class, () -> new TomlParser().parse(text));
+		for (ParsingMode mode : ParsingMode.values()) {
+			assertThrows(ParsingException.class,
+					() -> parseInto(CommentedConfig.inMemory(), text, mode), mode.name());
+		}
+		assertThrows(ParsingException.class, () -> {
+			CommentedConfig destination = CommentedConfig.inMemory();
+			destination.set("other", 0);
+			parseInto(destination, text, ParsingMode.REPLACE);
+		});
+	}
+
 	@Test
 	public void testAnIncompleteTableDeclarationAtTheEndOfTheDataIsRefused() {
 		for (String text : new String[] {"[", "x = 1\n[", "x = 1\n[t]\ny = 2\n[", "# c\n\n["}) {

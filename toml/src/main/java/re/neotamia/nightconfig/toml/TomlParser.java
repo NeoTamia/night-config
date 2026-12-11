@@ -39,8 +39,22 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		return inlineTables.contains(table);
 	}
 
+	/**
+	 * The arrays of tables this parse declares, by table and key: the elements of a "[[a]]" go to
+	 * the list this parse built, never to a list the destination held before, and a list the
+	 * parsing mode did not keep, in ADD, still takes the next elements and the tables below them.
+	 */
+	private final Map<Config, Map<String, List<CommentedConfig>>> arraysOfTables =
+			new IdentityHashMap<>();
+
+	private List<CommentedConfig> arrayOfTables(Config parent, String key) {
+		Map<String, List<CommentedConfig>> arrays = arraysOfTables.get(parent);
+		return arrays == null ? null : arrays.get(key);
+	}
+
 	private void clearParsingState() {
 		inlineTables.clear();
+		arraysOfTables.clear();
 	}
 
 	// --- Parser's methods ---
@@ -52,9 +66,9 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 
 	@Override
 	public void parse(Reader reader, Config destination, ParsingMode parsingMode) {
-		if(parsingMode == ParsingMode.REPLACE) {
-			configWasEmpty = true;
-		}
+		// a value already in the destination may be replaced or kept, by the parsing mode; one that
+		// this parse declared twice is an error
+		configWasEmpty = parsingMode == ParsingMode.REPLACE || destination.isEmpty();
         parse(new ReaderInput(reader), destination, parsingMode);
 	}
 
@@ -62,6 +76,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	private <T extends Config> T parse(CharacterInput input, T destination, ParsingMode parsingMode) {
 		this.parsingMode = parsingMode;
 		clearComments();// forgets the comments that a previous parse may have left pending
+		clearParsingState();// and the tables of a previous parse that failed
 		parsingMode.prepareParsing(destination);
 		CommentedConfig commentedConfig = CommentedConfig.fake(destination);
 		if (parsingMode == ParsingMode.REPLACE) {
@@ -106,17 +121,28 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				}
 				CommentedConfig table = TableParser.parseNormal(commentedConfig, input, this);
 				currentTable = table;
-				Object shouldBeArrayOfTables = parentConfig.get(lastPath);
-				List<CommentedConfig> arrayOfTables;
-				if (shouldBeArrayOfTables instanceof List) {
-					arrayOfTables = (List<CommentedConfig>)shouldBeArrayOfTables;
-					arrayOfTables.add(table);
-				} else if (shouldBeArrayOfTables == null) {
-					arrayOfTables = createList();
+				List<CommentedConfig> built = arrayOfTables(parentConfig, lastPath.getFirst());
+				if (built != null) {
+					// an element of an array of tables this parse declared
+					built.add(table);
+				} else {
+					Object existing = parentConfig.get(lastPath);
+					if (existing != null && configWasEmpty) {
+						// a value this parse declared, which is not an array of tables
+						throw new ParsingException("Cannot create entry " + path
+								+ " because of an invalid parent that is not an array of tables");
+					}
+					// the first element: the array of tables of the file replaces a value of the
+					// destination in MERGE, and is dropped in ADD, where its tables are still read
+					List<CommentedConfig> arrayOfTables = createList();
 					arrayOfTables.add(table); // fill the array of tables before put because put could convert the value and copy it
 					parsingMode.put(parentConfig, lastPath, arrayOfTables);
-				} else {
-					throw new ParsingException("Cannot create entry " + path + " because of an invalid parent that is not an array of tables");
+					Object stored = parentConfig.get(lastPath);
+					if (stored != existing && stored instanceof List<?> list) {
+						arrayOfTables = (List<CommentedConfig>) list;
+					}
+					arraysOfTables.computeIfAbsent(parentConfig, c -> new HashMap<>())
+							.put(lastPath.getFirst(), arrayOfTables);
 				}
 			} else {// It's a table
 				if (parentConfig == null) {
@@ -167,7 +193,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		Config currentConfig = parentTable;
 		for (String key : path) {
 			List<String> singleKey = Collections.singletonList(key);
-			Object value = currentConfig.get(singleKey);
+			List<CommentedConfig> built = arrayOfTables(currentConfig, key);
+			Object value = built != null ? built : currentConfig.get(singleKey);
 			if (value == null) {
 				Config sub = parentTable.createSubConfig();
 				currentConfig.set(singleKey, sub);

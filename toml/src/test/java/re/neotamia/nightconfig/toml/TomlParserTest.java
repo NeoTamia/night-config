@@ -468,6 +468,11 @@ public class TomlParserTest {
 				exception.getMessage());
 
 		exception = assertThrows(ParsingException.class,
+				() -> new TomlParser().parse("x = { a = 1\n}"));
+		assertTrue(exception.getMessage().startsWith("Invalid entry separator '\\n'"),
+				exception.getMessage());
+
+		exception = assertThrows(ParsingException.class,
 				() -> new TomlParser().parse("[t] \uFFFD\n"));
 		assertTrue(exception.getMessage().startsWith("Invalid character '\\uFFFD' after a table"),
 				exception.getMessage());

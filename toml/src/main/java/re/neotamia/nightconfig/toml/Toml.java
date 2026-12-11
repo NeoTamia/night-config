@@ -17,15 +17,25 @@ final class Toml {
 	private static final char[] FORBIDDEN_IN_ALL_BARE_KEYS = {'.', '[', ']', '#', '='};
 
 	/**
-	 * Shows a character in an error message: as itself when it can be read, otherwise as a
-	 * backslash, a "u" and its four hexadecimal digits: a control character, a surrogate, or the
-	 * one a read past the end of the data gives.
+	 * Shows a character in an error message: as itself when it can be read, a line break or a tab
+	 * as its escape sequence, otherwise as a backslash, a "u" and its four hexadecimal digits: a
+	 * control character, a surrogate, or the one a read past the end of the data gives.
 	 *
 	 * @param c the character
 	 * @return the text to put in the message
 	 */
 	static String display(int c) {
 		char ch = (char) c;
+		switch (ch) {
+			case '\n':
+				return "\\n";
+			case '\r':
+				return "\\r";
+			case '\t':
+				return "\\t";
+			default:
+				break;
+		}
 		int type = Character.getType(ch);
 		if (type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
 				|| type == Character.PRIVATE_USE || type == Character.UNASSIGNED

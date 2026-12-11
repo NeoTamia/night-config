@@ -585,10 +585,13 @@ public final class YamlWriter implements ConfigWriter {
         } else if (value instanceof Enum<?> enumValue) {
             emitter.emit(scalarEvent(Tag.STR, enumValue.name(), ScalarStyle.PLAIN));
         } else if (value instanceof String str) {
-            // a string on several lines is written as a literal block
-            emitter.emit(scalarEvent(Tag.STR, str,
-                    str.contains("\n") ? ScalarStyle.LITERAL : ScalarStyle.PLAIN));
-            context.afterABlock = isWrittenAsABlock(str);
+            // a string on several lines is written as a literal block, or between double quotes
+            // when the emitter refuses a block for it: asked for a literal block, the emitter
+            // writes the quotes but lays the comments around the value out as for a block
+            boolean block = isWrittenAsABlock(str);
+            emitter.emit(scalarEvent(Tag.STR, str, block ? ScalarStyle.LITERAL
+                    : str.contains("\n") ? ScalarStyle.DOUBLE_QUOTED : ScalarStyle.PLAIN));
+            context.afterABlock = block;
         } else if (value instanceof Integer || value instanceof Long || value instanceof Short
                 || value instanceof Byte) {
             emitter.emit(scalarEvent(Tag.INT, value.toString(), ScalarStyle.PLAIN));

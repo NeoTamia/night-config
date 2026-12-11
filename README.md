@@ -305,9 +305,9 @@ Some positions have no place of their own, and the writer falls back on the clos
 - a YAML block scalar (`|`, `>`) ends with its last line: the comment at the end of the line of a value
   written as a block goes above the key, the comment lines below a block belong to what follows it,
   and no blank line is written below a block, which the engine would read as the end of the block. A
-  string on several lines that the emitter of the engine writes between double quotes (a space before
-  a line break or at the end, a tab, a carriage return) is on the line of its key, and keeps its end
-  of line comment and the blank lines below it;
+  string on several lines that the emitter of the engine refuses as a block (a space before a line
+  break or at the end, a tab, a carriage return) is written between double quotes, as a plain value:
+  its end of line comments stay where they are and the blank lines below it are kept;
 - an empty YAML section is written `{}`, with no line for a footer: the footer is written after it, as
   "after the value"; the footer of a section that is an item of a list, followed by another item, is
   written above that item, where the engine reads it back;
@@ -325,7 +325,8 @@ Some positions have no place of their own, and the writer falls back on the clos
   so their comments are written above the key; when a section or a list carries an end of line
   comment on both its key and its value, the one of the value is written above the key;
 - the blank lines between the sections of a YAML list are written at the end of the item above; a
-  blank line between the key and the first `- ` is not kept;
+  blank line between the key and the first `- `, or between a scalar item and a section item, is not
+  kept;
 - an entry written as a TOML table has one line, its header: the comments after the key, before and
   after the value are written above the header, and both end of line comments on it;
 - a comment inside an inline collection (`[1, 2]`, `{a: 1}`) is neither read nor written, in both
@@ -337,7 +338,9 @@ the engine would write with a tag the parser refuses (`!!set`, `!!binary`, a Jav
 come back different (a `BigDecimal` as a `Double`, an `AtomicInteger` as a float), is written as its
 text, as before; an array is written as a list of its items (read back as a `List`), and `NaN` and
 infinities as `.nan` / `.inf`. A configuration that is not a `CommentedConfig` is dumped by the engine,
-unchanged; a `CommentedConfig` (the YAML default) follows these rules even without any comment.
+unchanged; a `CommentedConfig` (the YAML default) follows these rules even without any comment. The
+directives of the `DumpSettings` (`setYamlDirective`, `setTagDirective`) are written as the engine
+writes them, except for a configuration without any entry, whose comments a `---` marker would lose.
 
 Reading a file and writing it back keeps the text and settles the position on the first write: every
 write after it gives the same text, except for a few rare TOML layouts (tables without a simple entry

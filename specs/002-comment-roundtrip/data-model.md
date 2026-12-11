@@ -88,7 +88,9 @@ moteur les relit sur cet élément, et la seconde écriture est identique (FR-01
 quelle profondeur (`- - {x: 1} # c`, `- - - {x: 1}`), est une section non vide, le moteur relit une
 ligne écrite après le `- ` comme le commentaire de la première clé de cette section : l'écrivain y
 écrit donc ces lignes, au-dessus de cette clé, et la relecture les lui donne. La place change une
-fois (de l'élément à la clé), la première écriture est déjà stable.
+fois (de l'élément à la clé), la première écriture est déjà stable. Le pied d'une section qui est
+un élément d'une telle liste, suivie d'un élément scalaire, est écrit au-dessus de cet élément,
+après son `- `, et relu comme ce pied (§ 4, règle 3).
 
 **YAML, liste modifiée** (empreinte différente : taille, ou hachage d'un élément) : les commentaires
 par élément ne sont pas perdus. Ils sont écrits dans le commentaire **avant la clé** de l'entrée, à
@@ -153,7 +155,12 @@ test du module `toml`).
    d'un élément de liste à l'élément suivant : quand c'est un scalaire, celles qui sont indentées
    comme les clés d'une section ouverte par l'élément du dessus en sont le pied, comme au-dessus
    d'une clé ; le pied de l'élément lui-même n'a pas d'indentation qui le distingue, il est relu
-   au-dessus de l'élément suivant. Un pied qui commence par une ligne `#` vide la garde. En TOML,
+   au-dessus de l'élément suivant. Dans une liste qui est elle-même un élément de liste, dont les
+   éléments n'ont pas de commentaire à eux, une ligne à la colonne de l'élément scalaire suivant
+   (le moteur y écrit le pied, après le `- `) est aussi ce pied. Une ligne ne ferme qu'une section
+   que le document n'a pas dépassée : sous le début de son dernier nœud et au-dessus du nœud qui la
+   suit ; la section d'un élément d'avant le précédent, ou d'une liste déjà finie, ne prend pas de
+   pied, quelle que soit sa colonne. Un pied qui commence par une ligne `#` vide la garde. En TOML,
    seule la partie séparée de l'en-tête de table suivant par une ligne vide est un pied ; la partie
    collée est au-dessus de la table suivante (research R6). À la fin du fichier, les blocs se
    départagent : les lignes **indentées**, et celles en **colonne 0 collées** à la dernière entrée
@@ -188,8 +195,13 @@ test du module `toml`).
    qu'il rend alors, que si la ligne suivante est moins indentée, est un commentaire ou commence par
    un mot qui finit par `:`. Au-dessus de `max players: 2`, ou du `- ` d'un élément, il les prend
    pour des fins de ligne du scalaire et n'en rend aucune. Le lecteur les compte entre la fin du
-   scalaire et la clé suivante, sur les lignes où le moteur ne rend ni commentaire ni ligne vide, et
-   les met au-dessus de la clé comme celles que le moteur rend.
+   scalaire et la clé suivante quand toutes ces lignes ne contiennent, dans le texte lu, que des
+   espaces ou des tabulations, et que le moteur n'y rend ni commentaire ni ligne vide ; il les met
+   au-dessus de la clé comme celles que le moteur rend. Une ligne qui porte un indicateur (`-` ou
+   `?` seul, `- !!map`, `- &ancre`) n'est pas vide : l'écart est laissé tel quel. Entre un élément
+   scalaire et un élément section (`- word`, ligne vide, `- b: 1`), la ligne vide est lue sur la
+   première clé de la section, mais l'écrivain n'écrit de lignes vides entre deux éléments qu'à la
+   fin d'un élément section : elle n'est pas écrite (la première écriture est stable).
 6 bis. Un pied fait **seulement** de lignes `#` vides est abandonné avec ses lignes vides, comme un tel
    en-tête (YAML, et pied d'une table TOML) : sinon ses lignes vides seraient écrites une fois, puis
    perdues à la relecture.
@@ -306,11 +318,14 @@ Autres limites, propres à YAML :
   finit avec sa dernière ligne, et le moteur écrit un commentaire émis après lui sur une ligne à lui,
   relu comme le commentaire de ce qui suit. Ce commentaire est écrit **au-dessus de la clé** (ou de
   l'élément de liste), comme celui d'une collection vide ; « en fin de ligne de la clé » reste sur la
-  ligne de l'indicateur (`a: | # …`). C'est l'émetteur du moteur qui choisit le bloc : il écrit entre
-  guillemets doubles, sur la ligne de la clé, une chaîne dont l'analyse refuse le bloc (une espace
-  avant une fin de ligne ou à la fin, une tabulation, un retour chariot, un caractère qu'il n'écrit
-  pas tel quel). L'écrivain lui pose la question, sur la chaîne seule et avec ses réglages : une
-  telle chaîne garde sa fin de ligne et les lignes vides sous elle ;
+  ligne de l'indicateur (`a: | # …`). C'est l'analyse de l'émetteur qui permet le bloc : elle le
+  refuse pour une chaîne qui a une espace avant une fin de ligne ou à la fin, ou un caractère autre
+  que `\n` et l'ASCII imprimable (une tabulation, un retour chariot), sauf un caractère unicode
+  imprimable quand les réglages permettent l'unicode (`Emitter.analyzeScalar`, SnakeYAML Engine
+  2.10). L'écrivain applique la même règle et écrit une telle chaîne entre guillemets doubles,
+  comme une valeur simple : la fin de ligne de la clé reste sur la ligne de la clé, la valeur
+  passe dessous, la fin de ligne de la valeur reste sur sa ligne, et les lignes vides sous elle
+  sont gardées ;
 - **après la valeur** : le moteur n'écrit un commentaire de bloc qu'à l'indentation de l'entrée, pas sur la
   ligne de la valeur. L'écrivain l'écrit **sous les lignes vides de ce qui suit** — l'entrée suivante,
   le pied de la section — ou au-dessus de l'élément de liste suivant ; écrit au-dessus de ces lignes
@@ -406,6 +421,8 @@ Un document `canonical` n'a pas de place pour une fin de ligne, un pied ou une l
   une ligne de commentaire indentée, une ligne vide puis une autre ligne indentée. Le lecteur rend
   alors une `ParsingException` ; l'écrivain n'écrit jamais ces formes.
 - YAML : un document qui n'a que des commentaires et un marqueur `---` (ou `{}` à la racine) perd ses
-  commentaires ; `origin/dev` les perdait aussi.
+  commentaires ; `origin/dev` les perdait aussi. Pour la même raison, une configuration sans entrée
+  est écrite sans les directives des réglages (`setYamlDirective`, `setTagDirective`), qui
+  demandent un marqueur `---` ; une configuration qui a des entrées les écrit, comme `origin/dev`.
 - YAML, alias : la fin de ligne d'une ligne d'alias (`b: *x # c`) est perdue, et le commentaire du
   nœud ancré est répété sur chaque alias. C'est le moteur qui les rend ainsi.

@@ -168,17 +168,21 @@ It works the same with `sync()` and `async()`, and with `ConfigWriter.write(conf
   is replaced and the links stay in place. A dangling link creates its target.
 - **Permissions**: on a file system with POSIX permissions, the temporary file is created with the permissions of
   the existing file, so a `0600` file stays `0600` and its new content is never readable by others, not even during
-  the write. A new file gets the same permissions as with `REPLACE`.
+  the write. A new file gets the same permissions as with `REPLACE`. The group of the existing file is kept when
+  the user belongs to it. Giving back the bits that the umask removed, and the group, is best effort: on file systems
+  that refuse it (vfat, CIFS, NFS...), the file stays less readable than before, or gets the default group.
 - **Concurrent writes** to the same file each use their own temporary file (`config.new.<random>.tmp.toml`): the file
   ends up with one complete write, the last one.
 - **Read-only files** are refused with a `WritingException` caused by an `AccessDeniedException`, like `REPLACE`
-  does, although a rename only needs the directory to be writable.
+  does, although a rename only needs the directory to be writable. Unlike `REPLACE`, a writable file in a read-only
+  directory cannot be replaced either: the temporary file cannot be created there.
 - **Durability**: the temporary file is flushed to the disk before the rename, and the directory after it where the
   platform allows (not on Windows), so a power loss cannot leave an empty file.
 - **Failures**: if the write or the rename fails, the temporary file is deleted and the file is left untouched. A
   file system that cannot rename atomically makes the write fail; use `REPLACE` there.
-- **Owner and hard links**: the new file belongs to the user who writes it, and other hard links to the old file
-  keep the old content.
+- **What is not kept**: the new file is a new inode. It belongs to the user who writes it; ACLs and extended
+  attributes are lost (an ACL mask becomes the group permission bits); the setuid, setgid and sticky bits are
+  dropped; other hard links to the old file keep the old content.
 
 ### Default Resource
 

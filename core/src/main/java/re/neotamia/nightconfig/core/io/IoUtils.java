@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
@@ -131,20 +132,8 @@ public final class IoUtils {
 	/**
 	 * Writes a file with {@link WritingMode#REPLACE_ATOMIC}: the content is written to a new temporary file in the
 	 * same directory, which is then atomically moved over the file. Readers see either the old content or the new
-	 * one, never a partial write. The content of the temporary file is flushed to the disk before the move, and the
-	 * directory after it when the platform allows, so that a power loss cannot leave an empty file.
-	 * <ul>
-	 * <li>Symbolic links are followed (relative ones are resolved against the directory of the link): the file at
-	 * the end of the chain is replaced and the links are kept. A dangling link creates its target.</li>
-	 * <li>The temporary file has a unique name, so concurrent writes to the same file do not clobber each other:
-	 * the last move wins.</li>
-	 * <li>On a file system with POSIX permissions, the temporary file is created with the permissions of the
-	 * existing file, so the new content is never more readable than the old one, not even during the write. A new
-	 * file gets the same permissions as with {@link WritingMode#REPLACE}.</li>
-	 * <li>An existing file that is not writable is refused with an {@link AccessDeniedException}, like
-	 * {@link WritingMode#REPLACE} does, although the move would only need the directory to be writable.</li>
-	 * <li>If anything fails, the temporary file is deleted and the existing file is left untouched.</li>
-	 * </ul>
+	 * one, never a partial write. See {@link WritingMode#REPLACE_ATOMIC} for how links, permissions, concurrent
+	 * writes and failures are handled.
 	 *
 	 * @param file    the file to replace
 	 * @param content writes the new content to the given stream (closing it only flushes it)
@@ -154,7 +143,7 @@ public final class IoUtils {
 	public static void replaceAtomically(Path file, IoConsumer<OutputStream> content) {
 		final String writeFailed = String.format("Failed to write (%s) the config to: %s", WritingMode.REPLACE_ATOMIC, file);
 		final Path target;
-		final Set<PosixFilePermission> permissions;
+		final PosixFileAttributes original;
 		final TemporaryFile tmp;
 		try {
 			target = followSymbolicLinks(file);
@@ -164,13 +153,13 @@ public final class IoUtils {
 			}
 			final FileAttribute<?>[] attributes;
 			if (target.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-				permissions = exists ? Files.getPosixFilePermissions(target) : null;
+				original = exists ? Files.readAttributes(target, PosixFileAttributes.class) : null;
 				// The umask applies, so the temporary file may get fewer permissions than asked, never more.
 				attributes = new FileAttribute<?>[] {
-					PosixFilePermissions.asFileAttribute(exists ? permissions : NEW_FILE_PERMISSIONS)
+					PosixFilePermissions.asFileAttribute(exists ? original.permissions() : NEW_FILE_PERMISSIONS)
 				};
 			} else {
-				permissions = null;
+				original = null;
 				attributes = new FileAttribute<?>[0];
 			}
 			tmp = TemporaryFile.create(target, attributes);
@@ -179,9 +168,8 @@ public final class IoUtils {
 		}
 		try {
 			try (OutputStream output = tmp.output) {
-				if (permissions != null) {
-					// Give back the permissions that the umask removed (only toward the original ones).
-					Files.setPosixFilePermissions(tmp.path, permissions);
+				if (original != null) {
+					copyGroupAndPermissions(original, tmp);
 				}
 				content.accept(new FlushOnCloseOutputStream(output));
 				output.flush();
@@ -218,6 +206,34 @@ public final class IoUtils {
 		forceDirectory(tmp.path.getParent());
 	}
 
+	/**
+	 * Gives the temporary file the group and the permissions of the file it replaces, before anything is written
+	 * to it. Best effort when the temporary file was created with the original permissions: it then has them minus
+	 * the umask, never more, and some file systems (vfat, CIFS, NFS...) refuse to change them.
+	 */
+	private static void copyGroupAndPermissions(PosixFileAttributes original, TemporaryFile tmp) throws IOException {
+		try {
+			PosixFileAttributes current = Files.readAttributes(tmp.path, PosixFileAttributes.class);
+			if (!original.group().equals(current.group())) {
+				try {
+					// the group of the directory or of the user by default; only a group the user belongs to works
+					Files.setAttribute(tmp.path, "posix:group", original.group());
+				} catch (IOException | UnsupportedOperationException | SecurityException e) {
+					// best effort: the file keeps the default group
+				}
+			}
+			if (!original.permissions().equals(current.permissions())) {
+				// Give back the permissions that the umask removed (only toward the original ones).
+				Files.setPosixFilePermissions(tmp.path, original.permissions());
+			}
+		} catch (IOException | UnsupportedOperationException e) {
+			if (!tmp.createdWithAttributes) {
+				// the file may be more readable than the original: do not write the content to it
+				throw e;
+			}
+		}
+	}
+
 	/** A new temporary file next to the file to replace, open for writing. */
 	private static final class TemporaryFile {
 		/** How many random names to try before giving up. */
@@ -227,12 +243,15 @@ public final class IoUtils {
 		private static final Set<StandardOpenOption> OPTIONS = EnumSet.of(CREATE_NEW, WRITE);
 
 		final Path path;
+		/** True if the file was created with the requested attributes (false without FileChannel support). */
+		final boolean createdWithAttributes;
 		/** The channel behind {@link #output}, or {@code null} if the file system has no {@code FileChannel}. */
 		final FileChannel channel;
 		final OutputStream output;
 
-		private TemporaryFile(Path path, FileChannel channel, OutputStream output) {
+		private TemporaryFile(Path path, boolean createdWithAttributes, FileChannel channel, OutputStream output) {
 			this.path = path;
+			this.createdWithAttributes = createdWithAttributes;
 			this.channel = channel;
 			this.output = output;
 		}
@@ -250,10 +269,12 @@ public final class IoUtils {
 				try {
 					try {
 						FileChannel channel = FileChannel.open(path, OPTIONS, attributes);
-						return new TemporaryFile(path, channel, Channels.newOutputStream(channel));
+						return new TemporaryFile(path, true, channel, Channels.newOutputStream(channel));
 					} catch (UnsupportedOperationException e) {
 						// no FileChannel on this file system: write without forcing the content to the disk
-						return new TemporaryFile(path, null, Files.newOutputStream(path, CREATE_NEW, WRITE));
+						// (and nothing is written before its permissions are set, see copyGroupAndPermissions)
+						return new TemporaryFile(path, attributes.length == 0, null,
+								Files.newOutputStream(path, CREATE_NEW, WRITE));
 					}
 				} catch (FileAlreadyExistsException e) {
 					if (attempt == MAX_ATTEMPTS) {

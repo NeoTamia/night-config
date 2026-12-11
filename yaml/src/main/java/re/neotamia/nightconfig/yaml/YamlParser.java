@@ -24,6 +24,7 @@ import org.snakeyaml.engine.v2.nodes.*;
 
 import java.io.*;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -130,7 +131,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         // Use Node-based parsing for CommentedConfig to preserve comments
         if (destination instanceof CommentedConfig commentedConfig) {
             try {
-                Optional<Node> optionalNode = composeChecked(reader);
+                BlankLineReader source = new BlankLineReader(reader);
+                Optional<Node> optionalNode = composeChecked(source);
                 if (optionalNode.isEmpty()) return;
 
                 Node rootNode = optionalNode.get();
@@ -148,7 +150,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                     parseCommentOnlyDocument(rootNode, commentedConfig, parsingMode);
                     return;
                 }
-                restoreTheBlankLinesAfterPlainScalars(rootNode);
+                restoreTheBlankLinesAfterPlainScalars(rootNode, source.blankLines());
                 moveTheLinesBelowBlockScalars(rootNode);
                 parseFileHeader(rootNode, commentedConfig, parsingMode);
                 // only the mapping of the document is read: a configuration has one entry per
@@ -238,16 +240,19 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * indented, is a comment, or starts with a word that ends with ":". Above a key whose first
      * word is followed by a space, "max players: 2", or above the "- " of an item, it takes the
      * blank lines as the line breaks of the scalar, then ends the scalar on the less indented line
-     * and drops them: no event tells them. They are the lines between the end of the scalar and
-     * the key on which the engine reports nothing, and they are put above the key, as the engine
-     * does with the blank lines it reports (data-model § 4).
+     * and drops them: no event tells them. When every line between the end of the scalar and the
+     * key holds only spaces or tabs in the text read, and the engine reports nothing on any of
+     * them, they are put above the key, as the engine does with the blank lines it reports
+     * (data-model § 4). A line that holds an indicator, "-" or "?", or a tag or an anchor, is not
+     * a blank line: the gap is left alone.
      *
-     * @param root the composed root node
+     * @param root       the composed root node
+     * @param blankLines the lines of the text read that hold only spaces or tabs
      */
-    private static void restoreTheBlankLinesAfterPlainScalars(Node root) {
+    private static void restoreTheBlankLinesAfterPlainScalars(Node root, BitSet blankLines) {
         Set<Integer> commentLines = new HashSet<>();
         collectCommentLines(root, commentLines, Collections.newSetFromMap(new IdentityHashMap<>()));
-        restoreBlankLines(root, null, commentLines, new int[] {-1});
+        restoreBlankLines(root, null, commentLines, blankLines, new int[] {-1});
     }
 
     /**
@@ -285,12 +290,13 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      *
      * @param previous     the last node before this one in the document, {@code null} if unknown
      * @param commentLines the lines on which the engine reports a comment or a blank line
+     * @param blankLines   the lines of the text read that hold only spaces or tabs
      * @param lastIndex    the furthest position of the document walked so far: a node that starts
      *                     before it is an alias of a node met already, not the text at that place
      * @return the last node of this one in the document, {@code null} if unknown
      */
     private static Node restoreBlankLines(Node node, Node previous, Set<Integer> commentLines,
-                                          int[] lastIndex) {
+                                          BitSet blankLines, int[] lastIndex) {
         int start = node.getStartMark().map(Mark::getIndex).orElse(-1);
         if (start < 0 || start < lastIndex[0]) {
             // an alias: the node stands elsewhere in the document
@@ -300,16 +306,18 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         if (node instanceof MappingNode mapping && mapping.getFlowStyle() == FlowStyle.BLOCK) {
             for (NodeTuple tuple : mapping.getValue()) {
                 Node key = tuple.getKeyNode();
-                restoreBlankLinesAbove(key, previous, commentLines);
-                restoreBlankLines(key, previous, commentLines, lastIndex);
+                restoreBlankLinesAbove(key, previous, commentLines, blankLines);
+                restoreBlankLines(key, previous, commentLines, blankLines, lastIndex);
                 // the ":" that follows a key ends it: the engine reports the lines after it
-                previous = restoreBlankLines(tuple.getValueNode(), null, commentLines, lastIndex);
+                previous = restoreBlankLines(tuple.getValueNode(), null, commentLines, blankLines,
+                        lastIndex);
             }
             return previous;
         }
         if (node instanceof SequenceNode sequence && sequence.getFlowStyle() == FlowStyle.BLOCK) {
             for (Node item : sequence.getValue()) {
-                previous = restoreBlankLines(item, previous, commentLines, lastIndex);
+                previous = restoreBlankLines(item, previous, commentLines, blankLines,
+                        lastIndex);
             }
             return previous;
         }
@@ -322,7 +330,8 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
      * Puts above a key the blank lines the engine swallowed between it and the plain scalar before
      * it, if any.
      */
-    private static void restoreBlankLinesAbove(Node key, Node previous, Set<Integer> commentLines) {
+    private static void restoreBlankLinesAbove(Node key, Node previous, Set<Integer> commentLines,
+                                               BitSet blankLines) {
         if (!(previous instanceof ScalarNode scalar) || scalar.getScalarStyle() != ScalarStyle.PLAIN
                 || scalar.getValue().isEmpty()
                 || (key.getBlockComments() != null && !key.getBlockComments().isEmpty())) {
@@ -331,16 +340,73 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         int end = line(scalar.getEndMark());
         int keyLine = line(key.getStartMark());
         if (end < 0 || keyLine <= end + 1) return;
-        List<CommentLine> blankLines = new ArrayList<>();
+        List<CommentLine> swallowed = new ArrayList<>();
         for (int line = end + 1; line < keyLine; line++) {
-            if (commentLines.contains(line)) {
-                // the engine reports what is between them: nothing was swallowed
+            if (commentLines.contains(line) || !blankLines.get(line)) {
+                // the engine reports what is between them, or a line holds more than spaces:
+                // nothing was swallowed
                 return;
             }
-            blankLines.add(new CommentLine(Optional.empty(), Optional.empty(), "\n",
+            swallowed.add(new CommentLine(Optional.empty(), Optional.empty(), "\n",
                     CommentType.BLANK_LINE));
         }
-        key.setBlockComments(blankLines);
+        key.setBlockComments(swallowed);
+    }
+
+    /**
+     * A reader that notes the lines of the text that hold only spaces or tabs, numbered as the
+     * engine numbers them: a line ends with "\n", "\r\n" or a lone "\r". The marks of the engine
+     * do not give the text back, its window slides.
+     */
+    private static final class BlankLineReader extends FilterReader {
+        private final BitSet blankLines = new BitSet();
+        private int line;
+        private boolean lineHasText;
+        private boolean afterCarriageReturn;
+
+        BlankLineReader(Reader reader) {
+            super(reader);
+        }
+
+        /** @return the lines read so far that hold only spaces or tabs, and a line break */
+        BitSet blankLines() {
+            return blankLines;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int c = super.read();
+            if (c >= 0) {
+                see((char) c);
+            }
+            return c;
+        }
+
+        @Override
+        public int read(char[] buffer, int offset, int length) throws IOException {
+            int count = super.read(buffer, offset, length);
+            for (int i = 0; i < count; i++) {
+                see(buffer[offset + i]);
+            }
+            return count;
+        }
+
+        private void see(char c) {
+            if (afterCarriageReturn) {
+                afterCarriageReturn = false;
+                if (c == '\n') return; // the end of the line the carriage return ended
+            }
+            if (c == '\n' || c == '\r') {
+                if (!lineHasText) {
+                    blankLines.set(line);
+                }
+                line++;
+                lineHasText = false;
+                afterCarriageReturn = c == '\r';
+            } else if (c != ' ' && c != '\t' && c != '\uFEFF') {
+                lineHasText = true;
+            }
+        }
     }
 
     /**

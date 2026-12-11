@@ -652,6 +652,43 @@ public class TomlParserTest {
 	}
 
 	/**
+	 * A header opens again only a table a header created on its path, once: a table an inline
+	 * table, a dotted key or another header defined is defined twice, in every mode.
+	 */
+	@Test
+	public void testAHeaderCannotOpenATableDefinedInlineOrByADottedKey() {
+		String[] invalid = {
+				"b = {}\n[b]\n",
+				"\"q k\" = {}\n[\"q k\"]\n",
+				"port.id = [{k7 = 1}]\n\n[port]\n",
+				"'lit'.name = 0x1F\nb2.x-y7 = {}\n[b2]\n",
+				"[a]\n[a]\n",
+				"[a.b]\n[a]\n[a]\n",
+				"[x]\nb = {}\n[x.b]\n",
+		};
+		for (String text : invalid) {
+			for (ParsingMode mode : ParsingMode.values()) {
+				CommentedConfig destination = CommentedConfig.inMemory();
+				destination.set("other", 0);
+				assertThrows(ParsingException.class, () -> parseInto(destination, text, mode),
+						mode + ": " + text);
+			}
+		}
+		String[] valid = {
+				"[a.b]\nq = 1\n[a]\nx = 2\n",
+				"[[a.b]]\nq = 1\n[a]\nx = 2\n",
+				"[a.b.c]\n[a.b]\n[a]\n",
+				"[fruit]\napple.color = \"red\"\n[fruit.apple.texture]\nsmooth = true\n",
+		};
+		for (String text : valid) {
+			for (ParsingMode mode : ParsingMode.values()) {
+				assertDoesNotThrow(() -> parseInto(CommentedConfig.inMemory(), text, mode),
+						mode + ": " + text);
+			}
+		}
+	}
+
+	/**
 	 * A header that leads to a table the destination holds declares that table for this parse: the
 	 * file cannot declare it again as an array of tables, in any mode.
 	 */

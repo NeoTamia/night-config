@@ -59,6 +59,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	 * every mode; a value that only comes from the destination is replaced or kept by the mode.
 	 */
 	private Set<Config> createdTables = Collections.newSetFromMap(new IdentityHashMap<>());
+	/**
+	 * The tables a header created on its path, "a" of "[a.b]": the only tables this parse created
+	 * that a header may open again, once.
+	 */
+	private Set<Config> implicitTables = Collections.newSetFromMap(new IdentityHashMap<>());
 	private Map<Config, Set<String>> declaredKeys = new IdentityHashMap<>();
 
 	/** The configuration a wrapper made for the parse stands for, the one the tables hold. */
@@ -117,6 +122,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		inlineTables = Collections.newSetFromMap(new IdentityHashMap<>());
 		arraysOfTables = new IdentityHashMap<>();
 		createdTables = Collections.newSetFromMap(new IdentityHashMap<>());
+		implicitTables = Collections.newSetFromMap(new IdentityHashMap<>());
 		declaredKeys = new IdentityHashMap<>();
 	}
 
@@ -230,6 +236,15 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 					currentTable = table;
 				} else {
 					if (alreadyDeclared instanceof Config table) {
+						// a table this parse created is opened again only when a header created
+						// it on its path: one a header, an inline table or a dotted key defined is
+						// defined twice
+						Config unwrappedTable = unwrapped(table);
+						if (createdTables.contains(unwrappedTable)
+								&& !implicitTables.remove(unwrappedTable)) {
+							throw new ParsingException("Table with path " + path
+									+ " has been declared twice.");
+						}
 						// check that there is no conflict with the existing declaration
                         checkContainsOnlySubtables(table, path);
 						declare(parentConfig, lastPath.getFirst());
@@ -272,6 +287,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			if (value == null) {
 				Config sub = parentTable.createSubConfig();
 				created(sub);
+				implicitTables.add(unwrapped(sub));
 				currentConfig.set(singleKey, sub);
 				declare(currentConfig, key);
 				currentConfig = sub;

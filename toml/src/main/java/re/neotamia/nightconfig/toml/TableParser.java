@@ -149,9 +149,12 @@ final class TableParser {
 						+ "\" defined twice in its table.");
 			}
 
+			// the tables of a dotted key that this entry creates: a header cannot open them again
+			int created = firstAbsentTable(config, key);
 			Object value = ValueParser.parse(input, parser, config);
 			parser.getParsingMode().put(config, key, value);
 			parser.declare(config, key);
+			markCreatedTables(config, key, created, parser);
 			// a dotted key declares its entry in the sub-table it creates: the comments of the entry
 			// belong to that table, with the last part of the key
 			CommentedConfig holder = parser.holderOf(config, key);
@@ -222,6 +225,39 @@ final class TableParser {
 				return;
 			}
 			current = subConfig;
+		}
+	}
+
+	/**
+	 * @return the index of the first part of a dotted key, its last part aside, that leads to no
+	 * value yet: the table it names is created by the entry; the size of the key less one if none
+	 */
+	private static int firstAbsentTable(Config config, List<String> key) {
+		Object current = config;
+		for (int i = 0; i < key.size() - 1; i++) {
+			if (!(current instanceof Config table)) {
+				return key.size() - 1;
+			}
+			current = table.get(Collections.singletonList(key.get(i)));
+			if (current == null) {
+				return i;
+			}
+		}
+		return key.size() - 1;
+	}
+
+	/** Notes the tables a dotted key created, from the part at the given index. */
+	private static void markCreatedTables(Config config, List<String> key, int from,
+										  TomlParser parser) {
+		Object current = config;
+		for (int i = 0; i < key.size() - 1; i++) {
+			if (!(current instanceof Config table)) {
+				return;
+			}
+			current = table.get(Collections.singletonList(key.get(i)));
+			if (i >= from && current instanceof Config sub) {
+				parser.created(sub);
+			}
 		}
 	}
 

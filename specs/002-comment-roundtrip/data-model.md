@@ -179,8 +179,9 @@ test du module `toml`).
 4. Tout autre commentaire est le commentaire **avant la clé** de l'entrée qui le suit (FR-004).
    Un fichier qui ne contient **que des commentaires**, ou rien, est une configuration vide : le
    premier bloc, suivi d'une ligne vide, est l'en-tête, et le reste est le pied de la racine ; sans
-   ligne vide, tout le bloc est ce pied, comme en TOML. L'écrivain réécrit alors ces lignes seules,
-   sans `{}`.
+   ligne vide, tout le bloc est ce pied, comme en TOML. Comme en règle 1, la ligne vide sous
+   l'en-tête est celle que l'écrivain écrit avec lui : `blankLinesBeforeFooter` compte celles qui la
+   suivent, dans les deux formats. L'écrivain réécrit alors ces lignes seules, sans `{}`.
 4 bis. YAML : SnakeYAML Engine lit une ligne de commentaire **alignée** sur le `#` d'un commentaire de
    fin de ligne comme la suite de celui-ci (`a: 1 # x` puis `     # y`). Une fin de ligne n'a qu'une
    ligne : la première reste en fin de ligne, les suivantes vont à la place de bloc qui suit la ligne

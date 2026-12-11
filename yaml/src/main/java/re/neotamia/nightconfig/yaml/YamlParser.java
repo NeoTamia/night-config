@@ -964,7 +964,9 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             header.addAll(lines.subList(start, separator));
             int footerStart = separator;
             while (footerStart < lines.size() && lines.get(footerStart) == null) footerStart++;
-            footerBlankLines = footerStart - separator;
+            // the blank line after the header is the one the writer writes with it, as in TOML
+            // (data-model § 4, rule 1): the footer counts the ones below it
+            footerBlankLines = footerStart - separator - 1;
             addFooterLines(footer, lines, footerStart);
         }
         parsingMode.putHeaderComment(config, header.isEmpty() ? null : String.join("\n", header));

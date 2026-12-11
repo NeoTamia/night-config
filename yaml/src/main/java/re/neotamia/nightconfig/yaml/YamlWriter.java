@@ -213,9 +213,8 @@ public final class YamlWriter implements ConfigWriter {
                 // a document without any entry holds nothing but comments: a mapping has no line to
                 // write, and the emitter expects a node, so this writer writes the comments and the
                 // markers itself
-                // the blank line of the header is the one the footer may count
-                writeCommentOnlyDocument(streamWriter, footer,
-                        hasHeader ? Math.max(0, blankLinesBeforeFooter - 1) : blankLinesBeforeFooter);
+                // the header writes its own blank line: the footer counts the ones below it
+                writeCommentOnlyDocument(streamWriter, footer, blankLinesBeforeFooter);
             } else {
                 writeSection(emitter, commentedConfig, null, null, null, context);
                 emitter.emit(new DocumentEndEvent(settings.isExplicitEnd()));

@@ -112,4 +112,37 @@ public class YamlCommentOnlyDocumentTest {
 		assertEquals("# header\n\n", written);
 		assertEquals(written, write(read(written)));
 	}
+
+	/**
+	 * In a document of comments only, the blank line after the header is the one the writer writes
+	 * with it, as in TOML (data-model § 4, rule 1): the footer counts the blank lines below it.
+	 */
+	@Test
+	public void testTheFooterBelowAHeaderCountsTheBlankLinesBelowTheOneOfTheHeader() {
+		for (int blankLines = 0; blankLines <= 3; blankLines++) {
+			CommentedConfig config = CommentedConfig.inMemory();
+			config.setHeaderComment("h");
+			config.getCommentLayout().setFooterComment("f");
+			config.getCommentLayout().setBlankLinesBeforeFooter(blankLines);
+
+			String written = write(config);
+
+			assertEquals("# h\n" + "\n".repeat(blankLines + 1) + "# f\n", written);
+			CommentedConfig read = read(written);
+			assertEquals("h", read.getHeaderComment());
+			assertEquals("f", read.getCommentLayout().getFooterComment());
+			assertEquals(blankLines, read.getCommentLayout().getBlankLinesBeforeFooter());
+		}
+	}
+
+	/** Without a blank line between them, the two blocks are one: the footer, as in TOML. */
+	@Test
+	public void testAHeaderGluedToTheFooterIsPartOfTheFooter() {
+		CommentedConfig config = read("# h\n# f\n");
+
+		assertNull(config.getHeaderComment());
+		assertEquals("h\nf", config.getCommentLayout().getFooterComment());
+		assertEquals(0, config.getCommentLayout().getBlankLinesBeforeFooter());
+		assertEquals("# h\n# f\n", write(config));
+	}
 }

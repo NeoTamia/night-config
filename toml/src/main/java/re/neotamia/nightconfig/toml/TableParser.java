@@ -220,14 +220,19 @@ final class TableParser {
 
 					}
 				}
-				char after = Toml.readNonSpaceChar(input, false);
+				// the declaration may be the last line of the file, without a newline
+				int after = Toml.readNonSpace(input, false);
+				if (after == -1) {
+					return list;
+				}
 				if (after == '#') {// Comment
 					CharsWrapper comment = parser.readEndOfLineComment(input);
 					parser.setTableInlineComment(comment);
 				} else if (after == '\n' || after == '\r') {
 					Toml.skipLineFeed(input, (char) after);
 				} else {
-					throw new ParsingException("Invalid character '" + after + "' after a table " + "declaration.");
+					throw new ParsingException("Invalid character '" + (char) after + "' after a table "
+											   + "declaration.");
 				}
 				return list;
 			} else if (separator != '.') {

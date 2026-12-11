@@ -403,6 +403,25 @@ public class TomlParserTest {
 		assertThrows(ParsingException.class, () -> new TomlParser().parse(toml));
 	}
 
+	/** A file may end with the declaration of a table, without a newline after it. */
+	@Test
+	public void testATableDeclarationOnTheLastLineWithoutNewlineIsRead() {
+		String[][] cases = {
+				{"[t]", "t = {}\n"},
+				{"[t]  ", "t = {}\n"},
+				{"x = 1\r\n[t]", "x = 1\nt = {}\n"},
+				{"[[a]]", "[[a]]\n"},
+				{"[[a]]\nk = 1\n[[a]]", "[[a]]\n\tk = 1\n[[a]]\n"},
+		};
+		for (String[] c : cases) {
+			assertEquals(c[1], writeRead(c[0]), c[0]);
+		}
+		CommentedConfig config = new TomlParser().parse("[t] # c");
+		assertEquals("c", config.getCommentLayout()
+				.getComment("t", CommentTarget.KEY, CommentPosition.INLINE));
+		assertEquals(0, config.<CommentedConfig>get("t").size());
+	}
+
 	@Test
 	public void testATableDeclarationFollowedByAnythingButACommentOrANewlineIsRefused() {
 		ParsingException exception = assertThrows(ParsingException.class,

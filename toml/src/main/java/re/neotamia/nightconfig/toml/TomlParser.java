@@ -339,7 +339,16 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		for (String key : path) {
 			List<String> singleKey = Collections.singletonList(key);
 			List<CommentedConfig> built = arrayOfTables(currentConfig, key);
-			Object value = built != null ? built : currentConfig.get(singleKey);
+			if (built != null) {
+				// an array of tables this parse declared holds nothing but its tables, none of them
+				// inline: the header goes to its last one without reading the others, so that n
+				// elements followed by a header each are read in a time that grows with n, not
+				// with its square
+				declare(currentConfig, key);
+				currentConfig = built.getLast();
+				continue;
+			}
+			Object value = currentConfig.get(singleKey);
 			if (value == null) {
 				Config sub = parentTable.createSubConfig();
 				created(sub);

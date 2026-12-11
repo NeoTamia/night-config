@@ -197,8 +197,9 @@ public final class YamlWriter implements ConfigWriter {
                 streamWriter.write(YamlCommentEvents.headerText(header));
                 context.documentHasContent = true;
             }
-            emitter.emit(new DocumentStartEvent(settings.isExplicitStart(), Optional.empty(),
-                    Collections.emptyMap()));
+            // the directives of the settings, as the serializer of the engine writes them
+            emitter.emit(new DocumentStartEvent(settings.isExplicitStart(),
+                    settings.getYamlDirective(), settings.getTagDirective()));
             UnmodifiableCommentLayout layout = commentedConfig.getCommentLayout();
             // a configuration that keeps no layout, as a third-party one may, has no position and
             // no footer: it is written like a configuration without any other comment

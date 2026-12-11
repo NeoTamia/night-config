@@ -1,0 +1,309 @@
+package re.neotamia.nightconfig.core.io;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
+
+/** Tests {@link WritingMode#REPLACE_ATOMIC} through {@link ConfigWriter#write(UnmodifiableConfig, Path, WritingMode)}. */
+public class ReplaceAtomicTest {
+	@TempDir
+	Path dir;
+
+	/** Writes one {@code key = value} line per entry. */
+	static final ConfigWriter LINES = (config, writer) -> {
+		for (UnmodifiableConfig.Entry e : config.entrySet()) {
+			try {
+				writer.write(e.getKey() + " = " + e.getValue() + "\n");
+			} catch (IOException ex) {
+				throw new WritingException(ex);
+			}
+		}
+	};
+
+	static Config config(String value) {
+		Config config = Config.inMemory();
+		config.set("key", value);
+		return config;
+	}
+
+	static void assumePosix(Path dir) {
+		assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"), "no POSIX permissions here");
+	}
+
+	static void link(Path link, Path target) throws IOException {
+		try {
+			Files.createSymbolicLink(link, target);
+		} catch (UnsupportedOperationException | IOException e) {
+			assumeTrue(false, "cannot create symbolic links here: " + e);
+		}
+	}
+
+	static String permissions(Path path) throws IOException {
+		return PosixFilePermissions.toString(Files.getPosixFilePermissions(path));
+	}
+
+	static List<Path> entries(Path dir) throws IOException {
+		try (Stream<Path> s = Files.list(dir)) {
+			return s.sorted().collect(Collectors.toList());
+		}
+	}
+
+	/** A writer that records the permissions of the files that appeared in {@code dir} since {@code before}. */
+	static ConfigWriter recordingNewFiles(Path dir, List<Path> before, List<Set<PosixFilePermission>> seen) {
+		return (config, writer) -> {
+			try {
+				for (Path p : entries(dir)) {
+					if (!before.contains(p)) {
+						seen.add(Files.getPosixFilePermissions(p));
+					}
+				}
+			} catch (IOException e) {
+				throw new WritingException(e);
+			}
+			LINES.write(config, writer);
+		};
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "rw-------", "rw-r-----", "rw-rw-r--" })
+	public void keepsPermissions(String mode) throws IOException {
+		assumePosix(dir);
+		Path file = dir.resolve("secret.yml");
+		Files.writeString(file, "key = old\n");
+		Files.setPosixFilePermissions(file, PosixFilePermissions.fromString(mode));
+		List<Set<PosixFilePermission>> seen = new ArrayList<>();
+
+		recordingNewFiles(dir, entries(dir), seen).write(config("new"), file, WritingMode.REPLACE_ATOMIC);
+
+		assertEquals(mode, permissions(file));
+		assertEquals("key = new\n", Files.readString(file));
+		assertEquals(List.of(file), entries(dir), "no temporary file is left behind");
+		assertEquals(1, seen.size(), "the temporary file exists during the write");
+		Set<PosixFilePermission> original = PosixFilePermissions.fromString(mode);
+		assertTrue(original.containsAll(seen.get(0)),
+				"temporary file more permissive than the original: " + PosixFilePermissions.toString(seen.get(0)));
+	}
+
+	@Test
+	public void permissiveFilesInTheDirectoryDoNotLeak() throws IOException {
+		assumePosix(dir);
+		Path file = dir.resolve("secret.yml");
+		Files.writeString(file, "key = old\n");
+		Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+		// what an interrupted save of an older version left behind, readable by everyone
+		Path leftover = dir.resolve(IoUtils.tempConfigFileName(file));
+		Files.writeString(leftover, "half a fi");
+		Files.setPosixFilePermissions(leftover, PosixFilePermissions.fromString("rw-rw-rw-"));
+		List<Path> before = entries(dir);
+		List<Set<PosixFilePermission>> seen = new ArrayList<>();
+
+		recordingNewFiles(dir, before, seen).write(config("new"), file, WritingMode.REPLACE_ATOMIC);
+
+		assertEquals("rw-------", permissions(file));
+		assertEquals("key = new\n", Files.readString(file));
+		assertEquals(before, entries(dir));
+		assertEquals(1, seen.size());
+		assertEquals("rw-------", PosixFilePermissions.toString(seen.get(0)));
+	}
+
+	@Test
+	public void newFileGetsTheSamePermissionsAsReplace() throws IOException {
+		assumePosix(dir);
+		Path replaced = dir.resolve("replace.yml");
+		Path atomic = dir.resolve("atomic.yml");
+
+		LINES.write(config("a"), replaced, WritingMode.REPLACE);
+		LINES.write(config("a"), atomic, WritingMode.REPLACE_ATOMIC);
+
+		assertEquals(permissions(replaced), permissions(atomic));
+		assertEquals("key = a\n", Files.readString(atomic));
+		assertEquals(List.of(atomic, replaced), entries(dir));
+	}
+
+	@Test
+	public void relativeSymbolicLinkIsKept() throws IOException {
+		Path real = Files.createDirectory(dir.resolve("real"));
+		Path links = Files.createDirectory(dir.resolve("links"));
+		Path target = real.resolve("config.yml");
+		Files.writeString(target, "key = old\n");
+		Path link = links.resolve("config.yml");
+		link(link, Paths.get("../real/config.yml"));
+		// a chain: chain.yml -> config.yml -> ../real/config.yml
+		Path chain = links.resolve("chain.yml");
+		link(chain, Paths.get("config.yml"));
+
+		LINES.write(config("new"), link, WritingMode.REPLACE_ATOMIC);
+
+		assertTrue(Files.isSymbolicLink(link), "the link must stay a link");
+		assertEquals(Paths.get("../real/config.yml"), Files.readSymbolicLink(link));
+		assertEquals("key = new\n", Files.readString(target));
+		assertEquals(List.of(target), entries(real));
+
+		LINES.write(config("chained"), chain, WritingMode.REPLACE_ATOMIC);
+
+		assertTrue(Files.isSymbolicLink(chain));
+		assertTrue(Files.isSymbolicLink(link));
+		assertEquals("key = chained\n", Files.readString(target));
+		assertEquals(List.of(chain, link), entries(links));
+		assertEquals(List.of(target), entries(real));
+	}
+
+	@Test
+	public void absoluteSymbolicLinkIsKept() throws IOException {
+		Path real = Files.createDirectory(dir.resolve("real"));
+		Path target = real.resolve("config.yml");
+		Files.writeString(target, "key = old\n");
+		Path link = dir.resolve("config.yml");
+		link(link, target.toAbsolutePath());
+
+		LINES.write(config("new"), link, WritingMode.REPLACE_ATOMIC);
+
+		assertTrue(Files.isSymbolicLink(link), "the link must stay a link");
+		assertEquals(target.toAbsolutePath(), Files.readSymbolicLink(link));
+		assertEquals("key = new\n", Files.readString(target));
+		assertEquals(List.of(target), entries(real));
+		assertEquals(List.of(link, real), entries(dir));
+	}
+
+	@Test
+	public void danglingSymbolicLinkCreatesItsTarget() throws IOException {
+		Path link = dir.resolve("config.yml");
+		link(link, Paths.get("missing.yml"));
+
+		LINES.write(config("new"), link, WritingMode.REPLACE_ATOMIC);
+
+		assertTrue(Files.isSymbolicLink(link), "the link must stay a link");
+		assertEquals("key = new\n", Files.readString(dir.resolve("missing.yml")));
+		assertEquals(List.of(link, dir.resolve("missing.yml")), entries(dir));
+	}
+
+	@Test
+	public void symbolicLinkLoopIsRefused() throws IOException {
+		Path a = dir.resolve("a.yml");
+		Path b = dir.resolve("b.yml");
+		link(a, Paths.get("b.yml"));
+		link(b, Paths.get("a.yml"));
+
+		assertThrows(WritingException.class, () -> LINES.write(config("new"), a, WritingMode.REPLACE_ATOMIC));
+
+		assertTrue(Files.isSymbolicLink(a));
+		assertTrue(Files.isSymbolicLink(b));
+		assertEquals(List.of(a, b), entries(dir));
+	}
+
+	@Test
+	public void readOnlyFileIsRefusedLikeReplace() throws IOException {
+		Path file = dir.resolve("read-only.yml");
+		Files.writeString(file, "key = old\n");
+		assumeTrue(file.toFile().setWritable(false), "cannot make the file read-only");
+		try {
+			assumeFalse(Files.isWritable(file), "the file stays writable (running as root?)");
+
+			WritingException replace = assertThrows(WritingException.class,
+					() -> LINES.write(config("new"), file, WritingMode.REPLACE));
+			WritingException atomic = assertThrows(WritingException.class,
+					() -> LINES.write(config("new"), file, WritingMode.REPLACE_ATOMIC));
+
+			assertInstanceOf(AccessDeniedException.class, replace.getCause());
+			assertInstanceOf(AccessDeniedException.class, atomic.getCause());
+			assertEquals("key = old\n", Files.readString(file));
+			assertEquals(List.of(file), entries(dir));
+		} finally {
+			file.toFile().setWritable(true);
+		}
+	}
+
+	@Test
+	public void concurrentWritesDoNotCorruptTheFile() throws Exception {
+		Path file = dir.resolve("config.yml");
+		int threads = 8, writesPerThread = 25;
+		Set<String> expected = Collections.synchronizedSet(new HashSet<>());
+		List<Throwable> errors = new CopyOnWriteArrayList<>();
+		CountDownLatch start = new CountDownLatch(1);
+		List<Thread> workers = new ArrayList<>();
+		for (int t = 0; t < threads; t++) {
+			String value = "thread" + t + "-" + String.valueOf((char)('a' + t)).repeat(50_000);
+			expected.add("key = " + value + "\n");
+			Thread worker = new Thread(() -> {
+				try {
+					start.await();
+					for (int i = 0; i < writesPerThread; i++) {
+						LINES.write(config(value), file, WritingMode.REPLACE_ATOMIC);
+					}
+				} catch (Throwable e) {
+					errors.add(e);
+				}
+			});
+			worker.start();
+			workers.add(worker);
+		}
+		start.countDown();
+		for (Thread worker : workers) {
+			worker.join();
+		}
+
+		assertEquals(List.of(), errors);
+		assertTrue(expected.contains(Files.readString(file)), "the file holds one complete write");
+		assertEquals(List.of(file), entries(dir));
+	}
+
+	@Test
+	public void failingWriterLeavesTheFileUntouched() throws IOException {
+		Path file = dir.resolve("config.yml");
+		Files.writeString(file, "key = old\n");
+		WritingException boom = new WritingException("boom");
+		ConfigWriter failing = (config, writer) -> {
+			try {
+				writer.write("key = partial");
+				writer.flush();
+			} catch (IOException e) {
+				throw new WritingException(e);
+			}
+			throw boom;
+		};
+
+		WritingException thrown = assertThrows(WritingException.class,
+				() -> failing.write(config("new"), file, WritingMode.REPLACE_ATOMIC));
+
+		assertSame(boom, thrown);
+		assertEquals("key = old\n", Files.readString(file));
+		assertEquals(List.of(file), entries(dir), "no temporary file is left behind");
+	}
+
+	@Test
+	public void failingMoveLeavesNoTemporaryFile() throws IOException {
+		// a non-empty directory cannot be replaced by a file
+		Path file = Files.createDirectory(dir.resolve("config.yml"));
+		Path child = Files.writeString(file.resolve("child"), "child");
+
+		assertThrows(WritingException.class, () -> LINES.write(config("new"), file, WritingMode.REPLACE_ATOMIC));
+
+		assertEquals(List.of(file), entries(dir), "no temporary file is left behind");
+		assertEquals(List.of(child), entries(file));
+	}
+}

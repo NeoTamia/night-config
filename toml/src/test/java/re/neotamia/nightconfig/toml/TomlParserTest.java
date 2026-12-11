@@ -431,6 +431,33 @@ public class TomlParserTest {
 				exception.getMessage());
 	}
 
+	/**
+	 * A table declared over a value of the destination that is not a table: MERGE puts the table of
+	 * the file, ADD keeps the value, and the entries of the table are read in both modes.
+	 */
+	@Test
+	public void testATableDeclaredOverAValueThatIsNotATableFollowsTheParsingMode() {
+		String[] texts = {"[t]", "[t]\n", "x = 2\n[t]", "[t]\ny = 1\n",
+				"[t]\ny = 1\n[u]\nz = 3\n"};
+		for (String text : texts) {
+			CommentedConfig merged = CommentedConfig.inMemory();
+			merged.set("t", 1);
+			new TomlParser().parse(new StringReader(text), merged, ParsingMode.MERGE);
+
+			CommentedConfig table = merged.get("t");
+			assertEquals(text.contains("y = 1") ? 1 : 0, table.size(), text);
+			assertEquals(text.contains("[u]") ? 3 : null, merged.<Integer>get("u.z"), text);
+
+			CommentedConfig added = CommentedConfig.inMemory();
+			added.set("t", 1);
+			new TomlParser().parse(new StringReader(text), added, ParsingMode.ADD);
+
+			assertEquals(1, added.<Integer>get("t"), text);
+			assertEquals(text.contains("[u]") ? 3 : null, added.<Integer>get("u.z"), text);
+			assertEquals(text.contains("x = 2") ? 2 : null, added.<Integer>get("x"), text);
+		}
+	}
+
 	@Test
 	public void testAnIncompleteTableDeclarationAtTheEndOfTheDataIsRefused() {
 		for (String text : new String[] {"[", "x = 1\n[", "x = 1\n[t]\ny = 2\n[", "# c\n\n["}) {

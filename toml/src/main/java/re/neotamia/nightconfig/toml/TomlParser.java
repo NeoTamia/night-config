@@ -81,6 +81,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				// the "[" of a declaration is the last character of the data
 				throw new ParsingException("Invalid table declaration: the data ends after its \"[\"");
 			}
+			// the "[" read above is this declaration's: the next one is read by the table below
+			lastUsefulChar = -1;
 			final boolean isArray = (next == '[');
 			if (isArray) {
 				input.skipPeeks();
@@ -137,6 +139,14 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 						currentTable = commentedTable;
 					} else if (configWasEmpty) {
 						throw new ParsingException("Entry " + path + " has been defined twice.");
+					} else {
+						// the destination holds a value that is not a table: the parsing mode tells
+						// which one wins, the table of the file in MERGE, the value in ADD. The
+						// entries of the table are read either way
+						CommentedConfig table =
+								TableParser.parseNormal(commentedConfig, input, this);
+						parsingMode.put(parentConfig, lastPath, table);
+						currentTable = table;
 					}
 				}
 			}

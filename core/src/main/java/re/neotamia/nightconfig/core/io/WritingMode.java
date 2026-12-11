@@ -17,6 +17,26 @@ public enum WritingMode {
 	 * This mode ensures that the existing file is not partially erased, which would corrupt it.
 	 * <p>
 	 * If the file does not exist, create it.
+	 * <p>
+	 * Details:
+	 * <ul>
+	 * <li>Symbolic links are followed (relative links are resolved against the directory of the link): the file
+	 * at the end of the chain is replaced, next to which the temporary file is created, and the links are kept.
+	 * A dangling link creates its target. A cycle of links fails.</li>
+	 * <li>Each write uses its own temporary file, named after the file with a random part (for instance
+	 * {@code config.new.123456789.tmp.toml}), so concurrent writes to the same file do not clobber each other:
+	 * the file holds the content of one of them, the last one to finish.</li>
+	 * <li>On a file system with POSIX permissions, the temporary file is created with the permissions of the
+	 * existing file: the new file keeps them, and the new content is never more readable than the old one, not
+	 * even during the write. A new file gets the same permissions as with {@link #REPLACE}. On other file systems,
+	 * the temporary file gets the default permissions of the directory.</li>
+	 * <li>An existing file that is not writable is refused, like {@link #REPLACE} does: the write fails with a
+	 * {@link WritingException} caused by an {@link java.nio.file.AccessDeniedException}.</li>
+	 * <li>If the write or the move fails, the temporary file is deleted and the existing file is left untouched.
+	 * If the file system cannot move the file atomically, the write fails: use {@link #REPLACE} instead.</li>
+	 * <li>The new file is a new inode. It belongs to the user who writes it (not necessarily the owner of the old
+	 * file), and other hard links to the old file keep the old content.</li>
+	 * </ul>
 	 */
 	REPLACE_ATOMIC,
 

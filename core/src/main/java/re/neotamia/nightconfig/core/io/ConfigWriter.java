@@ -12,10 +12,8 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 
 import org.jetbrains.annotations.NotNull;
@@ -87,33 +85,7 @@ public interface ConfigWriter {
 	 */
 	default void write(UnmodifiableConfig config, Path file, WritingMode writingMode, Charset charset) {
 		if (writingMode == WritingMode.REPLACE_ATOMIC) {
-			// write to another file, then atomically move it
-			String tmpFileName = IoUtils.tempConfigFileName(file);
-			Path tmp = file.resolveSibling(tmpFileName);
-			try (OutputStream output = Files.newOutputStream(tmp, WRITE, CREATE, TRUNCATE_EXISTING)) {
-				write(config, output, charset);
-			} catch (IOException e) {
-				// regular IO exception
-				String msg = String.format("Failed to write (%s) the config to: %s", writingMode, file);
-				throw new WritingException(msg, e);
-			}
-			// Flush and close the output before atomically moving the file.
-			try {
-				IoUtils.retryIfAccessDenied("move", () -> Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE));
-			} catch (AtomicMoveNotSupportedException e) {
-				// can fail in some conditions (OS and filesystem-dependent)
-				String msg = String.format(
-						"Failed to atomically move the config from '%s' to '%s': WritingMode.REPLACE_ATOMIC is not supported for this path, use WritingMode.REPLACE instead.\n%s",
-                        tmp, file,
-						"Note: you may see *.new.tmp files after this error, they contain the \"new version\" of your configurations and can be safely removed."
-								+ "If you want, you can manually copy their content into your regular configuration files (replacing the old config).");
-				throw new WritingException(msg, e);
-			} catch (IOException e) {
-				// regular IO exception
-				String msg = String.format("Failed to atomically write (%s) the config to: %s",
-                        writingMode, file);
-				throw new WritingException(msg, e);
-			}
+			IoUtils.replaceAtomically(file, output -> write(config, output, charset));
 		} else {
 			// write to the file directly
 			StandardOpenOption lastOption = (writingMode == WritingMode.APPEND) ? APPEND : TRUNCATE_EXISTING;

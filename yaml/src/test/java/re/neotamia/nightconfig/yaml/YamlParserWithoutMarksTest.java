@@ -17,8 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Load settings may tell the engine to keep no position, {@code setUseMarks(false)}: the parser
  * then knows neither the line nor the column of a node or a comment line. It cannot tell a footer
  * by its column, nor count the blank lines the engine swallows, but it reads every comment where
- * the engine puts it: no text is lost. A blank line kept by the first write may be lost by the
- * second one, rarely by the third (data-model § 8).
+ * the engine puts it: no text is lost, but the first write is not the fixed point. The comment
+ * lines below a nested block scalar are read above its key, one line per write, and a blank line
+ * or such a comment may still move at the next writes (data-model § 8).
  *
  * @author NeoTamia
  */
@@ -80,5 +81,14 @@ public class YamlParserWithoutMarksTest {
 
         assertEquals("a: word\n\nmax players: 2\n", written);
         assertEquals("a: word\nmax players: 2\n", write(read(written)));
+    }
+
+    /** The comment lines below a nested block scalar move above its key, one line per write. */
+    @Test
+    public void testTheCommentLinesBelowANestedBlockScalarMoveAboveItsKey() {
+        String written = write(read("s:\n  a: |\n    text\n  # c1\n  # c2\n  b: 1\n"));
+
+        assertEquals("s:\n  # c1\n  a: |\n    text\n  # c2\n  b: 1\n", written);
+        assertEquals("s:\n  # c1\n  # c2\n  a: |\n    text\n  b: 1\n", write(read(written)));
     }
 }

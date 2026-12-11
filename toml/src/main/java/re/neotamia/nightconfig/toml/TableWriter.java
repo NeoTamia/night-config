@@ -48,7 +48,8 @@ final class TableWriter {
 		UnmodifiableCommentedConfig commentedConfig = UnmodifiableCommentedConfig.fake(config);
 
 		String headerComment = commentedConfig.getHeaderComment();
-		if (headerComment != null && !headerComment.isBlank()) {
+		boolean hasHeader = headerComment != null && !headerComment.isBlank();
+		if (hasHeader) {
 			writer.writeIndentedComment(headerComment, output);
 			writer.writeNewline(output);// the header is always followed by a blank line
 		}
@@ -59,11 +60,19 @@ final class TableWriter {
 		boolean writtenBelowTheEntries = !commentedConfig.isEmpty()
 				&& !hasTables(commentedConfig, writer);
 		if (layout != null && layout.getFooterComment() != null && !writtenBelowTheEntries) {
-			// a table ends above it: a blank line keeps it from being read back as that table's
-			// footer, which is indented or glued to the last entry of the table
-			writer.writeBlankLines(hasTables(commentedConfig, writer)
-					? Math.max(1, layout.getBlankLinesBeforeFooter())
-					: layout.getBlankLinesBeforeFooter(), output);
+			if (commentedConfig.isEmpty() && !hasHeader) {
+				// a document of comments only: the footer is its first line, and the blank lines
+				// above it are the first lines of the file, which the parser counts (as in YAML)
+				for (int i = 0; i < layout.getBlankLinesBeforeFooter(); i++) {
+					writer.writeNewline(output);
+				}
+			} else {
+				// a table ends above it: a blank line keeps it from being read back as that
+				// table's footer, which is indented or glued to the last entry of the table
+				writer.writeBlankLines(hasTables(commentedConfig, writer)
+						? Math.max(1, layout.getBlankLinesBeforeFooter())
+						: layout.getBlankLinesBeforeFooter(), output);
+			}
 			writer.writeIndentedComment(layout.getFooterComment(), output);
 		}
 	}

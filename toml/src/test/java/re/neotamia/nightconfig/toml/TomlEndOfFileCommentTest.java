@@ -266,15 +266,18 @@ public class TomlEndOfFileCommentTest {
 	}
 
 	@Test
-	public void testTheFooterOfAConfigWithoutEntryIsWrittenAlone() {
+	public void testTheFooterOfAConfigWithoutEntryIsWrittenWithItsBlankLines() {
 		CommentedConfig config = CommentedConfig.inMemory();
 		config.getCommentLayout().setFooterComment("only a footer");
 		config.getCommentLayout().setBlankLinesBeforeFooter(2);
 
 		String written = write(config);
 
-		assertEquals("# only a footer\n", written);
-		assertEquals(written, write(read(written)));
+		// as in YAML: the parser counts the blank lines at the top of a file of comments only
+		assertEquals("\n\n# only a footer\n", written);
+		CommentedConfig read = read(written);
+		assertEquals(2, read.getCommentLayout().getBlankLinesBeforeFooter());
+		assertEquals(written, write(read));
 	}
 
 	/**

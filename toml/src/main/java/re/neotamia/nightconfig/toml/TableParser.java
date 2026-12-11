@@ -141,8 +141,8 @@ final class TableParser {
 			}
 			List<String> key = parseDottedKey(input, (char)keyFirst, parser);
 			checkDeclaredParents(key, config, parser);
-			// the value the table holds before this entry: a value of the destination is replaced
-			// or kept by the parsing mode, one this parse declared is a key defined twice
+			// the value the table holds before this entry: one this parse declared is a key defined
+			// twice, another one is replaced or kept by the parsing mode
 			Object existing = valueAt(config, key);
 			if (existing != null && parser.declared(config, key)) {
 				throw new ParsingException("Invalid TOML data: entry \"" + key

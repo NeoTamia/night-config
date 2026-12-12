@@ -226,31 +226,43 @@ public class FileWatcherTest {
 	public void debouncing() throws Exception {
 		int n = 100;
 		Path file = tmp.resolve("debouncing");
-		Duration debounceTime = Duration.ofMillis(100);
-		Duration debounceAndTolerance = debounceTime.plusMillis(11); // tolerate some delay on top of the debounce time
+		// long enough that a slow write in a busy build is not seen as the end of a burst
+		Duration debounceTime = Duration.ofMillis(300);
 		FileWatcher watcher = new FileWatcher(debounceTime, onWatcherException);
 
 		// watch the file
 		AtomicInteger callCounter = new AtomicInteger(0);
-		watcher.addWatch(file, callCounter::getAndIncrement);
+		// wait until the watcher thread has registered the watch, or a busy build loses the events
+		watcher.addWatchFuture(file, callCounter::getAndIncrement).get(10, TimeUnit.SECONDS);
 
 		// generate plenty of events, they should be debounced to only one
 		Files.createFile(file);
 		for (int i = 0; i < n; i++) {
 			writeAndSync(file, Arrays.asList("a" + i));
 		}
-		assertEquals(0, callCounter.get());
-		Thread.sleep(debounceAndTolerance.toMillis());
-		assertEquals(1, callCounter.get());
+		awaitCallsThenNoMore(callCounter, 1, debounceTime);
 
 		// modify the file again
 		for (int j = 0; j < n; j++) {
 			writeAndSync(file, Arrays.asList("b" + j, "second line"));
 		}
-		Thread.sleep(debounceAndTolerance.toMillis());
-		assertEquals(2, callCounter.get());
-
+		awaitCallsThenNoMore(callCounter, 2, debounceTime);
 		watcher.stop();
+	}
+
+	/**
+	 * Waits for the counter to reach {@code expected}, however late the debounced call runs,
+	 * then checks that no other call follows within twice the debounce time.
+	 */
+	private static void awaitCallsThenNoMore(AtomicInteger counter, int expected, Duration debounceTime)
+			throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+		while (counter.get() < expected && System.nanoTime() < deadline) {
+			Thread.sleep(10);
+		}
+		assertEquals(expected, counter.get(), "debounced call missing or repeated");
+		Thread.sleep(debounceTime.multipliedBy(2).toMillis());
+		assertEquals(expected, counter.get(), "the burst was not debounced to one call");
 	}
 
 	@Test

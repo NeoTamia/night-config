@@ -5,12 +5,12 @@ import static java.nio.file.StandardOpenOption.*;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.nio.charset.Charset;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -120,31 +120,11 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 			// The FileWriter is not kept open in that case, because the temporary file will no longer exist after the
 			// move.
 			if (writingMode == WritingMode.REPLACE_ATOMIC) {
-				Path tmp = nioPath.resolveSibling(IoUtils.tempConfigFileName(nioPath));
-				try (BufferedWriter writer = Files.newBufferedWriter(tmp, charset, WRITE, CREATE, TRUNCATE_EXISTING)) {
-					configWriter.write(copy, writer);
-				} catch (IOException e) {
-					String msg = String.format("Failed to write (%s) the config to: %s",
-                            writingMode, tmp);
-					throw new WritingException(msg, e);
-				}
-				// Flush and close the output before atomically moving the file.
-				try {
-					IoUtils.retryIfAccessDenied("move", () -> Files.move(tmp, nioPath, StandardCopyOption.ATOMIC_MOVE));
-				} catch (AtomicMoveNotSupportedException e) {
-					// can fail in some conditions (OS and filesystem-dependent)
-					String msg = String.format(
-							"Failed to atomically move the config from '%s' to '%s': WritingMode.REPLACE_ATOMIC is not supported for this path, use WritingMode.REPLACE instead.\n%s",
-                            tmp, nioPath,
-							"Note: you may see *.new.tmp files after this error, they contain the \"new version\" of your configurations and can be safely removed."
-									+ "If you want, you can manually copy their content into your regular configuration files (replacing the old config).");
-					throw new WritingException(msg, e);
-				} catch (IOException e) {
-					// regular IO exception
-					String msg = String.format("Failed to atomically write (%s) the config to: %s",
-                            writingMode, tmp);
-					throw new WritingException(msg, e);
-				}
+				IoUtils.replaceAtomically(nioPath, output -> {
+					try (Writer writer = new BufferedWriter(new OutputStreamWriter(output, charset.newEncoder()))) {
+						configWriter.write(copy, writer);
+					}
+				});
 			} else {
 				BufferedWriter fileWriter;
 				OpenOption lastOption = (writingMode == WritingMode.APPEND) ? APPEND : TRUNCATE_EXISTING;

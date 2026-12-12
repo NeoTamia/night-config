@@ -12,3 +12,8 @@ repositories {
          languageVersion = JavaLanguageVersion.of(21)
      }
  }
+
+dependencies {
+    // Used by the `night-config-lib` convention plugin to publish to Maven Central.
+    implementation(libs.vanniktechMavenPublish)
+}

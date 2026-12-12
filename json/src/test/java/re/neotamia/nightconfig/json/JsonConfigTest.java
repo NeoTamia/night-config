@@ -1,10 +1,15 @@
 package re.neotamia.nightconfig.json;
 
+import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
+import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.file.FormatDetector;
 import re.neotamia.sharedtests.TestEnum;
 import re.neotamia.nightconfig.core.file.FileConfig;
 import re.neotamia.nightconfig.core.file.FileNotFoundAction;
+import re.neotamia.nightconfig.core.io.ConfigWriter;
 import re.neotamia.nightconfig.core.io.IndentStyle;
 import re.neotamia.nightconfig.core.io.ParsingException;
 import re.neotamia.nightconfig.core.io.WritingMode;
@@ -211,6 +216,40 @@ public class JsonConfigTest {
 			FancyJsonWriter jsonWriter = new FancyJsonWriter().setIndent(IndentStyle.SPACES_4);
 			jsonWriter.write(config, fileWriter);
 		} // finally closes the writer
+	}
+
+	/**
+	 * JSON has no comment: a configuration that carries a whole comment layout is written exactly like
+	 * the same configuration without one, by both writers (spec 002, FR-024).
+	 */
+	@Test
+	public void testTheCommentLayoutIsIgnoredByBothWriters() {
+		CommentedConfig plain = CommentedConfig.inMemory();
+		plain.set("a", 1);
+		plain.set("b", "two");
+
+		CommentedConfig commented = CommentedConfig.inMemory();
+		commented.set("a", 1);
+		commented.set("b", "two");
+		commented.setHeaderComment("the header");
+		commented.setComment("a", "above a");
+		CommentLayout layout = commented.getCommentLayout();
+		layout.setComment("a", CommentTarget.KEY, CommentPosition.INLINE, "inline a");
+		layout.setComment("b", CommentTarget.VALUE, CommentPosition.BEFORE, "before b");
+		layout.setComment("b", CommentTarget.VALUE, CommentPosition.AFTER, "after b");
+		layout.setBlankLinesBefore("b", 2);
+		layout.setFooterComment("the footer");
+
+		assertEquals(write(new MinimalJsonWriter(), plain), write(new MinimalJsonWriter(), commented));
+		assertEquals(write(new FancyJsonWriter(), plain), write(new FancyJsonWriter(), commented));
+		assertFalse(write(new FancyJsonWriter(), commented).contains("#"));
+		assertFalse(JsonFormat.minimalInstance().supportsComments());
+	}
+
+	private static String write(ConfigWriter writer, Config config) {
+		StringWriter out = new StringWriter();
+		writer.write(config, out);
+		return out.toString();
 	}
 
 	@Test

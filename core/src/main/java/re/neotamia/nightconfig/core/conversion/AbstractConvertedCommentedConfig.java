@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.core.conversion;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.utils.TransformingSet;
@@ -35,6 +36,11 @@ abstract class AbstractConvertedCommentedConfig<C extends CommentedConfig>
     @Override
     public @Nullable String removeHeaderComment() {
         return config.removeHeaderComment();
+    }
+
+    @Override
+    public @Nullable CommentLayout getCommentLayout() {
+        return config.getCommentLayout();
     }
 
     @Override

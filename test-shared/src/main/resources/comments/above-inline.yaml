@@ -1,0 +1,9 @@
+# before the first key
+# on two lines
+first: 1 # inline first
+# above the section
+server: # inline section
+  # above the host
+  host: localhost # inline host
+  # two # hashes and  inner spaces
+  port: 8080

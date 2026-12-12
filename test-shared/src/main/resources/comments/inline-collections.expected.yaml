@@ -1,0 +1,9 @@
+#| The writer writes a flow collection as a block collection, so the end-of-line
+#| comment of the value moves to the line of the key, the only line left.
+# above the mapping
+mapping: # inline mapping
+  a: 1
+# above the sequence
+sequence: # inline sequence
+  - 1
+  - 2

@@ -9,7 +9,8 @@ multiRelease {
 
 dependencies {
 	api(project(":core"))
-	implementation(libs.snakeYamlEngine)
+	// api: YamlFormat, YamlParser and YamlWriter expose snakeyaml-engine types in their public API
+	api(libs.snakeYamlEngine)
 
 	testImplementation(project(":test-shared"))
 }

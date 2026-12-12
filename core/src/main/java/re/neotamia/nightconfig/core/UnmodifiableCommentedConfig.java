@@ -26,6 +26,17 @@ public interface UnmodifiableCommentedConfig extends UnmodifiableConfig {
     }
 
 	/**
+	 * Returns the comment layout of this section: the comments that are not in the comment map,
+	 * that is the positions around the key and the value, the blank lines, the comments of the
+	 * list items and the footer of the section.
+	 *
+	 * @return the comment layout, or {@code null} if this implementation does not keep one.
+	 */
+	default @Nullable UnmodifiableCommentLayout getCommentLayout() {
+		return null;
+	}
+
+	/**
 	 * Gets a comment from the config.
 	 *
 	 * @param path the comment's path, each part separated by a dot. Example "a.b.c"

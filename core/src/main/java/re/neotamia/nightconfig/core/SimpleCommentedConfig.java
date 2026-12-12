@@ -109,6 +109,8 @@ final class SimpleCommentedConfig extends AbstractCommentedConfig {
 
 	@Override
 	public AbstractCommentedConfig clone() {
-		return new SimpleCommentedConfig(this, mapCreator, configFormat);
+		SimpleCommentedConfig copy = new SimpleCommentedConfig(this, mapCreator, configFormat);
+		copy.copyCommentsFrom(this);
+		return copy;
 	}
 }

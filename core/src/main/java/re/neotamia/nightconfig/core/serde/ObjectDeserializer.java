@@ -1,5 +1,6 @@
 package re.neotamia.nightconfig.core.serde;
 
+import java.lang.reflect.Type;
 import java.util.Collection;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -52,7 +53,8 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
  * Use {@link #builder()} or {@link #blankBuilder()} to precisely configure
  * the deserialization process.
  */
-public final class ObjectDeserializer extends AbstractObjectDeserializer {
+public final class ObjectDeserializer extends AbstractObjectDeserializer
+		implements ConfigDeserializer {
 	// This is the Java 8 version of ObjectDeserializer.
 	// Remember to make this version in sync with the version for Java 17+ (methods
 	// and comments).
@@ -172,6 +174,22 @@ public final class ObjectDeserializer extends AbstractObjectDeserializer {
 		DeserializerContext ctx = new DeserializerContext(this);
 		TypeConstraint t = new TypeConstraint(recordClass);
 		return (R) ctx.deserializeValue(source, t);
+	}
+
+	/**
+	 * Deserializes a config value into a new object of the given type, generic parameters included.
+	 * <p>
+	 * This is the reading side of {@link ConfigDeserializer}: the value can be an
+	 * {@link UnmodifiableConfig} (a section), a {@code List}, or a plain value.
+	 *
+	 * @param <T>         the target type
+	 * @param configValue config value to deserialize, never null
+	 * @param targetType  the full target type, for example {@code List<ResourceLocation>}
+	 * @return the new object, assignable to {@code targetType}
+	 */
+	@SuppressWarnings("unchecked")
+	public <T> T deserialize(Object configValue, Type targetType) {
+		return (T) new DeserializerContext(this).deserializeValue(configValue, new TypeConstraint(targetType));
 	}
 
 	/**

@@ -1,0 +1,12 @@
+#| YAML attaches a comment line placed between a key and its first item to item
+#| 0, not to the entry: "after the key" and "before the value" of an entry whose
+#| value is a block sequence are written above the key, after its before-key
+#| comment. The test sets those two positions by program, then writes; the
+#| folded block is read back as the before-key comment, so the file is stable.
+# above items
+# after the key
+# before the value
+items:
+  - # above a
+    a
+  - b

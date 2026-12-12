@@ -4,9 +4,15 @@ import re.neotamia.nightconfig.core.CommentedConfig;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringWriter;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import re.neotamia.nightconfig.core.CommentTarget;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.ListComments;
+import re.neotamia.nightconfig.core.UnmodifiableListComments;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Test class to verify YamlWriter correctly handles comments from UnmodifiableCommentedConfig
@@ -103,5 +109,57 @@ public class YamlWriterCommentsTest {
         assertTrue(result.contains("value"), "Should contain simple value");
         assertTrue(result.contains("42"), "Should contain number value");
         assertFalse(result.contains("#"), "Should not contain any comment markers");
+    }
+
+    @Test
+    public void testTheEndOfLineCommentIsNotLost() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("a", 1);
+        config.getCommentLayout()
+                .setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+
+        StringWriter stringWriter = new StringWriter();
+        new YamlWriter().write(config, stringWriter);
+
+        assertEquals("a: 1 # inline a\n", stringWriter.toString());
+    }
+
+    /**
+     * The comments of the items are written on their items only for the list they were read from:
+     * without the fingerprint of that list, or with a comment past its end, they are folded above
+     * the key, in the order of the items, and none is lost (data-model § 3).
+     */
+    @Test
+    public void testTheCommentsOfTheItemsAreFoldedAboveTheKeyWithoutTheirList() {
+        List<Integer> list = List.of(1, 2);
+        CommentedConfig withoutFingerprint = CommentedConfig.inMemory();
+        withoutFingerprint.set("l", list);
+        ListComments comments = withoutFingerprint.getCommentLayout().getOrCreateListComments("l");
+        comments.setAbove(0, "above 0");
+        comments.setInline(1, "inline 1");
+
+        assertEquals("# above 0\n# inline 1\nl:\n  - 1\n  - 2\n",
+                new YamlWriter().writeToString(withoutFingerprint));
+
+        CommentedConfig pastTheEnd = CommentedConfig.inMemory();
+        pastTheEnd.set("l", list);
+        comments = pastTheEnd.getCommentLayout().getOrCreateListComments("l");
+        comments.setAbove(0, "above 0");
+        comments.setAbove(5, "above 5");
+        comments.setFingerprint(UnmodifiableListComments.ListFingerprint.of(list));
+
+        assertEquals("# above 0\n# above 5\nl:\n  - 1\n  - 2\n",
+                new YamlWriter().writeToString(pastTheEnd));
+    }
+
+    @Test
+    public void testAListWithAFingerprintAndNoCommentIsWrittenWithoutComment() {
+        List<Integer> list = List.of(1, 2);
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("l", list);
+        config.getCommentLayout().getOrCreateListComments("l")
+                .setFingerprint(UnmodifiableListComments.ListFingerprint.of(list));
+
+        assertEquals("l:\n  - 1\n  - 2\n", new YamlWriter().writeToString(config));
     }
 }

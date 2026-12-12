@@ -1,0 +1,20 @@
+#| The writer indents the body of a table. The last block of the input is at
+#| column 0 and a blank line separates it from the last entry: it is the footer
+#| of the root, which is the end of the file, so it keeps its column and comes
+#| after every table, while the footer of a table stays indented.
+first = 1
+# above second
+second = 2
+
+# above third, after a blank line
+third = 3
+
+
+[section]
+	a = 1
+
+	# above b
+	b = 2
+
+
+# end of section

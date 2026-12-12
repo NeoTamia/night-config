@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.core.utils;
 
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
@@ -29,6 +30,11 @@ public final class FakeUnmodifiableCommentedConfig extends UnmodifiableConfigWra
 
     @Override
     public @Nullable String getHeaderComment() {
+        return null;
+    }
+
+    @Override
+    public @Nullable UnmodifiableCommentLayout getCommentLayout() {
         return null;
     }
 

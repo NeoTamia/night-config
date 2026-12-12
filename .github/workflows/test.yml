@@ -36,3 +36,8 @@ jobs:
     permissions:
       checks: write
       pull-requests: write
+    secrets: inherit
+    with:
+      submodules: true
+      codecov: true
+      test-command: "./gradlew test japicmp --continue"

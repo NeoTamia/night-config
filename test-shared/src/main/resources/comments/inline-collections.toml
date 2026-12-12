@@ -1,0 +1,4 @@
+# above the inline array
+sequence = [1, 2] # inline array
+# above the inline table
+mapping = { a = 1 } # inline table

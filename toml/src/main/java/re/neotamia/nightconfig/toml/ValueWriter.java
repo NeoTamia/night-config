@@ -1,6 +1,6 @@
 package re.neotamia.nightconfig.toml;
 
-import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.io.CharacterOutput;
 import re.neotamia.nightconfig.core.io.WritingException;
 
@@ -30,11 +30,11 @@ final class ValueWriter {
 	}
 	/**
 	 * Writes a value. This method calls the correct writing method based on the value's type.
-	 * If {@code value} is a table ({@code Config}), it is written in inline form.
+	 * If {@code value} is a table ({@code UnmodifiableConfig}), it is written in inline form.
 	 */
 	static void write(Object value, CharacterOutput output, TomlWriter writer) {
-		if (value instanceof Config) {
-			TableWriter.writeInline((Config)value, output, writer);
+		if (value instanceof UnmodifiableConfig table) {
+			TableWriter.writeInline(table, output, writer);
 		} else if (value instanceof List) {
 			ArrayWriter.write((List<?>)value, output, writer);
 		} else if (value instanceof CharSequence) {// String

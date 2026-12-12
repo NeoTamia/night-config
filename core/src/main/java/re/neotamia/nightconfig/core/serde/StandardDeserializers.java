@@ -1,6 +1,17 @@
 package re.neotamia.nightconfig.core.serde;
 
+import java.io.File;
 import java.lang.reflect.Array;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.net.URI;
+import java.net.URL;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Map;
@@ -62,8 +73,9 @@ final class StandardDeserializers {
 			if (mapKeyType.isPresent()) {
 				if (!mapKeyType.get().getSatisfyingRawType().equals(Optional.of(String.class))) {
 					throw new SerdeException(
-							"Invalid map type for deserialization, the keys should be of type String instead of "
-									+ mapKeyType.get() + ". Full map type: " + resultType);
+							"Invalid map type for deserialization: expected keys of type String but found "
+									+ mapKeyType.get() + ". Full map type: " + resultType
+									+ ". Use Map<String, ?> for config values.");
 				}
 			}
 
@@ -78,14 +90,8 @@ final class StandardDeserializers {
 			} else {
 				// deserialize map entries to map values, converting each value
 				for (Map.Entry<?, ?> entry : ((Map<?, ?>) mapValue).entrySet()) {
-					Object key = entry.getKey();
-					if (!(key instanceof String)) {
-						String keyClassStr = key == null ? "null" : key.getClass().toString();
-						throw new SerdeException(
-								"Invalid map type for deserialization, the keys should be of type String instead of "
-										+ keyClassStr + ". Full map type: " + resultType);
-					}
-					Object value = entry.getValue();
+                    Object key = extractStringKey(mapValue, resultType, entry);
+                    Object value = entry.getValue();
 					Object deserialized = ctx.deserializeValue(value, mapValueType.orElse(null));
 					res.put((String) key, deserialized);
 				}
@@ -132,9 +138,32 @@ final class StandardDeserializers {
 				throw new SerdeException("Failed to create an instance of " + cls, ex);
 			}
 		}
-	}
 
-	/**
+        /**
+         * Extracts the key from a given map entry, ensuring it is a string.
+         *
+         * @param mapValue the original map object being deserialized
+         * @param resultType optional type constraint for the resulting deserialized map
+         * @param entry the map entry from which the key will be extracted
+         * @return the key of the map entry if it is of type String
+         * @throws SerdeException if the key is not of type String
+         */
+        private static @NotNull Object extractStringKey(@NotNull Object mapValue, @Nullable TypeConstraint resultType, @NotNull Map.Entry<?, ?> entry)
+                throws SerdeException {
+            Object key = entry.getKey();
+            if (!(key instanceof String)) {
+                String keyClassStr = key == null ? "null" : key.getClass().getName();
+                String keyValueString = String.valueOf(key);
+                String mapValType = mapValue.getClass().getName();
+                throw new SerdeException(
+                        "Map keys must be strings for config deserialization. Found key of type "
+                                + keyClassStr + " (value: " + keyValueString + ") in map " + mapValType
+                                + ". Full map type: " + resultType + ". Use Map<String, ?> or convert keys.");
+            }
+            return key;
+        }
+    }
+    /**
 	 * Deserializes {@code Collection<Value>} to {@code Collection<Result>}.
 	 */
 	static final class CollectionDeserializer implements ValueDeserializer<Collection<?>, Collection<?>> {
@@ -165,6 +194,9 @@ final class StandardDeserializers {
 		private Collection<Object> createCollectionInstance(Class<?> cls, int sizeHint) {
 			if (cls.isAssignableFrom(java.util.ArrayList.class)) {
 				return new java.util.ArrayList<>(sizeHint);
+			}
+			if (cls.isAssignableFrom(java.util.HashSet.class)) {
+				return new java.util.HashSet<>(sizeHint);
 			}
 			if (cls.isAssignableFrom(java.util.LinkedList.class)) {
 				return new java.util.LinkedList<>();
@@ -244,6 +276,80 @@ final class StandardDeserializers {
 		@Override
 		public @NotNull UUID deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
 			return UUID.fromString(value);
+		}
+	}
+
+	static final class BigIntegerDeserializer implements ValueDeserializer<Object, BigInteger> {
+		@Override
+		public @NotNull BigInteger deserialize(@NotNull Object value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return new BigInteger(value.toString());
+		}
+	}
+
+	static final class BigDecimalDeserializer implements ValueDeserializer<Object, BigDecimal> {
+		@Override
+		public @NotNull BigDecimal deserialize(@NotNull Object value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return new BigDecimal(value.toString());
+		}
+	}
+
+	static final class LocalDateDeserializer implements ValueDeserializer<String, LocalDate> {
+		@Override
+		public @NotNull LocalDate deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return LocalDate.parse(value);
+		}
+	}
+
+	static final class LocalTimeDeserializer implements ValueDeserializer<String, LocalTime> {
+		@Override
+		public @NotNull LocalTime deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return LocalTime.parse(value);
+		}
+	}
+
+	static final class LocalDateTimeDeserializer implements ValueDeserializer<String, LocalDateTime> {
+		@Override
+		public @NotNull LocalDateTime deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return LocalDateTime.parse(value);
+		}
+	}
+
+	static final class InstantDeserializer implements ValueDeserializer<String, Instant> {
+		@Override
+		public @NotNull Instant deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return Instant.parse(value);
+		}
+	}
+
+	static final class FileDeserializer implements ValueDeserializer<String, File> {
+		@Override
+		public @NotNull File deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return new File(value);
+		}
+	}
+
+	static final class PathDeserializer implements ValueDeserializer<String, Path> {
+		@Override
+		public @NotNull Path deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return Paths.get(value);
+		}
+	}
+
+	static final class UrlDeserializer implements ValueDeserializer<String, URL> {
+		@Override
+		public @NotNull URL deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			try {
+				return new URI(value).toURL();
+			} catch (Exception e) {
+				throw new SerdeException("Invalid URL: " + value, e);
+			}
+		}
+	}
+
+	static final class UriDeserializer implements ValueDeserializer<String, URI> {
+		@Override
+		public @NotNull URI deserialize(@NotNull String value, @Nullable TypeConstraint resultType, @NotNull DeserializerContext ctx) {
+			return URI.create(value);
 		}
 	}
 

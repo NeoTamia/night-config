@@ -11,7 +11,7 @@ NightConfig is a powerful yet easy-to-use java configuration library, written in
 It supports the following formats:
 - [JSON](https://www.json.org/)
 - [YAML v1.2](https://yaml.org/)
-- [TOML v1.0](https://github.com/toml-lang/toml)
+- [TOML](https://github.com/toml-lang/toml) v1.0 and v1.1
 - [HOCON](https://github.com/typesafehub/config/blob/master/HOCON.md)
 
 ---
@@ -23,6 +23,7 @@ It supports the following formats:
   - [Basic Configuration Operations](#basic-configuration-operations)
   - [FileConfig: File-Based Configuration](#fileconfig-file-based-configuration)
   - [CommentedConfig: Configuration with Comments](#commentedconfig-configuration-with-comments)
+  - [YAML: Unknown Tags](#yaml-unknown-tags)
   - [ConfigSpec: Validation & Correction](#configspec-validation--correction)
   - [Serde System: Advanced Serialization/Deserialization](#serde-system-advanced-serializationdeserialization)
   - [TypeAdapter: Custom Generic Type Handling](#typeadapter-custom-generic-type-handling)
@@ -157,6 +158,35 @@ FileConfig config = FileConfig.builder("config.toml")
     .build();
 ```
 
+### Atomic Writes
+
+With `WritingMode.REPLACE_ATOMIC`, a save writes the whole file to a temporary file in the same directory, then
+renames it over the file: a crash during the save leaves either the old file or the new one, never a truncated one.
+It works the same with `sync()` and `async()`, and with `ConfigWriter.write(config, path, WritingMode.REPLACE_ATOMIC)`.
+
+- **Symbolic links** are followed, relative ones against the directory of the link. The file at the end of the chain
+  is replaced and the links stay in place. A dangling link creates its target.
+- **Permissions**: on a file system with POSIX permissions, the temporary file is created with the permissions of
+  the existing file, so a `0600` file stays `0600` and its new content is never readable by others, not even during
+  the write. A new file gets the same permissions as with `REPLACE`. The group of the existing file is kept when
+  the user belongs to it. Giving back the bits that the umask removed, and the group, is best effort: on file systems
+  that refuse it (vfat, CIFS, NFS...), the file stays less readable than before, or gets the default group.
+- **Concurrent writes** to the same file each use their own temporary file (`config.new.<random>.tmp.toml`): the file
+  ends up with one complete write, the last one.
+- **Read-only files** are refused with a `WritingException` caused by an `AccessDeniedException`, like `REPLACE`
+  does, although a rename only needs the directory to be writable. Unlike `REPLACE`, a writable file in a read-only
+  directory cannot be replaced either: the temporary file cannot be created there.
+- **Durability**: the content of the temporary file is forced to the disk before the rename, so a power loss cannot
+  leave an empty file. This costs a few milliseconds per write (about 6 ms on ext4 and NVMe, against 0.1 ms without
+  it), which adds up with a synchronous `autosave()` that saves on every change. Run with
+  `-Dnightconfig.atomicWriteSync=false` to skip it: writes stay atomic for other processes, but a power loss may then
+  leave an empty or old file.
+- **Failures**: if the write or the rename fails, the temporary file is deleted and the file is left untouched. A
+  file system that cannot rename atomically makes the write fail; use `REPLACE` there.
+- **What is not kept**: the new file is a new inode. It belongs to the user who writes it; ACLs and extended
+  attributes are lost (an ACL mask becomes the group permission bits); the setuid, setgid and sticky bits are
+  dropped; other hard links to the old file keep the old content.
+
 ### Default Resource
 
 Copy a default config from your JAR resources if the file doesn't exist:
@@ -255,6 +285,123 @@ config.removeComment("database.host");
 config.save();
 config.close();
 ```
+
+`getComment` / `setComment` are the comment above a key. The other places a file can hold one live in
+the comment layout of the configuration, `config.getCommentLayout()`: the end of the line, the lines
+after the entry, the footer of a section, the blank lines before an entry, the header of the file, and
+the comments of a list, item by item.
+
+```java
+CommentLayout layout = config.getCommentLayout();
+layout.setComment("database.host", CommentTarget.VALUE, CommentPosition.INLINE, "port 5432");
+layout.setFooterComment("end of the database section");
+layout.setBlankLinesBefore("database", 1);
+```
+
+### Where Each Format Can Keep a Comment
+
+YAML and TOML do not have the same places, so a comment read from one and written to the other keeps
+its text but not always its position. `ConfigComments.copyAll(source, target)` copies every kind of
+comment from one configuration to another of the same shape, `ConfigComments.move` moves them from one
+entry to another, and `ConfigComments.getComment` / `setComment` read and write them by path.
+
+A comment keeps its text as the file writes it: the marker and the single space that may follow it are
+not part of it, so a comment set by code with a leading space keeps it (`" Server"` is written
+`#  Server`), and the end of a line is trimmed in both formats.
+
+| Place in the model | YAML | TOML |
+|---|---|---|
+| Above the key | lines above the key | lines above the `key =` line or the `[table]` header |
+| Before the value | same lines, after the ones above the key | merged with the lines above the key |
+| End of the line of the key | the line of a section (`server: # …`) | the line of a table header (`[table] # …`) |
+| End of the line of the value | the line of the value | the line of the entry (`key = value # …`), or of the header when the value becomes a table |
+| After the key, after the value | lines after the entry, then a blank line | the footer of the section, or the lines above the next entry |
+| Footer of a section | lines at the indentation of the section, after its last entry | after its last entry, then a blank line before the next header; above its first sub-table when the section has no entry of its own |
+| End of the file | footer of the root | footer of the root: the block after the last table, in column 0 |
+
+Some positions have no place of their own, and the writer falls back on the closest one:
+
+- a comment of a YAML list item is kept item by item, with the layout the engine prints (`- # …`, the
+  value on its own line); when the list changes, the fingerprint of the items no longer matches and
+  every item comment is written above the key of the list instead;
+- "after the key" and "before the value" of an entry whose value is a YAML block sequence, and "after
+  the key" of an entry whose value is a section, are written above the key of the entry, after the
+  comment above it: the engine attaches any line between the key and the first item to that item;
+- "after the value" of a YAML scalar is written at the indentation of the entry, not on the line of the
+  value, below the blank lines of what follows (the next key, the footer) or above the next item of a
+  list: the next read takes it as the comment above the following key, the start of the footer, or
+  the comment of the next item, so the position moves once, on the first write;
+- a YAML block scalar (`|`, `>`) ends with its last line: the comment at the end of the line of a value
+  written as a block goes above the key, the comment lines below a block belong to what follows it,
+  and no blank line is written below a block, which the engine would read as the end of the block. A
+  string on several lines that the emitter of the engine refuses as a block (a space before a line
+  break or at the end, a tab, a carriage return) is written between double quotes, as a plain value:
+  its end of line comments stay where they are and the blank lines below it are kept;
+- an empty YAML section is written `{}`, with no line for a footer: the footer is written after it, as
+  "after the value"; the footer of a section that is an item of a list, followed by another item, is
+  written above that item, where the engine reads it back;
+- the comments of a YAML item that is itself a list are written above that item, or above the first
+  key of the section that list opens when its first item is a section, at any depth, where the engine
+  reads them back; those written above the header of each element of a TOML array of tables are
+  folded above the first element: the model holds one comment per key of the parent;
+- TOML has one place per line: "before the value" is merged into "before the key", the end of the line
+  of the key and of the value share one `#`, and "after the key" and "after the value" share the lines
+  after the entry. The comments of a TOML list are folded above the key of the list, the list stays on
+  one line;
+- a YAML end of line comment has one line: a comment line aligned below it, which the engine reads as
+  its continuation, goes to the block place that follows; an empty collection (`{}`, `[]`) and a key
+  that is empty, very long or on several lines (`? key`) have no place for a comment on their line,
+  so their comments are written above the key; when a section or a list carries an end of line
+  comment on both its key and its value, the one of the value is written above the key;
+- the blank lines between the sections of a YAML list are written at the end of the item above; a
+  blank line between the key and the first `- `, or between a scalar item and a section item, is not
+  kept;
+- an entry written as a TOML table has one line, its header: the comments after the key, before and
+  after the value are written above the header, and both end of line comments on it;
+- a comment inside an inline collection (`[1, 2]`, `{a: 1}`) is neither read nor written, in both
+  formats; the comments of the sections of a YAML list that mixes sections and scalars, which TOML
+  writes as an array of inline tables, are folded above the TOML entry.
+
+The values of a commented YAML configuration are written so that the parser reads them back: a value
+the engine would write with a tag the parser refuses (`!!set`, `!!binary`, a Java tag), or that would
+come back different (a `BigDecimal` as a `Double`, an `AtomicInteger` as a float), is written as its
+text, as before; an array is written as a list of its items (read back as a `List`), and `NaN` and
+infinities as `.nan` / `.inf`. A configuration that is not a `CommentedConfig` is dumped by the engine,
+unchanged; a `CommentedConfig` (the YAML default) follows these rules even without any comment. The
+directives of the `DumpSettings` (`setYamlDirective`, `setTagDirective`) are written as the engine
+writes them, except for a configuration without any entry, whose comments a `---` marker would lose.
+
+Reading a file and writing it back keeps the text and settles the position on the first write: every
+write after it gives the same text, except for a few rare TOML layouts (tables without a simple entry
+above sub-tables), listed with the other known limits in `specs/002-comment-roundtrip/data-model.md`
+§ 8, which settle on a later write.
+
+---
+
+## YAML: Unknown Tags
+
+A YAML document can carry a tag that is not part of the YAML 1.2 core schema, for example
+`a: !foo bar`. By default the parser refuses such a document with a `ParsingException` that names
+the tag and its position, on both reading paths, with and without comments:
+
+```java
+YamlFormat format = YamlFormat.defaultInstance();
+CommentedConfig config = format.createParser().parse(new StringReader("a: !foo bar"));
+// ParsingException: unknown YAML tag !foo at line 1, column 4
+```
+
+To ignore the tag and keep the data instead, opt in with `UnknownTagPolicy.KEEP_RAW`. A scalar then
+becomes a `String`, a sequence a `List`, and a mapping a `Config`:
+
+```java
+YamlFormat format = YamlFormat.configuredInstance(
+        YamlFormat.LOAD_SETTINGS, YamlFormat.DUMP_SETTINGS, UnknownTagPolicy.KEEP_RAW);
+CommentedConfig config = format.createParser().parse(new StringReader("a: !foo bar"));
+String value = config.get("a"); // "bar"
+```
+
+Whatever the policy, no class is loaded nor instantiated from a tag, and duplicate, non-scalar or
+recursive keys are refused.
 
 ---
 
@@ -618,6 +765,37 @@ config.save();
 config.close();
 ```
 
+### Using another serialization engine
+
+A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
+`ConfigDeserializer` - for example engines backed by Gson or Jackson - and every typed operation
+goes through them:
+
+```java
+ConfigSerializer serializer = new GsonSerializer(gson);
+ConfigDeserializer deserializer = new GsonDeserializer(gson);
+
+SerdeContext ctx = new SerdeContext(serializer, deserializer);
+Config config = Config.inMemory();
+config.setSerdeContext(ctx);
+```
+
+`getTyped` also accepts a full `java.lang.reflect.Type`, which is how a generic type is read. The
+type of a generic parameter comes from the engine you use, for example `TypeToken.getType()` with
+Gson or a `TypeReference` with Jackson:
+
+```java
+Type listOfLocations = new TypeToken<List<ResourceLocation>>() {}.getType();
+
+List<ResourceLocation> locations = config.getTyped("locations", listOfLocations);
+```
+
+The operations that belong to the default engine are only available when that engine is the one in
+use: `getSerializer()`, `getDeserializer()` and `registerTypeAdapter(...)` throw an
+`IllegalStateException` otherwise. Type adapters are registered in the external engine itself, with
+its own configuration (`GsonBuilder`, `ObjectMapper`, ...). Mixing the engines is allowed: writing
+with the default engine and reading with an external one is a valid setup.
+
 ---
 
 ## Concurrent Configurations
@@ -781,6 +959,44 @@ Available examples:
 # Project Building
 
 NightConfig is built with Gradle. The project is divided in several modules, the "core" module plus one module per supported configuration format. Please [read the wiki for more information](https://github.com/TheElectronWill/Night-Config/wiki/Modules-and-dependencies).
+
+## Publishing
+
+Releases are published to `https://repo.neotamia.re/releases`, and also to
+[Maven Central](https://central.sonatype.com/artifact/re.neotamia.night-config/core) when the `MAVEN_CENTRAL`
+repository variable is `true`. The Central publication is set up by the
+[`com.vanniktech.maven.publish.base`](https://vanniktech.github.io/gradle-maven-publish-plugin/) plugin in
+`buildSrc/src/main/kotlin/night-config-lib.gradle.kts`.
+
+The CI publishes on `v*` tags only; other runs (branches, pull requests, manual runs on a branch) only build and
+test. On a tag, when `MAVEN_CENTRAL` is `true`, it first runs
+`./gradlew publishAndReleaseToMavenCentral -PmavenCentral=true`. That task uploads the deployment, then waits (up to
+15 minutes) until Central has validated it, and fails the job if Central rejects it. The CI then runs
+`./gradlew publish -Drepository.name=releases` for `repo.neotamia.re/releases`. Credentials alone never enable
+Central: only `-PmavenCentral=true` does, and it is refused for a `-SNAPSHOT` version, because Maven Central never
+accepts snapshots.
+
+| Gradle property | Organization secret / variable |
+|-----------------|--------------------------------|
+| `mavenCentralUsername` | `MAVEN_CENTRAL_USERNAME` (Central Portal user token) |
+| `mavenCentralPassword` | `MAVEN_CENTRAL_PASSWORD` |
+| `signingInMemoryKey` | `SIGNING_KEY` (ASCII-armored GPG private key) |
+| `signingInMemoryKeyPassword` | `SIGNING_PASSWORD` |
+
+The workflow passes them as `ORG_GRADLE_PROJECT_*` environment variables, together with `MAVEN_USERNAME` and
+`MAVEN_PASSWORD` for repo.neotamia.re. The artifacts are signed only when `SIGNING_KEY` is set, on every repository.
+So once `SIGNING_KEY` is set, a wrong `SIGNING_PASSWORD` makes every publication fail, repo.neotamia.re included.
+
+Locally, only `./gradlew publishToMavenLocal` works without credentials. `./gradlew publish` targets
+`https://repo.neotamia.re/snapshots` (`-Drepository.name=releases` for the releases) and needs the `MAVEN_USERNAME`
+and `MAVEN_PASSWORD` environment variables, or the `neotamiaSnapshotsUsername` / `neotamiaSnapshotsPassword`
+(`neotamiaReleases*`) Gradle properties.
+
+If Central accepted a release but the repo.neotamia.re step then failed, rerunning the job would publish the same
+version to Central again, which Central refuses. Instead, set the `MAVEN_CENTRAL` variable to `false`, start a new
+run of the workflow on the tag (Actions, *Run workflow*, pick the tag), then set the variable back to `true`. Or
+publish by hand from the tag with `./gradlew publish -Drepository.name=releases`, with the signing properties set so
+that the artifacts are signed like the CI ones.
 
 ## Old Android modules
 

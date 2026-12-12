@@ -22,6 +22,8 @@ import re.neotamia.nightconfig.core.concurrent.SynchronizedConfig;
 import re.neotamia.nightconfig.core.io.IndentStyle;
 import re.neotamia.nightconfig.core.io.WritingException;
 import re.neotamia.nightconfig.core.utils.StringUtils;
+	import re.neotamia.nightconfig.core.CommentTarget;
+	import re.neotamia.nightconfig.core.CommentPosition;
 
 /**
  * @author TheElectronWill
@@ -61,6 +63,28 @@ public class TomlWriterTest {
 			"b\t\\f",
 			"\\\\_\\\\_\\\\ \"\"in double quotes\"\"",
 			"bad triplet\"\"\\\"" + "\"\"\"",
+			""
+		);
+		assertEquals(expected, result);
+
+		var reparsed = TomlFormat.instance().createParser().parse(expected);
+		assertEquals(config, reparsed);
+	}
+
+	@Test
+	public void multilineStringsLiteral() {
+		var config = TomlFormat.newConfig(LinkedHashMap::new);
+		config.set("basic", "normal string");
+		config.set("multiline", "a\nb\t\n\\_\\_\\ \"\"in double quotes\"\"\nbad triplet\"\"\"");
+		var writer = writerWithoutIndentation();
+		writer.setWriteStringLiteralPredicate(s -> true);
+		var result = writer.writeToString(config);
+		var expected = join("basic = 'normal string'",
+			"multiline = '''",
+			"a",
+			"b\t",
+			"\\_\\_\\ \"\"in double quotes\"\"",
+			"bad triplet\"\"\"" + "'''",
 			""
 		);
 		assertEquals(expected, result);
@@ -202,6 +226,35 @@ public class TomlWriterTest {
 				""), written);
 	}
 
+	/**
+	 * Without comments, an array of tables that follows simple entries gets no blank line before its
+	 * first element, as before the comment work: only plain sub-tables are preceded by one.
+	 */
+	@Test
+	public void noBlankLineBeforeAnArrayOfTablesWithoutComment() {
+		TomlParser parser = new TomlParser();
+		TomlWriter writer = new TomlWriter();
+
+		assertEquals("x = 1\n[[a]]\n\ty = 1\n",
+				writer.writeToString(parser.parse(new java.io.StringReader("x = 1\n[[a]]\ny = 1\n"))));
+		assertEquals("[t]\n\tx = 1\n\t[[t.items]]\n\t\ty = 1\n",
+				writer.writeToString(parser.parse(new java.io.StringReader("[t]\nx = 1\n[[t.items]]\ny = 1\n"))));
+	}
+
+	/**
+	 * A file without a single comment is written exactly as it was before the comment work: the blank
+	 * line between two elements of an array of tables is only needed when the element above ends with
+	 * a comment, which this file has none of.
+	 */
+	@Test
+	public void noBlankLineBetweenTheElementsOfAnArrayOfTablesWithoutComment() {
+		String text = "[[item]]\nid = 1\n\n[[item]]\nid = 2\n";
+
+		CommentedConfig config = new TomlParser().parse(new java.io.StringReader(text));
+
+		assertEquals("[[item]]\n\tid = 1\n[[item]]\n\tid = 2\n", new TomlWriter().writeToString(config));
+	}
+
 	@Test
 	public void noNulls() {
 		Config config = TomlFormat.newConfig(LinkedHashMap::new);
@@ -298,7 +351,7 @@ public class TomlWriterTest {
 		String written = writer.writeToString(config);
 
 		System.out.println(written);
-		assertEquals(join("#Header Comment",
+		assertEquals(join("# Header Comment",
 			"[Header]",
 			"\t# Value Comment",
 			"\tkey = \"value\"",
@@ -336,5 +389,44 @@ public class TomlWriterTest {
 		w.setIndentArrayElementsPredicate(array -> array.size() > 3);
 		w.setWriteTableInlinePredicate(table -> table.size() <= 2);
 		return w;
+	}
+
+	@Test
+	public void testACommentIsWrittenWithASingleSpace() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.setComment("a", "above a");
+
+		assertEquals("# above a\na = 1\n", new TomlWriter().writeToString(config));
+	}
+
+	@Test
+	public void testTheEndOfLineCommentStaysOnTheLineOfTheValue() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("a", 1);
+		config.getCommentLayout()
+				.setComment("a", CommentTarget.VALUE, CommentPosition.INLINE, "inline a");
+
+		assertEquals("a = 1 # inline a\n", new TomlWriter().writeToString(config));
+	}
+
+	@Test
+	public void testABlankLineSeparatesTheFooterOfATableFromTheNextHeader() {
+		CommentedConfig config = CommentedConfig.inMemory();
+		config.set("first.a", 1);
+		CommentedConfig first = config.getRaw(List.of("first"));
+		first.getCommentLayout().setFooterComment("end of first");
+		config.set("second.b", 2);
+
+		String written = new TomlWriter().writeToString(config);
+
+		assertEquals("[first]\n"
+				+ "\ta = 1\n"
+				+ "\t# end of first\n"
+				+ "\n"
+				+ "[second]\n"
+				+ "\tb = 2\n", written);
+		// the second write is identical to the first
+		assertEquals(written, new TomlWriter().writeToString(new TomlParser().parse(written)));
 	}
 }

@@ -529,10 +529,7 @@ public interface Config extends UnmodifiableConfig {
 	 */
 	@Deprecated
 	static <T> Supplier<Map<String, T>> getDefaultMapCreator(boolean concurrent, boolean insertionOrderPreserved) {
-		if (insertionOrderPreserved) {
-			return concurrent ? () -> Collections.synchronizedMap(new LinkedHashMap<>()) : LinkedHashMap::new;
-		}
-		return concurrent ? ConcurrentHashMap::new : HashMap::new;
+		return new BackingMapCreator<>(concurrent, insertionOrderPreserved);
 	}
 
 	/**

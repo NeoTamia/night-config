@@ -1,0 +1,7 @@
+#| TOML folds the comments of the list items above the line of the key; the list
+#| was shortened by one item and lengthened by one before writing.
+# above 1
+# inline 1
+# above 2
+list = [2, 3]
+other = 1

@@ -239,4 +239,23 @@ class ParsingModePutParsedTest {
 					.getCommentLayout().getFooterComment(), mode.name());
 		}
 	}
+
+	/** A config put into itself has nothing to put: a REPLACE would empty it. */
+	@Test
+	void aConfigPutIntoItselfIsLeftAsItIs() {
+		for (ParsingMode mode : ParsingMode.values()) {
+			CommentedConfig config = destination();
+			config.setHeaderComment("header");
+			config.setComment("o", "old");
+			config.getCommentLayout().setFooterComment("footer");
+			String before = tree(config);
+
+			mode.putParsed(config, config);
+
+			assertEquals(before, tree(config), mode.name());
+			assertEquals("header", config.getHeaderComment(), mode.name());
+			assertEquals("old", config.getComment("o"), mode.name());
+			assertEquals("footer", config.getCommentLayout().getFooterComment(), mode.name());
+		}
+	}
 }

@@ -221,6 +221,14 @@ public enum ParsingMode {
 	 * A parser reads a document alone, into a new section made by the destination, then puts it
 	 * with this method: the document is checked against its own values only, and a document that
 	 * is refused leaves the destination as it was.
+	 * <p>
+	 * A table the destination lacks is put by reference, not copied: the destination holds it, so
+	 * the parsed config must not be modified afterwards. The parsed config should be created with
+	 * {@code destination.createSubConfig()}, so that the tables it holds have the type of the
+	 * tables of the destination, a StampedConfig for instance. A destination that refuses a
+	 * value, a checked config for instance, may be left partially merged.
+	 * <p>
+	 * A config put into itself is put nowhere: it is left exactly as it is, whatever the mode.
 	 *
 	 * @param destination the config to put the parsed values into
 	 * @param parsed      the parsed config
@@ -241,6 +249,9 @@ public enum ParsingMode {
 	 */
 	public void putParsed(Config destination, UnmodifiableConfig parsed,
 			@Nullable Predicate<? super UnmodifiableConfig> putWhole) {
+		if (destination == parsed) {
+			return;// a config put into itself has nothing to put, a REPLACE would empty it
+		}
 		CommentedConfig section = CommentedConfig.fake(destination);
 		if (this == REPLACE) {
 			prepareParsing(destination);

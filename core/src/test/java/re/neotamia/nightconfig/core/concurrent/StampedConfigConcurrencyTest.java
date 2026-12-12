@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.core.concurrent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -91,6 +92,36 @@ public class StampedConfigConcurrencyTest {
 			assertEquals(THREADS, config.<Config>get("r" + i + ".b.c.d").size());
 		}
 		assertEquals(iterations * (1 + THREADS), config.size());
+	}
+
+	@Test
+	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+	public void putAllCommentsIntoTargetsSharingSwappedSubConfigsDoesNotDeadlock() throws Exception {
+		// one target holds a then b, the other b then a: locking the sub-configs of one target
+		// together, each copy would hold one and wait for the other
+		final int copies = 20000;
+		final StampedConfig source = newConfig();
+		source.set("a.k", 1);
+		source.setComment("a.k", "comment a.k");
+		source.set("b.k", 2);
+		source.setComment("b.k", "comment b.k");
+		final StampedConfig first = newConfig();
+		first.set("a.k", 1);
+		first.set("b.k", 2);
+		final StampedConfig second = newConfig();
+		second.set("a", first.get("b"));
+		second.set("b", first.get("a"));
+
+		runConcurrently(2, t -> {
+			StampedConfig target = t == 0 ? first : second;
+			for (int i = 0; i < copies; i++) {
+				target.putAllComments(source);
+			}
+		});
+
+		// the sub-configs are shared: each holds the comment of the last copy into it
+		assertNotNull(first.getComment("a.k"));
+		assertNotNull(first.getComment("b.k"));
 	}
 
 	@Test

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.Timeout.ThreadMode;
 
+import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
@@ -155,8 +156,7 @@ public class StampedConfigTest {
     }
 
     @Test
-    public void putAllCommentsFailsWithoutWaitingOrCopyingOnANestedTargetItCannotUse() {
-        // a consumed nested target, the source holding a config below it
+    public void putAllCommentsCopiesNothingWhenANestedTargetIsConsumed() {
         StampedConfig source = newConfig();
         source.set("top", 1);
         source.setComment("top", "source top");
@@ -170,22 +170,95 @@ public class StampedConfigTest {
                 () -> assertThrows(IllegalStateException.class, () -> target.putAllComments(source)));
         assertEquals("this config has been consumed by replaceContentBy", exception.getMessage());
         assertEquals("target top", target.getComment("top"));
+    }
 
-        // the target is a sub-config of the source: its lock is already held by the copy
+    @Test
+    public void putAllCommentsCopiesNothingFromAPlainSourceOrInAViewWhenANestedSourceIsConsumed() {
+        StampedConfig consumed = newConfig();
+        consumed.set("k", 1);
+        newConfig().replaceContentBy(consumed);
+        CommentedConfig plain = CommentedConfig.inMemory();
+        plain.set("top", 1);
+        plain.setComment("top", "source top");
+        plain.set("sub", consumed);
+
+        StampedConfig target = newConfig();
+        target.set("top", 1);
+        target.setComment("top", "target top");
+        target.set("sub.k", 1);
+        assertThrows(IllegalStateException.class, () -> target.putAllComments(plain));
+        assertEquals("target top", target.getComment("top"));
+
+        StampedConfig stampedSource = newConfig();
+        stampedSource.set("top", 1);
+        stampedSource.setComment("top", "source top");
+        stampedSource.set("sub.deep.k", 2);
+        newConfig().replaceContentBy(stampedSource.<StampedConfig>get("sub.deep"));
+        target.set("sub.deep.k", 2);
+        assertThrows(IllegalStateException.class,
+                () -> target.bulkCommentedUpdate(view -> {
+                    view.putAllComments(stampedSource);
+                }));
+        assertEquals("target top", target.getComment("top"));
+    }
+
+    @Test
+    public void putAllCommentsCopiesTheCommentsOfKeysWithoutAValue() {
+        CommentedConfig plain = CommentedConfig.inMemory();
+        plain.set("sub.k", 1);
+        plain.setComment("novalue", "no value");
+        plain.setComment("sub.ghost", "ghost");
+        StampedConfig target = newConfig();
+        target.set("sub.k", 1);
+        target.putAllComments(plain);
+        assertEquals("no value", target.getComment("novalue"));
+        assertEquals("ghost", target.getComment("sub.ghost"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> target.bulkCommentedUpdate(view -> {
+                    view.putAllComments(view);
+                }));
+    }
+
+    @Test
+    public void putAllCommentsBetweenAConfigAndItsSubConfigsDoesNotWait() {
+        // the target is a sub-config of the source
         StampedConfig root = newConfig();
         root.set("a.a.k", 1);
+        root.setComment("a.a", "a.a of the root");
+        root.setComment("a.a.k", "k");
         StampedConfig child = root.get("a");
-        assertTimeoutPreemptively(Duration.ofSeconds(10),
-                () -> assertThrows(IllegalStateException.class, () -> child.putAllComments(root)));
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> child.putAllComments(root));
+        assertEquals("k", child.getComment("a.k"));
+
+        // the source is a sub-config of the target
+        StampedConfig parent = newConfig();
+        parent.set("a.a.k", 1);
+        parent.setComment("a.a.k", "inner");
+        StampedConfig sub = parent.get("a");
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> parent.putAllComments(sub));
+        assertEquals("inner", parent.getComment("a.a.k"));
 
         // the target contains itself
         StampedConfig selfContaining = newConfig();
         selfContaining.set("s", selfContaining);
         StampedConfig other = newConfig();
         other.set("s.k", 1);
+        other.setComment("s", "s comment");
+        other.setComment("s.k", "k comment");
         assertTimeoutPreemptively(Duration.ofSeconds(10),
-                () -> assertThrows(IllegalStateException.class,
-                        () -> selfContaining.putAllComments(other)));
+                () -> selfContaining.putAllComments(other));
+        assertEquals("s comment", selfContaining.getComment("s"));
+        assertEquals("k comment", selfContaining.getComment("k"));
+
+        // the source contains itself
+        StampedConfig cyclic = newConfig();
+        cyclic.set("c", cyclic);
+        cyclic.setComment("c", "cycle");
+        StampedConfig copy = newConfig();
+        copy.set("c.c", 1);
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> copy.putAllComments(cyclic));
+        assertEquals("cycle", copy.getComment("c"));
     }
 
     @Test

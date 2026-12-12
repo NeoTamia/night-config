@@ -960,100 +960,191 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         throw new UnsupportedOperationException("StampedConfig does not support commentMap() yet, please use entrySet() instead.");
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The comments of the source are read first, each config of the source locked on its own, then
+     * written: the copy is not a snapshot of the whole source taken at once, and a comment set in
+     * a config that the source and this config share, between the read and the write, can be
+     * overwritten.
+     */
     @Override
     public void putAllComments(UnmodifiableCommentedConfig other) {
         if (other == this) {
             throw new IllegalArgumentException("I cannot putAllComments() into myself.");
         }
-
-        bulkUpdate(view -> {
-            if (other instanceof StampedConfig otherStamped) {
-                long otherStamp = otherStamped.lock.tryReadLock();
-                if (otherStamp == 0) {
-                    otherStamped.checkStateForNormalOp();
-                    otherStamp = otherStamped.lock.readLock();
-                }
-                try {
-                    otherStamped.checkNotConsumed();
-                    // fail before any comment is copied if a nested config is consumed
-                    checkNestedCommentSources(otherStamped);
-
-                    // put all top-level comments
-                    this.comments.putAll(otherStamped.comments);
-
-                    // recursively copies the comments of the subconfigs
-                    // Read the map directly: otherStamped.entrySet() would take the read lock we
-                    // already hold, and StampedLock is not reentrant (a queued writer blocks it).
-                    for (Map.Entry<String, Object> entry : otherStamped.values.entrySet()) {
-                        Object value = entry.getValue();
-                        if (value instanceof StampedConfig) {
-                            // all subconfigs are StampedConfig
-                            Object config = this.values.get(entry.getKey());
-                            if (config instanceof StampedConfig && config != value) {
-                                ((StampedConfig) config).putAllComments((StampedConfig) value);
-                            }
-                        }
-                    }
-                } finally {
-                    otherStamped.lock.unlockRead(otherStamp);
-                }
-            } else {
-                try {
-                    // put all top-level comments
-                    Map<String, String> comments = other.commentMap();
-                    this.comments.putAll(comments);
-
-                    // recursively copies the comments of the subconfigs
-                    for (UnmodifiableCommentedConfig.Entry entry : other.entrySet()) {
-                        Object value = entry.getRawValue();
-                        if (value instanceof UnmodifiableCommentedConfig) {
-                            Object config = this.values.get(entry.getKey());
-                            if (config instanceof StampedConfig && config != value) {
-                                ((StampedConfig) config)
-                                        .putAllComments((UnmodifiableCommentedConfig) value);
-                            }
-                        }
-                    }
-                } catch (UnsupportedOperationException ex) {
-                    other.entrySet().forEach(entry -> {
-                        comments.put(entry.getKey(), entry.getComment());
-                        Object value = entry.getRawValue();
-                        // copy comments recursively if the value is a config
-                        if (value instanceof UnmodifiableCommentedConfig) {
-                            Object config = values.get(entry.getKey());
-                            if (config instanceof StampedConfig) {
-                                ((StampedConfig) config)
-                                        .putAllComments((UnmodifiableCommentedConfig) value);
-                            }
-                        }
-                    });
-                }
-            }
-        });
+        checkNotConsumed();
+        // read the comments first, so that no lock of the source is held while this config is
+        // written, and a source that cannot be read fails before any comment is copied
+        Map<String, CommentNode> comments = commentTree(other, Collections.newSetFromMap(new IdentityHashMap<>()));
+        applyComments(comments, false);
     }
 
     @Override
     public void putAllComments(Map<String, CommentNode> comments) {
         checkNotConsumed();
-        long stamp = lock.tryWriteLock();
-        if (stamp == 0) {
-            checkStateForNormalOp();
-            stamp = lock.writeLock();
-        }
-        try {
-            comments.forEach((key, node) -> {
-                this.comments.put(key, node.comment());
-                Map<String, CommentNode> children = node.children();
-                if (children != null) {
-                    Object config = values.get(key);
-                    if (config instanceof StampedConfig) {
-                        ((StampedConfig)config).putAllComments(children);
+        applyComments(comments, false);
+    }
+
+    /**
+     * Reads the comments of a config and of its sub-configs, each StampedConfig locked on its
+     * own, never two at once.
+     *
+     * @param visiting the configs on the path to this one: a config that contains itself is read
+     *                 once
+     */
+    private static Map<String, CommentNode> commentTree(UnmodifiableCommentedConfig source,
+            Set<Object> visiting) {
+        Map<String, String> comments = new HashMap<>();
+        Map<String, UnmodifiableCommentedConfig> subConfigs = new HashMap<>();
+        if (source instanceof StampedConfig stamped) {
+            long stamp = stamped.lock.tryReadLock();
+            if (stamp == 0) {
+                stamped.checkStateForNormalOp();
+                stamp = stamped.lock.readLock();
+            }
+            try {
+                stamped.checkNotConsumed();
+                comments.putAll(stamped.comments);
+                // all the sub-configs of a StampedConfig are StampedConfigs
+                stamped.values.forEach((key, value) -> {
+                    if (value instanceof StampedConfig sub) {
+                        subConfigs.put(key, sub);
                     }
+                });
+            } finally {
+                stamped.lock.unlockRead(stamp);
+            }
+        } else {
+            boolean commentMapRead;
+            try {
+                // the comment map also holds the comments of keys without a value
+                comments.putAll(source.commentMap());
+                commentMapRead = true;
+            } catch (UnsupportedOperationException ex) {
+                commentMapRead = false;
+            }
+            for (UnmodifiableCommentedConfig.Entry entry : source.entrySet()) {
+                String comment = commentMapRead ? null : entry.getComment();
+                if (comment != null) {
+                    comments.put(entry.getKey(), comment);
+                }
+                if (entry.getRawValue() instanceof UnmodifiableCommentedConfig sub) {
+                    subConfigs.put(entry.getKey(), sub);
+                }
+            }
+        }
+
+        visiting.add(source);
+        Map<String, CommentNode> tree = new HashMap<>();
+        try {
+            comments.forEach((key, comment) -> {
+                if (comment != null) {
+                    tree.put(key, new CommentNode(comment, null));
                 }
             });
+            subConfigs.forEach((key, sub) -> {
+                if (visiting.contains(sub)) {
+                    return;
+                }
+                Map<String, CommentNode> children = commentTree(sub, visiting);
+                CommentNode node = tree.get(key);
+                tree.put(key, new CommentNode(node == null ? null : node.comment(), children));
+            });
         } finally {
-            lock.unlockWrite(stamp);
+            visiting.remove(source);
         }
+        return tree;
+    }
+
+    /**
+     * Puts the comments of a tree into this config and into its sub-configs. Every config written
+     * is locked first, from this one down, and checked: one that is consumed, or that this thread
+     * cannot lock, fails before any comment is written.
+     *
+     * @param thisLocked whether this config is already write-locked, by a bulk operation
+     */
+    private void applyComments(Map<String, CommentNode> tree, boolean thisLocked) {
+        Map<StampedConfig, Long> locked = new IdentityHashMap<>();
+        List<Map.Entry<StampedConfig, Map<String, CommentNode>>> writes = new ArrayList<>();
+        try {
+            if (!thisLocked) {
+                locked.put(this, lockForCommentWrite(this));
+                checkNotConsumed();
+            } else {
+                locked.put(this, 0L);
+            }
+            StampedConfig contended;
+            while ((contended = collectCommentWrites(this, tree, locked, writes)) != null) {
+                // never wait for a config while holding its siblings: release them, wait, retry
+                long thisStamp = locked.get(this);
+                locked.forEach((config, stamp) -> {
+                    if (config != this) {
+                        config.lock.unlockWrite(stamp);
+                    }
+                });
+                locked.clear();
+                locked.put(this, thisStamp);
+                writes.clear();
+                contended.checkStateForBulkOp();
+                contended.lock.unlockWrite(contended.lock.writeLock());
+            }
+            for (Map.Entry<StampedConfig, Map<String, CommentNode>> write : writes) {
+                StampedConfig config = write.getKey();
+                write.getValue().forEach((key, node) -> {
+                    if (node.comment() != null) {
+                        config.comments.put(key, node.comment());
+                    }
+                });
+            }
+        } finally {
+            locked.forEach((config, stamp) -> {
+                if (stamp != 0L) {
+                    config.lock.unlockWrite(stamp);
+                }
+            });
+        }
+    }
+
+    /**
+     * Locks the target configs the tree reaches and notes the comments to write in each.
+     *
+     * @return a config that another thread holds, locked by nothing here, or null once every
+     * config is locked
+     */
+    private static StampedConfig collectCommentWrites(StampedConfig target,
+            Map<String, CommentNode> tree, Map<StampedConfig, Long> locked,
+            List<Map.Entry<StampedConfig, Map<String, CommentNode>>> writes) {
+        writes.add(Map.entry(target, tree));
+        for (Map.Entry<String, CommentNode> entry : tree.entrySet()) {
+            CommentNode node = entry.getValue();
+            if (node.children() != null
+                    && target.values.get(entry.getKey()) instanceof StampedConfig sub) {
+                // a config met twice, or one that contains itself, is already locked
+                if (!locked.containsKey(sub)) {
+                    long stamp = sub.lock.tryWriteLock();
+                    if (stamp == 0) {
+                        return sub;
+                    }
+                    locked.put(sub, stamp);
+                    sub.checkNotConsumed();
+                }
+                StampedConfig contended = collectCommentWrites(sub, node.children(), locked, writes);
+                if (contended != null) {
+                    return contended;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static long lockForCommentWrite(StampedConfig config) {
+        long stamp = config.lock.tryWriteLock();
+        if (stamp == 0) {
+            config.checkStateForBulkOp();
+            stamp = config.lock.writeLock();
+        }
+        return stamp;
     }
 
     @Override
@@ -1402,44 +1493,6 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
      * nulls its maps. The {@link #state} cannot be used for this: it is a per-thread ThreadLocal,
      * so it only knows about the thread that did the replacement.
      */
-    /**
-     * Checks that no nested config of {@code source} whose comments
-     * {@link #putAllComments(UnmodifiableCommentedConfig)} would copy has been consumed, so that
-     * nothing is copied when one of them is. Must be called with {@code source} read-locked.
-     * Each pair of nested configs is read-locked in the order the copy locks them: this
-     * config's, then the source's.
-     */
-    private void checkNestedCommentSources(StampedConfig source) {
-        for (Map.Entry<String, Object> entry : source.values.entrySet()) {
-            if (entry.getValue() instanceof StampedConfig sourceSub
-                    && this.values.get(entry.getKey()) instanceof StampedConfig targetSub
-                    && targetSub != sourceSub) {
-                // a lock this thread already holds fails like the copy would, instead of waiting
-                long targetStamp = targetSub.lock.tryReadLock();
-                if (targetStamp == 0) {
-                    targetSub.checkStateForBulkOp();
-                    targetStamp = targetSub.lock.readLock();
-                }
-                try {
-                    targetSub.checkNotConsumed();
-                    long sourceStamp = sourceSub.lock.tryReadLock();
-                    if (sourceStamp == 0) {
-                        sourceSub.checkStateForNormalOp();
-                        sourceStamp = sourceSub.lock.readLock();
-                    }
-                    try {
-                        sourceSub.checkNotConsumed();
-                        targetSub.checkNestedCommentSources(sourceSub);
-                    } finally {
-                        sourceSub.lock.unlockRead(sourceStamp);
-                    }
-                } finally {
-                    targetSub.lock.unlockRead(targetStamp);
-                }
-            }
-        }
-    }
-
     private void checkNotConsumed() {
         if (values == null) {
             throw new IllegalStateException("this config has been consumed by replaceContentBy");
@@ -1869,6 +1922,24 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         public @Nullable CommentLayout getCommentLayout() {
             checkValid();
             return StampedConfig.this.getCommentLayout();
+        }
+
+        @Override
+        public void putAllComments(UnmodifiableCommentedConfig other) {
+            checkValid();
+            if (other == this) {
+                throw new IllegalArgumentException("I cannot putAllComments() into myself.");
+            }
+            // reading this config, locked by the bulk operation, fails with an IllegalStateException
+            Map<String, CommentNode> comments = commentTree(other,
+                    Collections.newSetFromMap(new IdentityHashMap<>()));
+            applyComments(comments, true);
+        }
+
+        @Override
+        public void putAllComments(Map<String, CommentNode> comments) {
+            checkValid();
+            applyComments(comments, true);
         }
 
         @Override

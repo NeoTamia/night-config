@@ -279,6 +279,48 @@ public class StampedConfigTest {
     }
 
     @Test
+    public void putAllConvertsTheSubConfigsOfAnUnmodifiableSourceWithoutChangingIt() {
+        Config plain = Config.inMemory();
+        plain.set("sub.k", 1);
+        StampedConfig target = newConfig();
+        target.putAll(plain.unmodifiable());
+        assertInstanceOf(StampedConfig.class, target.get("sub"));
+        assertEquals(1, target.<Integer>get("sub.k"));
+        assertFalse(plain.get("sub") instanceof StampedConfig);
+
+        assertThrows(IllegalArgumentException.class, () -> target.putAll(target));
+    }
+
+    @Test
+    public void aViewPutsAndRemovesAllTheEntriesOfAnotherConfig() {
+        StampedConfig target = newConfig();
+        target.set("a", 1);
+        target.set("b", 2);
+        Config added = Config.inMemory();
+        added.set("c", 3);
+        Config removed = Config.inMemory();
+        removed.set("a", 0);
+        target.bulkUpdate((Config view) -> {
+            view.putAll(added);
+            view.removeAll(removed);
+        });
+        assertFalse(target.contains("a"));
+        assertEquals(2, target.<Integer>get("b"));
+        assertEquals(3, target.<Integer>get("c"));
+    }
+
+    @Test
+    public void anEntryOfTheEntrySetSetsAndRemovesItsComment() {
+        StampedConfig config = newConfig();
+        config.set("k", 1);
+        CommentedConfig.Entry entry = config.entrySet().iterator().next();
+        assertNull(entry.setComment("comment"));
+        assertEquals("comment", config.getComment("k"));
+        assertEquals("comment", entry.removeComment());
+        assertNull(config.getComment("k"));
+    }
+
+    @Test
     public void valueMapGetReturnsNullForANonStringKey() {
         StampedConfig config = newConfig();
         config.set("key", "value");

@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Timeout.ThreadMode;
 
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
+import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 /**
@@ -148,6 +149,7 @@ public class StampedConfigConcurrencyTest {
 			config.setComment("a.b.k" + k, "comment " + k);
 		}
 		final StampedConfig sub = config.get("a.b");
+		final StampedConfig commentsSink = newConfig();
 
 		runConcurrently(THREADS, t -> {
 			if (t == 0) {
@@ -167,17 +169,23 @@ public class StampedConfigConcurrencyTest {
 			} else {
 				// readers of the sub-config, which was never locked by the writes above
 				for (int i = 0; i < reads; i++) {
-					sub.bulkRead(view -> {
+					sub.bulkCommentedRead(view -> {
 						int seen = view.size();
-						for (UnmodifiableConfig.Entry entry : view.entrySet()) {
+						for (UnmodifiableCommentedConfig.Entry entry : view.entrySet()) {
 							entry.getKey();
 							entry.getRawValue();
+							// the writer also removes and restores the comments of the sub-config
+							entry.getComment();
 							seen++;
 						}
 						return seen;
 					});
 					sub.toString();
 					sub.entrySet().forEach(UnmodifiableConfig.Entry::getKey);
+					sub.getComment("k" + (i % keys));
+					// getComment only reads one key: copying the comments of "a.b" iterates its
+					// comment map under its read lock, which a write that skipped the lock corrupts
+					commentsSink.putAllComments(sub);
 				}
 			}
 		});

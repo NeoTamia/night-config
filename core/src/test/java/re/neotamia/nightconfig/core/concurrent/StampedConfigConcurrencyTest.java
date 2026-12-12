@@ -173,6 +173,47 @@ public class StampedConfigConcurrencyTest {
 
 	@Test
 	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+	public void usingASubConfigConsumedMeanwhileFailsWithAnIllegalStateException() throws Exception {
+		// the parent finds the sub-config, then another thread consumes it before it is used
+		final int rounds = 20000;
+		final StampedConfig[] parents = new StampedConfig[rounds];
+		for (int i = 0; i < rounds; i++) {
+			parents[i] = newConfig();
+			parents[i].set("c.k", i);
+			parents[i].set("c.d.k", i);
+			parents[i].setComment("c.k", "comment");
+		}
+		final CyclicBarrier barrier = new CyclicBarrier(2);
+
+		runConcurrently(2, t -> {
+			for (int i = 0; i < rounds; i++) {
+				barrier.await();
+				final StampedConfig parent = parents[i];
+				if (t == 0) {
+					newConfig().replaceContentBy(parent.<StampedConfig>get("c"));
+				} else {
+					try {
+						parent.set("c.z", i);
+						parent.set("c.d.z", i);
+						parent.set("c.n.z", i);
+						parent.setComment("c.n.k", "comment");
+						parent.<StampedConfig>get("c").size();
+						parent.get("c.k");
+						parent.contains("c.k");
+						parent.setComment("c.z", "comment");
+						parent.getComment("c.k");
+						parent.remove("c.k");
+						parent.removeComment("c.k");
+					} catch (IllegalStateException e) {
+						// the sub-config was consumed first
+					}
+				}
+			}
+		});
+	}
+
+	@Test
+	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
 	public void bulkReadsInALoopLetTheWritersIn() throws Exception {
 		// tryReadLock() lets a reader pass a queued writer: with readers in a loop, the writer
 		// waited about a millisecond for each write

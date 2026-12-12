@@ -314,41 +314,52 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     }
 
     // ----- internal -----
-    private <V> V mapLockGet(Map<String, V> map, StampedLock lock, String key) {
-        long stamp = lock.tryOptimisticRead();
-        V value = map.get(key);
-        if (!lock.validate(stamp)) {
+    // The helpers below take the config, not its map: the map is read under the lock, so that a
+    // config consumed by replaceContentBy on another thread fails with an IllegalStateException.
+    private static final Function<StampedConfig, Map<String, Object>> VALUES = c -> c.values;
+    private static final Function<StampedConfig, Map<String, String>> COMMENTS = c -> c.comments;
+
+    private static <V> V mapLockGet(StampedConfig config,
+            Function<StampedConfig, Map<String, V>> maps, String key) {
+        long stamp = config.lock.tryOptimisticRead();
+        Map<String, V> map = maps.apply(config);
+        V value = map == null ? null : map.get(key);
+        if (map == null || !config.lock.validate(stamp)) {
             // optimistic read failed, use a full lock
-            checkStateForNormalOp(); // if in bulk, that's a mistake from the library user
-            stamp = lock.readLock();
+            config.checkStateForNormalOp(); // if in bulk, that's a mistake from the library user
+            stamp = config.lock.readLock();
             try {
-                value = map.get(key);
+                config.checkNotConsumed();
+                value = maps.apply(config).get(key);
             } finally {
-                lock.unlockRead(stamp);
+                config.lock.unlockRead(stamp);
             }
         } else {
-            assert state.get() == ThreadConfigState.NORMAL : "invalid state " + state.get()
-                    + " are you using bulk operations / iterators properly?";
+            assert config.state.get() == ThreadConfigState.NORMAL : "invalid state "
+                    + config.state.get() + " are you using bulk operations / iterators properly?";
         }
         return value;
     }
 
-    private <V> boolean mapLockContains(Map<String, V> map, StampedLock lock, String key) {
+    private static <V> boolean mapLockContains(StampedConfig config,
+            Function<StampedConfig, Map<String, V>> maps, String key) {
         // try optimistic read first
-        long stamp = lock.tryOptimisticRead();
-        boolean contains = map.containsKey(key);
-        if (!lock.validate(stamp)) {
+        long stamp = config.lock.tryOptimisticRead();
+        Map<String, V> map = maps.apply(config);
+        boolean contains = map != null && map.containsKey(key);
+        if (map == null || !config.lock.validate(stamp)) {
             // optimistic read failed, use a full lock
-            checkStateForNormalOp(); // if in bulk, that's a mistake from the library user
-            stamp = lock.readLock();
+            config.checkStateForNormalOp(); // if in bulk, that's a mistake from the library user
+            stamp = config.lock.readLock();
             try {
-                contains = map.containsKey(key);
+                config.checkNotConsumed();
+                contains = maps.apply(config).containsKey(key);
             } finally {
-                lock.unlockRead(stamp);
+                config.lock.unlockRead(stamp);
             }
         }
-        assert state.get() == ThreadConfigState.NORMAL : "invalid state " + state.get()
-                + " are you using bulk operations / iterators properly?";
+        assert config.state.get() == ThreadConfigState.NORMAL : "invalid state "
+                + config.state.get() + " are you using bulk operations / iterators properly?";
 
         return contains;
     }
@@ -363,57 +374,54 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             stamp = config.lock.writeLock();
         }
         try {
+            config.checkNotConsumed();
             return removeEntryAndLayout(config, key);
         } finally {
             config.lock.unlockWrite(stamp);
         }
     }
 
-    private <V> V mapLockRemove(Map<String, V> map, StampedLock lock, String key) {
-        long stamp = lock.tryWriteLock();
+    private static long lockForEntryWrite(StampedConfig config) {
+        long stamp = config.lock.tryWriteLock();
         if (stamp == 0) {
-            checkStateForNormalOp();
-            stamp = lock.writeLock();
+            config.checkStateForNormalOp();
+            stamp = config.lock.writeLock();
         }
-        assert state.get() == ThreadConfigState.NORMAL : "invalid state " + state.get()
-                + " are you using bulk operations / iterators properly?";
+        assert config.state.get() == ThreadConfigState.NORMAL : "invalid state "
+                + config.state.get() + " are you using bulk operations / iterators properly?";
+        return stamp;
+    }
 
+    private static <V> V mapLockRemove(StampedConfig config,
+            Function<StampedConfig, Map<String, V>> maps, String key) {
+        long stamp = lockForEntryWrite(config);
         try {
-            return map.remove(key);
+            config.checkNotConsumed();
+            return maps.apply(config).remove(key);
         } finally {
-            lock.unlockWrite(stamp);
+            config.lock.unlockWrite(stamp);
         }
     }
 
-    private <V> V mapLockPut(Map<String, V> map, StampedLock lock, String key, V value) {
-        long stamp = lock.tryWriteLock();
-        if (stamp == 0) {
-            checkStateForNormalOp();
-            stamp = lock.writeLock();
-        }
-        assert state.get() == ThreadConfigState.NORMAL : "invalid state " + state.get()
-                + " are you using bulk operations / iterators properly?";
-
+    private static <V> V mapLockPut(StampedConfig config,
+            Function<StampedConfig, Map<String, V>> maps, String key, V value) {
+        long stamp = lockForEntryWrite(config);
         try {
-            return map.put(key, value);
+            config.checkNotConsumed();
+            return maps.apply(config).put(key, value);
         } finally {
-            lock.unlockWrite(stamp);
+            config.lock.unlockWrite(stamp);
         }
     }
 
-    private <V> V mapLockPutIfAbsent(Map<String, V> map, StampedLock lock, String key, V value) {
-        long stamp = lock.tryWriteLock();
-        if (stamp == 0) {
-            checkStateForNormalOp();
-            stamp = lock.writeLock();
-        }
-        assert state.get() == ThreadConfigState.NORMAL : "invalid state " + state.get()
-                + " are you using bulk operations / iterators properly?";
-
+    private static <V> V mapLockPutIfAbsent(StampedConfig config,
+            Function<StampedConfig, Map<String, V>> maps, String key, V value) {
+        long stamp = lockForEntryWrite(config);
         try {
-            return map.putIfAbsent(key, value);
+            config.checkNotConsumed();
+            return maps.apply(config).putIfAbsent(key, value);
         } finally {
-            lock.unlockWrite(stamp);
+            config.lock.unlockWrite(stamp);
         }
     }
 
@@ -422,7 +430,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         // optimization: no recursion here
         StampedConfig current = this;
         for (String key : configPath) {
-            Object level = mapLockGet(current.values, current.lock, key);
+            Object level = mapLockGet(current, VALUES, key);
             if (level == null) {
                 // missing intermediary level: stop
                 return null;
@@ -473,31 +481,22 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
      */
     private Object getOrCreateLevel(StampedConfig config, String key) {
         StampedLock lock = config.lock;
-        // try an optimistic read first, the level usually exists already
-        long stamp = lock.tryOptimisticRead();
-        Object level = config.values.get(key);
-        if (!lock.validate(stamp)) {
-            // Read has been invalidated, acquire the lock and read again.
-            config.checkStateForNormalOp();
-            stamp = lock.readLock();
-            try {
-                level = config.values.get(key);
-            } finally {
-                lock.unlockRead(stamp);
-            }
-        }
+        // an optimistic read first, the level usually exists already
+        Object level = mapLockGet(config, VALUES, key);
         if (level != null) {
             return level;
         }
 
         // Create the missing level. No read lock is held here: StampedLock is not reentrant, so
         // waiting for the write lock while holding a read lock would wait for ourselves.
-        stamp = lock.tryWriteLock();
+        long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             config.checkStateForNormalOp();
             stamp = lock.writeLock();
         }
         try {
+            // a config consumed by replaceContentBy since it was read has no map left
+            config.checkNotConsumed();
             // Another thread may have created the level since we read it: keep that one,
             // replacing it would lose the values written into it.
             level = config.values.get(key);
@@ -517,12 +516,15 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     public int size() {
         checkNotConsumed();
         long stamp = lock.tryOptimisticRead();
-        int size = values.size();
+        Map<String, Object> map = values;
+        int size = map == null ? 0 : map.size();
 
-        if (!lock.validate(stamp)) {
+        if (map == null || !lock.validate(stamp)) {
             checkStateForNormalOp();
             stamp = lock.readLock();
             try {
+                // consumed by replaceContentBy on another thread since the first check
+                checkNotConsumed();
                 size = values.size();
             } finally {
                 lock.unlockRead(stamp);
@@ -573,7 +575,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return (T) mapLockGet(values, lock, path.getFirst());
+                return (T) mapLockGet(this, VALUES, path.getFirst());
             default:
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
@@ -581,7 +583,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 if (parent == null) {
                     return null;
                 }
-                return (T) mapLockGet(parent.values, parent.lock, path.get(lastIndex));
+                return (T) mapLockGet(parent, VALUES, path.get(lastIndex));
         }
     }
 
@@ -592,12 +594,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return mapLockContains(values, lock, path.getFirst());
+                return mapLockContains(this, VALUES, path.getFirst());
             default: {
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
                 StampedConfig parent = getExistingConfig(parentPath, false);
-                return parent != null && mapLockContains(parent.values, parent.lock, path.get(lastIndex));
+                return parent != null && mapLockContains(parent, VALUES, path.get(lastIndex));
             }
         }
     }
@@ -610,12 +612,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return mapLockPutIfAbsent(values, lock, path.getFirst(), nnValue) == null;
+                return mapLockPutIfAbsent(this, VALUES, path.getFirst(), nnValue) == null;
             default: {
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
                 StampedConfig parent = getOrCreateConfig(parentPath);
-                Object prev = mapLockPutIfAbsent(parent.values, parent.lock, path.get(lastIndex), nnValue);
+                Object prev = mapLockPutIfAbsent(parent, VALUES, path.get(lastIndex), nnValue);
                 return prev == null;
             }
         }
@@ -651,12 +653,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return (T) mapLockPut(values, lock, path.getFirst(), nnValue);
+                return (T) mapLockPut(this, VALUES, path.getFirst(), nnValue);
             default: {
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
                 StampedConfig parent = getOrCreateConfig(parentPath);
-                return (T) mapLockPut(parent.values, parent.lock, path.get(lastIndex),
+                return (T) mapLockPut(parent, VALUES, path.get(lastIndex),
                         nnValue);
             }
         }
@@ -879,7 +881,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return mapLockRemove(comments, lock, path.getFirst());
+                return mapLockRemove(this, COMMENTS, path.getFirst());
             default: {
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
@@ -887,7 +889,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 if (parent == null) {
                     return null;
                 }
-                return mapLockRemove(parent.comments, parent.lock, path.get(lastIndex));
+                return mapLockRemove(parent, COMMENTS, path.get(lastIndex));
             }
         }
     }
@@ -915,12 +917,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return mapLockPut(comments, lock, path.getFirst(), value);
+                return mapLockPut(this, COMMENTS, path.getFirst(), value);
             default: {
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
                 StampedConfig parent = getOrCreateConfig(parentPath);
-                return mapLockPut(parent.comments, parent.lock, path.get(lastIndex), value);
+                return mapLockPut(parent, COMMENTS, path.get(lastIndex), value);
             }
         }
     }
@@ -932,13 +934,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return mapLockContains(comments, lock, path.getFirst());
+                return mapLockContains(this, COMMENTS, path.getFirst());
             default: {
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
                 StampedConfig parent = getExistingConfig(parentPath, false);
                 return parent != null
-                        && mapLockContains(parent.comments, parent.lock,
+                        && mapLockContains(parent, COMMENTS,
                                 path.get(lastIndex));
             }
         }
@@ -984,7 +986,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
             case 1:
-                return mapLockGet(comments, lock, path.getFirst());
+                return mapLockGet(this, COMMENTS, path.getFirst());
             default:
                 int lastIndex = path.size() - 1;
                 List<String> parentPath = path.subList(0, lastIndex);
@@ -992,7 +994,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 if (parent == null) {
                     return null;
                 }
-                return mapLockGet(parent.comments, parent.lock, path.get(lastIndex));
+                return mapLockGet(parent, COMMENTS, path.get(lastIndex));
         }
     }
 
@@ -1458,19 +1460,19 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
         @Override
         public String removeComment() {
-            return mapLockRemove(StampedConfig.this.comments, StampedConfig.this.lock, key);
+            return mapLockRemove(StampedConfig.this, COMMENTS, key);
         }
 
         @Override
         public String setComment(String comment) {
-            return mapLockPut(StampedConfig.this.comments, StampedConfig.this.lock, key,
+            return mapLockPut(StampedConfig.this, COMMENTS, key,
                     comment);
         }
 
         @Override
         @SuppressWarnings("unchecked")
         public <T> T setValue(Object value) {
-            return (T) mapLockPut(StampedConfig.this.values, StampedConfig.this.lock, key,
+            return (T) mapLockPut(StampedConfig.this, VALUES, key,
                     value);
         }
 
@@ -1483,12 +1485,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         @Override
         @SuppressWarnings("unchecked")
         public <T> T getRawValue() {
-            return (T) mapLockGet(StampedConfig.this.values, StampedConfig.this.lock, key);
+            return (T) mapLockGet(StampedConfig.this, VALUES, key);
         }
 
         @Override
         public String getComment() {
-            return mapLockGet(StampedConfig.this.comments, StampedConfig.this.lock, key);
+            return mapLockGet(StampedConfig.this, COMMENTS, key);
         }
 
         @Override

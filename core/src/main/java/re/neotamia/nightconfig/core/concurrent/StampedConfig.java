@@ -427,50 +427,64 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         // optimization: no recursion here
         StampedConfig current = this;
         for (String key : configPath) {
-            StampedLock lock = current.lock;
-            Map<String, Object> values = current.values;
-            // try optimistic read once
-            long stamp = lock.tryOptimisticRead();
-            boolean isLock = false; // this flag is tricky to get right but crucial to avoid bugs
-            try {
-                Object level = values.get(key);
-                if (!lock.validate(stamp)) {
-                    // Read has been invalidated, acquire the lock and read again.
-                    checkStateForNormalOp();
-                    stamp = lock.readLock();
-                    isLock = true; // lock acquired, we need to release it later
-                    level = values.get(key);
-                }
-
-                if (level == null) {
-                    // Create missing intermediary level and continue one level down.
-                    // We will insert the new level into the config, a write lock is necessary.
-                    stamp = lock.tryConvertToWriteLock(stamp);
-                    if (stamp == 0) {
-                        // write lock not acquired, need to wait
-                        checkStateForNormalOp();
-                        stamp = lock.writeLock();
-                    }
-                    isLock = true; // lock acquired, we need to release it later
-                    current = createSubConfig();
-                    values.put(key, current);
-                } else if (level instanceof StampedConfig) {
-                    current = (StampedConfig) level;
-                } else {
-                    // Impossible to go further: what should have been a subconfig is another type of value.
-                    throw new IncompatibleIntermediaryLevelException(
-                            "Cannot get/create entry with parent path "
-                                    + configPath
-                                    + " because of an incompatible intermediary value of type: "
-                                    + level.getClass());
-                }
-            } finally {
-                if (isLock) { // I would like to use StampedLock.isLockStamp(stamp) but it's only available in Java 10+
-                    lock.unlock(stamp);
-                } // else: optimistic read succeeded, nothing to unlock
+            Object level = getOrCreateLevel(current, key);
+            if (level instanceof StampedConfig) {
+                current = (StampedConfig) level;
+            } else {
+                // Impossible to go further: what should have been a subconfig is another
+                // type of value.
+                throw new IncompatibleIntermediaryLevelException(
+                        "Cannot get/create entry with parent path "
+                                + configPath
+                                + " because of an incompatible intermediary value of type: "
+                                + level.getClass());
             }
         }
         return current;
+    }
+
+    /**
+     * Returns the value stored at {@code key} in {@code config}, or inserts a new subconfig
+     * there and returns it if the key is absent.
+     */
+    private Object getOrCreateLevel(StampedConfig config, String key) {
+        StampedLock lock = config.lock;
+        // try an optimistic read first, the level usually exists already
+        long stamp = lock.tryOptimisticRead();
+        Object level = config.values.get(key);
+        if (!lock.validate(stamp)) {
+            // Read has been invalidated, acquire the lock and read again.
+            config.checkStateForNormalOp();
+            stamp = lock.readLock();
+            try {
+                level = config.values.get(key);
+            } finally {
+                lock.unlockRead(stamp);
+            }
+        }
+        if (level != null) {
+            return level;
+        }
+
+        // Create the missing level. No read lock is held here: StampedLock is not reentrant, so
+        // waiting for the write lock while holding a read lock would wait for ourselves.
+        stamp = lock.tryWriteLock();
+        if (stamp == 0) {
+            config.checkStateForNormalOp();
+            stamp = lock.writeLock();
+        }
+        try {
+            // Another thread may have created the level since we read it: keep that one,
+            // replacing it would lose the values written into it.
+            level = config.values.get(key);
+            if (level == null) {
+                level = createSubConfig();
+                config.values.put(key, level);
+            }
+            return level;
+        } finally {
+            lock.unlockWrite(stamp);
+        }
     }
 
     // ----- Config -----

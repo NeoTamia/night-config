@@ -138,41 +138,85 @@ public class FileConfigParsingModeTests {
 		}
 	}
 
+	/** The file the concurrent loads read. */
+	private static final String TEXT = "a = 1\n[t]\nx = 1\ny = 2\n";
+
 	/**
 	 * The loads of a FileConfig share one parser, which is not thread-safe: they read it one at a
-	 * time, in every parsing mode and with or without a load filter. Four threads loading the same
-	 * configuration at once give the values of the file, and no exception.
+	 * time, in every parsing mode, with or without a load filter, in a synchronous and in an
+	 * asynchronous configuration. Four threads loading at once give the values of the file, and no
+	 * exception.
 	 */
 	@Test
 	@Timeout(60)
 	public void testConcurrentLoadsDoNotShareTheParserAtTheSameTime() throws Exception {
 		for (ParsingMode mode : ParsingMode.values()) {
-			for (boolean filter : new boolean[] {false, true}) {
-				String context = mode + (filter ? " with a load filter" : "");
-				try (FileConfig loaded = build(TomlFormat.instance(),
-						"a = 1\n[t]\nx = 1\ny = 2\n", mode, false, filter)) {
-					ExecutorService pool = Executors.newFixedThreadPool(4);
-					try {
-						List<Future<?>> loads = new ArrayList<>();
-						for (int thread = 0; thread < 4; thread++) {
-							loads.add(pool.submit(() -> {
-								for (int i = 0; i < 50; i++) {
-									loaded.load();
-								}
-							}));
-						}
-						for (Future<?> load : loads) {
-							assertDoesNotThrow(() -> load.get(30, TimeUnit.SECONDS), context);
-						}
-					} finally {
-						pool.shutdownNow();
-					}
+			for (boolean sync : new boolean[] {false, true}) {
+				for (boolean filter : new boolean[] {false, true}) {
+					String context = mode + (sync ? " sync" : " async")
+							+ (filter ? " with a load filter" : "");
+					try (FileConfig loaded = build(TomlFormat.instance(), TEXT, mode, sync,
+							filter)) {
+						loadInParallel(List.of(loaded), context);
 
-					assertEquals(1, loaded.getInt("a"), context);
-					assertEquals(1, loaded.getInt(List.of("t", "x")), context);
-					assertEquals(2, loaded.getInt(List.of("t", "y")), context);
+						assertFileValues(loaded, context);
+					}
 				}
 			}
 		}
+	}
+
+	/**
+	 * Two configurations built from one builder share the parser of that builder: their loads do
+	 * not clash either, whatever the parsing mode and whether they are synchronous or not.
+	 */
+	@Test
+	@Timeout(60)
+	public void testTwoConfigsOfOneBuilderDoNotShareTheParserAtTheSameTime() throws Exception {
+		for (ParsingMode mode : ParsingMode.values()) {
+			for (boolean sync : new boolean[] {false, true}) {
+				String context = mode + (sync ? " sync" : " async");
+				Path file = Files.createTempFile(directory, "config", ".txt");
+				Files.writeString(file, TEXT);
+				GenericBuilder<?, FileConfig> builder = FileConfig.builder(file,
+						TomlFormat.instance()).parsingMode(mode).preserveInsertionOrder();
+				if (sync) {
+					builder.sync();
+				}
+				try (FileConfig first = builder.build(); FileConfig second = builder.build()) {
+					loadInParallel(List.of(first, second), context);
+
+					assertFileValues(first, context + " first");
+					assertFileValues(second, context + " second");
+				}
+			}
+		}
+	}
+
+	/** Loads the configurations from four threads at once, a hundred times each, taking turns. */
+	private static void loadInParallel(List<FileConfig> configs, String context) throws Exception {
+		ExecutorService pool = Executors.newFixedThreadPool(4);
+		try {
+			List<Future<?>> loads = new ArrayList<>();
+			for (int thread = 0; thread < 4; thread++) {
+				FileConfig loaded = configs.get(thread % configs.size());
+				loads.add(pool.submit(() -> {
+					for (int i = 0; i < 50; i++) {
+						loaded.load();
+					}
+				}));
+			}
+			for (Future<?> load : loads) {
+				assertDoesNotThrow(() -> load.get(30, TimeUnit.SECONDS), context);
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	private static void assertFileValues(FileConfig loaded, String context) {
+		assertEquals(1, loaded.getInt("a"), context);
+		assertEquals(1, loaded.getInt(List.of("t", "x")), context);
+		assertEquals(2, loaded.getInt(List.of("t", "y")), context);
 	}
 }

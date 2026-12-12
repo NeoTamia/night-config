@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import re.neotamia.nightconfig.core.ConfigFormat;
+import re.neotamia.nightconfig.core.file.ConfigLoadFilter;
 import re.neotamia.nightconfig.core.file.FileConfig;
 import re.neotamia.nightconfig.core.file.GenericBuilder;
 import re.neotamia.nightconfig.core.io.ParsingMode;
@@ -47,6 +48,11 @@ public class FileConfigParsingModeTests {
 
 	private FileConfig build(ConfigFormat<?> format, String text, ParsingMode mode,
 			boolean sync, boolean filter) throws IOException {
+		return build(format, text, mode, sync, filter ? config -> true : null);
+	}
+
+	private FileConfig build(ConfigFormat<?> format, String text, ParsingMode mode,
+			boolean sync, ConfigLoadFilter loadFilter) throws IOException {
 		Path file = Files.createTempFile(directory, "config", ".txt");
 		Files.writeString(file, text);
 		GenericBuilder<?, FileConfig> builder = FileConfig.builder(file, format)
@@ -54,8 +60,8 @@ public class FileConfigParsingModeTests {
 		if (sync) {
 			builder.sync();
 		}
-		if (filter) {
-			builder.onLoadFilter(config -> true);
+		if (loadFilter != null) {
+			builder.onLoadFilter(loadFilter);
 		}
 		return builder.build();
 	}
@@ -94,6 +100,32 @@ public class FileConfigParsingModeTests {
 							}
 						}
 					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * The filter is given a copy of the new version of the file when the load is not a REPLACE
+	 * one: MERGE and ADD read the file into the configuration themselves, so a change the filter
+	 * makes to the configuration it receives is dropped, and it can only accept or reject the
+	 * load. A REPLACE load applies that configuration, changes included.
+	 */
+	@Test
+	public void testALoadFilterCannotChangeAConfigLoadedInMergeOrAdd() throws IOException {
+		ConfigLoadFilter badIsZero = config -> {
+			config.set("bad", 0);
+			return true;
+		};
+		for (ParsingMode mode : ParsingMode.values()) {
+			for (boolean sync : new boolean[] {false, true}) {
+				String context = mode + (sync ? " sync" : " async");
+				try (FileConfig loaded = build(TomlFormat.instance(), "bad = -5\n", mode, sync,
+						badIsZero)) {
+					loaded.load();
+
+					assertEquals(mode == ParsingMode.REPLACE ? 0 : -5, loaded.getInt("bad"),
+							context);
 				}
 			}
 		}

@@ -320,6 +320,14 @@ public abstract class GenericBuilder<Base extends Config, Result extends FileCon
 	 * <p>
 	 * If a listener is set and the filter accepts the operation, the listener is called after the filter.
 	 * If a listener is set and the filter rejects the operation, the listener is not called.
+	 * <p>
+	 * The filter can only accept or reject a load that is not a
+	 * {@link re.neotamia.nightconfig.core.io.ParsingMode#REPLACE} one: in
+	 * {@link re.neotamia.nightconfig.core.io.ParsingMode#MERGE} and
+	 * {@link re.neotamia.nightconfig.core.io.ParsingMode#ADD} it is given a copy of the new version
+	 * of the file, and the file is then read into the configuration by the mode, so a change it
+	 * makes to the configuration it receives has no effect. See
+	 * {@link ConfigLoadFilter#acceptNewVersion}.
 	 *
 	 * @param filter the filter to call on {@link FileConfig#load()}
 	 * @return this builder

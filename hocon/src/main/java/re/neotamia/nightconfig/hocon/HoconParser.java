@@ -10,6 +10,8 @@ import re.neotamia.nightconfig.core.io.ParsingException;
 import re.neotamia.nightconfig.core.io.ParsingMode;
 
 import java.io.Reader;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -42,17 +44,23 @@ public final class HoconParser implements ConfigParser<CommentedConfig> {
     @Override
     public void parse(Reader reader, Config destination, ParsingMode parsingMode) {
         try {
-            ConfigObject parsed = ConfigFactory.parseReader(reader, OPTIONS).resolve().root();
+            // the document is read whole: the header is read again from its start, and the reader
+            // of a file, a BufferedReader, cannot be read again
+            StringWriter text = new StringWriter();
+            reader.transferTo(text);
+            String document = text.toString();
+            ConfigObject parsed = ConfigFactory.parseString(document, OPTIONS).resolve().root();
 
             if (destination instanceof ConcurrentCommentedConfig conf) {
                 conf.bulkCommentedUpdate(view -> {
                     parsingMode.prepareParsing(view);
                     put(parsed, view, parsingMode);
+                    parseHeaderComment(new StringReader(document), view, parsingMode);
                 });
             } else if (destination instanceof CommentedConfig commentedConfig) {
                 parsingMode.prepareParsing(destination);
                 put(parsed, commentedConfig, parsingMode);
-                parseHeaderComment(reader, commentedConfig, parsingMode);
+                parseHeaderComment(new StringReader(document), commentedConfig, parsingMode);
             } else {
                 parsingMode.prepareParsing(destination);
                 if (parsingMode == ParsingMode.REPLACE || destination.isEmpty()) {

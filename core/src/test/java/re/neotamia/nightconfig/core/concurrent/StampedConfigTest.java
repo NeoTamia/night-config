@@ -103,6 +103,29 @@ public class StampedConfigTest {
             assertEquals("this config has been consumed by replaceContentBy",
                     exception.getMessage());
         }
+
+        // The consumed config is also rejected where it is the argument rather than the receiver:
+        // copying its null maps would otherwise lose the content of the target config.
+        StampedConfig target = newConfig();
+        target.set("kept", "value");
+        target.set("sub.kept", "nested");
+        List<Runnable> argumentOperations = List.of(
+                () -> target.replaceContentBy(newContent),
+                newContent::newAccumulatorCopy,
+                () -> target.putAll(newContent),
+                () -> target.putAllComments(newContent),
+                () -> target.removeAll(newContent));
+        for (Runnable operation : argumentOperations) {
+            IllegalStateException exception = assertThrows(IllegalStateException.class,
+                    operation::run);
+            assertEquals("this config has been consumed by replaceContentBy",
+                    exception.getMessage());
+        }
+        assertEquals(2, target.size());
+        assertEquals("value", target.get("kept"));
+        assertEquals("nested", target.get("sub.kept"));
+        target.set("kept", "still usable");
+        assertEquals("still usable", target.get("kept"));
     }
 
     @Test

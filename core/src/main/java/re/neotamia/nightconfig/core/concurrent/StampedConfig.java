@@ -78,6 +78,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
      *
      * @param newContent the new content (cannot be used anymore after this)
      * @throws IllegalArgumentException if {@code newContent} is this config
+     * @throws IllegalStateException if {@code newContent} has already been consumed
      */
     public void replaceContentBy(StampedConfig newContent) {
         if (newContent == this) {
@@ -89,6 +90,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         try {
             long otherVS = newContent.lock.writeLock();
             try {
+                // a consumed config has no maps left to copy: fail before this config is modified
+                newContent.checkNotConsumed();
                 this.values = newContent.values;
                 this.comments = newContent.comments;
                 this.headerComment = newContent.headerComment;
@@ -148,6 +151,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     private Object copyValueInAccumulator(Object v) {
         if (v instanceof StampedConfig stamped) {
             stamped.checkStateForNormalOp();
+            stamped.checkNotConsumed();
 
             // lock the config and copy the values and comments
             long stamp = stamped.lock.readLock();
@@ -713,6 +717,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 stamp = stamped.lock.readLock();
             }
             try {
+                stamped.checkNotConsumed();
                 this.values.putAll(stamped.values);
             } finally {
                 stamped.lock.unlockRead(stamp);
@@ -736,6 +741,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 stamp = stamped.lock.readLock();
             }
             try {
+                stamped.checkNotConsumed();
                 removeEntriesAndLayout(stamped.values.keySet());
             } finally {
                 stamped.lock.unlockRead(stamp);
@@ -967,6 +973,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     otherStamp = otherStamped.lock.readLock();
                 }
                 try {
+                    otherStamped.checkNotConsumed();
+
                     // put all top-level comments
                     this.comments.putAll(otherStamped.comments);
 

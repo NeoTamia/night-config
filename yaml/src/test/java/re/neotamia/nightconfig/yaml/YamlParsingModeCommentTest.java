@@ -145,4 +145,26 @@ public class YamlParsingModeCommentTest {
 		// the document has no footer at all, not a footer of no text
 		assertNull(new YamlParser().parse("#\n").getCommentLayout().getFooterComment());
 	}
+
+	/**
+	 * A document whose footer holds bare markers and nothing else has no footer for MERGE and ADD,
+	 * which keep the one of the destination, and none survives a REPLACE: the YAML writer drops
+	 * such a footer.
+	 */
+	@Test
+	public void testADocumentOfBareMarkersKeepsTheFooterOfTheDestination() {
+		String before = "a: 1\n\n# footer\n";
+
+		assertEquals(before, parse(before, "#\n#\n", ParsingMode.MERGE));
+		assertEquals(before, parse(before, "#\n#\n#\n", ParsingMode.MERGE));
+		assertEquals(before, parse(before, "#\n#\n", ParsingMode.ADD));
+		// REPLACE keeps the footer of the document, which the YAML writer drops: it replaces the
+		// values of the destination and writes no footer at all
+		CommentedConfig replaced = CommentedConfig.inMemory();
+		new YamlParser().parse(new StringReader("a: 1\n"), replaced, ParsingMode.REPLACE);
+		new YamlParser().parse(new StringReader("#\n#\n"), replaced, ParsingMode.REPLACE);
+
+		assertEquals("\n", replaced.getCommentLayout().getFooterComment());
+		assertEquals("{}\n", new YamlWriter().writeToString(replaced));
+	}
 }

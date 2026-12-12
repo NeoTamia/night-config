@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.core.concurrent;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -151,6 +152,40 @@ public class StampedConfigTest {
         assertEquals("target top", target.getComment("top"));
         assertEquals("target sub", target.getComment("sub"));
         assertNull(target.getComment("sub.deep.key"));
+    }
+
+    @Test
+    public void putAllCommentsFailsWithoutWaitingOrCopyingOnANestedTargetItCannotUse() {
+        // a consumed nested target, the source holding a config below it
+        StampedConfig source = newConfig();
+        source.set("top", 1);
+        source.setComment("top", "source top");
+        source.set("sub.deep.x.y", 2);
+        StampedConfig target = newConfig();
+        target.set("top", 1);
+        target.setComment("top", "target top");
+        target.set("sub.deep.x.y", 2);
+        newConfig().replaceContentBy(target.<StampedConfig>get("sub.deep"));
+        IllegalStateException exception = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> assertThrows(IllegalStateException.class, () -> target.putAllComments(source)));
+        assertEquals("this config has been consumed by replaceContentBy", exception.getMessage());
+        assertEquals("target top", target.getComment("top"));
+
+        // the target is a sub-config of the source: its lock is already held by the copy
+        StampedConfig root = newConfig();
+        root.set("a.a.k", 1);
+        StampedConfig child = root.get("a");
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> assertThrows(IllegalStateException.class, () -> child.putAllComments(root)));
+
+        // the target contains itself
+        StampedConfig selfContaining = newConfig();
+        selfContaining.set("s", selfContaining);
+        StampedConfig other = newConfig();
+        other.set("s.k", 1);
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> assertThrows(IllegalStateException.class,
+                        () -> selfContaining.putAllComments(other)));
     }
 
     @Test

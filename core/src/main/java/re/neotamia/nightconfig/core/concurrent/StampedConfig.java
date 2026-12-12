@@ -1414,9 +1414,19 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             if (entry.getValue() instanceof StampedConfig sourceSub
                     && this.values.get(entry.getKey()) instanceof StampedConfig targetSub
                     && targetSub != sourceSub) {
-                long targetStamp = targetSub.lock.readLock();
+                // a lock this thread already holds fails like the copy would, instead of waiting
+                long targetStamp = targetSub.lock.tryReadLock();
+                if (targetStamp == 0) {
+                    targetSub.checkStateForBulkOp();
+                    targetStamp = targetSub.lock.readLock();
+                }
                 try {
-                    long sourceStamp = sourceSub.lock.readLock();
+                    targetSub.checkNotConsumed();
+                    long sourceStamp = sourceSub.lock.tryReadLock();
+                    if (sourceStamp == 0) {
+                        sourceSub.checkStateForNormalOp();
+                        sourceStamp = sourceSub.lock.readLock();
+                    }
                     try {
                         sourceSub.checkNotConsumed();
                         targetSub.checkNestedCommentSources(sourceSub);

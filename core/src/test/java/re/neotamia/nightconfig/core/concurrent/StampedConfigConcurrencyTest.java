@@ -2,10 +2,13 @@ package re.neotamia.nightconfig.core.concurrent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -126,6 +129,18 @@ public class StampedConfigConcurrencyTest {
 			assertEquals("comment k" + k, target.getComment("k" + k));
 			assertEquals("comment sub.k" + k, target.getComment("sub.k" + k));
 		}
+	}
+
+	@Test
+	public void replaceContentBySelfFailsInsteadOfHanging() {
+		final StampedConfig config = newConfig();
+		config.set("key", "value");
+		assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+			assertThrows(IllegalArgumentException.class, () -> config.replaceContentBy(config));
+		});
+		assertEquals("value", config.get("key"));
+		config.set("key", "still usable");
+		assertEquals("still usable", config.get("key"));
 	}
 
 	/** A task run by one thread, given the thread's number. */

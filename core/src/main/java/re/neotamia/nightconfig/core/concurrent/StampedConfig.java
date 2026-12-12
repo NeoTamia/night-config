@@ -77,8 +77,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
      * The specified config cannot be used anymore after this operation.
      *
      * @param newContent the new content (cannot be used anymore after this)
+     * @throws IllegalArgumentException if {@code newContent} is this config
      */
     public void replaceContentBy(StampedConfig newContent) {
+        if (newContent == this) {
+            // the write lock would be taken twice, and StampedLock is not reentrant
+            throw new IllegalArgumentException("I cannot replace my content by myself.");
+        }
         checkStateForNormalOp();
         long stamp = lock.writeLock();
         try {

@@ -699,9 +699,21 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 			}
             return converted;
         } else if (v instanceof List) {
+            // a new list, only if an element is converted: the list of the source may be
+            // immutable, or read under a read lock only
             List<Object> l = (List<Object>) v;
-            l.replaceAll(this::convertValue);
-            return l;
+            List<Object> converted = null;
+            for (int i = 0; i < l.size(); i++) {
+                Object element = l.get(i);
+                Object convertedElement = convertValue(element);
+                if (converted == null && convertedElement != element) {
+                    converted = new ArrayList<>(l.subList(0, i));
+                }
+                if (converted != null) {
+                    converted.add(convertedElement);
+                }
+            }
+            return converted == null ? l : converted;
         } else {
             return v;
         }

@@ -262,6 +262,23 @@ public class StampedConfigTest {
     }
 
     @Test
+    public void putAllCopiesAnImmutableListWithoutChangingIt() {
+        CommentedConfig source = CommentedConfig.inMemory();
+        source.set("list", List.of(1, 2));
+        CommentedConfig table = CommentedConfig.inMemory();
+        table.set("k", 1);
+        List<Object> tables = new ArrayList<>(List.of(table));
+        source.set("tables", tables);
+
+        StampedConfig target = newConfig();
+        target.putAll(source);
+        assertEquals(List.of(1, 2), target.get("list"));
+        List<Object> copied = target.get("tables");
+        assertTrue(copied.getFirst() instanceof StampedConfig);
+        assertEquals(1, ((Config) copied.getFirst()).<Integer>get("k"));
+    }
+
+    @Test
     public void valueMapGetReturnsNullForANonStringKey() {
         StampedConfig config = newConfig();
         config.set("key", "value");

@@ -1609,11 +1609,10 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @Override
     public <R> R bulkRead(Function<? super UnmodifiableConfig, R> action) {
         checkNotConsumed();
-        long stamp = lock.tryReadLock();
-        if (stamp == 0) {
-            checkStateForBulkOp();
-            stamp = lock.readLock();
-        }
+        // readLock() waits behind a queued writer, where tryReadLock() would pass it: readers in a
+        // loop would keep the writers waiting forever
+        checkStateForBulkOp();
+        long stamp = lock.readLock();
 
         // Even if we acquired the read lock, we want to prevent some bad uses like
         // nested bulks, entrySet iteration inside of bulks (which can cause deadlocks on forEachRemaining), etc.

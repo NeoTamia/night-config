@@ -173,6 +173,31 @@ public class StampedConfigConcurrencyTest {
 
 	@Test
 	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+	public void bulkReadsInALoopLetTheWritersIn() throws Exception {
+		// tryReadLock() lets a reader pass a queued writer: with readers in a loop, the writer
+		// waited about a millisecond for each write
+		final int writes = 50000;
+		final StampedConfig config = newConfig();
+		config.set("written", -1);
+		final AtomicInteger writersLeft = new AtomicInteger(1);
+
+		runConcurrently(THREADS, t -> {
+			if (t == 0) {
+				for (int i = 0; i < writes; i++) {
+					config.set("written", i);
+				}
+				writersLeft.decrementAndGet();
+			} else {
+				while (writersLeft.get() > 0 && !Thread.interrupted()) {
+					config.bulkRead(UnmodifiableConfig::size);
+				}
+			}
+		});
+		assertEquals(writes - 1, config.<Integer>get("written"));
+	}
+
+	@Test
+	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
 	public void putAllCommentsIntoTargetsSharingSwappedSubConfigsDoesNotDeadlock() throws Exception {
 		// one target holds a then b, the other b then a: locking the sub-configs of one target
 		// together, each copy would hold one and wait for the other

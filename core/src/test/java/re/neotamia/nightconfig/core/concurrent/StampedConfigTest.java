@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -102,6 +103,17 @@ public class StampedConfigTest {
             assertEquals("this config has been consumed by replaceContentBy",
                     exception.getMessage());
         }
+    }
+
+    @Test
+    public void valueMapGetReturnsNullForANonStringKey() {
+        StampedConfig config = newConfig();
+        config.set("key", "value");
+        Map<String, Object> map = config.valueMap();
+        assertEquals("value", map.get("key"));
+        assertNull(map.get(1), "a Map returns null for a key it does not contain");
+        assertNull(map.get(null));
+        assertFalse(map.containsKey(1));
     }
 
     @Test

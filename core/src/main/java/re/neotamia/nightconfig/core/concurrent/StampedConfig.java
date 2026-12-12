@@ -2249,7 +2249,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         @Override
         public Object get(Object key) {
             if (!(key instanceof String)) {
-                return false;
+                return null;
             }
             return config.get(Collections.singletonList((String) key));
         }

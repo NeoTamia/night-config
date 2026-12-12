@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.core.concurrent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
@@ -31,6 +32,18 @@ public class SynchronizedConfigTest {
         config.replaceContentBy(withoutHeader);
         assertNull(config.getHeaderComment());
         assertEquals(2, config.<Integer>get("key"));
+    }
+
+    @Test
+    public void replaceContentBySelfFailsInsteadOfNullingTheConfig() {
+        SynchronizedConfig config = newConfig();
+        config.set("key", "value");
+
+        assertThrows(IllegalArgumentException.class, () -> config.replaceContentBy(config));
+
+        assertEquals("value", config.get("key"));
+        config.set("key", "still usable");
+        assertEquals("still usable", config.get("key"));
     }
 
     @Test

@@ -1,0 +1,101 @@
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import re.neotamia.nightconfig.core.ConfigFormat;
+import re.neotamia.nightconfig.core.file.FileConfig;
+import re.neotamia.nightconfig.core.file.GenericBuilder;
+import re.neotamia.nightconfig.core.io.ParsingMode;
+import re.neotamia.nightconfig.json.JsonFormat;
+import re.neotamia.nightconfig.toml.TomlFormat;
+import re.neotamia.nightconfig.yaml.YamlFormat;
+
+/**
+ * A FileConfig loaded with MERGE or ADD gives what the parser gives when it reads the file into the
+ * configuration: the tables are merged key by key, a TOML inline table is put whole, and the
+ * comments follow the values. Synchronous or not, with a load filter or not.
+ */
+public class FileConfigParsingModeTests {
+
+	private static final String[][] CASES = {
+			// the format, what the configuration holds, the file it loads
+			{"toml", "# ca\na = 1 # ia\nu = 0\n[t]\nx = 0 # x0\ny = 2\n[v]\nk = 0\nl = 1\n",
+					"# new\na = 2\nv = { k = 5 }\nw = 1 # iw\n[t]\nx = 1 # ix\nz = 3\n"},
+			{"yaml", "# ca\na: 1 # ia\nt:\n  x: 0 # x0\n  y: 2\n",
+					"# new\na: 2\nt:\n  x: 1 # ix\n  z: 3\nw: 1 # iw\n"},
+			{"json", "{\"a\": 1, \"t\": {\"x\": 0, \"y\": 2}}",
+					"{\"a\": 2, \"t\": {\"x\": 1, \"z\": 3}, \"w\": 1}"},
+	};
+
+	@TempDir
+	Path directory;
+
+	private static ConfigFormat<?> format(String name) {
+		return switch (name) {
+			case "toml" -> TomlFormat.instance();
+			case "yaml" -> YamlFormat.defaultInstance();
+			default -> JsonFormat.minimalInstance();
+		};
+	}
+
+	private FileConfig build(ConfigFormat<?> format, String text, ParsingMode mode,
+			boolean sync, boolean filter) throws IOException {
+		Path file = Files.createTempFile(directory, "config", ".txt");
+		Files.writeString(file, text);
+		GenericBuilder<?, FileConfig> builder = FileConfig.builder(file, format)
+				.parsingMode(mode).preserveInsertionOrder();
+		if (sync) {
+			builder.sync();
+		}
+		if (filter) {
+			builder.onLoadFilter(config -> true);
+		}
+		return builder.build();
+	}
+
+	@Test
+	public void testAFileConfigLoadsLikeTheParserReadsTheFile() throws IOException {
+		for (String[] c : CASES) {
+			ConfigFormat<?> format = format(c[0]);
+			for (ParsingMode mode : new ParsingMode[] {ParsingMode.MERGE, ParsingMode.ADD}) {
+				for (boolean sync : new boolean[] {false, true}) {
+					for (boolean filter : new boolean[] {false, true}) {
+						String context = c[0] + " " + mode + (sync ? " sync" : " async")
+								+ (filter ? " with a load filter" : "");
+						try (FileConfig loaded = build(format, c[2], mode, sync, filter);
+								FileConfig parsed = build(format, "", mode, sync, filter)) {
+							format.createParser().parse(new StringReader(c[1]), loaded,
+									ParsingMode.REPLACE);
+							format.createParser().parse(new StringReader(c[1]), parsed,
+									ParsingMode.REPLACE);
+
+							loaded.load();
+							format.createParser().parse(new StringReader(c[2]), parsed, mode);
+
+							String written = format.createWriter().writeToString(loaded);
+							assertEquals(format.createWriter().writeToString(parsed), written,
+									context);
+							// the tables are merged key by key
+							assertEquals(2, loaded.<Integer>get(List.of("t", "y")), context);
+							assertEquals(3, loaded.<Integer>get(List.of("t", "z")), context);
+							assertEquals(mode == ParsingMode.MERGE ? 1 : 0,
+									loaded.<Integer>get(List.of("t", "x")), context);
+							if (c[0].equals("toml")) {
+								// an inline table is put whole
+								assertEquals(mode == ParsingMode.MERGE ? null : 1,
+										loaded.<Integer>get(List.of("v", "l")), context);
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}

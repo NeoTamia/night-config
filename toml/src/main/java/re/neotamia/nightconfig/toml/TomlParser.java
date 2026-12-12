@@ -75,6 +75,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		createdTables.add(unwrapped(table));
 	}
 
+	/** Defines a table: no header opens it again, it is not implicit any more. */
+	void noLongerImplicit(Config table) {
+		implicitTables.remove(unwrapped(table));
+	}
+
 	void declare(Config table, String key) {
 		declaredKeys.computeIfAbsent(unwrapped(table), t -> new HashSet<>()).add(key);
 	}

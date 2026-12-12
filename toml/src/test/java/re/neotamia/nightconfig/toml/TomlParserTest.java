@@ -689,6 +689,41 @@ public class TomlParserTest {
 	}
 
 	/**
+	 * A dotted key defines every table it traverses, the ones it creates and the ones a header
+	 * created on its path: a header no longer opens again an implicit table that a dotted key
+	 * extended. Another header may still extend that table.
+	 */
+	@Test
+	public void testADottedKeyDefinesTheTablesItTraverses() {
+		String[] invalid = {
+				"[a.b.c]\n[a]\nb.x.y = 1\n[a.b]\n",
+				"[a.b.c]\n[a]\nb.x = 1\n[a.b]\n",
+		};
+		for (String text : invalid) {
+			for (ParsingMode mode : ParsingMode.values()) {
+				assertThrows(ParsingException.class,
+						() -> parseInto(CommentedConfig.inMemory(), text, mode),
+						mode + ": " + text);
+			}
+		}
+		String[] valid = {
+				"[a.b]\n[a]\n",
+				"[a.b.c]\n[a.b]\n[a]\n",
+				"[fruit]\napple.color = \"red\"\n[fruit.apple.texture]\nsmooth = true\n",
+				"[a.b.c]\n[a]\nx = 1\n",
+				"[a.b.c]\n[a]\nb.x = 1\n",
+				"[a.b.c]\n[a]\nb.x.y = 1\n[a.b.d]\n",
+				"[a.b.c]\nc.z = 1\n[a.b]\n",
+		};
+		for (String text : valid) {
+			for (ParsingMode mode : ParsingMode.values()) {
+				assertDoesNotThrow(() -> parseInto(CommentedConfig.inMemory(), text, mode),
+						mode + ": " + text);
+			}
+		}
+	}
+
+	/**
 	 * A header that leads to a table the destination holds declares that table for this parse: the
 	 * file cannot declare it again as an array of tables, in any mode.
 	 */

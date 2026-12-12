@@ -309,8 +309,47 @@ public interface ConfigParser<C extends Config> {
 		}
 	}
 
+    /**
+     * Puts the header comment the document starts with into the config, which
+     * {@link ParsingMode#MERGE} does: it replaces the one of the config when the document has one.
+     *
+     * @param reader          the document, read again from its start; it must be a
+     *                        {@link StringReader}
+     * @param commentedConfig the config to put the header into
+     */
     default void parseHeaderComment(Reader reader, CommentedConfig commentedConfig) {
-        if (!(reader instanceof StringReader stringReader)) return;
+        parseHeaderComment(reader, commentedConfig, ParsingMode.MERGE);
+    }
+
+    /**
+     * Puts the header comment the document starts with into the config, by the parsing mode: see
+     * {@link ParsingMode#putHeaderComment}.
+     *
+     * @param reader          the document, read again from its start; it must be a
+     *                        {@link StringReader}, the only reader that can be read again
+     * @param commentedConfig the config to put the header into
+     * @param parsingMode     how to handle the header the config may already have
+     */
+    default void parseHeaderComment(Reader reader, CommentedConfig commentedConfig,
+                                    ParsingMode parsingMode) {
+        String header = readHeaderComment(reader);
+        parsingMode.putHeaderComment(commentedConfig, header);
+        // the comment of the first entry is the header only when the header put is the one of the
+        // document: a mode that keeps the header of the config keeps that comment too
+        if (header != null && header.equals(commentedConfig.getHeaderComment())) {
+            removeHeaderFromTheFirstEntry(commentedConfig, header);
+        }
+    }
+
+    /**
+     * The header comment of a document: the block of comments that opens it, when a blank line
+     * follows it.
+     *
+     * @param reader the document, read again from its start
+     * @return the header, or null if the document has none
+     */
+    private String readHeaderComment(Reader reader) {
+        if (!(reader instanceof StringReader stringReader)) return null;
 
         StringWriter stringWriter = new StringWriter();
         try {
@@ -342,17 +381,18 @@ public interface ConfigParser<C extends Config> {
             i++;
         }
 
-        if (!collected.isEmpty() && hasSeparatorBlankLine) {
-            String header = String.join("\n", collected);
-            if (!header.isBlank()) {
-                commentedConfig.setHeaderComment(header);
-                commentedConfig.entrySet().stream().findFirst().ifPresent(entry -> {
-                    if (entry.getComment() == null) return;
-                    var comment = entry.getComment().replaceAll("\n\\s", "\n").trim();
-                    if (header.equals(comment))
-                        entry.setComment(null);
-                });
-            }
-        }
+        if (collected.isEmpty() || !hasSeparatorBlankLine) return null;
+        String header = String.join("\n", collected);
+        return header.isBlank() ? null : header;
+    }
+
+    /** Removes the comment of the first entry when it is the header, which is written above it. */
+    private static void removeHeaderFromTheFirstEntry(CommentedConfig config, String header) {
+        config.entrySet().stream().findFirst().ifPresent(entry -> {
+            if (entry.getComment() == null) return;
+            var comment = entry.getComment().replaceAll("\\n\\s", "\\n").trim();
+            if (header.equals(comment))
+                entry.setComment(null);
+        });
     }
 }

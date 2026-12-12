@@ -166,30 +166,40 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                         layout.clear();
                     }
                 }
-                ParseContext context = new ParseContext(commentedConfig);
                 if (isCommentOnly(rootNode)) {
                     parseCommentOnlyDocument(rootNode, commentedConfig, parsingMode);
                     return;
                 }
+                // MERGE and ADD into a configuration that holds values read the document into a
+                // new section, then put it into the destination by the mode: the sections are
+                // merged key by key, and a document that is refused leaves the destination as it
+                // was
+                CommentedConfig target = parsingMode == ParsingMode.REPLACE
+                        || destination.isEmpty() ? commentedConfig
+                        : commentedConfig.createSubConfig();
+                ParseContext context = new ParseContext(target);
                 restoreTheBlankLinesAfterPlainScalars(rootNode, source.blankLines());
                 context.commentLines = source.commentLines();
                 context.questionMarks = source.questionMarks();
                 context.valueLines = source.valueLines();
                 moveTheLinesBelowBlockScalars(rootNode);
-                parseFileHeader(rootNode, commentedConfig, parsingMode);
+                parseFileHeader(rootNode, target, parsingMode);
                 measure(rootNode, context.extents);
                 // only the mapping of the document is read: a configuration has one entry per
                 // key, and a document whose root is a scalar or a sequence has no key
                 if (rootNode instanceof MappingNode mappingNode) {
-                    parseMapping(mappingNode, commentedConfig, Collections.emptyList(),
+                    parseMapping(mappingNode, target, Collections.emptyList(),
                             parsingMode, new ArrayList<>(), context);
                 }
                 context.applyFooters();
                 // the footer of the root is the end of the document: it is set once, whatever the
                 // mode says
-                parsingMode.putFooterComment(commentedConfig,
+                parsingMode.putFooterComment(target,
                         context.rootFooter.isEmpty() ? null : String.join("\n", context.rootFooter),
                         context.rootFooterBlankLines);
+                if (target != commentedConfig) {
+                    parsingMode.putParsed(commentedConfig, target);
+                }
             } catch (ParsingException e) {
                 throw e;
             } catch (Exception e) {
@@ -218,8 +228,14 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             @SuppressWarnings("unchecked")
             Map<Object, Object> map = (Map<Object, Object>) loadedData;
             parsingMode.prepareParsing(destination);
+            // MERGE and ADD into a configuration that holds values merge the sections key by key
+            Config target = parsingMode == ParsingMode.REPLACE || destination.isEmpty()
+                    ? destination : destination.createSubConfig();
             for (Map.Entry<Object, Object> entry : map.entrySet()) {
-                parsingMode.put(destination, Collections.singletonList(String.valueOf(entry.getKey())), convertValue(entry.getValue(), destination));
+                parsingMode.put(target, Collections.singletonList(String.valueOf(entry.getKey())), convertValue(entry.getValue(), destination));
+            }
+            if (target != destination) {
+                parsingMode.putParsed(destination, target);
             }
         } catch (ParsingException e) {
             throw e;
@@ -692,10 +708,15 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
 
     /**
      * Reads the comments of an entry: the end of the line of the key, the comments after the key
-     * and the value, and the comments of the items of a list.
+     * and the value, and the comments of the items of a list. A position the entry has no comment
+     * at is left as it is: the destination of a MERGE keeps its comment there, and the other
+     * sections are new.
      */
     private void readEntryComments(CommentLayout layout, String key, Node keyNode, Node valueNode,
                                    Object value, int blankLines) {
+        // the comments of the items of a list belong to the list they were read with: the ones
+        // the destination of a MERGE has for its previous value are dropped, never mixed
+        layout.removeListComments(key);
         if (blankLines > 0)
             layout.setBlankLinesBefore(key, blankLines);
         // SnakeYAML Engine reads a comment line aligned with an end of line comment as its
@@ -704,10 +725,11 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
         List<CommentLine> keyInline = keyNode.getInLineComments();
         List<CommentLine> valueInline = valueNode.getInLineComments();
         String continuation = join(continuation(keyInline), continuation(valueInline));
-        layout.setComment(key, CommentTarget.KEY, CommentPosition.INLINE, firstLine(keyInline));
+        setComment(layout, key, CommentTarget.KEY, CommentPosition.INLINE, firstLine(keyInline));
         // a comment on the line of a flow collection, "{a: 1} # ...", is read on the value node: it
         // is written back on the line of the key
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.INLINE, firstLine(valueInline));
+        setComment(layout, key, CommentTarget.VALUE, CommentPosition.INLINE,
+                firstLine(valueInline));
         String afterKey = text(keyNode.getEndComments());
         if (valueNode instanceof MappingNode) {
             // A section has no other position of its own: a line between the key and its first
@@ -720,7 +742,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             } else {
                 afterKey = join(continuation, afterKey);
             }
-            layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
+            setComment(layout, key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
             return;
         }
         String beforeValue = text(valueNode.getBlockComments());
@@ -734,12 +756,20 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             afterKey = join(continuation(keyInline), afterKey);
             afterValue = join(continuation(valueInline), afterValue);
         }
-        layout.setComment(key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.BEFORE, beforeValue);
-        layout.setComment(key, CommentTarget.VALUE, CommentPosition.AFTER, afterValue);
+        setComment(layout, key, CommentTarget.KEY, CommentPosition.AFTER, afterKey);
+        setComment(layout, key, CommentTarget.VALUE, CommentPosition.BEFORE, beforeValue);
+        setComment(layout, key, CommentTarget.VALUE, CommentPosition.AFTER, afterValue);
 
         if (valueNode instanceof SequenceNode sequenceNode && value instanceof List<?> list) {
             readItemComments(layout, key, sequenceNode, list);
+        }
+    }
+
+    /** Sets a comment of an entry, if there is one: no comment leaves the position as it is. */
+    private static void setComment(CommentLayout layout, String key, CommentTarget node,
+                                   CommentPosition position, String comment) {
+        if (comment != null && !comment.isEmpty()) {
+            layout.setComment(key, node, position, comment);
         }
     }
 

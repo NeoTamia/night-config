@@ -41,9 +41,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 	}
 
 	/**
-	 * The arrays of tables this parse declares, by table and key: the elements of a "[[a]]" go to
-	 * the list this parse built, never to a list the destination held before, and a list the
-	 * parsing mode did not keep, in ADD, still takes the next elements and the tables below them.
+	 * The arrays of tables this parse declares, by table and key: the next elements of a "[[a]]",
+	 * and the tables declared below its last element, go to the list this parse built.
 	 */
 	private Map<Config, Map<String, List<CommentedConfig>>> arraysOfTables =
 			new IdentityHashMap<>();
@@ -55,8 +54,10 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 
 	/**
 	 * What this parse declares: the tables it creates, and the keys it declares in the other
-	 * tables, the ones the destination held before. A key declared twice by the file is an error in
-	 * every mode; a value that only comes from the destination is replaced or kept by the mode.
+	 * tables. A key declared twice by the file is an error in every mode. A parse reads into an
+	 * empty table, REPLACE clears the destination and MERGE and ADD into a configuration that holds
+	 * values read the file into a new one, so the values it meets are the ones of the file; one it
+	 * did not declare, put by the configuration itself, is replaced or kept by the mode.
 	 */
 	private Set<Config> createdTables = Collections.newSetFromMap(new IdentityHashMap<>());
 	/**
@@ -165,9 +166,16 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				layout.clear();
 			}
 		}
-		parseFileHeader(input, commentedConfig);
-		CommentedConfig rootTable = TableParser.parseNormal(input, this, commentedConfig);
-		CommentedConfig currentTable = commentedConfig;// the table the last parsed entries belong to
+		// MERGE and ADD into a configuration that holds values read the file alone, into a new
+		// table, then put it into the destination by the mode (ParsingMode.putParsed): the file is
+		// checked against its own values only, the way REPLACE checks it, so that reading it
+		// again, or over the values of another file, refuses and accepts the same files; and the
+		// destination, its header included, is only changed by a file that is read to its end
+		CommentedConfig target = parsingMode == ParsingMode.REPLACE || destination.isEmpty()
+				? commentedConfig : commentedConfig.createSubConfig();
+		parseFileHeader(input, target);
+		CommentedConfig rootTable = TableParser.parseNormal(input, this, target);
+		CommentedConfig currentTable = target;// the table the last parsed entries belong to
 		boolean currentTableIsRoot = true;// whether that table is the root, which has no footer
 		int next;
 		while ((next = input.peek()) != -1 || lastUsefulChar == '[') {
@@ -198,7 +206,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				if (parentConfig == null) {
 					throw new ParsingException("Cannot create entry " + path + " because of an invalid " + "parent that isn't a table.");
 				}
-				CommentedConfig table = TableParser.parseNormal(commentedConfig, input, this);
+				CommentedConfig table = TableParser.parseNormal(target, input, this);
 				currentTable = table;
 				created(table);
 				List<CommentedConfig> built = arrayOfTables(parentConfig, lastPath.getFirst());
@@ -212,8 +220,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 						throw new ParsingException("Cannot create entry " + path
 								+ " because of an invalid parent that is not an array of tables");
 					}
-					// the first element: the array of tables of the file replaces a value of the
-					// destination in MERGE, and is dropped in ADD, where its tables are still read
+					// the first element of an array of tables of the file
 					List<CommentedConfig> arrayOfTables = createList();
 					arrayOfTables.add(table); // fill the array of tables before put because put could convert the value and copy it
 					parsingMode.put(parentConfig, lastPath, arrayOfTables);
@@ -234,7 +241,7 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				}
 				Object alreadyDeclared = parentConfig.get(lastPath);
 				if (alreadyDeclared == null) {
-					CommentedConfig table = TableParser.parseNormal(commentedConfig, input, this);
+					CommentedConfig table = TableParser.parseNormal(target, input, this);
 					created(table);
 					parsingMode.put(parentConfig, lastPath, table);
 					declare(parentConfig, lastPath.getFirst());
@@ -259,11 +266,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 					} else if (declared(parentConfig, lastPath.getFirst())) {
 						throw new ParsingException("Entry " + path + " has been defined twice.");
 					} else {
-						// the destination holds a value that is not a table: the parsing mode tells
-						// which one wins, the table of the file in MERGE, the value in ADD. The
-						// entries of the table are read either way
+						// a value this parse did not declare, that is not a table: the parsing mode
+						// tells which one wins, the table of the file in MERGE, the value in ADD.
+						// The entries of the table are read either way
 						CommentedConfig table =
-								TableParser.parseNormal(commentedConfig, input, this);
+								TableParser.parseNormal(target, input, this);
 						created(table);
 						parsingMode.put(parentConfig, lastPath, table);
 						declare(parentConfig, lastPath.getFirst());
@@ -272,11 +279,17 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 				}
 			}
 		}
-		applyEndComments(currentTable, currentTableIsRoot, commentedConfig);
+		applyEndComments(currentTable, currentTableIsRoot, target);
 		applyFoldedComments();
 		// the footer of the root is the end of the file: it is set once, whatever the mode says
-		parsingMode.putFooterComment(commentedConfig,
+		parsingMode.putFooterComment(target,
 				rootFooter.isEmpty() ? null : join(rootFooter), rootFooterBlankLines);
+		if (target != commentedConfig) {
+			// the values, the comments, the header and the footer of the file, put by the mode;
+			// an inline table is a value, put whole
+			parsingMode.putParsed(commentedConfig, target,
+					table -> table instanceof Config config && isInlineTable(config));
+		}
 		return destination;
 	}
 
@@ -288,7 +301,16 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		for (String key : path) {
 			List<String> singleKey = Collections.singletonList(key);
 			List<CommentedConfig> built = arrayOfTables(currentConfig, key);
-			Object value = built != null ? built : currentConfig.get(singleKey);
+			if (built != null) {
+				// an array of tables this parse declared holds nothing but its tables, none of them
+				// inline: the header goes to its last one without reading the others, so that n
+				// elements followed by a header each are read in a time that grows with n, not
+				// with its square
+				declare(currentConfig, key);
+				currentConfig = built.getLast();
+				continue;
+			}
+			Object value = currentConfig.get(singleKey);
 			if (value == null) {
 				Config sub = parentTable.createSubConfig();
 				created(sub);

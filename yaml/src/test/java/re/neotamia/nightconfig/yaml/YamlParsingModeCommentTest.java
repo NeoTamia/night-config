@@ -9,6 +9,7 @@ import re.neotamia.nightconfig.core.io.ParsingMode;
 import java.io.StringReader;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -128,5 +129,20 @@ public class YamlParsingModeCommentTest {
 
 			assertEquals(before, new YamlWriter().writeToString(config), mode.name());
 		}
+	}
+
+	/**
+	 * A document that holds a bare marker and nothing else has no footer, not an empty one: MERGE
+	 * and ADD keep the footer of the destination, as they keep its header.
+	 */
+	@Test
+	public void testADocumentOfABareMarkerOnlyKeepsTheFooterOfTheDestination() {
+		String before = "a: 1\n\n# footer\n";
+
+		assertEquals(before, parse(before, "#\n", ParsingMode.MERGE));
+		assertEquals(before, parse(before, "#   \n", ParsingMode.MERGE));
+		assertEquals(before, parse(before, "#\n", ParsingMode.ADD));
+		// the document has no footer at all, not a footer of no text
+		assertNull(new YamlParser().parse("#\n").getCommentLayout().getFooterComment());
 	}
 }

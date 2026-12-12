@@ -181,6 +181,9 @@ public enum ParsingMode {
 	 * <p>
 	 * The footer of a section survives {@code clear()}, so a parser that appends to it instead of
 	 * setting it once writes it again on every reload.
+	 * <p>
+	 * A footer that holds no text, a document of a bare marker only, is no footer: the writers
+	 * drop such a footer, so MERGE and ADD keep the one of the destination.
 	 *
 	 * @param destination            the config to update
 	 * @param footerComment          the footer comment that has been parsed, or null if there is none
@@ -192,20 +195,21 @@ public enum ParsingMode {
 		if (layout == null) {
 			return;
 		}
+		String footer = footerComment == null || footerComment.isBlank() ? null : footerComment;
 		switch (this) {
 			case REPLACE:
-				layout.setFooterComment(footerComment);
-				layout.setBlankLinesBeforeFooter(footerComment == null ? 0 : blankLinesBeforeFooter);
+				layout.setFooterComment(footer);
+				layout.setBlankLinesBeforeFooter(footer == null ? 0 : blankLinesBeforeFooter);
 				break;
 			case MERGE:
-				if (footerComment != null) {
-					layout.setFooterComment(footerComment);
+				if (footer != null) {
+					layout.setFooterComment(footer);
 					layout.setBlankLinesBeforeFooter(blankLinesBeforeFooter);
 				}
 				break;
 			case ADD:
-				if (footerComment != null && layout.getFooterComment() == null) {
-					layout.setFooterComment(footerComment);
+				if (footer != null && layout.getFooterComment() == null) {
+					layout.setFooterComment(footer);
 					layout.setBlankLinesBeforeFooter(blankLinesBeforeFooter);
 				}
 				break;

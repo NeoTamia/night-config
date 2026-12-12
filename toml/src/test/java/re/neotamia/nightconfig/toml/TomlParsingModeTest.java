@@ -250,6 +250,32 @@ public class TomlParsingModeTest {
 	}
 
 	/**
+	 * A file that holds a bare marker and nothing else has no footer, not an empty one: MERGE and
+	 * ADD keep the footer of the destination, and REPLACE takes the footer of the file, here none.
+	 */
+	@Test
+	public void testAFileOfABareMarkerOnlyKeepsTheFooterOfTheDestination() {
+		String before = "a = 1\n\n# footer\n";
+		for (String text : new String[] {"#\n", "#   \n"}) {
+			for (ParsingMode mode : MERGE_AND_ADD) {
+				for (Supplier<Config> destination : DESTINATIONS) {
+					Config config = parse(destination.get(), before, ParsingMode.REPLACE);
+					String expected = write(config);
+
+					parse(config, text, mode);
+
+					assertEquals(expected, write(config), mode + " over " + text);
+				}
+			}
+			Config replaced = parse(CommentedConfig.inMemory(), before, ParsingMode.REPLACE);
+
+			parse(replaced, text, ParsingMode.REPLACE);
+
+			assertEquals("", write(replaced), "REPLACE over " + text);
+		}
+	}
+
+	/**
 	 * A file read over the values of another one: MERGE gives the values of the second file where
 	 * both define one, ADD the ones of the first, and both keep the values only one of them has;
 	 * the tables both define are merged. Reading the second file again changes nothing.

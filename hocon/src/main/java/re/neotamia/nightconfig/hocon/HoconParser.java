@@ -10,6 +10,8 @@ import re.neotamia.nightconfig.core.io.ParsingException;
 import re.neotamia.nightconfig.core.io.ParsingMode;
 
 import java.io.Reader;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -42,20 +44,33 @@ public final class HoconParser implements ConfigParser<CommentedConfig> {
     @Override
     public void parse(Reader reader, Config destination, ParsingMode parsingMode) {
         try {
-            ConfigObject parsed = ConfigFactory.parseReader(reader, OPTIONS).resolve().root();
+            // the document is read whole: the header is read again from its start, and the reader
+            // of a file, a BufferedReader, cannot be read again
+            StringWriter text = new StringWriter();
+            reader.transferTo(text);
+            String document = text.toString();
+            ConfigObject parsed = ConfigFactory.parseString(document, OPTIONS).resolve().root();
 
             if (destination instanceof ConcurrentCommentedConfig conf) {
                 conf.bulkCommentedUpdate(view -> {
                     parsingMode.prepareParsing(view);
                     put(parsed, view, parsingMode);
+                    parseHeaderComment(new StringReader(document), view, parsingMode);
                 });
             } else if (destination instanceof CommentedConfig commentedConfig) {
                 parsingMode.prepareParsing(destination);
                 put(parsed, commentedConfig, parsingMode);
-                parseHeaderComment(reader, commentedConfig);
+                parseHeaderComment(new StringReader(document), commentedConfig, parsingMode);
             } else {
                 parsingMode.prepareParsing(destination);
-                put(parsed, destination, parsingMode);
+                if (parsingMode == ParsingMode.REPLACE || destination.isEmpty()) {
+                    put(parsed, destination, parsingMode);
+                } else {
+                    // the objects are merged key by key, like on the commented path
+                    Config section = destination.createSubConfig();
+                    put(parsed, section, parsingMode);
+                    parsingMode.putParsed(destination, section);
+                }
             }
         } catch (Exception e) {
             throw new ParsingException("HOCON parsing failed", e);
@@ -69,13 +84,28 @@ public final class HoconParser implements ConfigParser<CommentedConfig> {
         }
     }
 
+    /**
+     * Puts a parsed object into the destination. MERGE and ADD into a configuration that holds
+     * values put it into a new section first, then put that section by the mode: the objects are
+     * merged key by key.
+     */
     private static void put(ConfigObject typesafeConfig, CommentedConfig destination, ParsingMode parsingMode) {
+        if (parsingMode == ParsingMode.REPLACE || destination.isEmpty()) {
+            putEntries(typesafeConfig, destination, parsingMode);
+        } else {
+            CommentedConfig section = destination.createSubConfig();
+            putEntries(typesafeConfig, section, parsingMode);
+            parsingMode.putParsed(destination, section);
+        }
+    }
+
+    private static void putEntries(ConfigObject typesafeConfig, CommentedConfig destination, ParsingMode parsingMode) {
         for (Map.Entry<String, ConfigValue> entry : typesafeConfig.entrySet()) {
             List<String> path = Collections.singletonList(entry.getKey());
             ConfigValue value = entry.getValue();
             if (value instanceof ConfigObject) {
                 CommentedConfig subConfig = destination.createSubConfig();
-                put((ConfigObject) value, subConfig, parsingMode);
+                putEntries((ConfigObject) value, subConfig, parsingMode);
                 parsingMode.put(destination, path, subConfig);
             } else {
                 parsingMode.put(destination, path, unwrap(value.unwrapped()));

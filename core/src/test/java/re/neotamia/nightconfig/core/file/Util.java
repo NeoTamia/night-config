@@ -4,14 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.Charset;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import re.neotamia.nightconfig.core.CommentedConfig;
@@ -86,6 +90,47 @@ final class Util {
         assertEquals("nss", config.get("nested.sub.sub"));
         assertNotEquals(1234, config.<Object>get("nested.sub"));
 		assertEquals("value", ((Config)(config.<List<Object>>get("array")).getFirst()).get("inConfigInArray"));
+    }
+
+    /**
+     * Test load() in MERGE or ADD with a load filter: the filter judges the file alone, a refused
+     * version changes nothing, and an accepted one is put by the parsing mode.
+     */
+    static void testLoadFilter(Path file, ParsingMode parsingMode, boolean sync) throws IOException {
+        Files.writeString(file, "the test parser reads nothing from the file");
+        AtomicBoolean accept = new AtomicBoolean();
+        AtomicInteger filtered = new AtomicInteger();
+        AtomicInteger loaded = new AtomicInteger();
+        var builder = FileConfig.builder(file, new TestFormat(true))
+                .parsingMode(parsingMode)
+                .onLoadFilter(newVersion -> {
+                    filtered.incrementAndGet();
+                    assertEquals("new A", newVersion.get("a"));
+                    assertEquals("new B", newVersion.get("b"));
+                    assertFalse(newVersion.contains("c"));
+                    return accept.get();
+                })
+                .onLoad(loaded::incrementAndGet);
+        if (sync) {
+            builder.sync();
+        }
+        try (FileConfig config = builder.build()) {
+            config.set("a", "old A");
+            config.set("c", "old C");
+            config.load();
+            assertEquals(1, filtered.get());
+            assertEquals(0, loaded.get());
+            assertEquals("old A", config.get("a"));
+            assertNull(config.get("b"));
+
+            accept.set(true);
+            config.load();
+            assertEquals(2, filtered.get());
+            assertEquals(1, loaded.get());
+            assertEquals(parsingMode == ParsingMode.MERGE ? "new A" : "old A", config.get("a"));
+            assertEquals("new B", config.get("b"));
+            assertEquals("old C", config.get("c"));
+        }
     }
 
     static final class TestFormat implements ConfigFormat<CommentedConfig> {

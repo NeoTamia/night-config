@@ -182,8 +182,10 @@ public enum ParsingMode {
 	 * The footer of a section survives {@code clear()}, so a parser that appends to it instead of
 	 * setting it once writes it again on every reload.
 	 * <p>
-	 * A footer that holds no text, a document of a bare marker only, is no footer: the writers
-	 * drop such a footer, so MERGE and ADD keep the one of the destination.
+	 * A footer that holds no text is no footer for {@link #MERGE} and {@link #ADD}, which keep the
+	 * one of the destination. {@link #REPLACE} takes the footer of the document as it is, a footer
+	 * of bare markers included: the TOML writer writes such a footer back, while the YAML writer
+	 * drops it.
 	 *
 	 * @param destination            the config to update
 	 * @param footerComment          the footer comment that has been parsed, or null if there is none
@@ -198,8 +200,8 @@ public enum ParsingMode {
 		String footer = footerComment == null || footerComment.isBlank() ? null : footerComment;
 		switch (this) {
 			case REPLACE:
-				layout.setFooterComment(footer);
-				layout.setBlankLinesBeforeFooter(footer == null ? 0 : blankLinesBeforeFooter);
+				layout.setFooterComment(footerComment);
+				layout.setBlankLinesBeforeFooter(footerComment == null ? 0 : blankLinesBeforeFooter);
 				break;
 			case MERGE:
 				if (footer != null) {

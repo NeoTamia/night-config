@@ -276,6 +276,37 @@ public class TomlParsingModeTest {
 	}
 
 	/**
+	 * A file whose footer holds bare markers and nothing else is written back as it is when it is
+	 * read again with REPLACE: the TOML writer writes such a footer, so a REPLACE keeps it. MERGE
+	 * and ADD have no footer to put, and keep the one of the destination.
+	 */
+	@Test
+	public void testAFooterOfBareMarkersSurvivesAReplace() {
+		List<Supplier<Config>> commentedDestinations = List.of(CommentedConfig::inMemory,
+				CommentedConfig::inMemoryConcurrent);
+		for (String text : new String[] {"a = 1\n#\n#\n", "a = 1\n\n#\n#\n", "a = 1\n#\n#\n#\n"}) {
+			for (Supplier<Config> destination : commentedDestinations) {
+				Config config = parse(destination.get(), text, ParsingMode.REPLACE);
+
+				assertEquals(text, write(config), "REPLACE of " + text);
+			}
+		}
+		String before = "a = 1\n\n# footer\n";
+		for (String text : new String[] {"#\n#\n", "#\n#\n#\n"}) {
+			for (ParsingMode mode : MERGE_AND_ADD) {
+				for (Supplier<Config> destination : DESTINATIONS) {
+					Config config = parse(destination.get(), before, ParsingMode.REPLACE);
+					String expected = write(config);
+
+					parse(config, text, mode);
+
+					assertEquals(expected, write(config), mode + " over " + text);
+				}
+			}
+		}
+	}
+
+	/**
 	 * A file read over the values of another one: MERGE gives the values of the second file where
 	 * both define one, ADD the ones of the first, and both keep the values only one of them has;
 	 * the tables both define are merged. Reading the second file again changes nothing.

@@ -151,11 +151,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     private Object copyValueInAccumulator(Object v) {
         if (v instanceof StampedConfig stamped) {
             stamped.checkStateForNormalOp();
-            stamped.checkNotConsumed();
 
             // lock the config and copy the values and comments
             long stamp = stamped.lock.readLock();
             try {
+                // checked under the lock: a concurrent replaceContentBy could consume it in between
+                stamped.checkNotConsumed();
                 Map<String, Object> valuesCopy = mapSupplier.get();
                 valuesCopy.putAll(stamped.values);
                 valuesCopy.replaceAll((k, w) -> copyValueInAccumulator(w));

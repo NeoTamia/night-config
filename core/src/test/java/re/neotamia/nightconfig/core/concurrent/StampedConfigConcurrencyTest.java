@@ -137,6 +137,55 @@ public class StampedConfigConcurrencyTest {
 	}
 
 	@Test
+	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+	public void removingNestedEntriesThroughAViewDoesNotBreakTheReadersOfTheSubConfig() throws Exception {
+		final int keys = 32;
+		final int reads = 400;
+		final int removals = 2000;
+		final StampedConfig config = newConfig();
+		for (int k = 0; k < keys; k++) {
+			config.set("a.b.k" + k, k);
+			config.setComment("a.b.k" + k, "comment " + k);
+		}
+		final StampedConfig sub = config.get("a.b");
+
+		runConcurrently(THREADS, t -> {
+			if (t == 0) {
+				// The view of the root config removes entries and comments of the sub-config
+				// "a.b": it must lock the sub-config, not write into its maps directly.
+				for (int i = 0; i < removals; i++) {
+					final String key = "a.b.k" + (i % keys);
+					final int value = i;
+					config.bulkCommentedUpdate(view -> {
+						view.remove(key);
+						view.set(key, value);
+						view.removeComment(key);
+						view.setComment(key, "comment " + value);
+						return null;
+					});
+				}
+			} else {
+				// readers of the sub-config, which was never locked by the writes above
+				for (int i = 0; i < reads; i++) {
+					sub.bulkRead(view -> {
+						int seen = view.size();
+						for (UnmodifiableConfig.Entry entry : view.entrySet()) {
+							entry.getKey();
+							entry.getRawValue();
+							seen++;
+						}
+						return seen;
+					});
+					sub.toString();
+					sub.entrySet().forEach(UnmodifiableConfig.Entry::getKey);
+				}
+			}
+		});
+
+		assertEquals(keys, sub.size());
+	}
+
+	@Test
 	public void replaceContentBySelfFailsInsteadOfHanging() {
 		final StampedConfig config = newConfig();
 		config.set("key", "value");

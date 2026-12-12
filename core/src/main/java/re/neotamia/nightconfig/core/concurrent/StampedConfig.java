@@ -1871,7 +1871,9 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     int lastIndex = path.size() - 1;
                     Object maybeParent = getRaw(path.subList(0, lastIndex));
                     if (maybeParent instanceof StampedConfig parent) {
-                        return (T) removeEntryAndLayout(parent, path.get(lastIndex));
+                        // the parent is another config, with its own lock: only the root's lock is
+                        // held here, so its maps cannot be written directly
+                        return (T) mapLockRemoveEntry(parent, path.get(lastIndex));
                     } else {
                         return null;
                     }
@@ -1901,8 +1903,9 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     int lastIndex = path.size() - 1;
                     Object maybeParent = getRaw(path.subList(0, lastIndex));
                     if (maybeParent instanceof StampedConfig parent) {
-                        String key = path.get(lastIndex);
-                        return parent.comments.remove(key);
+                        // the parent is another config, with its own lock: only the root's lock is
+                        // held here, so its comments cannot be written directly
+                        return parent.removeComment(Collections.singletonList(path.get(lastIndex)));
                     } else {
                         return null;
                     }

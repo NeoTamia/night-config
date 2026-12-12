@@ -741,21 +741,24 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     private Map<String, Object> entriesOf(UnmodifiableConfig other) {
         Map<String, Object> entries = new LinkedHashMap<>();
         if (other instanceof StampedConfig stamped) {
-            long stamp = stamped.lock.tryReadLock();
-            if (stamp == 0) {
-                stamped.checkStateForNormalOp(); // catch misuse, especially for other == this
-                stamp = stamped.lock.readLock();
-            }
+            // readLock() waits behind a queued writer of the source, where tryReadLock() would pass it
+            stamped.checkStateForNormalOp(); // catch misuse, especially for other == this
+            long stamp = stamped.lock.readLock();
             try {
                 stamped.checkNotConsumed();
                 entries.putAll(stamped.values);
             } finally {
                 stamped.lock.unlockRead(stamp);
             }
-        } else {
+        } else if (other instanceof Config config) {
             // Danger: we may insert subconfigs that are not StampedConfig! convert them
-            convertSubConfigs((Config) other);
+            convertSubConfigs(config);
             other.entrySet().forEach(entry -> entries.put(entry.getKey(), entry.getRawValue()));
+        } else {
+            // an unmodifiable config, the view of a bulk read for instance, cannot be converted in
+            // place: its values are converted as they are copied
+            other.entrySet().forEach(
+                    entry -> entries.put(entry.getKey(), convertValue(entry.getRawValue())));
         }
         return entries;
     }
@@ -771,11 +774,9 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     /** Reads the keys of a config, a StampedConfig under its read lock. */
     private static List<String> keysOf(UnmodifiableConfig other) {
         if (other instanceof StampedConfig stamped) {
-            long stamp = stamped.lock.tryReadLock();
-            if (stamp == 0) {
-                stamped.checkStateForNormalOp(); // catch misuse, especially for other == this
-                stamp = stamped.lock.readLock();
-            }
+            // readLock() waits behind a queued writer of the source, where tryReadLock() would pass it
+            stamped.checkStateForNormalOp(); // catch misuse, especially for other == this
+            long stamp = stamped.lock.readLock();
             try {
                 stamped.checkNotConsumed();
                 return new ArrayList<>(stamped.values.keySet());
@@ -1606,6 +1607,13 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         }
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The read waits for the writers already queued on this config. Do not nest the bulk reads of
+     * two configs in one order on a thread and in the other order on another thread while they
+     * are written: each reader would wait for a writer queued behind the other reader.
+     */
     @Override
     public <R> R bulkRead(Function<? super UnmodifiableConfig, R> action) {
         checkNotConsumed();

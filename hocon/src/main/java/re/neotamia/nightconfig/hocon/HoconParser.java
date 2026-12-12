@@ -55,7 +55,14 @@ public final class HoconParser implements ConfigParser<CommentedConfig> {
                 parseHeaderComment(reader, commentedConfig);
             } else {
                 parsingMode.prepareParsing(destination);
-                put(parsed, destination, parsingMode);
+                if (parsingMode == ParsingMode.REPLACE || destination.isEmpty()) {
+                    put(parsed, destination, parsingMode);
+                } else {
+                    // the objects are merged key by key, like on the commented path
+                    Config section = destination.createSubConfig();
+                    put(parsed, section, parsingMode);
+                    parsingMode.putParsed(destination, section);
+                }
             }
         } catch (Exception e) {
             throw new ParsingException("HOCON parsing failed", e);
@@ -69,13 +76,28 @@ public final class HoconParser implements ConfigParser<CommentedConfig> {
         }
     }
 
+    /**
+     * Puts a parsed object into the destination. MERGE and ADD into a configuration that holds
+     * values put it into a new section first, then put that section by the mode: the objects are
+     * merged key by key.
+     */
     private static void put(ConfigObject typesafeConfig, CommentedConfig destination, ParsingMode parsingMode) {
+        if (parsingMode == ParsingMode.REPLACE || destination.isEmpty()) {
+            putEntries(typesafeConfig, destination, parsingMode);
+        } else {
+            CommentedConfig section = destination.createSubConfig();
+            putEntries(typesafeConfig, section, parsingMode);
+            parsingMode.putParsed(destination, section);
+        }
+    }
+
+    private static void putEntries(ConfigObject typesafeConfig, CommentedConfig destination, ParsingMode parsingMode) {
         for (Map.Entry<String, ConfigValue> entry : typesafeConfig.entrySet()) {
             List<String> path = Collections.singletonList(entry.getKey());
             ConfigValue value = entry.getValue();
             if (value instanceof ConfigObject) {
                 CommentedConfig subConfig = destination.createSubConfig();
-                put((ConfigObject) value, subConfig, parsingMode);
+                putEntries((ConfigObject) value, subConfig, parsingMode);
                 parsingMode.put(destination, path, subConfig);
             } else {
                 parsingMode.put(destination, path, unwrap(value.unwrapped()));

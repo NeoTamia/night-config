@@ -59,7 +59,6 @@ public class StandardTomlTests {
     	"invalid/table/append-with-dotted-keys-02.toml",
     	"invalid/control/bare-cr.toml",
     	"invalid/control/multi-cr.toml",
-    	"invalid/control/rawmulti-cd.toml",
     	"invalid/control/rawmulti-cr.toml"
 	);
 

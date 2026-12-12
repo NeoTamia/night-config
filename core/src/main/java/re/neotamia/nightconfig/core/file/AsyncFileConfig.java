@@ -174,7 +174,8 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 	 * Loads the configuration now (blocking IO).
 	 * <p>
 	 * A REPLACE load locks the StampedConfig for a minimal amount of time:
-	 * - parse the file into a new config (no config lock, the parser is taken alone)
+	 * - read the bytes of the file, then parse them into a new config (no config lock, the parser
+	 * is taken alone)
 	 * - convert the config entries to be compatible with StampedConfig (make the subconfigs all StampedConfigs -
 	 * no lock)
 	 * - atomically replace the old config by the new config (lock!)
@@ -191,12 +192,22 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 			}
 			return;
 		}
+		// A parser is not thread-safe, and the loads of a FileConfig, or of the configs built from
+		// one builder, share one: they parse one at a time. A MERGE or an ADD load locks the
+		// config first and takes the parser second, never the other way round; a REPLACE load
+		// holds no config, so it takes the parser alone. The file, and the file-not-found action,
+		// are read outside the parser's monitor.
+		byte[] data;
+		try {
+			data = Files.notExists(nioPath) && !notFoundAction.run(nioPath, configParser.getFormat())
+					? null : Files.readAllBytes(nioPath);
+		} catch (IOException e) {
+			throw new WritingException("An I/O error occured", e);
+		}
 		Config newConfig;
-		// A parser is not thread-safe, and the loads of a FileConfig share one: they read it one
-		// at a time. The config is locked after the parser, never while it is held, so the lock
-		// order is always config then parser.
 		synchronized (configParser) {
-			newConfig = configParser.parse(nioPath, notFoundAction, charset);
+			newConfig = data == null ? configParser.getFormat().createConfig()
+					: configParser.parse(new ByteArrayInputStream(data), charset);
 		}
 		CommentedConfig newCC = CommentedConfig.fake(newConfig);
 

@@ -172,13 +172,29 @@ public final class JsonParser implements ConfigParser<Config> {
 		if (destination instanceof ConcurrentConfig) {
 			((ConcurrentConfig)destination).bulkUpdate(view -> {
 				parsingMode.prepareParsing(view);
-				parseObject(input, view, parsingMode);
+				parseRoot(input, view, parsingMode);
 			});
 		} else {
 			parsingMode.prepareParsing(destination);
-			parseObject(input, destination, parsingMode);
+			parseRoot(input, destination, parsingMode);
 		}
 		checkNoTrailingData(input);
+	}
+
+	/**
+	 * Parses the object of the root into the destination. MERGE and ADD into a configuration that
+	 * holds values read it into a new section, then put it into the destination by the mode: the
+	 * objects are merged key by key, and a document that is refused leaves the destination as it
+	 * was.
+	 */
+	private void parseRoot(CharacterInput input, Config destination, ParsingMode parsingMode) {
+		if (parsingMode == ParsingMode.REPLACE || destination.isEmpty()) {
+			parseObject(input, destination, parsingMode);
+			return;
+		}
+		Config parsed = parseObject(input, destination.createSubConfig(), parsingMode);
+		checkNoTrailingData(input);
+		parsingMode.putParsed(destination, parsed);
 	}
 
 	/**

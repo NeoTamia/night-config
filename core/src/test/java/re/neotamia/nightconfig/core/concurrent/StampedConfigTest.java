@@ -129,6 +129,31 @@ public class StampedConfigTest {
     }
 
     @Test
+    public void putAllCommentsCopiesNothingWhenANestedSourceIsConsumed() {
+        StampedConfig source = newConfig();
+        source.set("top", 1);
+        source.setComment("top", "source top");
+        source.set("sub.deep.key", 2);
+        source.setComment("sub.deep.key", "source deep");
+        // consume a nested config that is still attached to its parent
+        StampedConfig consumedDeep = source.get("sub.deep");
+        newConfig().replaceContentBy(consumedDeep);
+
+        StampedConfig target = newConfig();
+        target.set("top", 1);
+        target.setComment("top", "target top");
+        target.set("sub.deep.key", 2);
+        target.setComment("sub", "target sub");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> target.putAllComments(source));
+        assertEquals("this config has been consumed by replaceContentBy", exception.getMessage());
+        assertEquals("target top", target.getComment("top"));
+        assertEquals("target sub", target.getComment("sub"));
+        assertNull(target.getComment("sub.deep.key"));
+    }
+
+    @Test
     public void valueMapGetReturnsNullForANonStringKey() {
         StampedConfig config = newConfig();
         config.set("key", "value");

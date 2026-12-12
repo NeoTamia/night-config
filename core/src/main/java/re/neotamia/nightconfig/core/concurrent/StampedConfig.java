@@ -975,6 +975,8 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 }
                 try {
                     otherStamped.checkNotConsumed();
+                    // fail before any comment is copied if a nested config is consumed
+                    checkNestedCommentSources(otherStamped);
 
                     // put all top-level comments
                     this.comments.putAll(otherStamped.comments);
@@ -1400,6 +1402,34 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
      * nulls its maps. The {@link #state} cannot be used for this: it is a per-thread ThreadLocal,
      * so it only knows about the thread that did the replacement.
      */
+    /**
+     * Checks that no nested config of {@code source} whose comments
+     * {@link #putAllComments(UnmodifiableCommentedConfig)} would copy has been consumed, so that
+     * nothing is copied when one of them is. Must be called with {@code source} read-locked.
+     * Each pair of nested configs is read-locked in the order the copy locks them: this
+     * config's, then the source's.
+     */
+    private void checkNestedCommentSources(StampedConfig source) {
+        for (Map.Entry<String, Object> entry : source.values.entrySet()) {
+            if (entry.getValue() instanceof StampedConfig sourceSub
+                    && this.values.get(entry.getKey()) instanceof StampedConfig targetSub
+                    && targetSub != sourceSub) {
+                long targetStamp = targetSub.lock.readLock();
+                try {
+                    long sourceStamp = sourceSub.lock.readLock();
+                    try {
+                        sourceSub.checkNotConsumed();
+                        targetSub.checkNestedCommentSources(sourceSub);
+                    } finally {
+                        sourceSub.lock.unlockRead(sourceStamp);
+                    }
+                } finally {
+                    targetSub.lock.unlockRead(targetStamp);
+                }
+            }
+        }
+    }
+
     private void checkNotConsumed() {
         if (values == null) {
             throw new IllegalStateException("this config has been consumed by replaceContentBy");

@@ -48,4 +48,36 @@ class HoconParsingModeTest {
 			assertEquals(List.of(0), added.get("l"));
 		}
 	}
+
+	/**
+	 * The header of the document is put by the mode, as the other parsers put it: MERGE puts the
+	 * one of the document, ADD keeps the one of the destination, and REPLACE takes the one of the
+	 * document, or removes it when the document has none.
+	 */
+	@Test
+	void theHeaderFollowsTheMode() {
+		for (ParsingMode mode : ParsingMode.values()) {
+			CommentedConfig config = CommentedConfig.inMemory();
+			config.setHeaderComment("old");
+
+			new HoconParser().parse(new StringReader("# new\n\nkey = 1\n"), config, mode);
+
+			assertEquals(mode == ParsingMode.ADD ? "old" : "new", config.getHeaderComment(),
+					mode.name());
+		}
+	}
+
+	/** A document without a header removes the one of the destination only in REPLACE. */
+	@Test
+	void aDocumentWithoutAHeaderFollowsTheMode() {
+		for (ParsingMode mode : ParsingMode.values()) {
+			CommentedConfig config = CommentedConfig.inMemory();
+			config.setHeaderComment("old");
+
+			new HoconParser().parse(new StringReader("key = 1\n"), config, mode);
+
+			assertEquals(mode == ParsingMode.REPLACE ? null : "old", config.getHeaderComment(),
+					mode.name());
+		}
+	}
 }

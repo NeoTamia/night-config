@@ -52,7 +52,7 @@ public final class HoconParser implements ConfigParser<CommentedConfig> {
             } else if (destination instanceof CommentedConfig commentedConfig) {
                 parsingMode.prepareParsing(destination);
                 put(parsed, commentedConfig, parsingMode);
-                parseHeaderComment(reader, commentedConfig);
+                parseHeaderComment(reader, commentedConfig, parsingMode);
             } else {
                 parsingMode.prepareParsing(destination);
                 if (parsingMode == ParsingMode.REPLACE || destination.isEmpty()) {

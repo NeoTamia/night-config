@@ -458,6 +458,30 @@ public class TomlParserTest {
 		}
 	}
 
+	/**
+	 * A dotted key cannot add to or overwrite a value of an inline table, outside or inside another
+	 * inline table, in any parsing mode; a dotted key inside an inline table still builds tables.
+	 */
+	@Test
+	public void testADottedKeyCannotModifyAnInlineTable() {
+		String[] invalid = {"c = {a.b = 1}\nc.a.b = 2\n", "c = {a = 1}\nc.b = 2\n",
+				"[p]\nt = {n = 1}\nt.e = false\n", "t = {i = {d = 1}, i.c = 2}\n",
+				"t = {f = {a.c = 1}, f.a.t = {s = true}}\n"};
+		for (String text : invalid) {
+			for (ParsingMode mode : ParsingMode.values()) {
+				ParsingException exception = assertThrows(ParsingException.class,
+						() -> new TomlParser().parse(new StringReader(text),
+								CommentedConfig.inMemory(), mode), text + " " + mode);
+				assertTrue(exception.getMessage().startsWith("Cannot modify an inline table"),
+						exception.getMessage());
+			}
+		}
+		CommentedConfig config = new TomlParser().parse("a = {b.c = 1, b.d = 2}\ne.f = {g = 1}\ne.h = 2\n");
+		assertEquals(1, config.<Integer>get("a.b.c"));
+		assertEquals(2, config.<Integer>get("a.b.d"));
+		assertEquals(2, config.<Integer>get("e.h"));
+	}
+
 	/** A character that cannot be read is shown as its code in an error, not as itself. */
 	@Test
 	public void testACharacterThatCannotBeReadIsEscapedInTheError() {

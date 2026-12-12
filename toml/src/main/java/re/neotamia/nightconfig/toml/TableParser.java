@@ -45,6 +45,7 @@ final class TableParser {
 			List<String> key = parseDottedKey(input, keyFirst, parser);
 			// Forbid the insertion if a parent already exists
 			checkDuplicateKeyBecauseOfParents(key, config, configWasInitiallyEmpty);
+			checkNoInlineParent(key, config, parser);
 
 			// an inline table holds nothing but what it declares: in ADD, put tells no previous
 			// value
@@ -85,6 +86,7 @@ final class TableParser {
 			List<String> key = parseDottedKey(input, (char)keyFirst, parser);
 			// Forbid the insertion if a parent already exists
 			checkDuplicateKeyBecauseOfParents(key, config, configWasInitiallyEmpty);
+			checkNoInlineParent(key, config, parser);
 
 			// an inline table holds nothing but what it declares: in ADD, put tells no previous
 			// value
@@ -207,10 +209,29 @@ final class TableParser {
 	}
 
 	/**
+	 * Refuses a dotted key whose first parts lead to an inline table: an inline table holds
+	 * nothing but what it declares, "a = {b = 1}" then "a.c = 2" is invalid.
+	 */
+	private static void checkNoInlineParent(List<String> key, Config config, TomlParser parser) {
+		Config current = config;
+		for (int i = 0; i < key.size() - 1; i++) {
+			if (!(current.get(Collections.singletonList(key.get(i))) instanceof Config sub)) {
+				return;
+			}
+			if (parser.isInlineTable(sub)) {
+				throw new ParsingException("Cannot modify an inline table after its creation. Key path: "
+						+ key);
+			}
+			current = sub;
+		}
+	}
+
+	/**
 	 * Refuses a dotted key whose first parts lead to a value this parse declared that is not a
-	 * table: "a = 1" then "a.b = 2".
+	 * table: "a = 1" then "a.b = 2", or to an inline table: "a = {b = 1}" then "a.c = 2".
 	 */
 	private static void checkDeclaredParents(List<String> key, Config config, TomlParser parser) {
+		checkNoInlineParent(key, config, parser);
 		Config current = config;
 		for (int i = 0; i < key.size() - 1; i++) {
 			Object sub = current.get(Collections.singletonList(key.get(i)));

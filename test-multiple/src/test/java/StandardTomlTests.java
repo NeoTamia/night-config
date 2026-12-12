@@ -51,10 +51,6 @@ public class StandardTomlTests {
 	private static final Path TEST_LIST_1_1 = TOML_TEST_DIR.resolve("files-toml-1.1.0");
 
 	private static final List<String> PARSER_BLACKLIST = List.of(
-    	"invalid/inline-table/duplicate-key-03.toml",
-    	"invalid/inline-table/overwrite-08.toml",
-    	"invalid/spec-1.0.0/inline-table-2-0.toml",
-    	"invalid/spec-1.1.0/common-49-0.toml",
     	"invalid/table/append-with-dotted-keys-01.toml",
     	"invalid/table/append-with-dotted-keys-02.toml",
     	"invalid/control/bare-cr.toml",

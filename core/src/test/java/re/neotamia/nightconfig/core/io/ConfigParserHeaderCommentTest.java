@@ -49,6 +49,18 @@ class ConfigParserHeaderCommentTest {
     }
 
     @Test
+    public void aHeaderOfSeveralLinesIsRemovedFromTheFirstEntry() {
+        CommentedConfig config = CommentedConfig.inMemory();
+        config.set("key", 1);
+        // a parser keeps the space that follows the comment marker of each line
+        config.setComment("key", " line one\n line two");
+        PARSER.parseHeaderComment(new StringReader("# line one\n# line two\n\nkey = 1\n"),
+                config, ParsingMode.MERGE);
+        assertEquals("line one\nline two", config.getHeaderComment());
+        assertNull(config.getComment("key"));
+    }
+
+    @Test
     public void anotherCommentOfTheFirstEntryIsKept() {
         CommentedConfig config = CommentedConfig.inMemory();
         config.set("key", 1);

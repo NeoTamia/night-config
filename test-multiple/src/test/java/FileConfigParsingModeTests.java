@@ -1,12 +1,19 @@
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import re.neotamia.nightconfig.core.ConfigFormat;
@@ -126,6 +133,44 @@ public class FileConfigParsingModeTests {
 
 					assertEquals(mode == ParsingMode.REPLACE ? 0 : -5, loaded.getInt("bad"),
 							context);
+				}
+			}
+		}
+	}
+
+	/**
+	 * The loads of a FileConfig share one parser, which is not thread-safe: they read it one at a
+	 * time, in every parsing mode and with or without a load filter. Four threads loading the same
+	 * configuration at once give the values of the file, and no exception.
+	 */
+	@Test
+	@Timeout(60)
+	public void testConcurrentLoadsDoNotShareTheParserAtTheSameTime() throws Exception {
+		for (ParsingMode mode : ParsingMode.values()) {
+			for (boolean filter : new boolean[] {false, true}) {
+				String context = mode + (filter ? " with a load filter" : "");
+				try (FileConfig loaded = build(TomlFormat.instance(),
+						"a = 1\n[t]\nx = 1\ny = 2\n", mode, false, filter)) {
+					ExecutorService pool = Executors.newFixedThreadPool(4);
+					try {
+						List<Future<?>> loads = new ArrayList<>();
+						for (int thread = 0; thread < 4; thread++) {
+							loads.add(pool.submit(() -> {
+								for (int i = 0; i < 50; i++) {
+									loaded.load();
+								}
+							}));
+						}
+						for (Future<?> load : loads) {
+							assertDoesNotThrow(() -> load.get(30, TimeUnit.SECONDS), context);
+						}
+					} finally {
+						pool.shutdownNow();
+					}
+
+					assertEquals(1, loaded.getInt("a"), context);
+					assertEquals(1, loaded.getInt(List.of("t", "x")), context);
+					assertEquals(2, loaded.getInt(List.of("t", "y")), context);
 				}
 			}
 		}

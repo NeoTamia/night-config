@@ -186,7 +186,13 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 			}
 			return;
 		}
-		Config newConfig = configParser.parse(nioPath, notFoundAction, charset);
+		Config newConfig;
+		// A parser is not thread-safe, and the loads of a FileConfig share one: they read it one
+		// at a time. The config is locked after the parser, never while it is held, so the lock
+		// order is always config then parser.
+		synchronized (configParser) {
+			newConfig = configParser.parse(nioPath, notFoundAction, charset);
+		}
 		CommentedConfig newCC = CommentedConfig.fake(newConfig);
 
 		if (reloadFilter != null && !reloadFilter.acceptNewVersion(newCC)) {
@@ -235,15 +241,24 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 			throw new WritingException("An I/O error occured", e);
 		}
 		if (filter != null) {
-			Config newConfig = data == null ? parser.getFormat().createConfig()
-					: parser.parse(new ByteArrayInputStream(data), charset);
+			// the parser is not thread-safe: one load parses at a time. The config is not touched
+			// here, so the parser is only taken, never while the config is held
+			Config newConfig;
+			synchronized (parser) {
+				newConfig = data == null ? parser.getFormat().createConfig()
+						: parser.parse(new ByteArrayInputStream(data), charset);
+			}
 			if (!filter.acceptNewVersion(CommentedConfig.fake(newConfig))) {
 				return false; // reload cancelled
 			}
 		}
 		if (data != null) {// no file: nothing to merge nor to add
 			config.bulkCommentedUpdate(view -> {
-				parser.parse(new ByteArrayInputStream(data), view, parsingMode, charset);
+				// the config is locked first, the parser second: a load never takes the config
+				// while it holds the parser
+				synchronized (parser) {
+					parser.parse(new ByteArrayInputStream(data), view, parsingMode, charset);
+				}
 			});
 		}
 		return true;

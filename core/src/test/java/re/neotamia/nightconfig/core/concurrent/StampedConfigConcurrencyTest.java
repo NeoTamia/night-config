@@ -95,6 +95,9 @@ public class StampedConfigConcurrencyTest {
 	public void putAllCommentsDoesNotDeadlockWithWritersOfTheSource() throws Exception {
 		final int copies = 2000;
 		final int copiers = 2;
+		// A few readers only: StampedLock lets new readers in while a writer is queued, so
+		// many readers in tight loops would starve the writer and hit the timeout anyway.
+		final int readers = 2;
 		final StampedConfig source = newConfig();
 		final StampedConfig target = newConfig();
 		for (int k = 0; k < 10; k++) {
@@ -108,7 +111,7 @@ public class StampedConfigConcurrencyTest {
 
 		// Copiers hold the read lock of the source while writers queue for its write lock
 		// and readers compete for its read lock.
-		runConcurrently(THREADS, t -> {
+		runConcurrently(copiers + 1 + readers, t -> {
 			if (t < copiers) {
 				for (int i = 0; i < copies; i++) {
 					target.putAllComments(source);

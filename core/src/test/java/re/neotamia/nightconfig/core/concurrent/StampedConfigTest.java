@@ -3,6 +3,8 @@ package re.neotamia.nightconfig.core.concurrent;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Timeout.ThreadMode;
 
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 public class StampedConfigTest {
     @SuppressWarnings("deprecation")
@@ -63,6 +66,77 @@ public class StampedConfigTest {
         config.replaceContentBy(withoutHeader);
         assertNull(config.getHeaderComment());
         assertEquals(2, config.<Integer>get("key"));
+    }
+
+    @Test
+    public void consumedConfigFailsWithIllegalStateException() {
+        StampedConfig config = newConfig();
+        config.set("key", "value");
+        config.set("sub.key", "nested");
+        config.setComment("sub.key", "comment");
+
+        StampedConfig newContent = newConfig();
+        newContent.set("other", 1);
+        newContent.setComment("other", "comment");
+        config.replaceContentBy(newContent);
+        assertEquals(1, config.<Integer>get("other"));
+
+        List<Runnable> operations = List.of(
+                () -> newContent.get("other"),
+                () -> newContent.set("key", 1),
+                () -> newContent.add("key", 1),
+                () -> newContent.remove("key"),
+                () -> newContent.contains("key"),
+                newContent::size,
+                newContent::clear,
+                newContent::toString,
+                () -> newContent.entrySet().iterator(),
+                () -> newContent.bulkRead((UnmodifiableConfig view) -> view.size()),
+                () -> newContent.bulkUpdate((Config view) -> view.size()),
+                () -> newContent.getComment("other"),
+                () -> newContent.setComment("other", "new comment"),
+                () -> newContent.removeComment("other"),
+                () -> newContent.containsComment("other"));
+        for (Runnable operation : operations) {
+            IllegalStateException exception = assertThrows(IllegalStateException.class,
+                    operation::run);
+            assertEquals("this config has been consumed by replaceContentBy",
+                    exception.getMessage());
+        }
+
+        // The consumed config is also rejected where it is the argument rather than the receiver:
+        // copying its null maps would otherwise lose the content of the target config.
+        StampedConfig target = newConfig();
+        target.set("kept", "value");
+        target.set("sub.kept", "nested");
+        List<Runnable> argumentOperations = List.of(
+                () -> target.replaceContentBy(newContent),
+                newContent::newAccumulatorCopy,
+                () -> target.putAll(newContent),
+                () -> target.putAllComments(newContent),
+                () -> target.removeAll(newContent));
+        for (Runnable operation : argumentOperations) {
+            IllegalStateException exception = assertThrows(IllegalStateException.class,
+                    operation::run);
+            assertEquals("this config has been consumed by replaceContentBy",
+                    exception.getMessage());
+        }
+        assertEquals(2, target.size());
+        assertEquals("value", target.get("kept"));
+        assertEquals("nested", target.get("sub.kept"));
+        target.set("kept", "still usable");
+        assertEquals("still usable", target.get("kept"));
+    }
+
+    @Test
+    public void valueMapGetReturnsNullForANonStringKey() {
+        StampedConfig config = newConfig();
+        config.set("key", "value");
+        Map<String, Object> map = config.valueMap();
+        assertEquals("value", map.get("key"));
+        assertNull(map.get(1), "a Map returns null for a key it does not contain");
+        assertNull(map.get(null));
+        assertFalse(map.containsKey(1));
     }
 
     @Test

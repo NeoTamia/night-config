@@ -77,13 +77,21 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
      * The specified config cannot be used anymore after this operation.
      *
      * @param newContent the new content (cannot be used anymore after this)
+     * @throws IllegalArgumentException if {@code newContent} is this config
+     * @throws IllegalStateException if {@code newContent} has already been consumed
      */
     public void replaceContentBy(StampedConfig newContent) {
+        if (newContent == this) {
+            // the write lock would be taken twice, and StampedLock is not reentrant
+            throw new IllegalArgumentException("I cannot replace my content by myself.");
+        }
         checkStateForNormalOp();
         long stamp = lock.writeLock();
         try {
             long otherVS = newContent.lock.writeLock();
             try {
+                // a consumed config has no maps left to copy: fail before this config is modified
+                newContent.checkNotConsumed();
                 this.values = newContent.values;
                 this.comments = newContent.comments;
                 this.headerComment = newContent.headerComment;
@@ -143,6 +151,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     private Object copyValueInAccumulator(Object v) {
         if (v instanceof StampedConfig stamped) {
             stamped.checkStateForNormalOp();
+            stamped.checkNotConsumed();
 
             // lock the config and copy the values and comments
             long stamp = stamped.lock.readLock();
@@ -427,56 +436,71 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         // optimization: no recursion here
         StampedConfig current = this;
         for (String key : configPath) {
-            StampedLock lock = current.lock;
-            Map<String, Object> values = current.values;
-            // try optimistic read once
-            long stamp = lock.tryOptimisticRead();
-            boolean isLock = false; // this flag is tricky to get right but crucial to avoid bugs
-            try {
-                Object level = values.get(key);
-                if (!lock.validate(stamp)) {
-                    // Read has been invalidated, acquire the lock and read again.
-                    checkStateForNormalOp();
-                    stamp = lock.readLock();
-                    isLock = true; // lock acquired, we need to release it later
-                    level = values.get(key);
-                }
-
-                if (level == null) {
-                    // Create missing intermediary level and continue one level down.
-                    // We will insert the new level into the config, a write lock is necessary.
-                    stamp = lock.tryConvertToWriteLock(stamp);
-                    if (stamp == 0) {
-                        // write lock not acquired, need to wait
-                        checkStateForNormalOp();
-                        stamp = lock.writeLock();
-                    }
-                    isLock = true; // lock acquired, we need to release it later
-                    current = createSubConfig();
-                    values.put(key, current);
-                } else if (level instanceof StampedConfig) {
-                    current = (StampedConfig) level;
-                } else {
-                    // Impossible to go further: what should have been a subconfig is another type of value.
-                    throw new IncompatibleIntermediaryLevelException(
-                            "Cannot get/create entry with parent path "
-                                    + configPath
-                                    + " because of an incompatible intermediary value of type: "
-                                    + level.getClass());
-                }
-            } finally {
-                if (isLock) { // I would like to use StampedLock.isLockStamp(stamp) but it's only available in Java 10+
-                    lock.unlock(stamp);
-                } // else: optimistic read succeeded, nothing to unlock
+            Object level = getOrCreateLevel(current, key);
+            if (level instanceof StampedConfig) {
+                current = (StampedConfig) level;
+            } else {
+                // Impossible to go further: what should have been a subconfig is another
+                // type of value.
+                throw new IncompatibleIntermediaryLevelException(
+                        "Cannot get/create entry with parent path "
+                                + configPath
+                                + " because of an incompatible intermediary value of type: "
+                                + level.getClass());
             }
         }
         return current;
+    }
+
+    /**
+     * Returns the value stored at {@code key} in {@code config}, or inserts a new subconfig
+     * there and returns it if the key is absent.
+     */
+    private Object getOrCreateLevel(StampedConfig config, String key) {
+        StampedLock lock = config.lock;
+        // try an optimistic read first, the level usually exists already
+        long stamp = lock.tryOptimisticRead();
+        Object level = config.values.get(key);
+        if (!lock.validate(stamp)) {
+            // Read has been invalidated, acquire the lock and read again.
+            config.checkStateForNormalOp();
+            stamp = lock.readLock();
+            try {
+                level = config.values.get(key);
+            } finally {
+                lock.unlockRead(stamp);
+            }
+        }
+        if (level != null) {
+            return level;
+        }
+
+        // Create the missing level. No read lock is held here: StampedLock is not reentrant, so
+        // waiting for the write lock while holding a read lock would wait for ourselves.
+        stamp = lock.tryWriteLock();
+        if (stamp == 0) {
+            config.checkStateForNormalOp();
+            stamp = lock.writeLock();
+        }
+        try {
+            // Another thread may have created the level since we read it: keep that one,
+            // replacing it would lose the values written into it.
+            level = config.values.get(key);
+            if (level == null) {
+                level = createSubConfig();
+                config.values.put(key, level);
+            }
+            return level;
+        } finally {
+            lock.unlockWrite(stamp);
+        }
     }
 
     // ----- Config -----
 
     @Override
     public int size() {
+        checkNotConsumed();
         long stamp = lock.tryOptimisticRead();
         int size = values.size();
 
@@ -509,6 +533,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public void clear() {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
@@ -528,6 +553,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getRaw(@NotNull List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -546,6 +572,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public boolean contains(@NotNull List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -562,6 +589,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public boolean add(List<String> path, Object value) {
+        checkNotConsumed();
         Object nnValue = (value == null) ? NULL_OBJECT : value;
         switch (path.size()) {
             case 0:
@@ -581,6 +609,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @SuppressWarnings("unchecked")
     @Override
     public <T> T remove(List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -601,6 +630,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @SuppressWarnings("unchecked")
     @Override
     public <T> T set(List<String> path, Object value) {
+        checkNotConsumed();
         Object nnValue = (value == null) ? NULL_OBJECT : value;
         switch (path.size()) {
             case 0:
@@ -662,6 +692,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public void putAll(UnmodifiableConfig other) {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
@@ -686,6 +717,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 stamp = stamped.lock.readLock();
             }
             try {
+                stamped.checkNotConsumed();
                 this.values.putAll(stamped.values);
             } finally {
                 stamped.lock.unlockRead(stamp);
@@ -709,6 +741,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 stamp = stamped.lock.readLock();
             }
             try {
+                stamped.checkNotConsumed();
                 removeEntriesAndLayout(stamped.values.keySet());
             } finally {
                 stamped.lock.unlockRead(stamp);
@@ -749,6 +782,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public void removeAll(UnmodifiableConfig other) {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
@@ -797,6 +831,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public String removeComment(List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -832,6 +867,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public String setComment(List<String> path, String value) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -848,6 +884,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public boolean containsComment(List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -899,6 +936,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public String getComment(List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -935,12 +973,16 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     otherStamp = otherStamped.lock.readLock();
                 }
                 try {
+                    otherStamped.checkNotConsumed();
+
                     // put all top-level comments
                     this.comments.putAll(otherStamped.comments);
 
                     // recursively copies the comments of the subconfigs
-                    for (CommentedConfig.Entry entry : otherStamped.entrySet()) {
-                        Object value = entry.getRawValue();
+                    // Read the map directly: otherStamped.entrySet() would take the read lock we
+                    // already hold, and StampedLock is not reentrant (a queued writer blocks it).
+                    for (Map.Entry<String, Object> entry : otherStamped.values.entrySet()) {
+                        Object value = entry.getValue();
                         if (value instanceof StampedConfig) {
                             // all subconfigs are StampedConfig
                             Object config = this.values.get(entry.getKey());
@@ -989,6 +1031,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public void putAllComments(Map<String, CommentNode> comments) {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
@@ -1060,6 +1103,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     private class EntrySet extends AbstractCollection<LazyEntry> implements Set<LazyEntry> {
         @Override
         public @NotNull Iterator<LazyEntry> iterator() {
+            checkNotConsumed();
             // Check the state because there can be bad interactions between iterators and bulk operations (when misused),
             // which sometimes leads to a deadlock.
             StampedConfig.this.checkStateForNormalOp();
@@ -1092,6 +1136,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
         @Override
         public void forEach(Consumer<? super LazyEntry> action) {
+            checkNotConsumed();
             // "easy": lock, act, unlock - BUT be sure not to lock again in the LazyEntry (StampedLock is not reentrant).
             // To achieve this, LazyEntry has two subclasses. Here we use "InLockLazyEntry".
 
@@ -1193,6 +1238,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         }
 
         public void forEachRemaining(java.util.function.Consumer<? super LazyEntry> action) {
+            checkNotConsumed();
             // Write lock is used because the entry provides methods that modify the StampedConfig.
             long stamp = StampedConfig.this.lock.tryWriteLock();
             if (stamp == 0) {
@@ -1348,6 +1394,17 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     }
 
     // ----- bulk operations -----
+    /**
+     * Fails if this config has been consumed by {@link #replaceContentBy(StampedConfig)}, which
+     * nulls its maps. The {@link #state} cannot be used for this: it is a per-thread ThreadLocal,
+     * so it only knows about the thread that did the replacement.
+     */
+    private void checkNotConsumed() {
+        if (values == null) {
+            throw new IllegalStateException("this config has been consumed by replaceContentBy");
+        }
+    }
+
     private void checkStateForBulkOp() {
         switch (state.get()) {
             case IN_BULK_OP:
@@ -1384,6 +1441,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public <R> R bulkRead(Function<? super UnmodifiableConfig, R> action) {
+        checkNotConsumed();
         long stamp = lock.tryReadLock();
         if (stamp == 0) {
             checkStateForBulkOp();
@@ -1412,6 +1470,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public <R> R bulkUpdate(Function<? super Config, R> action) {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForBulkOp();
@@ -1850,7 +1909,9 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     int lastIndex = path.size() - 1;
                     Object maybeParent = getRaw(path.subList(0, lastIndex));
                     if (maybeParent instanceof StampedConfig parent) {
-                        return (T) removeEntryAndLayout(parent, path.get(lastIndex));
+                        // the parent is another config, with its own lock: only the root's lock is
+                        // held here, so its maps cannot be written directly
+                        return (T) mapLockRemoveEntry(parent, path.get(lastIndex));
                     } else {
                         return null;
                     }
@@ -1880,8 +1941,9 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     int lastIndex = path.size() - 1;
                     Object maybeParent = getRaw(path.subList(0, lastIndex));
                     if (maybeParent instanceof StampedConfig parent) {
-                        String key = path.get(lastIndex);
-                        return parent.comments.remove(key);
+                        // the parent is another config, with its own lock: only the root's lock is
+                        // held here, so its comments cannot be written directly
+                        return parent.removeComment(Collections.singletonList(path.get(lastIndex)));
                     } else {
                         return null;
                     }
@@ -2195,7 +2257,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         @Override
         public Object get(Object key) {
             if (!(key instanceof String)) {
-                return false;
+                return null;
             }
             return config.get(Collections.singletonList((String) key));
         }

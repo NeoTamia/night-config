@@ -132,8 +132,13 @@ public final class SynchronizedConfig implements ConcurrentCommentedConfig {
      * The specified config cannot be used anymore after a call to this method.
      *
      * @param newContent the new content (cannot be used anymore after this)
+     * @throws IllegalArgumentException if {@code newContent} is this config
      */
     public void replaceContentBy(SynchronizedConfig newContent) {
+        if (newContent == this) {
+            // the same data holder would be taken and then dropped: this config would be empty
+            throw new IllegalArgumentException("I cannot replace my content by myself.");
+        }
         synchronized (rootMonitor) {
             synchronized (newContent.rootMonitor) {
                 this.dataHolder = newContent.dataHolder;

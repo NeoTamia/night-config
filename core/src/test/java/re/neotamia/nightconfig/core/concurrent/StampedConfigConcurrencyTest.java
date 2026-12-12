@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Timeout.ThreadMode;
 
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 /**
  * Stresses the paths of {@link StampedConfig} where several threads lock the same
@@ -83,6 +85,47 @@ public class StampedConfigConcurrencyTest {
 			assertEquals(THREADS, config.<Config>get("r" + i + ".b.c.d").size());
 		}
 		assertEquals(iterations * (1 + THREADS), config.size());
+	}
+
+	@Test
+	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+	public void putAllCommentsDoesNotDeadlockWithWritersOfTheSource() throws Exception {
+		final int copies = 2000;
+		final int copiers = 2;
+		final StampedConfig source = newConfig();
+		final StampedConfig target = newConfig();
+		for (int k = 0; k < 10; k++) {
+			source.set("k" + k, k);
+			source.setComment("k" + k, "comment k" + k);
+			source.set("sub.k" + k, k);
+			source.setComment("sub.k" + k, "comment sub.k" + k);
+			target.set("sub.k" + k, k);
+		}
+		final AtomicInteger copiersLeft = new AtomicInteger(copiers);
+
+		// Copiers hold the read lock of the source while writers queue for its write lock
+		// and readers compete for its read lock.
+		runConcurrently(THREADS, t -> {
+			if (t < copiers) {
+				for (int i = 0; i < copies; i++) {
+					target.putAllComments(source);
+				}
+				copiersLeft.decrementAndGet();
+			} else if (t == copiers) {
+				for (int i = 0; copiersLeft.get() > 0 && !Thread.interrupted(); i++) {
+					source.set("written", i);
+				}
+			} else {
+				while (copiersLeft.get() > 0 && !Thread.interrupted()) {
+					source.bulkRead(UnmodifiableConfig::size);
+				}
+			}
+		});
+
+		for (int k = 0; k < 10; k++) {
+			assertEquals("comment k" + k, target.getComment("k" + k));
+			assertEquals("comment sub.k" + k, target.getComment("sub.k" + k));
+		}
 	}
 
 	/** A task run by one thread, given the thread's number. */

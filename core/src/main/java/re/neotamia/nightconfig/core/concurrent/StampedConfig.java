@@ -953,8 +953,10 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                     this.comments.putAll(otherStamped.comments);
 
                     // recursively copies the comments of the subconfigs
-                    for (CommentedConfig.Entry entry : otherStamped.entrySet()) {
-                        Object value = entry.getRawValue();
+                    // Read the map directly: otherStamped.entrySet() would take the read lock we
+                    // already hold, and StampedLock is not reentrant (a queued writer blocks it).
+                    for (Map.Entry<String, Object> entry : otherStamped.values.entrySet()) {
+                        Object value = entry.getValue();
                         if (value instanceof StampedConfig) {
                             // all subconfigs are StampedConfig
                             Object config = this.values.get(entry.getKey());

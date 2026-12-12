@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.core.io;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static re.neotamia.nightconfig.core.io.ReplaceAtomicTest.assumePosix;
 import static re.neotamia.nightconfig.core.io.ReplaceAtomicTest.entries;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /**
@@ -82,6 +84,7 @@ public class ReplaceAtomicFaultsTest {
 
 		assertEquals(1, seen.size(), "the temporary file exists during the write");
 		assertTrue(seen.get(0).matches(TEMPORARY_NAME + " " + mode.replace("-", "\\-")), seen.get(0));
+		assertEquals(List.of(), fs.groupChanges, "the group already matches");
 		assertEquals(mode, permissions(real));
 		assertEquals("key = new\n", Files.readString(real));
 		assertEquals(List.of(real), entries(dir), "no temporary file is left behind");
@@ -153,20 +156,39 @@ public class ReplaceAtomicFaultsTest {
 		assertEquals(List.of(real), entries(dir), "no temporary file is left behind");
 	}
 
-	static Stream<Exception> groupFaults() {
-		return Stream.of(new IOException("not a member of the group"), new UnsupportedOperationException(),
-				new SecurityException(), new ClassCastException());
+	/**
+	 * Returns permissions that the umask reduces, so that a temporary file created with them (or with the
+	 * defaults) must be given them back.
+	 */
+	private String permissionsReducedByTheUmask() throws IOException {
+		Path probe = Files.createFile(dir.resolve("probe"));
+		String defaults = permissions(probe);
+		Files.delete(probe);
+		assumeFalse(defaults.equals("rw-rw-rw-"), "the umask removes no permission");
+		return "rw-rw-rw-";
 	}
 
-	/** A group that the process cannot give does not fail the write: the file gets the default group. */
+	static Stream<Arguments> groupFaults() {
+		return Stream.of(true, false).flatMap(fileChannels -> Stream.of(
+				new IOException("not a member of the group"), new UnsupportedOperationException(),
+				new SecurityException(), new ClassCastException())
+				.map(fault -> Arguments.of(fault, fileChannels)));
+	}
+
+	/**
+	 * A group that the process cannot give does not fail the write: the file gets the default group, and the
+	 * permissions are still given back (the failure does not skip them).
+	 */
 	@ParameterizedTest
 	@MethodSource("groupFaults")
-	public void groupThatCannotBeGiven(Exception fault) throws IOException {
+	public void groupThatCannotBeGiven(Exception fault, boolean fileChannels) throws IOException {
 		assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("unix"), "no unix view here");
-		Files.setPosixFilePermissions(real, PosixFilePermissions.fromString("rw-r-----"));
+		String mode = permissionsReducedByTheUmask();
+		Files.setPosixFilePermissions(real, PosixFilePermissions.fromString(mode));
 		Object defaultGroup = Files.getAttribute(real, "unix:gid");
 		fs.otherGroupOf = real;
 		fs.setGroupFault = fault;
+		fs.fileChannels = fileChannels;
 
 		IoUtils.replaceAtomically(file, content("new"));
 
@@ -176,7 +198,7 @@ public class ReplaceAtomicFaultsTest {
 		assertEquals(FaultyFileSystem.OTHER_GID, change.group());
 		assertTrue(change.path().getFileName().toString().matches(TEMPORARY_NAME), change.path().toString());
 		assertEquals(defaultGroup, Files.getAttribute(real, "unix:gid"));
-		assertEquals("rw-r-----", permissions(real));
+		assertEquals(mode, permissions(real));
 		assertEquals("key = new\n", Files.readString(real));
 		assertEquals(List.of(real), entries(dir), "no temporary file is left behind");
 	}
@@ -210,12 +232,27 @@ public class ReplaceAtomicFaultsTest {
 
 		IoUtils.replaceAtomically(file, content("new"));
 
+		assertEquals(List.of(), fs.groupChanges, "the group already matches");
 		assertEquals(4, fs.createdNew.size());
 		assertEquals(4, new HashSet<>(fs.createdNew).size(), "each attempt uses a new name: " + fs.createdNew);
 		for (Path p : fs.createdNew) {
 			assertEquals(dir, p.getParent());
 			assertTrue(p.getFileName().toString().matches(TEMPORARY_NAME), p.toString());
 		}
+		assertEquals("key = new\n", Files.readString(real));
+		assertEquals(List.of(real), entries(dir), "no temporary file is left behind");
+	}
+
+	/** Without {@code FileChannel}, the temporary file is also created only if it does not exist. */
+	@Test
+	public void collisionsWithoutFileChannel() throws IOException {
+		fs.fileChannels = false;
+		fs.collisions = 3;
+
+		IoUtils.replaceAtomically(file, content("new"));
+
+		assertEquals(4, fs.createdNew.size());
+		assertEquals(4, new HashSet<>(fs.createdNew).size(), "each attempt uses a new name: " + fs.createdNew);
 		assertEquals("key = new\n", Files.readString(real));
 		assertEquals(List.of(real), entries(dir), "no temporary file is left behind");
 	}

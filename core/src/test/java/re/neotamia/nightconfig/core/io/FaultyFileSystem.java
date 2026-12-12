@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.core.io;
 
 import java.io.IOException;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.net.URI;
 import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
@@ -58,7 +59,12 @@ final class FaultyFileSystem extends FileSystem {
 	private final FileSystem delegate = FileSystems.getDefault();
 	private final Provider provider = new Provider();
 
-	/** The attribute views that the file system claims to support; all those of the default one if null. */
+	/**
+	 * The attribute views that the file system claims to support; all those of the default one if null. This only
+	 * changes {@link #supportedFileAttributeViews()}: the provider still serves the attributes of every view of the
+	 * default file system (such as {@code unix:gid}), so code that checks the supported views before using one
+	 * behaves as on a file system without it.
+	 */
 	Set<String> views;
 	/** False: {@code FileChannel.open} is not supported (only {@code newByteChannel}). */
 	boolean fileChannels = true;
@@ -94,11 +100,28 @@ final class FaultyFileSystem extends FileSystem {
 		return faulty.real;
 	}
 
+	/** Throws a configured fault: an {@code IOException} or a {@code RuntimeException} as is, another one wrapped. */
 	private static void raise(Exception e) throws IOException {
 		if (e instanceof IOException io) {
 			throw io;
 		}
-		throw (RuntimeException)e;
+		if (e instanceof RuntimeException re) {
+			throw re;
+		}
+		throw new UndeclaredThrowableException(e);
+	}
+
+	/**
+	 * Records a change of group and throws {@link #setGroupFault} if set.
+	 *
+	 * @return false if the change must not be applied, because only this file system knows the group
+	 */
+	private boolean changeGroup(Path real, String attribute, Object group) throws IOException {
+		groupChanges.add(new GroupChange(real, attribute, group));
+		if (setGroupFault != null) {
+			raise(setGroupFault);
+		}
+		return !OTHER_GID.equals(group) && OTHER_GROUP != group;
 	}
 
 	@Override
@@ -420,7 +443,7 @@ final class FaultyFileSystem extends FileSystem {
 		public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
 			V view = delegate.getFileAttributeView(real(path), type, options);
 			if (view instanceof PosixFileAttributeView posix && type == PosixFileAttributeView.class) {
-				return (V)new FaultyPosixView(posix);
+				return (V)new FaultyPosixView(real(path), posix);
 			}
 			return view;
 		}
@@ -455,15 +478,9 @@ final class FaultyFileSystem extends FileSystem {
 		@Override
 		public void setAttribute(Path path, String attribute, Object value, LinkOption... options)
 				throws IOException {
-			if (attribute.equals("unix:gid") || attribute.equals("posix:group")) {
-				groupChanges.add(new GroupChange(real(path), attribute, value));
-				if (setGroupFault != null) {
-					raise(setGroupFault);
-				}
-				if (OTHER_GID.equals(value) || OTHER_GROUP == value) {
-					// only this file system knows this group: record the change without applying it
-					return;
-				}
+			if ((attribute.equals("unix:gid") || attribute.equals("posix:group"))
+					&& !changeGroup(real(path), attribute, value)) {
+				return;
 			}
 			if (attribute.equals("posix:permissions") && setPermissionsFault != null) {
 				raise(setPermissionsFault);
@@ -472,11 +489,13 @@ final class FaultyFileSystem extends FileSystem {
 		}
 	}
 
-	/** Fails to change the permissions if {@link #setPermissionsFault} is set. */
+	/** Applies the faults of the permissions and of the group, like {@link Provider#setAttribute}. */
 	private final class FaultyPosixView implements PosixFileAttributeView {
+		private final Path real;
 		private final PosixFileAttributeView view;
 
-		FaultyPosixView(PosixFileAttributeView view) {
+		FaultyPosixView(Path real, PosixFileAttributeView view) {
+			this.real = real;
 			this.view = view;
 		}
 
@@ -506,7 +525,9 @@ final class FaultyFileSystem extends FileSystem {
 
 		@Override
 		public void setGroup(GroupPrincipal group) throws IOException {
-			view.setGroup(group);
+			if (changeGroup(real, "posix:group", group)) {
+				view.setGroup(group);
+			}
 		}
 
 		@Override

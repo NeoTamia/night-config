@@ -167,10 +167,10 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 			}
 		}
 		// MERGE and ADD into a configuration that holds values read the file alone, into a new
-		// table, then put its values into the destination by the mode: the file is checked against
-		// its own values only, the way REPLACE checks it, so that reading it again, or over the
-		// values of another file, refuses and accepts the same files; and the destination, its
-		// header included, is only changed by a file that is read to its end
+		// table, then put it into the destination by the mode (ParsingMode.putParsed): the file is
+		// checked against its own values only, the way REPLACE checks it, so that reading it
+		// again, or over the values of another file, refuses and accepts the same files; and the
+		// destination, its header included, is only changed by a file that is read to its end
 		CommentedConfig target = parsingMode == ParsingMode.REPLACE || destination.isEmpty()
 				? commentedConfig : commentedConfig.createSubConfig();
 		parseFileHeader(input, target);
@@ -281,56 +281,16 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		}
 		applyEndComments(currentTable, currentTableIsRoot, target);
 		applyFoldedComments();
-		if (target != commentedConfig) {
-			putParsed(commentedConfig, target);
-			// the header is put with the values, once the file is read to its end
-			parsingMode.putHeaderComment(commentedConfig, target.getHeaderComment());
-		}
 		// the footer of the root is the end of the file: it is set once, whatever the mode says
-		parsingMode.putFooterComment(commentedConfig,
+		parsingMode.putFooterComment(target,
 				rootFooter.isEmpty() ? null : join(rootFooter), rootFooterBlankLines);
+		if (target != commentedConfig) {
+			// the values, the comments, the header and the footer of the file, put by the mode;
+			// an inline table is a value, put whole
+			parsingMode.putParsed(commentedConfig, target,
+					table -> table instanceof Config config && isInlineTable(config));
+		}
 		return destination;
-	}
-
-	/**
-	 * Puts the values a file was read into, alone, into the destination, by the parsing mode: a
-	 * table of the file over a table of the destination puts its entries into it, one by one; any
-	 * other value, an inline table, an array of tables, is put whole, by the mode: MERGE puts the
-	 * value of the file, ADD keeps the one of the destination. The comments of an entry follow its
-	 * value.
-	 *
-	 * @param destination the table of the destination
-	 * @param parsed      the table of the file at the same path
-	 */
-	private void putParsed(CommentedConfig destination, CommentedConfig parsed) {
-		// the entries are read before anything is put: a StampedConfig holds its lock while its
-		// entries are iterated
-		List<String> keys = new ArrayList<>();
-		List<Object> values = new ArrayList<>();
-		for (CommentedConfig.Entry entry : parsed.entrySet()) {
-			keys.add(entry.getKey());
-			values.add(entry.getRawValue());
-		}
-		for (int i = 0; i < keys.size(); i++) {
-			String key = keys.get(i);
-			Object value = values.get(i);
-			List<String> path = Collections.singletonList(key);
-			boolean destinationHadValue = destination.contains(path);
-			if (destination.get(path) instanceof Config table && value instanceof Config parsedTable
-					&& !isInlineTable(parsedTable)) {
-				CommentedConfig section = CommentedConfig.fake(table);
-				CommentedConfig parsedSection = CommentedConfig.fake(parsedTable);
-				putParsed(section, parsedSection);
-				CommentLayout parsedLayout = parsedSection.getCommentLayout();
-				if (parsedLayout != null) {
-					parsingMode.putFooterComment(section, parsedLayout.getFooterComment(),
-							parsedLayout.getBlankLinesBeforeFooter());
-				}
-			} else {
-				parsingMode.put(destination, path, value);
-			}
-			parsingMode.putEntryComments(destination, key, parsed, destinationHadValue);
-		}
 	}
 
 	private Config getSubTable(Config parentTable, List<String> path) {

@@ -166,30 +166,40 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
                         layout.clear();
                     }
                 }
-                ParseContext context = new ParseContext(commentedConfig);
                 if (isCommentOnly(rootNode)) {
                     parseCommentOnlyDocument(rootNode, commentedConfig, parsingMode);
                     return;
                 }
+                // MERGE and ADD into a configuration that holds values read the document into a
+                // new section, then put it into the destination by the mode: the sections are
+                // merged key by key, and a document that is refused leaves the destination as it
+                // was
+                CommentedConfig target = parsingMode == ParsingMode.REPLACE
+                        || destination.isEmpty() ? commentedConfig
+                        : commentedConfig.createSubConfig();
+                ParseContext context = new ParseContext(target);
                 restoreTheBlankLinesAfterPlainScalars(rootNode, source.blankLines());
                 context.commentLines = source.commentLines();
                 context.questionMarks = source.questionMarks();
                 context.valueLines = source.valueLines();
                 moveTheLinesBelowBlockScalars(rootNode);
-                parseFileHeader(rootNode, commentedConfig, parsingMode);
+                parseFileHeader(rootNode, target, parsingMode);
                 measure(rootNode, context.extents);
                 // only the mapping of the document is read: a configuration has one entry per
                 // key, and a document whose root is a scalar or a sequence has no key
                 if (rootNode instanceof MappingNode mappingNode) {
-                    parseMapping(mappingNode, commentedConfig, Collections.emptyList(),
+                    parseMapping(mappingNode, target, Collections.emptyList(),
                             parsingMode, new ArrayList<>(), context);
                 }
                 context.applyFooters();
                 // the footer of the root is the end of the document: it is set once, whatever the
                 // mode says
-                parsingMode.putFooterComment(commentedConfig,
+                parsingMode.putFooterComment(target,
                         context.rootFooter.isEmpty() ? null : String.join("\n", context.rootFooter),
                         context.rootFooterBlankLines);
+                if (target != commentedConfig) {
+                    parsingMode.putParsed(commentedConfig, target);
+                }
             } catch (ParsingException e) {
                 throw e;
             } catch (Exception e) {
@@ -218,8 +228,14 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             @SuppressWarnings("unchecked")
             Map<Object, Object> map = (Map<Object, Object>) loadedData;
             parsingMode.prepareParsing(destination);
+            // MERGE and ADD into a configuration that holds values merge the sections key by key
+            Config target = parsingMode == ParsingMode.REPLACE || destination.isEmpty()
+                    ? destination : destination.createSubConfig();
             for (Map.Entry<Object, Object> entry : map.entrySet()) {
-                parsingMode.put(destination, Collections.singletonList(String.valueOf(entry.getKey())), convertValue(entry.getValue(), destination));
+                parsingMode.put(target, Collections.singletonList(String.valueOf(entry.getKey())), convertValue(entry.getValue(), destination));
+            }
+            if (target != destination) {
+                parsingMode.putParsed(destination, target);
             }
         } catch (ParsingException e) {
             throw e;
@@ -650,11 +666,7 @@ public final class YamlParser implements ConfigParser<CommentedConfig> {
             sections.subList(depth, sections.size()).clear();
 
             Object value = parseNodeValue(valueNode, config, keyPath, sections, false, context);
-            // the comments of an entry follow its value: ADD keeps those of a value it keeps
-            boolean putsComments = parsingMode.putsEntryComments(config, key);
             parsingMode.put(config, keyPath, value);
-            if (!putsComments)
-                continue;
             if (!beforeKey.isEmpty())
                 config.setComment(keyPath, String.join("\n", beforeKey));
 

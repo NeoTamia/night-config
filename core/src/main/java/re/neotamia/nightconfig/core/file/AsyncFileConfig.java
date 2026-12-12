@@ -172,11 +172,16 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 
 	/**
 	 * Loads the configuration now (blocking IO).
-	 * It locks the StampedConfig for a minimal amount of time:
-	 * - parse the file into a new config (no lock)
+	 * <p>
+	 * A REPLACE load locks the StampedConfig for a minimal amount of time:
+	 * - parse the file into a new config (no config lock, the parser is taken alone)
 	 * - convert the config entries to be compatible with StampedConfig (make the subconfigs all StampedConfigs -
 	 * no lock)
 	 * - atomically replace the old config by the new config (lock!)
+	 * <p>
+	 * A MERGE or an ADD load does not parse the file into a new config: the bytes of the file are
+	 * read once, outside the lock, then parsed into the config, under its lock, by the parsing
+	 * mode. Only a REPLACE load reads the file into a configuration of its own.
 	 */
 	private void loadNow() {
 		if (parsingMode != ParsingMode.REPLACE) {

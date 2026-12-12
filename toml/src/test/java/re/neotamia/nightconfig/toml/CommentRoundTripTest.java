@@ -25,7 +25,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  *
  * @author NeoTamia
  */
-@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 public class CommentRoundTripTest {
 	private static final String EXTENSION = "toml";
 	private static final List<String> CASES = List.of("header", "above-inline",

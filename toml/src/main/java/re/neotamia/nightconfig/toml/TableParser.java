@@ -46,16 +46,22 @@ final class TableParser {
 			// Forbid the insertion if a parent already exists
 			checkDuplicateKeyBecauseOfParents(key, config, configWasInitiallyEmpty);
 
+			// an inline table holds nothing but what it declares: in ADD, put tells no previous
+			// value
+			if (valueAt(config, key) != null) {
+				throw new ParsingException("Invalid TOML data: entry \"" + key
+						+ "\" defined twice in its table.");
+			}
 			Object value = ValueParser.parse(input, parser, config);
-			Object previous = parser.getParsingMode().put(config, key, value);
-			checkDuplicateKey(key, previous, true);
+			parser.getParsingMode().put(config, key, value);
 
 			char after = Toml.readNonSpaceChar(input, false);
 			if (after == '}') {
 				return config;
 			}
 			if (after != ',') {
-				throw new ParsingException("Invalid entry separator '" + after + "' in inline table.");
+				throw new ParsingException("Invalid entry separator '" + Toml.display(after)
+						+ "' in inline table.");
 			}
 			expectNextElement = true;
 		}
@@ -80,9 +86,14 @@ final class TableParser {
 			// Forbid the insertion if a parent already exists
 			checkDuplicateKeyBecauseOfParents(key, config, configWasInitiallyEmpty);
 
+			// an inline table holds nothing but what it declares: in ADD, put tells no previous
+			// value
+			if (valueAt(config, key) != null) {
+				throw new ParsingException("Invalid TOML data: entry \"" + key
+						+ "\" defined twice in its table.");
+			}
 			Object value = ValueParser.parse(input, parser, config);
-			Object previous = parser.getParsingMode().put(config, key, value);
-			checkDuplicateKey(key, previous, true);
+			parser.getParsingMode().put(config, key, value);
 
 			char after = Toml.readNonSpaceChar(input, false);
 			boolean expectComma = false;
@@ -90,14 +101,14 @@ final class TableParser {
 				// end of the inline config table
 				return config;
 			} else if (after == '#') {
-				CharsWrapper comment = Toml.readLine(input);
+				CharsWrapper comment = parser.readEndOfLineComment(input);
 				commentsList.add(comment);
 			} else if (after != ',') {
 				if (after == '\n' || after == '\r') {
 					expectComma = true;
 				} else {
 					throw new ParsingException(
-						"Invalid entry separator '" + after + "' in inline table.");
+						"Invalid entry separator '" + Toml.display(after) + "' in inline table.");
 				}
 			}
 			parser.setComment(commentsList);
@@ -111,7 +122,7 @@ final class TableParser {
 					return config;
 				} else if (after != ',') {
 					throw new ParsingException(
-						"Invalid entry separator '" + after + "' in inline table.");
+						"Invalid entry separator '" + Toml.display(after) + "' in inline table.");
 				}
 			}
 			
@@ -120,33 +131,58 @@ final class TableParser {
 	}
 
 	static <T extends CommentedConfig> T parseNormal(CharacterInput input, TomlParser parser, T config) {
-		boolean configWasInitiallyEmpty = config.isEmpty();
+		List<String> previousKey = null;
 		while (true) {
-			List<CharsWrapper> commentsList = new ArrayList<>(2);
-			int keyFirst = Toml.readUseful(input, commentsList);
+			int keyFirst = parser.readUseful(input);
 			if (keyFirst == -1 || keyFirst == '[') {
-				parser.setComment(commentsList);// Saves the comments that are above the next table
+				// the comments left are for the caller: the footer of this table, or the comment of the
+				// table that follows
 				return config;// No more data, or beginning of an other table
 			}
 			List<String> key = parseDottedKey(input, (char)keyFirst, parser);
-			checkDuplicateKeyBecauseOfParents(key, config, configWasInitiallyEmpty);
+			checkDeclaredParents(key, config, parser);
+			// the value the table holds before this entry: a value of the destination is replaced
+			// or kept by the parsing mode, one this parse declared is a key defined twice
+			Object existing = valueAt(config, key);
+			if (existing != null && parser.declared(config, key)) {
+				throw new ParsingException("Invalid TOML data: entry \"" + key
+						+ "\" defined twice in its table.");
+			}
 
+			// the tables of a dotted key: a header cannot open again the ones this entry
+			// creates, nor the ones it extends
+			int created = firstAbsentTable(config, key);
 			Object value = ValueParser.parse(input, parser, config);
-			Object previous = parser.getParsingMode().put(config, key, value);
-			checkDuplicateKey(key, previous, parser.configWasEmpty());
+			parser.getParsingMode().put(config, key, value);
+			parser.declare(config, key);
+			markTraversedTables(config, key, created, parser);
+			// a dotted key declares its entry in the sub-table it creates: the comments of the entry
+			// belong to that table, with the last part of the key
+			CommentedConfig holder = parser.holderOf(config, key);
+			String entryKey = key.getLast();
+			String previousEntryKey = previousKey == null || parser.holderOf(config, previousKey) != holder
+					? null : previousKey.getLast();
+			// the comments read before the key, placed before the end of line comment is read
+			parser.applyEntryComments(holder, entryKey, previousEntryKey);
+			parser.applyValueComments(holder, entryKey);
+			parser.setLastEntry(holder, entryKey);
 
 			int after = Toml.readNonSpace(input, false);
 			if (after == -1) {// End of the stream
 				return config;
 			}
 			if (after == '#') {
-				CharsWrapper comment = Toml.readLine(input);
-				commentsList.add(comment);
-			} else if (after != '\n' && after != '\r') {
-				throw new ParsingException("Invalid character '" + after + "' after table entry \"" + key + "\" = " + value);
+				// the end of the line of the value: TOML has no separate place for the key's one
+				CharsWrapper comment = parser.readEndOfLineComment(input);
+				parser.setValueInlineComment(holder, entryKey, comment);
+			} else if (after == '\n' || after == '\r') {
+				Toml.skipLineFeed(input, (char) after);
+			} else {
+				throw new ParsingException("Invalid character '" + Toml.display(after)
+										   + "' after table entry \""
+										   + key + "\" = " + value);
 			}
-			parser.setComment(commentsList);
-			config.setComment(key, parser.consumeComment());
+			previousKey = key;
 		}
 	}
 
@@ -170,15 +206,79 @@ final class TableParser {
 		}
 	}
 
-	private static void checkDuplicateKey(Object key, Object previousValue, boolean emptyConfig) {
-		/*
-		If the config wasn't empty at the beginning of the parsing, there is no way to know if
-		previousValue isn't null because we parsed the data twice or because it was in the config
-		from the beginning.
-		 */
-		if (previousValue != null && emptyConfig) {
-			throw new ParsingException("Invalid TOML data: entry \"" + key + "\" defined twice in its table.");
+	/**
+	 * Refuses a dotted key whose first parts lead to a value this parse declared that is not a
+	 * table: "a = 1" then "a.b = 2".
+	 */
+	private static void checkDeclaredParents(List<String> key, Config config, TomlParser parser) {
+		Config current = config;
+		for (int i = 0; i < key.size() - 1; i++) {
+			Object sub = current.get(Collections.singletonList(key.get(i)));
+			if (sub == null) {
+				return;
+			}
+			if (!(sub instanceof Config subConfig)) {
+				if (parser.declared(current, key.get(i))) {
+					throw new ParsingException(String.format(
+							"Wrong duplicate key %s: intermediary level %s already exists", key,
+							key.subList(0, i + 1)));
+				}
+				return;
+			}
+			current = subConfig;
 		}
+	}
+
+	/**
+	 * @return the index of the first part of a dotted key, its last part aside, that leads to no
+	 * value yet: the table it names is created by the entry; the size of the key less one if none
+	 */
+	private static int firstAbsentTable(Config config, List<String> key) {
+		Object current = config;
+		for (int i = 0; i < key.size() - 1; i++) {
+			if (!(current instanceof Config table)) {
+				return key.size() - 1;
+			}
+			current = table.get(Collections.singletonList(key.get(i)));
+			if (current == null) {
+				return i;
+			}
+		}
+		return key.size() - 1;
+	}
+
+	/**
+	 * Notes the tables a dotted key created, from the part at the given index, and defines the
+	 * tables it traverses: a table a header created on its path is opened again by no header,
+	 * since the dotted key extended it.
+	 */
+	private static void markTraversedTables(Config config, List<String> key, int from,
+											TomlParser parser) {
+		Object current = config;
+		for (int i = 0; i < key.size() - 1; i++) {
+			if (!(current instanceof Config table)) {
+				return;
+			}
+			current = table.get(Collections.singletonList(key.get(i)));
+			if (current instanceof Config sub) {
+				if (i >= from) {
+					parser.created(sub);
+				}
+				parser.noLongerImplicit(sub);
+			}
+		}
+	}
+
+	/** @return the value at a dotted key, or null if there is none */
+	private static Object valueAt(Config config, List<String> key) {
+		Object current = config;
+		for (String part : key) {
+			if (!(current instanceof Config table)) {
+				return null;
+			}
+			current = table.get(Collections.singletonList(part));
+		}
+		return current;
 	}
 
 	static CommentedConfig parseNormal(CommentedConfig parentConfig, CharacterInput input, TomlParser parser) {
@@ -202,21 +302,30 @@ final class TableParser {
 					if (after != ']') {
 						throw new ParsingException("Invalid declaration of an element of an array"
 												   + " of tables: it ends by ]"
-												   + after
+												   + Toml.display(after)
 												   + " but should end by ]]");
 
 					}
 				}
-				char after = Toml.readNonSpaceChar(input, false);
+				// the declaration may be the last line of the file, without a newline
+				int after = Toml.readNonSpace(input, false);
+				if (after == -1) {
+					return list;
+				}
 				if (after == '#') {// Comment
-					CharsWrapper comment = Toml.readLine(input);
-					parser.setComment(comment);
-				} else if (after != '\n' && after != '\r') {
-					throw new ParsingException("Invalid character '" + after + "' after a table " + "declaration.");
+					CharsWrapper comment = parser.readEndOfLineComment(input);
+					parser.setTableInlineComment(comment);
+				} else if (after == '\n' || after == '\r') {
+					Toml.skipLineFeed(input, (char) after);
+				} else {
+					throw new ParsingException("Invalid character '" + Toml.display(after)
+											   + "' after a table "
+											   + "declaration.");
 				}
 				return list;
 			} else if (separator != '.') {
-				throw new ParsingException("Invalid separator '" + separator + "' in table name.");
+				throw new ParsingException("Invalid separator '" + Toml.display(separator)
+										   + "' in table name.");
 			}
 		}
 	}
@@ -238,7 +347,8 @@ final class TableParser {
 			if (Toml.isKeyValueSeparator(sep, parser.isLenientWithSeparators())) {
 				return list;
 			} else if (sep != '.') {
-				throw new ParsingException("Invalid character '" + sep + "' after key " + list);
+				throw new ParsingException("Invalid character '" + Toml.display(sep)
+						+ "' after key " + list);
 			}
 			first = Toml.readNonSpaceChar(input, false);
 		}

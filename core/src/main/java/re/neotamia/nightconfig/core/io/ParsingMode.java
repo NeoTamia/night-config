@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.core.io;
 
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.CommentLayout;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.IncompatibleIntermediaryLevelException;
@@ -130,6 +131,47 @@ public enum ParsingMode {
 			case ADD:
 				if (headerComment != null && destination.getHeaderComment() == null) {
 					destination.setHeaderComment(headerComment);
+				}
+				break;
+		}
+	}
+
+	/**
+	 * Puts the footer comment of the root of a parsed config into a destination config, according to
+	 * this parsing mode, the way {@link #putHeaderComment} does for the header.
+	 * <p>
+	 * {@link #REPLACE} always updates the footer, and removes it when the parsed config has none.
+	 * {@link #MERGE} updates it only when the parsed config has one. {@link #ADD} updates it only when
+	 * the destination doesn't have one yet.
+	 * <p>
+	 * The footer of a section survives {@code clear()}, so a parser that appends to it instead of
+	 * setting it once writes it again on every reload.
+	 *
+	 * @param destination            the config to update
+	 * @param footerComment          the footer comment that has been parsed, or null if there is none
+	 * @param blankLinesBeforeFooter the blank lines the parsed config has before its footer
+	 */
+	public void putFooterComment(CommentedConfig destination, @Nullable String footerComment,
+			int blankLinesBeforeFooter) {
+		CommentLayout layout = destination.getCommentLayout();
+		if (layout == null) {
+			return;
+		}
+		switch (this) {
+			case REPLACE:
+				layout.setFooterComment(footerComment);
+				layout.setBlankLinesBeforeFooter(footerComment == null ? 0 : blankLinesBeforeFooter);
+				break;
+			case MERGE:
+				if (footerComment != null) {
+					layout.setFooterComment(footerComment);
+					layout.setBlankLinesBeforeFooter(blankLinesBeforeFooter);
+				}
+				break;
+			case ADD:
+				if (footerComment != null && layout.getFooterComment() == null) {
+					layout.setFooterComment(footerComment);
+					layout.setBlankLinesBeforeFooter(blankLinesBeforeFooter);
 				}
 				break;
 		}

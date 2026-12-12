@@ -1,6 +1,5 @@
 package re.neotamia.nightconfig.yaml;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentPosition;
@@ -15,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
@@ -23,12 +23,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  *
  * @author NeoTamia
  */
-@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 public class CommentRoundTripTest {
 	private static final String EXTENSION = "yaml";
 	private static final List<String> CASES = List.of("header", "above-inline",
 			"key-value-positions", "multiline-values", "inline-collections", "footers",
-			"blank-lines", "lists");
+			"blank-lines", "lists", "list-of-sections", "mixed-list",
+			"mixed-list-empty");
 
 	/**
 	 * The cases whose list is changed by the test before writing: the input is the one of
@@ -105,7 +105,7 @@ public class CommentRoundTripTest {
 		CommentLayout layout = config.getCommentLayout();
 		assertNotNull(layout);
 
-		assertEquals("before the first key", config.getComment("first"));
+		assertEquals("before the first key\non two lines", config.getComment("first"));
 		assertEquals("inline first",
 				layout.getComment("first", CommentTarget.VALUE, CommentPosition.INLINE));
 		assertEquals("above the section", config.getComment("server"));
@@ -180,6 +180,28 @@ public class CommentRoundTripTest {
 		assertEquals("end of section", section.getCommentLayout().getFooterComment());
 		CommentedConfig nested = section.getRaw(List.of("nested"));
 		assertEquals("end of nested", nested.getCommentLayout().getFooterComment());
+	}
+
+	@Test
+	public void testTheCommentsOfANestedListAreFoldedAboveTheirItem() {
+		String text = "matrix:\n  - [1, 2] # row\n  - - 3 # nested\n    - 4\n";
+
+		String written = write(read(text));
+
+		// a collection has no line of its own to carry a comment: the text is kept above its item
+		assertTrue(written.contains("# row"), written);
+		assertTrue(written.contains("# nested"), written);
+		assertEquals(written, write(read(written)));
+	}
+
+	@Test
+	public void testAnIndentedCommentAboveAKeyIsNotTheFooterOfAClosedSection() {
+		String text = "a:\n  b: 1\nc: 2\n  # above x\nx: 1\n";
+
+		String written = write(read(text));
+
+		assertEquals("a:\n  b: 1\nc: 2\n# above x\nx: 1\n", written);
+		assertEquals(written, write(read(written)));
 	}
 
 	@Test

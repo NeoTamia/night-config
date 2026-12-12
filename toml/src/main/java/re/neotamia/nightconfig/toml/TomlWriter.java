@@ -1,5 +1,8 @@
 package re.neotamia.nightconfig.toml;
 
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
+import re.neotamia.nightconfig.core.UnmodifiableCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.io.*;
 import re.neotamia.nightconfig.core.utils.StringUtils;
@@ -33,13 +36,74 @@ public final class TomlWriter implements ConfigWriter {
 
 	// state
 	private int currentIndentLevel;
+	private boolean written;
 
 	// --- Writer's methods ---
 	@Override
 	public void write(UnmodifiableConfig config, Writer writer) {
 		currentIndentLevel = -1;//-1 to make the root entries not indented
-		CharacterOutput output = new WriterOutput(writer);
+		written = false;
+		CharacterOutput output = new TailOutput(new WriterOutput(writer));
 		TableWriter.writeTopLevel(config, new ArrayList<>(), output, this);
+	}
+
+	/**
+	 * An output that remembers the end of what it wrote, so that the writer knows how many blank
+	 * lines end the output before it writes the ones a header asks for.
+	 */
+	private static final class TailOutput implements CharacterOutput {
+		/** How many characters of the end of the output are kept: enough for a few blank lines. */
+		private static final int TAIL_LENGTH = 64;
+		private final CharacterOutput delegate;
+		private final StringBuilder tail = new StringBuilder();
+
+		TailOutput(CharacterOutput delegate) {
+			this.delegate = delegate;
+		}
+
+		private void remember(char c) {
+			tail.append(c);
+			if (tail.length() > 2 * TAIL_LENGTH) {
+				tail.delete(0, tail.length() - TAIL_LENGTH);
+			}
+		}
+
+		@Override
+		public void write(char c) {
+			delegate.write(c);
+			remember(c);
+		}
+
+		@Override
+		public void write(char[] chars, int offset, int length) {
+			delegate.write(chars, offset, length);
+			for (int i = offset; i < offset + length; i++) {
+				remember(chars[i]);
+			}
+		}
+
+		@Override
+		public void write(String s, int offset, int length) {
+			delegate.write(s, offset, length);
+			for (int i = offset; i < offset + length; i++) {
+				remember(s.charAt(i));
+			}
+		}
+
+		/**
+		 * @return the number of blank lines that end the output, which ends with a newline
+		 */
+		int blankLines(char[] newline) {
+			String end = new String(newline);
+			int newlines = 0;
+			int index = tail.length();
+			while (index >= end.length()
+					&& tail.substring(index - end.length(), index).equals(end)) {
+				newlines++;
+				index -= end.length();
+			}
+			return Math.max(0, newlines - 1);
+		}
 	}
 
 	// --- Getters/setters for the settings ---
@@ -169,15 +233,80 @@ public final class TomlWriter implements ConfigWriter {
 
 	void writeNewline(CharacterOutput output) {
 		output.write(newline);
+		written = true;
+	}
+
+	/**
+	 * Tells how many blank lines end what was written so far.
+	 *
+	 * @param output the output written to
+	 * @return the number of blank lines at the end of the output
+	 */
+	int blankLinesWritten(CharacterOutput output) {
+		return output instanceof TailOutput tail ? tail.blankLines(newline) : 0;
+	}
+
+	/**
+	 * Writes the given number of blank lines, and nothing before the first line of the output.
+	 *
+	 * @param count  the number of blank lines to write
+	 * @param output the output to write to
+	 */
+	void writeBlankLines(int count, CharacterOutput output) {
+		if (!written) return;
+		for (int i = 0; i < count; i++) {
+			writeNewline(output);
+		}
+	}
+
+	/**
+	 * Writes the comments of the end of the line of an entry: TOML has one place for the comment of
+	 * the key and the one of the value, they are written one after the other.
+	 *
+	 * @param layout the layout that holds them, possibly null
+	 * @param key    the key of the entry
+	 * @param output the output to write to
+	 */
+	void writeEndOfLineComment(UnmodifiableCommentLayout layout, String key, CharacterOutput output) {
+		if (layout == null) return;
+		writeEndOfLineComment(layout.getComment(key, CommentTarget.KEY, CommentPosition.INLINE), output);
+		writeEndOfLineComment(layout.getComment(key, CommentTarget.VALUE, CommentPosition.INLINE),
+				output);
+	}
+
+	/**
+	 * Writes a comment at the end of the current line, after the marker and a space.
+	 *
+	 * @param comment the text of the comment, possibly null or empty
+	 * @param output  the output to write to
+	 */
+	void writeEndOfLineComment(String comment, CharacterOutput output) {
+		if (comment == null || comment.isEmpty()) return;
+		output.write(' ');
+		writeComment(comment, output);
+	}
+
+	/**
+	 * Writes the marker of a comment and its text, after the space that follows the marker. An empty
+	 * line of a comment is the bare marker: the format has no trailing space.
+	 *
+	 * @param comment the text of the comment, not null
+	 * @param output  the output to write to
+	 */
+	private void writeComment(String comment, CharacterOutput output) {
+		output.write('#');
+		if (!comment.isEmpty()) {
+			output.write(' ');
+			output.write(comment);
+		}
 	}
 
 	void writeIndentedComment(String commentString, CharacterOutput output) {
+		if (commentString == null || commentString.isEmpty()) return;
 		List<String> comments = StringUtils.splitLines(commentString);
 		for (String comment : comments) {
 			writeIndent(output);
-			output.write('#');
-			output.write(' ');
-			output.write(comment);
+			writeComment(comment, output);
 			output.write(newline);
 		}
 	}

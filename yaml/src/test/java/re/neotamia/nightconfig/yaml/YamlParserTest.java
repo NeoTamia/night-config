@@ -8,13 +8,13 @@ import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
 import re.neotamia.nightconfig.core.concurrent.StampedConfig;
 import re.neotamia.nightconfig.core.concurrent.SynchronizedConfig;
 import re.neotamia.nightconfig.core.file.FileNotFoundAction;
+import re.neotamia.nightconfig.core.io.ParsingException;
 import re.neotamia.nightconfig.core.io.ParsingMode;
 
 import java.io.File;
 import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.*;
-import org.junit.jupiter.api.Disabled;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.List;
@@ -81,9 +81,8 @@ logging:
         assertEquals("INFO", config.get("logging.level"));
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
-    public void testTheFooterOfAnEmptiedSectionIsKeptButNotWritten() {
+    public void testTheFooterOfAnEmptiedSectionIsWrittenAfterIt() {
         CommentedConfig config = new YamlParser().parse(new StringReader(
                 "section:\n  a: 1\n  # end of section\ntop: 2\n"));
         CommentedConfig section = config.getRaw(List.of("section"));
@@ -94,9 +93,30 @@ logging:
         assertEquals("end of section", section.getCommentLayout().getFooterComment());
 
         // an empty section is written as an empty flow mapping: it has no line of its own for a
-        // footer, which therefore stays in the layout, unwritten
+        // footer, which is written after it, where the comment after a value goes, and read back
+        // as the comment of the next key
         StringWriter stringWriter = new StringWriter();
         new YamlWriter().write(config, stringWriter);
-        assertEquals("section: {\n  }\ntop: 2\n", stringWriter.toString());
+        assertEquals("section: {}\n# end of section\ntop: 2\n", stringWriter.toString());
+    }
+
+    @Test
+    public void testAKeyThatIsNotAScalarIsRefused() {
+        // a YAML key may be a collection: a configuration has one name per entry, so it has none
+        ParsingException exception = assertThrows(ParsingException.class,
+                () -> new YamlParser().parse(new StringReader("? [a, b]\n: 1\n")));
+
+        assertTrue(exception.getMessage().contains("a YAML key must be a scalar"),
+                exception.getMessage());
+    }
+
+    @Test
+    public void testAnIntegerTooBigForAnIntIsReadAsALong() {
+        CommentedConfig config = new YamlParser().parse(new StringReader(
+                "small: 7 # c\nbig: 3000000000\nnegative: -3000000000\n"));
+
+        assertEquals(7, config.<Integer>get("small"));
+        assertEquals(3000000000L, config.<Long>get("big"));
+        assertEquals(-3000000000L, config.<Long>get("negative"));
     }
 }

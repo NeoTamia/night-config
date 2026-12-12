@@ -257,6 +257,96 @@ config.save();
 config.close();
 ```
 
+`getComment` / `setComment` are the comment above a key. The other places a file can hold one live in
+the comment layout of the configuration, `config.getCommentLayout()`: the end of the line, the lines
+after the entry, the footer of a section, the blank lines before an entry, the header of the file, and
+the comments of a list, item by item.
+
+```java
+CommentLayout layout = config.getCommentLayout();
+layout.setComment("database.host", CommentTarget.VALUE, CommentPosition.INLINE, "port 5432");
+layout.setFooterComment("end of the database section");
+layout.setBlankLinesBefore("database", 1);
+```
+
+### Where Each Format Can Keep a Comment
+
+YAML and TOML do not have the same places, so a comment read from one and written to the other keeps
+its text but not always its position. `ConfigComments.copyAll(source, target)` copies every kind of
+comment from one configuration to another of the same shape, `ConfigComments.move` moves them from one
+entry to another, and `ConfigComments.getComment` / `setComment` read and write them by path.
+
+A comment keeps its text as the file writes it: the marker and the single space that may follow it are
+not part of it, so a comment set by code with a leading space keeps it (`" Server"` is written
+`#  Server`), and the end of a line is trimmed in both formats.
+
+| Place in the model | YAML | TOML |
+|---|---|---|
+| Above the key | lines above the key | lines above the `key =` line or the `[table]` header |
+| Before the value | same lines, after the ones above the key | merged with the lines above the key |
+| End of the line of the key | the line of a section (`server: # …`) | the line of a table header (`[table] # …`) |
+| End of the line of the value | the line of the value | the line of the entry (`key = value # …`), or of the header when the value becomes a table |
+| After the key, after the value | lines after the entry, then a blank line | the footer of the section, or the lines above the next entry |
+| Footer of a section | lines at the indentation of the section, after its last entry | after its last entry, then a blank line before the next header; above its first sub-table when the section has no entry of its own |
+| End of the file | footer of the root | footer of the root: the block after the last table, in column 0 |
+
+Some positions have no place of their own, and the writer falls back on the closest one:
+
+- a comment of a YAML list item is kept item by item, with the layout the engine prints (`- # …`, the
+  value on its own line); when the list changes, the fingerprint of the items no longer matches and
+  every item comment is written above the key of the list instead;
+- "after the key" and "before the value" of an entry whose value is a YAML block sequence, and "after
+  the key" of an entry whose value is a section, are written above the key of the entry, after the
+  comment above it: the engine attaches any line between the key and the first item to that item;
+- "after the value" of a YAML scalar is written at the indentation of the entry, not on the line of the
+  value, below the blank lines of what follows (the next key, the footer) or above the next item of a
+  list: the next read takes it as the comment above the following key, the start of the footer, or
+  the comment of the next item, so the position moves once, on the first write;
+- a YAML block scalar (`|`, `>`) ends with its last line: the comment at the end of the line of a value
+  written as a block goes above the key, the comment lines below a block belong to what follows it,
+  and no blank line is written below a block, which the engine would read as the end of the block. A
+  string on several lines that the emitter of the engine refuses as a block (a space before a line
+  break or at the end, a tab, a carriage return) is written between double quotes, as a plain value:
+  its end of line comments stay where they are and the blank lines below it are kept;
+- an empty YAML section is written `{}`, with no line for a footer: the footer is written after it, as
+  "after the value"; the footer of a section that is an item of a list, followed by another item, is
+  written above that item, where the engine reads it back;
+- the comments of a YAML item that is itself a list are written above that item, or above the first
+  key of the section that list opens when its first item is a section, at any depth, where the engine
+  reads them back; those written above the header of each element of a TOML array of tables are
+  folded above the first element: the model holds one comment per key of the parent;
+- TOML has one place per line: "before the value" is merged into "before the key", the end of the line
+  of the key and of the value share one `#`, and "after the key" and "after the value" share the lines
+  after the entry. The comments of a TOML list are folded above the key of the list, the list stays on
+  one line;
+- a YAML end of line comment has one line: a comment line aligned below it, which the engine reads as
+  its continuation, goes to the block place that follows; an empty collection (`{}`, `[]`) and a key
+  that is empty, very long or on several lines (`? key`) have no place for a comment on their line,
+  so their comments are written above the key; when a section or a list carries an end of line
+  comment on both its key and its value, the one of the value is written above the key;
+- the blank lines between the sections of a YAML list are written at the end of the item above; a
+  blank line between the key and the first `- `, or between a scalar item and a section item, is not
+  kept;
+- an entry written as a TOML table has one line, its header: the comments after the key, before and
+  after the value are written above the header, and both end of line comments on it;
+- a comment inside an inline collection (`[1, 2]`, `{a: 1}`) is neither read nor written, in both
+  formats; the comments of the sections of a YAML list that mixes sections and scalars, which TOML
+  writes as an array of inline tables, are folded above the TOML entry.
+
+The values of a commented YAML configuration are written so that the parser reads them back: a value
+the engine would write with a tag the parser refuses (`!!set`, `!!binary`, a Java tag), or that would
+come back different (a `BigDecimal` as a `Double`, an `AtomicInteger` as a float), is written as its
+text, as before; an array is written as a list of its items (read back as a `List`), and `NaN` and
+infinities as `.nan` / `.inf`. A configuration that is not a `CommentedConfig` is dumped by the engine,
+unchanged; a `CommentedConfig` (the YAML default) follows these rules even without any comment. The
+directives of the `DumpSettings` (`setYamlDirective`, `setTagDirective`) are written as the engine
+writes them, except for a configuration without any entry, whose comments a `---` marker would lose.
+
+Reading a file and writing it back keeps the text and settles the position on the first write: every
+write after it gives the same text, except for a few rare TOML layouts (tables without a simple entry
+above sub-tables), listed with the other known limits in `specs/002-comment-roundtrip/data-model.md`
+§ 8, which settle on a later write.
+
 ---
 
 ## YAML: Unknown Tags

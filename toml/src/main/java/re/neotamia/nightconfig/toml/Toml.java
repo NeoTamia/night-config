@@ -17,6 +17,35 @@ final class Toml {
 	private static final char[] FORBIDDEN_IN_ALL_BARE_KEYS = {'.', '[', ']', '#', '='};
 
 	/**
+	 * Shows a character in an error message: as itself when it can be read, a line break or a tab
+	 * as its escape sequence, otherwise as a backslash, a "u" and its four hexadecimal digits: a
+	 * control character, a surrogate, or the one a read past the end of the data gives.
+	 *
+	 * @param c the character
+	 * @return the text to put in the message
+	 */
+	static String display(int c) {
+		char ch = (char) c;
+		switch (ch) {
+			case '\n':
+				return "\\n";
+			case '\r':
+				return "\\r";
+			case '\t':
+				return "\\t";
+			default:
+				break;
+		}
+		int type = Character.getType(ch);
+		if (type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
+				|| type == Character.PRIVATE_USE || type == Character.UNASSIGNED
+				|| ch == '\uFFFD') {
+			return String.format("\\u%04X", (int) ch);
+		}
+		return String.valueOf(ch);
+	}
+
+	/**
 	 * Returns the next "useful" character. Skips comments, spaces and newlines.
 	 */
 	static char readUsefulChar(CharacterInput input) {
@@ -55,6 +84,20 @@ final class Toml {
 	static int readNonSpace(CharacterInput input, boolean skipNewlines) {
 		return skipNewlines ? input.readAndSkip(WHITESPACE_OR_NEWLINE)
 							: input.readAndSkip(WHITESPACE);
+	}
+
+	/**
+	 * Consumes the line feed of a CRLF line ending. TOML accepts both endings, and the parser reads
+	 * the carriage return as the end of the line: the line feed that follows is a part of the same
+	 * ending, not an empty line.
+	 *
+	 * @param input the input to read
+	 * @param read  the character that ended the line
+	 */
+	static void skipLineFeed(CharacterInput input, char read) {
+		if (read == '\r' && input.peek() == '\n') {
+			input.read();
+		}
 	}
 
 	/**

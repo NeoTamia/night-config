@@ -10,10 +10,19 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
-import org.junit.jupiter.api.Disabled;
 
 public class TomlHeaderCommentTest {
     private static final String NL = System.lineSeparator(); // the line break used by the TOML writer
+    @Test
+    public void testAHeaderAfterLeadingBlankLinesIsStillTheHeader() {
+        CommentedConfig parsed = new TomlParser().parse(new StringReader("\n# h\n\na = 1\n"));
+        assertEquals("h", parsed.getHeaderComment().strip());
+        assertNull(parsed.getComment("a"));
+        StringWriter out = new StringWriter();
+        new TomlWriter().write(parsed, out);
+        assertEquals("# h" + NL + NL + "a = 1" + NL, out.toString());
+    }
+
     @Test
     public void testWriteAndReadHeaderComment() {
         CommentedConfig config = CommentedConfig.inMemory();
@@ -350,7 +359,6 @@ public class TomlHeaderCommentTest {
         }
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testTheHeaderIsDistinctFromTheCommentOfTheFirstKey() {
         CommentedConfig config = new TomlParser()
@@ -360,7 +368,6 @@ public class TomlHeaderCommentTest {
         assertEquals("above a", config.getComment("a"));
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testTheHeaderIsWrittenOnceFollowedByABlankLine() {
         CommentedConfig config = CommentedConfig.inMemory();
@@ -373,7 +380,6 @@ public class TomlHeaderCommentTest {
         assertEquals("# header\n\na = 1\n", stringWriter.toString());
     }
 
-    @Disabled("spec 002: needs the YAML/TOML work, after spec 001")
     @Test
     public void testABlockWithoutABlankLineIsTheCommentOfTheFirstKey() {
         CommentedConfig config = new TomlParser()
@@ -381,5 +387,32 @@ public class TomlHeaderCommentTest {
 
         assertNull(config.getHeaderComment());
         assertEquals("above a", config.getComment("a"));
+    }
+
+    private static String rewrite(String text) {
+        StringWriter out = new StringWriter();
+        new TomlWriter().write(new TomlParser().parse(new StringReader(text)), out);
+        return out.toString();
+    }
+
+    /**
+     * The blank lines below the one that ends the header are blank lines before the first entry,
+     * whichever entry the writer writes first: a sub-configuration is written as a table, below
+     * the simple entries.
+     */
+    @Test
+    public void testTheBlankLinesOfTheFirstEntryWrittenAreKeptBelowTheHeader() {
+        String written = rewrite("# h\n\nk0 = { x = 1 }\n\nk1 = 1.5\n");
+
+        assertEquals("# h\n\n\nk1 = 1.5\n\n[k0]\n\tx = 1\n", written);
+        assertEquals(written, rewrite(written), "a second write changes the file");
+    }
+
+    @Test
+    public void testTheBlankLinesBelowTheHeaderAreTheOnesOfTheFirstEntry() {
+        String written = rewrite("# h\n\n# c\n\nk = 1\n");
+
+        assertEquals("# h\n\n\n# c\nk = 1\n", written);
+        assertEquals(written, rewrite(written), "a second write changes the file");
     }
 }

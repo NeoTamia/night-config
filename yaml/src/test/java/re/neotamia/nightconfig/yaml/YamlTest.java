@@ -19,6 +19,23 @@ public class YamlTest {
 
     private final File file = new File("test.yml");
 
+    /**
+     * Creates an empty file in the temporary directory of the system: a test never writes in the
+     * repository, where a generated file would end up committed.
+     *
+     * @param name the name of the file to create
+     * @return the file, which the caller can write
+     */
+    private static File tempFile(String name) {
+        try {
+            File file = Files.createTempFile("nightconfig-", "-" + name).toFile();
+            file.deleteOnExit();
+            return file;
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     @Test
     public void testReadWrite() {
         Config config = Config.inMemory();
@@ -103,7 +120,7 @@ public class YamlTest {
         config.set("logging.level", "INFO");
 
         // Write the config to YAML
-        File commentTestFile = new File("test-comments.yml");
+        File commentTestFile = tempFile("test-comments.yml");
         yamlFormat.createWriter().write(config, commentTestFile, WritingMode.REPLACE);
 
 		// Read the generated YAML and manually add comments for testing
@@ -156,7 +173,7 @@ logging:
         YamlFormat yamlFormat = YamlFormat.defaultInstance();
 
         // Create the YAML file with comments from previous test
-        File commentTestFile = new File("test-comments.yml");
+        File commentTestFile = tempFile("test-comments.yml");
         String yamlWithComments =
 """
 # Server configuration
@@ -190,7 +207,7 @@ logging:
             assertEquals("INFO", config.get("logging.level"));
 
             // Now write the config back to another file
-            File outputFile = new File("test-comments-output.yml");
+            File outputFile = tempFile("test-comments-output.yml");
             yamlFormat.createWriter().write(config, outputFile, WritingMode.REPLACE);
 
             // Read the output file content

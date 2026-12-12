@@ -233,10 +233,16 @@ liste et vérifier le repli, sans perte de texte.
 ### Edge Cases
 
 - Valeur sur plusieurs lignes (bloc YAML `|`, chaîne multi-ligne TOML, liste multi-ligne) suivie
-  d'un commentaire en fin de ligne : le commentaire reste après la fin de la valeur.
+  d'un commentaire en fin de ligne : en TOML, le commentaire reste après la fin de la valeur. En YAML,
+  un bloc scalaire finit avec sa dernière ligne, sans place pour un commentaire : celui de la valeur
+  est écrit au-dessus de la clé, et les lignes de commentaire placées sous un bloc sont celles de ce
+  qui suit — la clé suivante, l'élément suivant ou le pied de la section
+  ([data-model.md](data-model.md) § 4, règle 4 ter). Aucune ligne vide n'est écrite sous un bloc,
+  que le moteur relirait comme la fin du bloc.
 - Commentaire en fin de ligne sur une collection en ligne YAML ou une collection ou table en ligne
-  TOML (`{a: 1}`, `[1, 2]`) : il ne peut pas rester sur la ligne quand la valeur n'est pas un
-  scalaire, il est replié au-dessus de la ligne de la clé, sans perte de texte. Les commentaires
+  TOML (`{a: 1}`, `[1, 2]`) : il reste sur la ligne de la **clé**, parce que l'écrivain écrit la
+  collection en bloc, et il est relu en fin de ligne de la clé (FR-005, E2). Un commentaire posé sur
+  une valeur qui devient une table passe sur la ligne de l'en-tête (`[t] # …`). Les commentaires
   **à l'intérieur** de ces valeurs ne sont pas conservés (les formats ne les écrivent pas
   aujourd'hui).
 - Texte de commentaire contenant `#` ou des espaces significatives : conservé tel quel.
@@ -273,11 +279,14 @@ liste et vérifier le repli, sans perte de texte.
 - TOML : les caractères de contrôle restent interdits dans les commentaires, quelle que soit leur
   position.
 - Section vidée par programme en YAML : le pied reste dans la mise en page, mais une section vide
-  s'écrit `section: { }`, qui n'a pas de ligne où le poser : il n'est pas écrit, et il est perdu
-  après un enregistrement puis une relecture (limite du format).
-- TOML : une section qui a des sous-sections n'a pas de place pour son pied, qui est écrit
-  au-dessus du premier en-tête de sous-section et relu comme le commentaire avant la clé de cette
-  sous-section (limite du format).
+  s'écrit `section: { }`, qui n'a pas de ligne où le poser : il est écrit après elle, comme « après la
+  valeur », et relu comme le commentaire de ce qui suit ; son texte n'est pas perdu.
+- TOML : le pied d'une section qui a des sous-sections suit sa dernière entrée simple, puis une ligne
+  vide le sépare du premier en-tête de sous-section, et il est relu comme le pied de la section. Une
+  section qui n'a **aucune** entrée simple n'a pas de ligne à elle : son pied est écrit au-dessus du
+  premier en-tête de sous-section et relu comme le commentaire avant la clé de cette sous-section
+  (limite du format). Une table vidée par programme qui garde un pied s'écrit `[table]` et le garde,
+  au lieu de `table = {}`.
 - TOML : rien n'indique dans le texte où finit une table. Les commentaires entre la dernière clé
   d'une table et l'en-tête de la table suivante sont un pied de section s'ils sont séparés de cet
   en-tête par une ligne vide ; sinon ils sont le commentaire au-dessus de la table suivante (même
@@ -348,9 +357,11 @@ liste et vérifier le repli, sans perte de texte.
     celui placé en fin de ligne de cet élément DOIVENT être mémorisés séparément, pour cet élément,
     par son index, avec l'empreinte de la liste lue (taille et hachage de chaque élément). À
     l'écriture, si la liste courante a la même empreinte, chaque commentaire est écrit pour son
-    élément : un commentaire de bloc avant l'élément, un commentaire de fin de ligne après lui. La
-    mise en page obtenue est celle du moteur (`- # …`, valeur sur la ligne suivante) et non celle du
-    fichier d'origine ; elle est stable dès la première écriture (FR-013).
+    élément : un commentaire de bloc avant l'élément, un commentaire de fin de ligne après lui — ou
+    au-dessus de lui quand l'élément est une collection ou un bloc scalaire, qui n'ont pas de ligne à
+    eux pour une fin de ligne. La mise en page obtenue est celle du moteur (`- # …`, valeur sur la
+    ligne suivante) et non celle du fichier d'origine ; elle est stable dès la première écriture
+    (FR-013).
   - **YAML, empreinte différente** (élément ajouté, retiré ou remplacé) : les commentaires par élément
     NE DOIVENT PAS être perdus. Ils sont repliés dans le commentaire **avant la clé** de l'entrée qui
     porte la liste, à la suite de celui qu'elle a déjà, dans l'ordre du fichier lu, ceux de fin de
@@ -395,9 +406,14 @@ liste et vérifier le repli, sans perte de texte.
   en page du fichier d'origine ; repli au-dessus de la clé quand la liste a changé depuis la
   lecture ; repli TOML des commentaires d'éléments avec des listes qui restent en ligne ; les
   positions jumelles de TOML et les cinq positions de YAML ([data-model.md](data-model.md) § 6) ;
-  le pied d'une section vidée en YAML, gardé en mémoire et non écrit ; et le pied d'une section TOML
-  qui a des sous-sections, écrit au-dessus de la première et relu comme son commentaire avant la
-  clé. Cette documentation est le
+  le pied d'une section TOML qui a des sous-sections, écrit après sa dernière entrée simple puis
+  relu comme le pied de la section, et au-dessus de la première sous-section seulement quand la
+  section n'a aucune entrée simple ; le pied d'une section vidée en YAML, écrit après `{}` et relu
+  comme le commentaire de ce qui suit, alors qu'une table TOML vidée garde le sien en s'écrivant
+  `[table]` ; les commentaires des éléments d'une liste de tables TOML, repliés au-dessus du premier
+  élément parce que la clé n'a qu'un commentaire ; la ligne vide qu'un bloc scalaire YAML avale, que
+  l'écrivain n'écrit pas ; et les positions qui changent une fois, dès la première écriture
+  (« après la valeur » en YAML, ligne vide entre un commentaire et sa clé). Cette documentation est le
   `README.md` du fork, section « CommentedConfig: Configuration with Comments », là où les autres
   limites de formats sont déjà décrites ; aucun nouveau document n'est créé pour elle.
 

@@ -227,6 +227,29 @@ public class TomlParsingModeTest {
 	}
 
 	/**
+	 * A file that is refused leaves the header and the footer of the destination as they were,
+	 * and so does a file read over a destination without them: they are put with the values, once
+	 * the file is read to its end.
+	 */
+	@Test
+	public void testAnInvalidFileLeavesTheHeaderAndTheFooterOfTheDestination() {
+		String text = "# H2\n\nx = 2\n[t]\ny = 1\n[t]\nz = 2\n\n# F2\n";
+		for (String before : new String[] {"# H\n\no = 0\n\n# F\n", "o = 0\n"}) {
+			for (ParsingMode mode : MERGE_AND_ADD) {
+				for (Supplier<Config> destination : DESTINATIONS) {
+					Config config = parse(destination.get(), before, ParsingMode.REPLACE);
+					String expected = write(config);
+
+					assertThrows(ParsingException.class, () -> parse(config, text, mode),
+							mode + " over " + before);
+
+					assertEquals(expected, write(config), mode + " over " + before);
+				}
+			}
+		}
+	}
+
+	/**
 	 * A file read over the values of another one: MERGE gives the values of the second file where
 	 * both define one, ADD the ones of the first, and both keep the values only one of them has;
 	 * the tables both define are merged. Reading the second file again changes nothing.

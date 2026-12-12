@@ -310,18 +310,15 @@ public interface ConfigParser<C extends Config> {
 	}
 
     /**
-     * Puts the header comment the document starts with into the config, whatever the parsing
-     * mode: it replaces the one of the config.
+     * Puts the header comment the document starts with into the config, which
+     * {@link ParsingMode#MERGE} does: it replaces the one of the config when the document has one.
      *
      * @param reader          the document, read again from its start; it must be a
      *                        {@link StringReader}
      * @param commentedConfig the config to put the header into
      */
     default void parseHeaderComment(Reader reader, CommentedConfig commentedConfig) {
-        String header = readHeaderComment(reader);
-        if (header == null) return;
-        commentedConfig.setHeaderComment(header);
-        removeHeaderFromTheFirstEntry(commentedConfig, header);
+        parseHeaderComment(reader, commentedConfig, ParsingMode.MERGE);
     }
 
     /**
@@ -329,7 +326,7 @@ public interface ConfigParser<C extends Config> {
      * {@link ParsingMode#putHeaderComment}.
      *
      * @param reader          the document, read again from its start; it must be a
-     *                        {@link StringReader}
+     *                        {@link StringReader}, the only reader that can be read again
      * @param commentedConfig the config to put the header into
      * @param parsingMode     how to handle the header the config may already have
      */

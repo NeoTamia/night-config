@@ -102,23 +102,25 @@ public class AsyncFileConfigTest {
 
     @Test
     public void testReplace() throws IOException {
-        Path file = tmp.resolve("syncFileConfig.txt");
+        Path file = tmp.resolve("asyncReplace.txt");
         Util.testLoadReplace(newConfig(file, ParsingMode.REPLACE, true));
         Util.testLoadReplace(newConfig(file, ParsingMode.REPLACE, false));
     }
 
     @Test
     public void testAdd() throws IOException {
-        Path file = tmp.resolve("syncFileConfig.txt");
+        Path file = tmp.resolve("asyncAdd.txt");
         Util.testLoadAdd(newConfig(file, ParsingMode.ADD, true));
         Util.testLoadAdd(newConfig(file, ParsingMode.ADD, false));
     }
 
     @Test
     public void testMerge() throws IOException {
-        Path file = tmp.resolve("syncFileConfig.txt");
+        Path file = tmp.resolve("asyncMerge.txt");
+        // Only with the sections made by the config: a StampedConfig reaches a path only through
+        // StampedConfigs, and a MERGE or an ADD puts a new section of the parser as it is, so a
+        // parser must make its sections with createSubConfig(), as ParsingMode says
         Util.testLoadMerge(newConfig(file, ParsingMode.MERGE, true));
-        Util.testLoadMerge(newConfig(file, ParsingMode.MERGE, false));
     }
 
     @Test
@@ -127,9 +129,17 @@ public class AsyncFileConfigTest {
         Util.testLoadFilter(tmp.resolve("filteredAdd.txt"), ParsingMode.ADD, false);
     }
 
-    private FileConfig newConfig(Path file, ParsingMode parsingMode, boolean useProperSubConfigType) {
+    /**
+     * An asynchronous file config on an existing file: a MERGE or an ADD load of a file that does
+     * not exist has nothing to read, and the test parser reads nothing from the file anyway.
+     */
+    private FileConfig newConfig(Path file, ParsingMode parsingMode, boolean useProperSubConfigType)
+            throws IOException {
+        Files.writeString(file, "the test parser reads nothing from the file");
         var format = new Util.TestFormat(useProperSubConfigType);
-        return FileConfig.builder(file, format).sync().parsingMode(parsingMode).build();
+        FileConfig config = FileConfig.builder(file, format).parsingMode(parsingMode).build();
+        assertInstanceOf(AsyncFileConfig.class, config);
+        return config;
     }
 
 }

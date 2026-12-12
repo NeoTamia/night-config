@@ -34,7 +34,9 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
  * configuration: a regression must fail on the timeout, never hang the build.
  */
 public class StampedConfigConcurrencyTest {
-	private static final int THREADS = Math.max(4, Runtime.getRuntime().availableProcessors());
+	// CI runners often have 2 cores: the contention has to come from the number of
+	// threads, not from the number of cores, or a lost update slips through.
+	private static final int THREADS = Math.max(8, Runtime.getRuntime().availableProcessors());
 	private static final long DEADLOCK_TIMEOUT_SECONDS = 20;
 
 	@SuppressWarnings("deprecation")
@@ -46,7 +48,7 @@ public class StampedConfigConcurrencyTest {
 	@Test
 	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
 	public void concurrentWritesCreateEachIntermediateLevelOnce() throws Exception {
-		final int iterations = 300;
+		final int iterations = 3000;
 		final StampedConfig config = newConfig();
 		final Config[][] captured = new Config[THREADS][iterations];
 		final CyclicBarrier barrier = new CyclicBarrier(THREADS);
@@ -93,7 +95,7 @@ public class StampedConfigConcurrencyTest {
 	@Test
 	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
 	public void putAllCommentsDoesNotDeadlockWithWritersOfTheSource() throws Exception {
-		final int copies = 2000;
+		final int copies = 8000;
 		final int copiers = 2;
 		// A few readers only: StampedLock lets new readers in while a writer is queued, so
 		// many readers in tight loops would starve the writer and hit the timeout anyway.

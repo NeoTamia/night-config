@@ -3,11 +3,13 @@ package re.neotamia.nightconfig.yaml;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.io.ParsingException;
 import re.neotamia.nightconfig.core.io.ParsingMode;
 
 import java.io.StringReader;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The comments of an entry follow its value: ADD keeps the comments, the blank lines and the
@@ -54,7 +56,8 @@ public class YamlParsingModeCommentTest {
 	public void testAddKeepsTheCommentsOfASectionItKeeps() {
 		String before = "# cs\ns:\n  x: 1 # ix\n";
 
-		assertEquals(before, parse(before, "# new\ns: # is\n  y: 2 # iy\n", ParsingMode.ADD));
+		assertEquals(before + "  y: 2 # iy\n",
+				parse(before, "# new\ns: # is\n  x: 3 # new x\n  y: 2 # iy\n", ParsingMode.ADD));
 	}
 
 	@Test
@@ -95,6 +98,35 @@ public class YamlParsingModeCommentTest {
 			}
 
 			assertEquals(text, new YamlWriter().writeToString(config), mode.name());
+		}
+	}
+
+	@Test
+	public void testTheSectionsAreMergedKeyByKey() {
+		String before = "s:\n  x: 0 # x0\n  y: 2\nl:\n  - 0\n";
+		String text = "s:\n  x: 1\n  z: 3 # z3\nl:\n  - 1\n  - 2\n";
+
+		assertEquals("s:\n  x: 1 # x0\n  y: 2\n  z: 3 # z3\nl:\n  - 1\n  - 2\n",
+				parse(before, text, ParsingMode.MERGE));
+		assertEquals("s:\n  x: 0 # x0\n  y: 2\n  z: 3 # z3\nl:\n  - 0\n",
+				parse(before, text, ParsingMode.ADD));
+		for (Config config : new Config[] {Config.inMemory(), CommentedConfig.inMemoryConcurrent()}) {
+			parse(config, before, text, ParsingMode.ADD);
+			assertEquals(0, config.<Integer>get("s.x"));
+			assertEquals(2, config.<Integer>get("s.y"));
+			assertEquals(3, config.<Integer>get("s.z"));
+		}
+	}
+
+	@Test
+	public void testARefusedDocumentLeavesTheDestinationAsItWas() {
+		String before = "# header\n\na: 1\n";
+		for (ParsingMode mode : new ParsingMode[] {ParsingMode.MERGE, ParsingMode.ADD}) {
+			CommentedConfig config = CommentedConfig.inMemory();
+			assertThrows(ParsingException.class,
+					() -> parse(config, before, "# new\n\nb: 2\nc: [\n", mode));
+
+			assertEquals(before, new YamlWriter().writeToString(config), mode.name());
 		}
 	}
 }

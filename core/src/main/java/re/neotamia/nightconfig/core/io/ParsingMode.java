@@ -14,28 +14,41 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.UnmodifiableListComments;
 import re.neotamia.nightconfig.core.utils.StringUtils;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * @author TheElectronWill
  */
 public enum ParsingMode {
 	/**
-	 * Replaces the existing config by the parsed one.
+	 * Replaces the existing config by the parsed one: the values, the comments, the header and the
+	 * footer of the destination are those of the parsed config.
 	 */
 	REPLACE(Config::clear, Config::set, Map::put),
 
 	/**
 	 * Merges the parsed config with the existing one: the parsed values are prioritary.
-	 * When used with a parser, it performs a shallow merge, not a deep one.
+	 * <p>
+	 * The merge is deep for the tables: a table of the parsed config over a table of the
+	 * destination puts its entries into it, key by key, recursively, and the entries only the
+	 * destination has are kept. Any other value is put whole, the parsed one replacing the one of
+	 * the destination: a list, an array of tables, and a table a format writes as a single value,
+	 * a TOML inline table. {@code a = {x = 1}} read over a table {@code a} that holds {@code x}
+	 * and {@code y} gives {@code a = {x = 1}}; {@code [a]\nx = 1} gives {@code x = 1, y = 2}.
 	 * <p>
 	 * The comments of the parsed entries are prioritary too: a comment the parsed entry has
 	 * replaces the one the destination has at the same position, and a position the parsed entry
-	 * has no comment at keeps the comment of the destination; the comments of the items of a list
-	 * are those of the parsed list (see {@link #putEntryComments}).
+	 * has no comment at keeps the comment of the destination. MERGE never removes a comment: a
+	 * comment deleted from a file comes back from the destination when the file is merged into it
+	 * again; {@link #REPLACE} reads a file again as it is. When an entry changes between a table
+	 * and another value, the destination drops the comments of the entry other than the one before
+	 * its key, which described the value it had. The comments of the items of a list are those of
+	 * the parsed list. The header and the footer are put the same way (see {@link #putParsed}).
 	 */
 	MERGE(c -> {}, (cfg, path, value) -> {
 		try {
@@ -58,12 +71,16 @@ public enum ParsingMode {
 	/**
 	 * Adds the parsed values to the config: the existing values are prioritary and will not be
 	 * replaced.
-	 * When used with a parser, it performs a shallow add, not a deep one.
+	 * <p>
+	 * The add is deep for the tables, like {@link #MERGE}: a table of the parsed config over a
+	 * table of the destination adds the entries the destination does not have, recursively. Any
+	 * other value of the destination is kept whole: a list, an array of tables, a TOML inline
+	 * table, and a value that is not a table where the parsed config has a table.
 	 * <p>
 	 * The comments follow the values: an entry the destination keeps keeps its comments, its blank
 	 * lines and the comments of its list items, and the comments of the parsed entry are dropped
-	 * with its value; an entry that is added comes with its comments (see
-	 * {@link #putsEntryComments}).
+	 * with its value; an entry that is added comes with its comments. The header and the footer are
+	 * put only when the destination has none (see {@link #putParsed}).
 	 */
 	ADD(c -> {}, (cfg, path, value) -> {
 		try {
@@ -196,19 +213,91 @@ public enum ParsingMode {
 	}
 
 	/**
-	 * Tells whether a parser puts the comments of a parsed entry into the destination: the
-	 * comments of an entry follow its value. {@link #REPLACE} and {@link #MERGE} put them, the
-	 * value of the parsed entry being put; {@link #ADD} puts them only when the destination has
-	 * no value at the key, and keeps the comments of a value it keeps.
+	 * Puts a parsed config into a destination, according to this parsing mode: its values, the
+	 * comments of its entries, its header and its footer. The tables are merged deeply and the
+	 * other values are put whole, as {@link #MERGE} and {@link #ADD} describe; {@link #REPLACE}
+	 * clears the destination, its comments included, before it puts the parsed config.
 	 * <p>
-	 * It must be called before the parsed value is put into the destination.
+	 * A parser reads a document alone, into a new section made by the destination, then puts it
+	 * with this method: the document is checked against its own values only, and a document that
+	 * is refused leaves the destination as it was.
 	 *
-	 * @param destination the section the entry is put into
-	 * @param key         the key of the entry in that section, a direct key
-	 * @return {@code true} if the parser puts the comments of the parsed entry
+	 * @param destination the config to put the parsed values into
+	 * @param parsed      the parsed config
 	 */
-	public boolean putsEntryComments(UnmodifiableConfig destination, String key) {
-		return takesEntry(destination.contains(Collections.singletonList(key)));
+	public void putParsed(Config destination, UnmodifiableConfig parsed) {
+		putParsed(destination, parsed, null);
+	}
+
+	/**
+	 * Puts a parsed config into a destination, according to this parsing mode, like
+	 * {@link #putParsed(Config, UnmodifiableConfig)}, with the tables the format writes as a
+	 * single value: they are put whole, never merged into a table of the destination.
+	 *
+	 * @param destination the config to put the parsed values into
+	 * @param parsed      the parsed config
+	 * @param putWhole    tells the tables of the parsed config that are put whole, a TOML inline
+	 *                    table; {@code null} if there is none
+	 */
+	public void putParsed(Config destination, UnmodifiableConfig parsed,
+			@Nullable Predicate<? super UnmodifiableConfig> putWhole) {
+		CommentedConfig section = CommentedConfig.fake(destination);
+		if (this == REPLACE) {
+			prepareParsing(destination);
+			section.clearComments();
+			CommentLayout layout = section.getCommentLayout();
+			if (layout != null) {
+				layout.clear();// the footer of a section survives clear()
+			}
+		}
+		putSection(section, parsed, putWhole);
+	}
+
+	/** Puts the entries, the header and the footer of a parsed section into a section. */
+	private void putSection(CommentedConfig destination, UnmodifiableConfig parsed,
+			@Nullable Predicate<? super UnmodifiableConfig> putWhole) {
+		UnmodifiableCommentedConfig commented =
+				parsed instanceof UnmodifiableCommentedConfig c ? c : null;
+		if (commented != null) {
+			putHeaderComment(destination, commented.getHeaderComment());
+		}
+		// the entries are read before anything is put: a StampedConfig holds its lock while its
+		// entries are iterated
+		List<String> keys = new ArrayList<>();
+		List<Object> values = new ArrayList<>();
+		for (UnmodifiableConfig.Entry entry : parsed.entrySet()) {
+			keys.add(entry.getKey());
+			values.add(entry.getRawValue());
+		}
+		for (int i = 0; i < keys.size(); i++) {
+			putEntry(destination, keys.get(i), values.get(i), commented, putWhole);
+		}
+		UnmodifiableCommentLayout layout = commented == null ? null : commented.getCommentLayout();
+		if (layout != null) {
+			putFooterComment(destination, layout.getFooterComment(),
+					layout.getBlankLinesBeforeFooter());
+		}
+	}
+
+	/** Puts an entry of a parsed section, and its comments, into a section. */
+	private void putEntry(CommentedConfig destination, String key, Object value,
+			@Nullable UnmodifiableCommentedConfig parsed,
+			@Nullable Predicate<? super UnmodifiableConfig> putWhole) {
+		List<String> path = Collections.singletonList(key);
+		boolean hadValue = destination.contains(path);
+		Object existing = hadValue ? destination.get(path) : null;
+		if (existing instanceof Config table && value instanceof UnmodifiableConfig parsedTable
+				&& (putWhole == null || !putWhole.test(parsedTable))) {
+			putSection(CommentedConfig.fake(table), parsedTable, putWhole);
+		} else {
+			put(destination, path, value);
+		}
+		if (parsed == null || !takesEntry(hadValue)) {
+			return;// ADD keeps the comments of the value it keeps
+		}
+		boolean kindChanged = hadValue
+				&& (existing instanceof UnmodifiableConfig) != (value instanceof UnmodifiableConfig);
+		putEntryComments(destination, key, parsed, kindChanged);
 	}
 
 	/** Whether the parsed entry takes the place of the entry of the destination. */
@@ -217,37 +306,32 @@ public enum ParsingMode {
 	}
 
 	/**
-	 * Puts the comments of an entry of a parsed section into the destination section, according
-	 * to this parsing mode: its comment before the key, its comments at the other positions, the
-	 * blank lines before it and the comments of its list items.
-	 * <p>
-	 * When the parsed entry takes the place of the entry of the destination (see
-	 * {@link #putsEntryComments}), each comment the parsed entry has replaces the one the
-	 * destination has at the same position, and the positions the parsed entry has no comment at
-	 * keep the comment of the destination, the way {@link #MERGE} keeps a header when the parsed
-	 * config has none; so do the blank lines. The comments of the items of a list belong to the
-	 * list they were read with: they are replaced by those of the parsed entry, or removed when it
-	 * has none. Otherwise, in {@link #ADD}, the destination keeps all of them.
+	 * Puts the comments of a parsed entry over the ones of the destination: each comment the
+	 * parsed entry has replaces the one at the same position, and a position it has no comment at
+	 * keeps the one of the destination; so do the blank lines. The comments of the items of a list
+	 * are those of the parsed list.
 	 *
-	 * @param destination         the section the entry is put into
-	 * @param key                 the key of the entry, a direct key
-	 * @param parsed              the section the entry was parsed into
-	 * @param destinationHadValue whether the destination had a value at the key before the
-	 *                            parsed one was put
+	 * @param kindChanged whether the entry changed between a table and another value: the
+	 *                    comments of the destination other than the one before the key are dropped
 	 */
-	public void putEntryComments(CommentedConfig destination, String key,
-			UnmodifiableCommentedConfig parsed, boolean destinationHadValue) {
-		if (!takesEntry(destinationHadValue)) {
-			return;
-		}
+	private static void putEntryComments(CommentedConfig destination, String key,
+			UnmodifiableCommentedConfig parsed, boolean kindChanged) {
 		List<String> path = Collections.singletonList(key);
 		String comment = parsed.getComment(path);
 		if (comment != null && !comment.isEmpty()) {
 			destination.setComment(path, comment);
 		}
 		CommentLayout layout = destination.getCommentLayout();
+		if (layout == null) {
+			return;
+		}
+		if (kindChanged) {
+			layout.removeEntry(key);
+		} else {
+			layout.removeListComments(key);// they belong to the previous value
+		}
 		UnmodifiableCommentLayout parsedLayout = parsed.getCommentLayout();
-		if (layout == null || parsedLayout == null) {
+		if (parsedLayout == null) {
 			return;
 		}
 		for (CommentTarget node : CommentTarget.values()) {
@@ -265,9 +349,6 @@ public enum ParsingMode {
 		if (blankLines > 0) {
 			layout.setBlankLinesBefore(key, blankLines);
 		}
-		// the comments of the items belong to the list they were read with, which replaces the
-		// value of the destination: the ones of the previous value are dropped
-		layout.removeListComments(key);
 		UnmodifiableListComments items = parsedLayout.getListComments(key);
 		if (items != null && !items.isEmpty()) {
 			ListComments copy = layout.getOrCreateListComments(key);

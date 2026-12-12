@@ -121,6 +121,12 @@ public class AsyncFileConfigTest {
         Util.testLoadMerge(newConfig(file, ParsingMode.MERGE, false));
     }
 
+    @Test
+    public void aLoadFilterCanRefuseAMergeOrAnAddLoad() throws IOException {
+        Util.testLoadFilter(tmp.resolve("filteredMerge.txt"), ParsingMode.MERGE, false);
+        Util.testLoadFilter(tmp.resolve("filteredAdd.txt"), ParsingMode.ADD, false);
+    }
+
     private FileConfig newConfig(Path file, ParsingMode parsingMode, boolean useProperSubConfigType) {
         var format = new Util.TestFormat(useProperSubConfigType);
         return FileConfig.builder(file, format).sync().parsingMode(parsingMode).build();

@@ -689,9 +689,12 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         if (v instanceof StampedConfig) {
             return v;
         } else if (v instanceof Config c) {
+            // a copy, whose sub-configs are converted as they are copied: the config converted is
+            // left as it is, it may be the sub-config of a source that cannot be changed
             StampedConfig converted = createSubConfig();
-            convertSubConfigs(c);
-            converted.putAll(c);
+            for (UnmodifiableConfig.Entry entry : c.entrySet()) {
+                converted.values.put(entry.getKey(), convertValue(entry.getRawValue()));
+            }
 			if (c instanceof CommentedConfig) {
 				converted.putAllComments((CommentedConfig)c);
 				converted.commentLayout.set(SimpleCommentLayout.copyOf((CommentedConfig) c,

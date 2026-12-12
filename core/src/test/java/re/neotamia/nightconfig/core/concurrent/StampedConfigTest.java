@@ -281,14 +281,26 @@ public class StampedConfigTest {
     @Test
     public void putAllConvertsTheSubConfigsOfAnUnmodifiableSourceWithoutChangingIt() {
         Config plain = Config.inMemory();
-        plain.set("sub.k", 1);
+        plain.set("sub.deep.k", 1);
+        Config sub = plain.get("sub");
+        Config deep = plain.get("sub.deep");
         StampedConfig target = newConfig();
         target.putAll(plain.unmodifiable());
         assertInstanceOf(StampedConfig.class, target.get("sub"));
-        assertEquals(1, target.<Integer>get("sub.k"));
-        assertFalse(plain.get("sub") instanceof StampedConfig);
+        assertInstanceOf(StampedConfig.class, target.get("sub.deep"));
+        assertEquals(1, target.<Integer>get("sub.deep.k"));
+        assertSame(sub, plain.get("sub"));
+        assertSame(deep, plain.get("sub.deep"));
+    }
 
-        assertThrows(IllegalArgumentException.class, () -> target.putAll(target));
+    @Test
+    public void putAllIntoItselfThrows() {
+        StampedConfig config = newConfig();
+        config.set("k", 1);
+        assertThrows(IllegalArgumentException.class, () -> config.putAll(config));
+        assertThrows(IllegalArgumentException.class,
+                () -> config.bulkUpdate((Config view) -> view.putAll(config)));
+        assertEquals(1, config.<Integer>get("k"));
     }
 
     @Test

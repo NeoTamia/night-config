@@ -169,11 +169,11 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		// MERGE and ADD into a configuration that holds values read the file alone, into a new
 		// table, then put its values into the destination by the mode: the file is checked against
 		// its own values only, the way REPLACE checks it, so that reading it again, or over the
-		// values of another file, refuses and accepts the same files; and the destination is only
-		// changed by a file that is read to its end
+		// values of another file, refuses and accepts the same files; and the destination, its
+		// header included, is only changed by a file that is read to its end
 		CommentedConfig target = parsingMode == ParsingMode.REPLACE || destination.isEmpty()
 				? commentedConfig : commentedConfig.createSubConfig();
-		parseFileHeader(input, commentedConfig);
+		parseFileHeader(input, target);
 		CommentedConfig rootTable = TableParser.parseNormal(input, this, target);
 		CommentedConfig currentTable = target;// the table the last parsed entries belong to
 		boolean currentTableIsRoot = true;// whether that table is the root, which has no footer
@@ -283,6 +283,8 @@ public final class TomlParser implements ConfigParser<CommentedConfig> {
 		applyFoldedComments();
 		if (target != commentedConfig) {
 			putParsed(commentedConfig, target);
+			// the header is put with the values, once the file is read to its end
+			parsingMode.putHeaderComment(commentedConfig, target.getHeaderComment());
 		}
 		// the footer of the root is the end of the file: it is set once, whatever the mode says
 		parsingMode.putFooterComment(commentedConfig,

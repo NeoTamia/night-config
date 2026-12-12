@@ -1,5 +1,6 @@
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -7,10 +8,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.file.ConfigLoadFilter;
 import re.neotamia.nightconfig.core.file.FileConfig;
+import re.neotamia.nightconfig.core.file.FileNotFoundAction;
 import re.neotamia.nightconfig.core.file.GenericBuilder;
 import re.neotamia.nightconfig.core.io.ParsingMode;
 import re.neotamia.nightconfig.json.JsonFormat;
@@ -190,6 +194,50 @@ public class FileConfigParsingModeTests {
 					assertFileValues(second, context + " second");
 				}
 			}
+		}
+	}
+
+	/**
+	 * The file-not-found action of a REPLACE load runs outside the parser monitor: two loads that
+	 * share a parser run their actions at the same time, so the action of one can wait for the
+	 * action of the other, which then writes the file.
+	 */
+	@Test
+	@Timeout(60)
+	public void testTheFileNotFoundActionOfAReplaceLoadRunsOutsideTheParserMonitor()
+			throws Exception {
+		Path file = directory.resolve("missing.toml");
+		AtomicInteger actions = new AtomicInteger();
+		CountDownLatch otherAction = new CountDownLatch(1);
+		FileNotFoundAction writeTheFile = (path, format) -> {
+			if (actions.incrementAndGet() == 1) {
+				try {
+					assertTrue(otherAction.await(30, TimeUnit.SECONDS),
+							"the action of the other load did not run at the same time");
+				} catch (InterruptedException e) {
+					throw new IllegalStateException(e);
+				}
+			} else {
+				otherAction.countDown();
+			}
+			Files.writeString(path, TEXT);
+			return true;
+		};
+		GenericBuilder<?, FileConfig> builder = FileConfig.builder(file, TomlFormat.instance())
+				.parsingMode(ParsingMode.REPLACE).onFileNotFound(writeTheFile);
+		try (FileConfig first = builder.build(); FileConfig second = builder.build()) {
+			ExecutorService pool = Executors.newFixedThreadPool(2);
+			try {
+				Future<?> one = pool.submit(first::load);
+				Future<?> other = pool.submit(second::load);
+
+				assertDoesNotThrow(() -> one.get(30, TimeUnit.SECONDS), "first load");
+				assertDoesNotThrow(() -> other.get(30, TimeUnit.SECONDS), "second load");
+			} finally {
+				pool.shutdownNow();
+			}
+			assertFileValues(first, "first");
+			assertFileValues(second, "second");
 		}
 	}
 

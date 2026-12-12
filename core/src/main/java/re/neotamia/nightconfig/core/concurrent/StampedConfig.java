@@ -33,6 +33,12 @@ import re.neotamia.nightconfig.core.utils.TransformingSet;
  * <p>
  * Unlike {@link SynchronizedConfig}, {@code StampedConfig} allows multiple concurrent reads.
  * It should also perform better under contention.
+ * <p>
+ * An operation that takes another StampedConfig as argument ({@code putAll}, {@code removeAll},
+ * {@code putAllComments}, {@code equals}) reads it under its own lock, released before this
+ * config is locked: two configs given to each other on two threads cannot deadlock. Inside a
+ * bulk operation, this config stays locked while the argument is read: do not give each other
+ * two configs in bulk operations that run at the same time.
  */
 public final class StampedConfig implements ConcurrentCommentedConfig {
 
@@ -86,9 +92,17 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             throw new IllegalArgumentException("I cannot replace my content by myself.");
         }
         checkStateForNormalOp();
-        long stamp = lock.writeLock();
-        try {
-            long otherVS = newContent.lock.writeLock();
+        newContent.checkStateForNormalOp();
+        while (true) {
+            long stamp = lock.writeLock();
+            // never wait for the other config while holding this one: a thread locking them in the
+            // other order, a parent then its child for instance, would wait for this one
+            long otherVS = newContent.lock.tryWriteLock();
+            if (otherVS == 0L) {
+                lock.unlockWrite(stamp);
+                newContent.lock.unlockWrite(newContent.lock.writeLock());
+                continue;
+            }
             try {
                 // a consumed config has no maps left to copy: fail before this config is modified
                 newContent.checkNotConsumed();
@@ -100,11 +114,11 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
                 newContent.comments = null;
                 newContent.headerComment = null;
                 newContent.commentLayout.set(null);
+                return;
             } finally {
                 newContent.lock.unlockWrite(otherVS);
+                lock.unlockWrite(stamp);
             }
-        } finally {
-            lock.unlockWrite(stamp);
         }
     }
 
@@ -694,13 +708,19 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @Override
     public void putAll(UnmodifiableConfig other) {
         checkNotConsumed();
+        if (other == this) {
+            throw new IllegalArgumentException("I cannot putAll() into myself.");
+        }
+        // read the source before locking this config: the two locks are never held together
+        Map<String, Object> entries = entriesOf(other);
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
             stamp = lock.writeLock();
         }
         try {
-            unsafePutAll(other);
+            checkNotConsumed();
+            this.values.putAll(entries);
         } finally {
             lock.unlockWrite(stamp);
         }
@@ -711,6 +731,15 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         if (other == this) {
             throw new IllegalArgumentException("I cannot putAll() into myself.");
         }
+        this.values.putAll(entriesOf(other));
+    }
+
+    /**
+     * Reads the entries of a config, a StampedConfig under its read lock, in its order. The
+     * sub-configs of a config of another kind are converted to StampedConfigs.
+     */
+    private Map<String, Object> entriesOf(UnmodifiableConfig other) {
+        Map<String, Object> entries = new LinkedHashMap<>();
         if (other instanceof StampedConfig stamped) {
             long stamp = stamped.lock.tryReadLock();
             if (stamp == 0) {
@@ -719,15 +748,16 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             }
             try {
                 stamped.checkNotConsumed();
-                this.values.putAll(stamped.values);
+                entries.putAll(stamped.values);
             } finally {
                 stamped.lock.unlockRead(stamp);
             }
         } else {
             // Danger: we may insert subconfigs that are not StampedConfig! convert them
             convertSubConfigs((Config) other);
-			other.entrySet().forEach(entry -> values.put(entry.getKey(), entry.getRawValue()));
+            other.entrySet().forEach(entry -> entries.put(entry.getKey(), entry.getRawValue()));
         }
+        return entries;
     }
 
     /** Performs {@code this.removeAll(other)}, assuming that the proper lock is held. */
@@ -735,6 +765,11 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         if (other == this) {
             throw new IllegalArgumentException("I cannot removeAll() from myself.");
         }
+        removeEntriesAndLayout(keysOf(other));
+    }
+
+    /** Reads the keys of a config, a StampedConfig under its read lock. */
+    private static List<String> keysOf(UnmodifiableConfig other) {
         if (other instanceof StampedConfig stamped) {
             long stamp = stamped.lock.tryReadLock();
             if (stamp == 0) {
@@ -743,19 +778,19 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
             }
             try {
                 stamped.checkNotConsumed();
-                removeEntriesAndLayout(stamped.values.keySet());
+                return new ArrayList<>(stamped.values.keySet());
             } finally {
                 stamped.lock.unlockRead(stamp);
             }
-        } else {
-            try {
-                Set<String> values = other.valueMap().keySet();
-                removeEntriesAndLayout(values);
-            } catch (UnsupportedOperationException ex) {
-                for (UnmodifiableConfig.Entry entry : other.entrySet()) {
-                    removeEntriesAndLayout(Collections.singletonList(entry.getKey()));
-                }
+        }
+        try {
+            return new ArrayList<>(other.valueMap().keySet());
+        } catch (UnsupportedOperationException ex) {
+            List<String> keys = new ArrayList<>();
+            for (UnmodifiableConfig.Entry entry : other.entrySet()) {
+                keys.add(entry.getKey());
             }
+            return keys;
         }
     }
 
@@ -784,13 +819,19 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @Override
     public void removeAll(UnmodifiableConfig other) {
         checkNotConsumed();
+        if (other == this) {
+            throw new IllegalArgumentException("I cannot removeAll() from myself.");
+        }
+        // read the keys before locking this config: the two locks are never held together
+        List<String> keys = keysOf(other);
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
             stamp = lock.writeLock();
         }
         try {
-            unsafeRemoveAll(other);
+            checkNotConsumed();
+            removeEntriesAndLayout(keys);
         } finally {
             lock.unlockWrite(stamp);
         }
@@ -1152,16 +1193,48 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         if (obj == this) {
             return true;
         }
-        if (obj instanceof StampedConfig) {
-            return bulkCommentedRead(view -> {
-                return ((StampedConfig) obj).bulkCommentedRead(view::equals);
-            });
+        if (obj instanceof StampedConfig other) {
+            // the entries of each config are read under its own lock, never both at once: two
+            // threads comparing the same configs in opposite orders cannot wait for each other.
+            // The sub-configs are compared afterwards, with no lock held.
+            Map<String, Object> mine = shallowValues(this);
+            Map<String, Object> theirs = shallowValues(other);
+            if (mine.size() != theirs.size()) {
+                return false;
+            }
+            for (Map.Entry<String, Object> entry : mine.entrySet()) {
+                if (!theirs.containsKey(entry.getKey())) {
+                    return false;
+                }
+                Object value = entry.getValue();
+                Object otherValue = theirs.get(entry.getKey());
+                if (value != otherValue && (value == null || !value.equals(otherValue))) {
+                    return false;
+                }
+            }
+            return true;
         } else if (obj instanceof UnmodifiableConfig) {
             return bulkRead(view -> {
                 return view.equals(obj);
             });
         } else {
             return false;
+        }
+    }
+
+    /** Copies the values of a config under its read lock, null values as null. */
+    private static Map<String, Object> shallowValues(StampedConfig config) {
+        config.checkNotConsumed();
+        config.checkStateForNormalOp();
+        long stamp = config.lock.readLock();
+        try {
+            config.checkNotConsumed();
+            // in the config's order, as the comparison used to walk it
+            Map<String, Object> copy = new LinkedHashMap<>(config.values);
+            copy.replaceAll((key, value) -> value == NULL_OBJECT ? null : value);
+            return copy;
+        } finally {
+            config.lock.unlockRead(stamp);
         }
     }
 

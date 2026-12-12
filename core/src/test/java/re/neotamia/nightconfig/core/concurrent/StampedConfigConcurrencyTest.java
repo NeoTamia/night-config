@@ -96,6 +96,83 @@ public class StampedConfigConcurrencyTest {
 
 	@Test
 	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+	public void configsGivenToEachOtherOnTwoThreadsDoNotDeadlock() throws Exception {
+		final int rounds = 20000;
+		final StampedConfig a = newConfig();
+		final StampedConfig b = newConfig();
+		for (int k = 0; k < 20; k++) {
+			a.set("a" + k, k);
+			b.set("b" + k, k);
+		}
+
+		// each pair of threads uses the two configs in opposite orders
+		runConcurrently(4, t -> {
+			final StampedConfig self = t % 2 == 0 ? a : b;
+			final StampedConfig other = t % 2 == 0 ? b : a;
+			for (int i = 0; i < rounds; i++) {
+				if (t < 2) {
+					self.putAll(other);
+					self.removeAll(other);
+					self.set((t == 0 ? "a" : "b") + (i % 20), i);
+				} else {
+					self.equals(other);
+				}
+			}
+		});
+	}
+
+	@Test
+	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+	public void replacingTwoConfigsByEachOtherDoesNotDeadlock() throws Exception {
+		final int rounds = 20000;
+		final StampedConfig[][] pairs = new StampedConfig[rounds][];
+		for (int i = 0; i < rounds; i++) {
+			pairs[i] = new StampedConfig[] {newConfig(), newConfig()};
+		}
+		final CyclicBarrier barrier = new CyclicBarrier(2);
+
+		runConcurrently(2, t -> {
+			for (int i = 0; i < rounds; i++) {
+				barrier.await();
+				final StampedConfig self = pairs[i][t];
+				final StampedConfig other = pairs[i][1 - t];
+				try {
+					self.replaceContentBy(other);
+				} catch (IllegalStateException e) {
+					// the other thread consumed this config first
+				}
+			}
+		});
+	}
+
+	@Test
+	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
+	public void replacingAParentByItsChildDoesNotDeadlockWithReadersOfTheParent() throws Exception {
+		// the readers lock the parent then the child, the replacement the two of them
+		final int rounds = 20000;
+		final StampedConfig[] parents = new StampedConfig[rounds];
+		for (int i = 0; i < rounds; i++) {
+			parents[i] = newConfig();
+			parents[i].set("c.k", i);
+		}
+		final CyclicBarrier barrier = new CyclicBarrier(2);
+
+		runConcurrently(2, t -> {
+			for (int i = 0; i < rounds; i++) {
+				barrier.await();
+				final StampedConfig parent = parents[i];
+				if (t == 0) {
+					parent.replaceContentBy(parent.<StampedConfig>get("c"));
+				} else {
+					parent.newAccumulatorCopy();
+				}
+			}
+		});
+		assertEquals(rounds - 1, parents[rounds - 1].<Integer>get("k"));
+	}
+
+	@Test
+	@Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = ThreadMode.SEPARATE_THREAD)
 	public void putAllCommentsIntoTargetsSharingSwappedSubConfigsDoesNotDeadlock() throws Exception {
 		// one target holds a then b, the other b then a: locking the sub-configs of one target
 		// together, each copy would hold one and wait for the other

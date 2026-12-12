@@ -87,20 +87,16 @@ final class SyncFileConfig extends ConcurrentCommentedConfigWrapper<Synchronized
 			config.bulkCommentedUpdate(view -> {
 				parser.parse(nioPath, view, parsingMode, nefAction, charset);
 			});
-		} else {
+		} else if (parsingMode == ParsingMode.REPLACE) {
 			Config newConfig = parser.parse(nioPath, nefAction, charset);
 			CommentedConfig newCC = CommentedConfig.fake(newConfig);
 			if (!reloadFilter.acceptNewVersion(newCC)) {
 				return; // reload cancelled
 			}
-			switch (parsingMode) {
-				case REPLACE:
-					config.replaceContentBy(newCC);
-					break;
-				default:
-					AsyncFileConfig.putWithParsingMode(parsingMode, newCC, config);
-					break;
-			}
+			config.replaceContentBy(newCC);
+		} else if (!AsyncFileConfig.loadWithParsingMode(parser, nioPath, nefAction, charset,
+				parsingMode, reloadFilter, config)) {
+			return; // reload cancelled
 		}
 		loadListener.run();
 	}

@@ -3,6 +3,7 @@ package re.neotamia.nightconfig.core.file;
 import static java.nio.file.StandardOpenOption.*;
 
 import java.io.BufferedWriter;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -12,8 +13,6 @@ import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
-import java.util.Collections;
-import java.util.List;
 import java.util.concurrent.*;
 
 import re.neotamia.nightconfig.core.*;
@@ -180,6 +179,13 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 	 * - atomically replace the old config by the new config (lock!)
 	 */
 	private void loadNow() {
+		if (parsingMode != ParsingMode.REPLACE) {
+			if (loadWithParsingMode(configParser, nioPath, notFoundAction, charset, parsingMode,
+					reloadFilter, config)) {
+				loadListener.run();
+			}
+			return;
+		}
 		Config newConfig = configParser.parse(nioPath, notFoundAction, charset);
 		CommentedConfig newCC = CommentedConfig.fake(newConfig);
 
@@ -190,51 +196,57 @@ final class AsyncFileConfig extends ConcurrentCommentedConfigWrapper<StampedConf
 		// We cannot choose the type of the config returned by the parser.
 		// Even configParser.parse(nioPath, conf) is flawed because it creates subconfigs whose type
 		// depends on the parser, not with conf.createSubConfig()!
-
-		switch (parsingMode) {
-			case REPLACE:
-				StampedConfig newSafeContent = config.createSubConfig(); // this is actually an independant config
-				newSafeContent.putAll(newCC);
-				newSafeContent.putAllComments(newCC);
-				String headerComment = newCC.getHeaderComment();
-				if (headerComment != null) {
-					newSafeContent.setHeaderComment(headerComment);
-				}
-				ConfigComments.copyAll(newCC, newSafeContent);
-				config.replaceContentBy(newSafeContent); // replaces the header and the layout too, under the same lock
-				// It could work with SynchronizedConfig too:
-				// if (config instanceof SynchronizedConfig) {
-				// 		SynchronizedConfig real = (SynchronizedConfig) config;
-				// 		SynchronizedConfig newSafeContent = real.createSubConfig(); // not totally independent but ok for replace
-				// 		convertConfig(newCC, newSafeContent);
-				// 		real.replaceContentBy(newSafeContent);
-				// }
-				break;
-			default:
-				putWithParsingMode(parsingMode, newCC, config);
-				break;
+		StampedConfig newSafeContent = config.createSubConfig(); // this is actually an independant config
+		newSafeContent.putAll(newCC);
+		newSafeContent.putAllComments(newCC);
+		String headerComment = newCC.getHeaderComment();
+		if (headerComment != null) {
+			newSafeContent.setHeaderComment(headerComment);
 		}
+		ConfigComments.copyAll(newCC, newSafeContent);
+		config.replaceContentBy(newSafeContent); // replaces the header and the layout too, under the same lock
+		// It could work with SynchronizedConfig too:
+		// if (config instanceof SynchronizedConfig) {
+		// 		SynchronizedConfig real = (SynchronizedConfig) config;
+		// 		SynchronizedConfig newSafeContent = real.createSubConfig(); // not totally independent but ok for replace
+		// 		convertConfig(newCC, newSafeContent);
+		// 		real.replaceContentBy(newSafeContent);
+		// }
 		loadListener.run();
 	}
 
-	static void putWithParsingMode(ParsingMode parsingMode, CommentedConfig newCC, ConcurrentCommentedConfig config) {
-		config.bulkCommentedUpdate(view -> {
-			parsingMode.putHeaderComment(view, newCC.getHeaderComment());
-			for (CommentedConfig.Entry entry : newCC.entrySet()) {
-				List<String> key = Collections.singletonList(entry.getKey());
-				Object value = entry.getRawValue();
-				if (value instanceof UnmodifiableConfig && value.getClass() != config.getClass()) {
-					// convert the subconfig to a proper type
-					ConcurrentCommentedConfig newSafeContent = config.createSubConfig();
-					newSafeContent.putAll((UnmodifiableConfig)value);
-					if (value instanceof UnmodifiableCommentedConfig) {
-						newSafeContent.putAllComments((UnmodifiableCommentedConfig)value);
-					}
-					value = newSafeContent;
-				}
-				parsingMode.put(view, key, value);
+	/**
+	 * Loads a file into a configuration with MERGE or ADD. The file is read once; the filter, if
+	 * any, judges it as a new configuration; then the parser reads it into the configuration,
+	 * under its lock, and puts it by the mode exactly as a parse into that configuration does:
+	 * the tables are merged key by key, a value the format writes whole, a TOML inline table, is
+	 * put whole, and the comments follow the values.
+	 *
+	 * @return {@code false} if the filter refused the new version of the file
+	 */
+	static boolean loadWithParsingMode(ConfigParser<?> parser, Path file,
+			FileNotFoundAction notFoundAction, Charset charset, ParsingMode parsingMode,
+			ConfigLoadFilter filter, ConcurrentCommentedConfig config) {
+		byte[] data;
+		try {
+			data = Files.notExists(file) && !notFoundAction.run(file, parser.getFormat())
+					? null : Files.readAllBytes(file);
+		} catch (IOException e) {
+			throw new WritingException("An I/O error occured", e);
+		}
+		if (filter != null) {
+			Config newConfig = data == null ? parser.getFormat().createConfig()
+					: parser.parse(new ByteArrayInputStream(data), charset);
+			if (!filter.acceptNewVersion(CommentedConfig.fake(newConfig))) {
+				return false; // reload cancelled
 			}
-		});
+		}
+		if (data != null) {// no file: nothing to merge nor to add
+			config.bulkCommentedUpdate(view -> {
+				parser.parse(new ByteArrayInputStream(data), view, parsingMode, charset);
+			});
+		}
+		return true;
 	}
 
 	// ---- FileConfig ----

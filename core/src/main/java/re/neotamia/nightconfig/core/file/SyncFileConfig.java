@@ -85,10 +85,20 @@ final class SyncFileConfig extends ConcurrentCommentedConfigWrapper<Synchronized
 		}
 		if (reloadFilter == null) {
 			config.bulkCommentedUpdate(view -> {
-				parser.parse(nioPath, view, parsingMode, nefAction, charset);
+				// the config is locked first, the parser second: a load never takes the config
+				// while it holds the parser
+				synchronized (parser) {
+					parser.parse(nioPath, view, parsingMode, nefAction, charset);
+				}
 			});
 		} else if (parsingMode == ParsingMode.REPLACE) {
-			Config newConfig = parser.parse(nioPath, nefAction, charset);
+			// the parser is not thread-safe, and the loads of the configs built from one builder
+			// share one: one load parses at a time. The config is not touched here, so the parser
+			// is only taken, never while the config is held
+			Config newConfig;
+			synchronized (parser) {
+				newConfig = parser.parse(nioPath, nefAction, charset);
+			}
 			CommentedConfig newCC = CommentedConfig.fake(newConfig);
 			if (!reloadFilter.acceptNewVersion(newCC)) {
 				return; // reload cancelled

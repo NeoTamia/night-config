@@ -496,6 +496,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public int size() {
+        checkNotConsumed();
         long stamp = lock.tryOptimisticRead();
         int size = values.size();
 
@@ -528,6 +529,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public void clear() {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
@@ -547,6 +549,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @SuppressWarnings("unchecked")
     @Override
     public <T> T getRaw(@NotNull List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -565,6 +568,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public boolean contains(@NotNull List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -581,6 +585,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public boolean add(List<String> path, Object value) {
+        checkNotConsumed();
         Object nnValue = (value == null) ? NULL_OBJECT : value;
         switch (path.size()) {
             case 0:
@@ -600,6 +605,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @SuppressWarnings("unchecked")
     @Override
     public <T> T remove(List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -620,6 +626,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     @SuppressWarnings("unchecked")
     @Override
     public <T> T set(List<String> path, Object value) {
+        checkNotConsumed();
         Object nnValue = (value == null) ? NULL_OBJECT : value;
         switch (path.size()) {
             case 0:
@@ -681,6 +688,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public void putAll(UnmodifiableConfig other) {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
@@ -768,6 +776,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public void removeAll(UnmodifiableConfig other) {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
@@ -816,6 +825,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public String removeComment(List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -851,6 +861,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public String setComment(List<String> path, String value) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -867,6 +878,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public boolean containsComment(List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -918,6 +930,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public String getComment(List<String> path) {
+        checkNotConsumed();
         switch (path.size()) {
             case 0:
                 throw new IllegalArgumentException("empty entry path");
@@ -1010,6 +1023,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public void putAllComments(Map<String, CommentNode> comments) {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForNormalOp();
@@ -1081,6 +1095,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     private class EntrySet extends AbstractCollection<LazyEntry> implements Set<LazyEntry> {
         @Override
         public @NotNull Iterator<LazyEntry> iterator() {
+            checkNotConsumed();
             // Check the state because there can be bad interactions between iterators and bulk operations (when misused),
             // which sometimes leads to a deadlock.
             StampedConfig.this.checkStateForNormalOp();
@@ -1113,6 +1128,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
         @Override
         public void forEach(Consumer<? super LazyEntry> action) {
+            checkNotConsumed();
             // "easy": lock, act, unlock - BUT be sure not to lock again in the LazyEntry (StampedLock is not reentrant).
             // To achieve this, LazyEntry has two subclasses. Here we use "InLockLazyEntry".
 
@@ -1214,6 +1230,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
         }
 
         public void forEachRemaining(java.util.function.Consumer<? super LazyEntry> action) {
+            checkNotConsumed();
             // Write lock is used because the entry provides methods that modify the StampedConfig.
             long stamp = StampedConfig.this.lock.tryWriteLock();
             if (stamp == 0) {
@@ -1369,6 +1386,17 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
     }
 
     // ----- bulk operations -----
+    /**
+     * Fails if this config has been consumed by {@link #replaceContentBy(StampedConfig)}, which
+     * nulls its maps. The {@link #state} cannot be used for this: it is a per-thread ThreadLocal,
+     * so it only knows about the thread that did the replacement.
+     */
+    private void checkNotConsumed() {
+        if (values == null) {
+            throw new IllegalStateException("this config has been consumed by replaceContentBy");
+        }
+    }
+
     private void checkStateForBulkOp() {
         switch (state.get()) {
             case IN_BULK_OP:
@@ -1405,6 +1433,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public <R> R bulkRead(Function<? super UnmodifiableConfig, R> action) {
+        checkNotConsumed();
         long stamp = lock.tryReadLock();
         if (stamp == 0) {
             checkStateForBulkOp();
@@ -1433,6 +1462,7 @@ public final class StampedConfig implements ConcurrentCommentedConfig {
 
     @Override
     public <R> R bulkUpdate(Function<? super Config, R> action) {
+        checkNotConsumed();
         long stamp = lock.tryWriteLock();
         if (stamp == 0) {
             checkStateForBulkOp();

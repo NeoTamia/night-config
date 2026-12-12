@@ -3,6 +3,7 @@ package re.neotamia.nightconfig.core.concurrent;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Timeout.ThreadMode;
 
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.InMemoryCommentedFormat;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 public class StampedConfigTest {
     @SuppressWarnings("deprecation")
@@ -63,6 +65,43 @@ public class StampedConfigTest {
         config.replaceContentBy(withoutHeader);
         assertNull(config.getHeaderComment());
         assertEquals(2, config.<Integer>get("key"));
+    }
+
+    @Test
+    public void consumedConfigFailsWithIllegalStateException() {
+        StampedConfig config = newConfig();
+        config.set("key", "value");
+        config.set("sub.key", "nested");
+        config.setComment("sub.key", "comment");
+
+        StampedConfig newContent = newConfig();
+        newContent.set("other", 1);
+        newContent.setComment("other", "comment");
+        config.replaceContentBy(newContent);
+        assertEquals(1, config.<Integer>get("other"));
+
+        List<Runnable> operations = List.of(
+                () -> newContent.get("other"),
+                () -> newContent.set("key", 1),
+                () -> newContent.add("key", 1),
+                () -> newContent.remove("key"),
+                () -> newContent.contains("key"),
+                newContent::size,
+                newContent::clear,
+                newContent::toString,
+                () -> newContent.entrySet().iterator(),
+                () -> newContent.bulkRead((UnmodifiableConfig view) -> view.size()),
+                () -> newContent.bulkUpdate((Config view) -> view.size()),
+                () -> newContent.getComment("other"),
+                () -> newContent.setComment("other", "new comment"),
+                () -> newContent.removeComment("other"),
+                () -> newContent.containsComment("other"));
+        for (Runnable operation : operations) {
+            IllegalStateException exception = assertThrows(IllegalStateException.class,
+                    operation::run);
+            assertEquals("this config has been consumed by replaceContentBy",
+                    exception.getMessage());
+        }
     }
 
     @Test

@@ -10,12 +10,15 @@ binary = 171
 build_date = 2024-02-29
 instant = 1979-05-27T07:32:00Z
 local_time = 07:32:00
+
 literal = """
 first line
 second line"""
+
 description = """
 A basic multiline string,
 on a second line."""
+
 tags = ["toml", "config"]
 
 # The server section, with a nested table.

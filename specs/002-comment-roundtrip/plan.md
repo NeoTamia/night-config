@@ -127,6 +127,7 @@ core/src/main/java/re/neotamia/nightconfig/core/
 yaml/src/main/java/re/neotamia/nightconfig/yaml/
 ├── YamlParser.java                       # fork : attribution (R4)
 ├── YamlWriter.java                       # fork : production des événements (R5)
+├── YamlFormat.java                       # origine : + createWriter() qui transmet les DumpSettings
 └── YamlCommentEvents.java                # NOUVEAU : traduction mise en page → CommentEvent
 
 toml/src/main/java/re/neotamia/nightconfig/toml/
@@ -138,6 +139,11 @@ core/src/test/java/.../core/CommentLayoutTest.java, ConfigCommentsTest.java, Thi
 yaml/src/test/java/.../yaml/CommentRoundTripTest.java
 toml/src/test/java/.../toml/CommentRoundTripTest.java
 test-multiple/src/test/java/CommentCopyTest.java
+yaml/src/test/java/.../yaml/YamlHeaderCommentTest.java, YamlParserTest.java, YamlWriterCommentsTest.java, YamlWriterTest.java   # origine : tests réactivés et étendus
+toml/src/test/java/.../toml/TomlHeaderCommentTest.java, TomlParserTest.java, TomlWriterTest.java, TomlRoundTripTest.java     # origine : tests réactivés et étendus
+toml/src/test/resources/roundtrip-v1.0.expected.toml   # origine : + les lignes vides que FR-015 conserve
+yaml/test-comments-output.yml                          # origine : ressource de test régénérée
+json/src/test/java/.../json/JsonConfigTest.java, hocon/src/test/java/.../hocon/HoconParserTest.java   # origine : + non-régression (FR-024)
 
 README.md                                 # section « CommentedConfig: Configuration with Comments » : limites YAML / TOML (FR-031)
 ```

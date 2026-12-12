@@ -49,14 +49,14 @@ public class YamlWriterTest {
         config.set("database.username", "user");
         config.set("logging.level", "INFO");
 
-        config.setComment("server", " Server configuration");
-        config.setComment("server.host", " The hostname to bind to");
-        config.setComment("server.port", " The port number");
-        config.setComment("database", " Database settings");
-        config.setComment("database.url", " Database connection URL");
-        config.setComment("database.username", " Database username");
-        config.setComment("logging", " Logging configuration");
-        config.setComment("logging.level", " Log level: DEBUG, INFO, WARN, ERROR");
+        config.setComment("server", "Server configuration");
+        config.setComment("server.host", "The hostname to bind to");
+        config.setComment("server.port", "The port number");
+        config.setComment("database", "Database settings");
+        config.setComment("database.url", "Database connection URL");
+        config.setComment("database.username", "Database username");
+        config.setComment("logging", "Logging configuration");
+        config.setComment("logging.level", "Log level: DEBUG, INFO, WARN, ERROR");
         var result = new YamlWriter().writeToString(config);
         assertEquals(
 """

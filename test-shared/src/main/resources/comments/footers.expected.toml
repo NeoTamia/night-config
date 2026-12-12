@@ -1,14 +1,14 @@
-#| TOML has no place for the footer of a section that has sub-sections: it is
-#| written above the first sub-section, and read back as the comment before the
-#| key of that sub-section. The footer of the root is the end of the file, as in
-#| YAML: it comes after every table, at column 0, while the footer of a table
-#| stays indented at that table's indentation.
+#| The writer indents the body of a table. The footer of a section follows its last
+#| entry, then a blank line separates it from the sub-section that comes next, so
+#| it is read back as the footer of the section. The footer of the root is the end
+#| of the file, as in YAML: it comes after every table, at column 0, while the
+#| footer of a table stays indented at that table's indentation.
 top = 1
 
 [section]
 	first = 1
-
 	# end of section
+
 	[section.nested]
 		inner = 1
 		# end of nested

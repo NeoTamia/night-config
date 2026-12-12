@@ -1,0 +1,6 @@
+items:
+  - a # c1
+  - k: v
+  # c2
+  - b
+  - k: w # inline of k

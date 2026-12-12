@@ -13,4 +13,4 @@ key = "value" # inline value
 # above the next table, glued to its header
 [next]
 	a = 1
-# footer of the last table: the end of the file is not a footer of the root
+	# footer of the last table: the end of the file is not a footer of the root

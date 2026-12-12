@@ -22,7 +22,6 @@ import re.neotamia.nightconfig.core.concurrent.SynchronizedConfig;
 import re.neotamia.nightconfig.core.io.IndentStyle;
 import re.neotamia.nightconfig.core.io.WritingException;
 import re.neotamia.nightconfig.core.utils.StringUtils;
-	import org.junit.jupiter.api.Disabled;
 	import re.neotamia.nightconfig.core.CommentTarget;
 	import re.neotamia.nightconfig.core.CommentPosition;
 
@@ -227,6 +226,35 @@ public class TomlWriterTest {
 				""), written);
 	}
 
+	/**
+	 * Without comments, an array of tables that follows simple entries gets no blank line before its
+	 * first element, as before the comment work: only plain sub-tables are preceded by one.
+	 */
+	@Test
+	public void noBlankLineBeforeAnArrayOfTablesWithoutComment() {
+		TomlParser parser = new TomlParser();
+		TomlWriter writer = new TomlWriter();
+
+		assertEquals("x = 1\n[[a]]\n\ty = 1\n",
+				writer.writeToString(parser.parse(new java.io.StringReader("x = 1\n[[a]]\ny = 1\n"))));
+		assertEquals("[t]\n\tx = 1\n\t[[t.items]]\n\t\ty = 1\n",
+				writer.writeToString(parser.parse(new java.io.StringReader("[t]\nx = 1\n[[t.items]]\ny = 1\n"))));
+	}
+
+	/**
+	 * A file without a single comment is written exactly as it was before the comment work: the blank
+	 * line between two elements of an array of tables is only needed when the element above ends with
+	 * a comment, which this file has none of.
+	 */
+	@Test
+	public void noBlankLineBetweenTheElementsOfAnArrayOfTablesWithoutComment() {
+		String text = "[[item]]\nid = 1\n\n[[item]]\nid = 2\n";
+
+		CommentedConfig config = new TomlParser().parse(new java.io.StringReader(text));
+
+		assertEquals("[[item]]\n\tid = 1\n[[item]]\n\tid = 2\n", new TomlWriter().writeToString(config));
+	}
+
 	@Test
 	public void noNulls() {
 		Config config = TomlFormat.newConfig(LinkedHashMap::new);
@@ -363,7 +391,6 @@ public class TomlWriterTest {
 		return w;
 	}
 
-	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 	@Test
 	public void testACommentIsWrittenWithASingleSpace() {
 		CommentedConfig config = CommentedConfig.inMemory();
@@ -373,7 +400,6 @@ public class TomlWriterTest {
 		assertEquals("# above a\na = 1\n", new TomlWriter().writeToString(config));
 	}
 
-	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 	@Test
 	public void testTheEndOfLineCommentStaysOnTheLineOfTheValue() {
 		CommentedConfig config = CommentedConfig.inMemory();
@@ -384,7 +410,6 @@ public class TomlWriterTest {
 		assertEquals("a = 1 # inline a\n", new TomlWriter().writeToString(config));
 	}
 
-	@Disabled("spec 002: needs the YAML/TOML work, after spec 001")
 	@Test
 	public void testABlankLineSeparatesTheFooterOfATableFromTheNextHeader() {
 		CommentedConfig config = CommentedConfig.inMemory();

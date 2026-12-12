@@ -1,6 +1,8 @@
 #| The writer writes the folded block as a literal block: '>' becomes '|'. It
 #| writes flow collections as block collections, so the end-of-line comment of the
-#| value moves to the line of the key.
+#| value moves to the line of the key. The blank line that follows a block scalar
+#| is lost: the engine reads it as the end of the scalar, not as an empty line of
+#| the document (data-model § 6 bis).
 # above the block
 block: |
   line one
@@ -8,7 +10,6 @@ block: |
 # above the folded block
 folded: |
   folded line
-
 # above the list on several lines
 list:
   - 1

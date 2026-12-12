@@ -361,6 +361,34 @@ class YamlSafetyTest {
         assertEquals(1, ((Number) entry((UnmodifiableConfig) value, "b")).intValue());
     }
 
+    /**
+     * A document whose root carries the tag the engine gives to a block of comments, but that holds
+     * entries, is not a comment-only document: the policy sees its tag, on both paths. The tag is
+     * not one of the seven of the contract, so {@code REJECT} names it, as before the comment work.
+     */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void commentTagOnADocumentThatHoldsEntries(ParsingPath path) {
+        String sequence = "!<tag:yaml.org,2002:comment> [a, !<tag:evil.com,2000:x> b]\n";
+        assertRejectedWith(sequence, path, UnknownTagPolicy.REJECT, "unknown YAML tag");
+
+        String mapping = "!<tag:yaml.org,2002:comment> {a: 1}\n";
+        assertRejectedWith(mapping, path, UnknownTagPolicy.REJECT, "unknown YAML tag");
+
+        // neutralised, the tag leaves a plain configuration: no entry is lost, as for any other tag
+        // the contract does not list
+        assertEquals(1, ((Number) entry(parse(mapping, path, UnknownTagPolicy.KEEP_RAW), "a")).intValue());
+    }
+
+    /** A document that holds nothing but comments carries the same tag, and is read. */
+    @ParameterizedTest
+    @EnumSource(ParsingPath.class)
+    void commentTagOnACommentOnlyDocumentIsNotRefused(ParsingPath path) {
+        Config config = parse("# only a comment\n", path, UnknownTagPolicy.REJECT);
+
+        assertEquals(0, config.size());
+    }
+
     /** A duplicated key is refused by both policies. */
     @ParameterizedTest
     @EnumSource(ParsingPath.class)

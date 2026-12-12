@@ -23,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -230,23 +231,33 @@ public class FileWatcherTest {
 		Duration debounceTime = Duration.ofMillis(300);
 		FileWatcher watcher = new FileWatcher(debounceTime, onWatcherException);
 
-		// watch the file
+		// watch the file, noting when the handler runs
 		AtomicInteger callCounter = new AtomicInteger(0);
+		AtomicLong lastCall = new AtomicLong();
+		Runnable handler = () -> {
+			lastCall.set(System.nanoTime());
+			callCounter.getAndIncrement();
+		};
 		// wait until the watcher thread has registered the watch, or a busy build loses the events
-		watcher.addWatchFuture(file, callCounter::getAndIncrement).get(10, TimeUnit.SECONDS);
+		watcher.addWatchFuture(file, handler).get(10, TimeUnit.SECONDS);
 
 		// generate plenty of events, they should be debounced to only one
 		Files.createFile(file);
+		long beforeLastWrite = 0;
 		for (int i = 0; i < n; i++) {
+			beforeLastWrite = System.nanoTime();
 			writeAndSync(file, Arrays.asList("a" + i));
 		}
 		awaitCallsThenNoMore(callCounter, 1, debounceTime);
+		assertCalledAfterTheDebounceTime(lastCall.get(), beforeLastWrite, debounceTime);
 
 		// modify the file again
 		for (int j = 0; j < n; j++) {
+			beforeLastWrite = System.nanoTime();
 			writeAndSync(file, Arrays.asList("b" + j, "second line"));
 		}
 		awaitCallsThenNoMore(callCounter, 2, debounceTime);
+		assertCalledAfterTheDebounceTime(lastCall.get(), beforeLastWrite, debounceTime);
 		watcher.stop();
 	}
 
@@ -263,6 +274,14 @@ public class FileWatcherTest {
 		assertEquals(expected, counter.get(), "debounced call missing or repeated");
 		Thread.sleep(debounceTime.multipliedBy(2).toMillis());
 		assertEquals(expected, counter.get(), "the burst was not debounced to one call");
+	}
+
+	/** A debounced call waits for the debounce time after the last event, never less. */
+	private static void assertCalledAfterTheDebounceTime(long call, long beforeLastWrite,
+			Duration debounceTime) {
+		assertTrue(call - beforeLastWrite >= debounceTime.toNanos(),
+				"called " + TimeUnit.NANOSECONDS.toMillis(call - beforeLastWrite)
+						+ " ms after the last write, before the debounce time");
 	}
 
 	@Test

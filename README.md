@@ -513,6 +513,22 @@ class Config {
 }
 ```
 
+A key that a conditional skip (`IS_NULL`, `IS_EMPTY`, `CUSTOM`, from `@SerdeSkipSerializingIf`,
+`@SerdeSkip` or `@SerdeConfig`) left out of the config is read back as the value its condition
+implies, so a config is read as it was written:
+
+| Condition | Missing key read as |
+|---|---|
+| `IS_EMPTY` | an empty value of the declared type (collection, map, array, config, string, `Optional`); any other type keeps its current value |
+| `IS_NULL` | `null`; a primitive is never skipped as null, so its missing key still fails |
+| `CUSTOM` | the current value of the field |
+| several | `IS_EMPTY` first, then `IS_NULL`, then the current value |
+| `ALWAYS` | nothing: the missing key fails, as for a field without any skip |
+
+A record component has no current value: when no value can be implied, its missing key fails with
+an error that names it. `@SerdeDefault` for `IS_MISSING` and `@SerdeSkipDeserializingIf` keep
+their priority.
+
 #### `@SerdeDefault` - Default Value Providers
 
 ```java

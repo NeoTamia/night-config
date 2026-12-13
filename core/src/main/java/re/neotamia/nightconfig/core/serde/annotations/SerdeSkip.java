@@ -8,6 +8,11 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
+ * Skips the annotated field when serializing and when deserializing, if some condition is true.
+ * <p>
+ * A key that a condition other than {@code ALWAYS} left out of the config is read as the value
+ * the condition implies, as described in {@link SerdeSkipSerializingIf}.
+ *
  * @see SerdeSkipDeserializingIf
  * @see SerdeSkipSerializingIf
  */

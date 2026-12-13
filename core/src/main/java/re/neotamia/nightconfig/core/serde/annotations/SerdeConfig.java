@@ -60,7 +60,9 @@ public @interface SerdeConfig {
 
     /**
      * Skip rules to apply during serialization only. <br/>
-     * Only one {@link SerdeSkipSerializingIf}
+     * Only one {@link SerdeSkipSerializingIf}. A key it left out of the config is read as the value
+     * its condition implies, see {@link SerdeSkipSerializingIf}; so is a key left out by
+     * {@link #skip()}.
      *
      * @return the skip rules to apply during serialization
      */

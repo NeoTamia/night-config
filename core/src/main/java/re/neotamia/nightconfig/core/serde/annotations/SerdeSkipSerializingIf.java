@@ -58,6 +58,24 @@ import java.lang.annotation.*;
  *     }
  * }
  * </code></pre>
+ *
+ * <h2>Reading a skipped key</h2>
+ * A key missing from the config means that the condition held when the config was written. With
+ * the default deserializer, the field is then read as the value its condition implies, so that a
+ * config is read back as it was written:
+ * <ul>
+ * <li>{@code IS_EMPTY}: an empty value of the declared type (an empty collection, map, array,
+ * config, string or {@code Optional}); for any other type the field keeps its current value;</li>
+ * <li>{@code IS_NULL}: {@code null}; a primitive is never skipped as null, so its missing key still
+ * fails;</li>
+ * <li>{@code CUSTOM}: the field keeps its current value.</li>
+ * </ul>
+ * With several conditions, {@code IS_EMPTY} wins over {@code IS_NULL}, which wins over keeping the
+ * current value. A record component has no current value: when no value can be implied, its
+ * missing key fails with an explicit error. {@code ALWAYS} implies nothing: the missing key fails
+ * as for a field without any skip. A {@link SerdeDefault} for {@code IS_MISSING} and a
+ * {@link SerdeSkipDeserializingIf} are applied first and keep their priority. The same rules apply
+ * to {@link SerdeSkip} and to the skips of {@link SerdeConfig}.
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.FIELD)

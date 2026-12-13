@@ -1,0 +1,383 @@
+package re.neotamia.nightconfig.core.serde;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+
+import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeConfig;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeDefault;
+import re.neotamia.nightconfig.core.serde.annotations.SerdePhase;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkip;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkip.SkipIf;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipDeserializingIf;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipDeserializingIf.SkipDeIf;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipSerializingIf;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipSerializingIf.SkipSerIf;
+
+/**
+ * A key that a conditional serialization skip left out of the config is read as the value its
+ * condition implies: the deserializer reads back what the serializer wrote.
+ */
+public final class SerdeTestMissingSkippedKey {
+	private static Config serialize(Object o) {
+		return ObjectSerializer.standard().serializeFields(o, Config::inMemory);
+	}
+
+	private static ObjectDeserializer deserializer() {
+		return ObjectDeserializer.standard();
+	}
+
+	// ---- top-level fields whose default does not satisfy the condition ----
+
+	static class Cleared {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_NULL)
+		String nick = "anon";
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		List<String> tags = new ArrayList<>(List.of("default"));
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		String motd = "hello";
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		Set<String> set = Set.of("x");
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		Map<String, Integer> map = new LinkedHashMap<>(Map.of("a", 1));
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		String[] array = { "a" };
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		int[] ints = { 1 };
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		Config section = Config.inMemory();
+
+		Cleared() {
+			section.set("k", "v");
+		}
+
+		Cleared clear() {
+			nick = null;
+			tags.clear();
+			motd = "";
+			set = Set.of();
+			map.clear();
+			array = new String[0];
+			ints = new int[0];
+			section = Config.inMemory();
+			return this;
+		}
+	}
+
+	@Test
+	public void clearedValuesAreReadAsTheirCondition() {
+		Config serialized = serialize(new Cleared().clear());
+		assertTrue(serialized.isEmpty(), serialized.toString());
+
+		Cleared read = deserializer().deserializeFields(serialized, Cleared::new);
+		assertNull(read.nick);
+		assertEquals(List.of(), read.tags);
+		assertInstanceOf(ArrayList.class, read.tags);
+		assertEquals("", read.motd);
+		assertEquals(Set.of(), read.set);
+		assertEquals(Map.of(), read.map);
+		assertArrayEquals(new String[0], read.array);
+		assertArrayEquals(new int[0], read.ints);
+		assertTrue(read.section.isEmpty());
+	}
+
+	static class WithOptional {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		Optional<String> optional = Optional.of("o");
+	}
+
+	@Test
+	public void anEmptyOptionalIsReadEmpty() {
+		assertEquals(Optional.empty(), deserializer().deserializeFields(Config.inMemory(), WithOptional::new).optional);
+	}
+
+	@Test
+	public void valuesThatAreWrittenStillRoundTrip() {
+		Config serialized = serialize(new Cleared());
+
+		Cleared read = deserializer().deserializeFields(serialized, Cleared::new);
+		assertEquals("anon", read.nick);
+		assertEquals(List.of("default"), read.tags);
+		assertEquals("hello", read.motd);
+		assertEquals(Set.of("x"), read.set);
+		assertEquals(Map.of("a", 1), read.map);
+		assertArrayEquals(new String[] { "a" }, read.array);
+		assertArrayEquals(new int[] { 1 }, read.ints);
+		assertEquals("v", read.section.get("k"));
+	}
+
+	// ---- CUSTOM keeps the current value ----
+
+	static class Custom {
+		@SerdeSkipSerializingIf(value = SkipSerIf.CUSTOM, customCheck = "isDefaultPort")
+		int port = 25565;
+
+		boolean isDefaultPort(int value) {
+			return value == 25565;
+		}
+	}
+
+	@Test
+	public void customKeepsTheCurrentValue() {
+		Config serialized = serialize(new Custom());
+		assertTrue(serialized.isEmpty(), serialized.toString());
+
+		assertEquals(25565, deserializer().deserializeFields(serialized, Custom::new).port);
+		Custom current = new Custom();
+		current.port = 42;
+		deserializer().deserializeFields(serialized, current);
+		assertEquals(42, current.port);
+	}
+
+	// ---- combined conditions: IS_EMPTY, then IS_NULL, then the current value ----
+
+	static class Section {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		List<String> tags = new ArrayList<>(List.of("default"));
+
+		Section() {}
+
+		Section(List<String> tags) {
+			this.tags = new ArrayList<>(tags);
+		}
+	}
+
+	static class Combined {
+		@SerdeSkipSerializingIf({ SkipSerIf.IS_NULL, SkipSerIf.IS_EMPTY })
+		List<String> list = new ArrayList<>(List.of("default"));
+
+		@SerdeSkipSerializingIf({ SkipSerIf.IS_NULL, SkipSerIf.IS_EMPTY })
+		Section section = new Section();
+
+		@SerdeSkip(SkipIf.IS_EMPTY)
+		@SerdeSkipSerializingIf(value = SkipSerIf.CUSTOM, customCheck = "isDefault")
+		Section custom = new Section();
+
+		boolean isDefault(Section value) {
+			return value != null && value.tags.equals(List.of("default"));
+		}
+	}
+
+	@Test
+	public void combinedConditionsFollowTheirPrecedence() {
+		Combined read = deserializer().deserializeFields(Config.inMemory(), Combined::new);
+		// IS_EMPTY first: the list is read empty, not null.
+		assertEquals(List.of(), read.list);
+		// No empty value for a plain object: IS_NULL applies.
+		assertNull(read.section);
+		// No empty value and no IS_NULL: the current value is kept.
+		assertEquals(List.of("default"), read.custom.tags);
+	}
+
+	static class EmptyObject {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		Section section = new Section(List.of("current"));
+	}
+
+	@Test
+	public void anEmptyValueThatCannotBeBuiltKeepsTheCurrentValue() {
+		EmptyObject read = deserializer().deserializeFields(Config.inMemory(), EmptyObject::new);
+		assertEquals(List.of("current"), read.section.tags);
+	}
+
+	// ---- what does not change ----
+
+	static class PrimitiveIsNull {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_NULL)
+		int count = 3;
+	}
+
+	@Test
+	public void aPrimitiveIsNeverSkippedAsNullSoItsMissingKeyStillFails() {
+		Config serialized = serialize(new PrimitiveIsNull());
+		assertEquals(3, (int)serialized.<Integer>get("count"));
+		assertThrows(SerdeException.class, () -> deserializer().deserializeFields(Config.inMemory(), PrimitiveIsNull::new));
+	}
+
+	static class Always {
+		@SerdeSkipSerializingIf
+		String name = "n";
+	}
+
+	static class Ordinary {
+		String name = "n";
+	}
+
+	@Test
+	public void anUnconditionalSkipAndAnOrdinaryFieldStillRequireTheirKey() {
+		SerdeException always = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeFields(Config.inMemory(), Always::new));
+		assertTrue(always.getMessage().contains("Missing configuration entry"), always.getMessage());
+		SerdeException ordinary = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeFields(Config.inMemory(), Ordinary::new));
+		assertTrue(ordinary.getMessage().contains("Missing configuration entry"), ordinary.getMessage());
+	}
+
+	static class WithDefault {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		@SerdeDefault(provider = "provided", phase = SerdePhase.DESERIALIZING)
+		List<String> tags = new ArrayList<>(List.of("current"));
+
+		List<String> provided() {
+			return List.of("provided");
+		}
+	}
+
+	static class WithSkipDeserializing {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		@SerdeSkipDeserializingIf(SkipDeIf.IS_MISSING)
+		List<String> tags = new ArrayList<>(List.of("current"));
+	}
+
+	@Test
+	public void aDefaultForAMissingKeyAndADeserializationSkipKeepPriority() {
+		assertEquals(List.of("provided"), deserializer().deserializeFields(Config.inMemory(), WithDefault::new).tags);
+		assertEquals(List.of("current"), deserializer().deserializeFields(Config.inMemory(), WithSkipDeserializing::new).tags);
+	}
+
+	// ---- @SerdeSkip and @SerdeConfig ----
+
+	static class OtherAnnotations {
+		@SerdeSkip(SkipIf.IS_EMPTY)
+		List<String> skipEmpty = new ArrayList<>(List.of("default"));
+
+		@SerdeSkip(SkipIf.IS_NULL)
+		String skipNull = "default";
+
+		@SerdeConfig(skipSerializingIf = @SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY))
+		List<String> configSkipSerializing = new ArrayList<>(List.of("default"));
+
+		@SerdeConfig(skip = @SerdeSkip(SkipIf.IS_NULL))
+		String configSkip = "default";
+	}
+
+	@Test
+	public void serdeSkipAndSerdeConfigSkipsAreReadAsTheirCondition() {
+		OtherAnnotations cleared = new OtherAnnotations();
+		cleared.skipEmpty.clear();
+		cleared.skipNull = null;
+		cleared.configSkipSerializing.clear();
+		cleared.configSkip = null;
+		Config serialized = serialize(cleared);
+		assertTrue(serialized.isEmpty(), serialized.toString());
+
+		OtherAnnotations read = deserializer().deserializeFields(serialized, OtherAnnotations::new);
+		assertEquals(List.of(), read.skipEmpty);
+		assertNull(read.skipNull);
+		assertEquals(List.of(), read.configSkipSerializing);
+		assertNull(read.configSkip);
+	}
+
+	// ---- nesting ----
+
+	static class Nested {
+		Section section = new Section();
+		List<Section> list = new ArrayList<>(List.of(new Section()));
+		Map<String, Section> map = new LinkedHashMap<>(Map.of("a", new Section()));
+		List<List<Section>> listOfLists = new ArrayList<>(List.of(new ArrayList<>(List.of(new Section()))));
+		Map<String, List<Section>> mapOfLists = new LinkedHashMap<>(Map.of("a", new ArrayList<>(List.of(new Section()))));
+		List<? extends Section> wildcard = new ArrayList<>(List.of(new Section()));
+
+		Nested clear() {
+			section.tags.clear();
+			list.get(0).tags.clear();
+			map.get("a").tags.clear();
+			listOfLists.get(0).get(0).tags.clear();
+			mapOfLists.get("a").get(0).tags.clear();
+			wildcard.get(0).tags.clear();
+			return this;
+		}
+	}
+
+	@Test
+	public void nestedSectionsAreReadAsTheirCondition() {
+		Nested read = deserializer().deserializeFields(serialize(new Nested().clear()), Nested::new);
+		assertEquals(List.of(), read.section.tags);
+		assertEquals(List.of(), read.list.get(0).tags);
+		assertEquals(List.of(), read.map.get("a").tags);
+		assertEquals(List.of(), read.listOfLists.get(0).get(0).tags);
+		assertEquals(List.of(), read.mapOfLists.get("a").get(0).tags);
+		assertEquals(List.of(), read.wildcard.get(0).tags);
+	}
+
+	// ---- records ----
+
+	record Server(
+		String name,
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY) List<String> tags,
+		@SerdeSkipSerializingIf(SkipSerIf.IS_NULL) String nick
+	) {
+	}
+
+	static class Servers {
+		List<Server> servers = new ArrayList<>();
+	}
+
+	@Test
+	public void recordComponentsAreReadAsTheirCondition() {
+		Config serialized = serialize(new Server("main", List.of(), null));
+		assertEquals(Set.of("name"), serialized.valueMap().keySet());
+
+		Server read = deserializer().deserializeToRecord(serialized, Server.class);
+		assertEquals(new Server("main", List.of(), null), read);
+
+		Servers servers = new Servers();
+		servers.servers.add(new Server("a", List.of(), null));
+		servers.servers.add(new Server("b", List.of("t"), "n"));
+		Servers readServers = deserializer().deserializeFields(serialize(servers), Servers::new);
+		assertEquals(servers.servers, readServers.servers);
+	}
+
+	record CustomServer(
+		String name,
+		@SerdeSkipSerializingIf(value = SkipSerIf.CUSTOM, customCheck = "isDefaultPort") int port
+	) {
+		boolean isDefaultPort(int value) {
+			return value == 25565;
+		}
+	}
+
+	record ObjectServer(String name, @SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY) Section section) {
+	}
+
+	@Test
+	public void aRecordComponentWithoutAnImpliedValueFailsWithItsName() {
+		Config serialized = serialize(new CustomServer("main", 25565));
+		assertEquals(Set.of("name"), serialized.valueMap().keySet());
+		SerdeException custom = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeToRecord(serialized, CustomServer.class));
+		assertTrue(custom.getMessage().contains("component `port` is skipped on save"), custom.getMessage());
+		assertTrue(custom.getMessage().contains("no current value to keep"), custom.getMessage());
+
+		Config onlyName = Config.inMemory();
+		onlyName.set("name", "main");
+		SerdeException object = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeToRecord(onlyName, ObjectServer.class));
+		assertTrue(object.getMessage().contains("component `section` is skipped on save"), object.getMessage());
+	}
+
+	record Plain(String name, String other) {
+	}
+
+	@Test
+	public void aRecordStillListsItsOrdinaryMissingComponents() {
+		SerdeException e = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeToRecord(Config.inMemory(), Plain.class));
+		assertTrue(e.getMessage().contains("name, other"), e.getMessage());
+	}
+}

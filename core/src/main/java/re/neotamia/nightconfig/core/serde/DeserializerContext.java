@@ -68,7 +68,15 @@ public final class DeserializerContext extends AbstractDeSerializerContext {
                     // deserialize, but try the default value first
                     Object deserialized;
                     Supplier<?> defaultValueSupplier = settings.findDefaultValueSupplier(value, field, destination);
-                    if (defaultValueSupplier != null) {
+                    SkippedOnSave.Implied implied;
+                    if (defaultValueSupplier == null && value == null
+                            && (implied = SkippedOnSave.resolve(field, this)) != null) {
+                        // missing key skipped on save under a condition: read what the condition implies
+                        if (implied.keepsCurrentValue()) {
+                            continue;
+                        }
+                        deserialized = implied.value();
+                    } else if (defaultValueSupplier != null) {
                         // default value found, use it directly
                         try {
                             deserialized = defaultValueSupplier.get();

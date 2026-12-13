@@ -101,7 +101,8 @@ public final class DeserializerContext extends AbstractDeSerializerContext {
 
                     // check the value of the field
                     if (!assertField(field, destination, deserialized)) {
-                        throw new SerdeAssertException("Field `" + field + "` has an invalid value: " + deserialized);
+                        throw new SerdeAssertException("Field `" + field + "` has an invalid value: " + deserialized
+                                + (value == null && defaultValueSupplier == null ? " (implied by its missing key, skipped on save)" : ""));
                     }
 
                     // set the field
@@ -137,7 +138,9 @@ public final class DeserializerContext extends AbstractDeSerializerContext {
         if (configAnnot != null) {
             try {
                 // Check SerdeSkip within SerdeConfig
-                Predicate<?> skipPredicate = AnnotationProcessor.resolveSerdeConfigSkipPredicate(configAnnot, fieldContainer, SerdePhase.DESERIALIZING, field);
+                Predicate<?> skipPredicate = rawConfigValue == null
+                        ? SkippedOnSave.missingKeySkipPredicate(configAnnot.skip())
+                        : AnnotationProcessor.resolveSerdeConfigSkipPredicate(configAnnot, fieldContainer, SerdePhase.DESERIALIZING, field);
                 if (skipPredicate != null && ((Predicate<Object>) skipPredicate).test(rawConfigValue)) {
                     return true;
                 }
@@ -157,7 +160,9 @@ public final class DeserializerContext extends AbstractDeSerializerContext {
         SerdeSkip skipAnnot = field.getAnnotation(SerdeSkip.class);
         if (skipAnnot != null) {
             try {
-                Predicate<?> skipPredicate = AnnotationProcessor.resolveSkipPredicate(skipAnnot, fieldContainer, SerdePhase.DESERIALIZING, field);
+                Predicate<?> skipPredicate = rawConfigValue == null
+                        ? SkippedOnSave.missingKeySkipPredicate(skipAnnot)
+                        : AnnotationProcessor.resolveSkipPredicate(skipAnnot, fieldContainer, SerdePhase.DESERIALIZING, field);
                 if (((Predicate<Object>) skipPredicate).test(rawConfigValue)) {
                     return true;
                 }

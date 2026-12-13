@@ -82,11 +82,10 @@ final class ConfigToPojoDeserializer implements ValueDeserializer<UnmodifiableCo
 				List<String> explanations = new ArrayList<>();
 				for (int j = 0; j < components.length; j++) {
 					if (value.contains(Collections.singletonList(componentKeys[j]))) continue;
-					SkippedOnSave.Implied other = SkippedOnSave.resolve(componentFields[j], ctx);
+					SkippedOnSave.Implied other = j == i ? implied : SkippedOnSave.resolve(componentFields[j], ctx);
 					if (other != null && !other.keepsCurrentValue()) continue;
 					missingComponents.add(componentKeys[j]);
-					String explanation = SkippedOnSave.explainForRecord(componentFields[j], ctx);
-					if (explanation != null) explanations.add(explanation);
+					if (other != null) explanations.add(SkippedOnSave.explainForRecord(componentKeys[j]));
 				}
 				var missingComponentsStr = String.join(", ", missingComponents);
 				var explanationsStr = explanations.isEmpty() ? "" : ". The " + String.join("; the ", explanations);

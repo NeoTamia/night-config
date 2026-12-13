@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * Reads a key that a conditional serialization skip left out of a config.
@@ -24,19 +25,24 @@ import java.util.Optional;
  * <ul>
  * <li>{@code IS_EMPTY}: an empty value of the declared type, built by the deserializer from an
  * empty list (a collection or an array) or an empty config (a map or a config), so the usual
- * instantiation rules apply; an empty string; {@code Optional.empty()};</li>
- * <li>{@code IS_NULL}: {@code null}, for a type that is not primitive (the serializer never skips a
- * primitive as null);</li>
- * <li>{@code IS_EMPTY} for a type without an empty value, or {@code CUSTOM}: the current value of
- * the field is kept. A record component has no current value: its missing key fails.</li>
+ * instantiation rules apply; an empty string; {@code Optional.empty()}. For a type the
+ * deserializer cannot build empty ({@code EnumSet}, {@code EnumMap}, a plain object...), the
+ * current value of the field is kept;</li>
+ * <li>{@code IS_NULL}, without {@code IS_EMPTY}: {@code null}, for a type that is not primitive
+ * (the serializer never skips a primitive as null);</li>
+ * <li>{@code CUSTOM}: the current value of the field is kept.</li>
  * </ul>
- * When several conditions apply, the first one that gives a value wins, in this order:
- * {@code IS_EMPTY}, then {@code IS_NULL}, then the current value. An empty value comes first
- * because it is safe for code that does not expect {@code null}.
+ * When several conditions apply, {@code IS_EMPTY} wins: an empty value, or the current value when
+ * none can be built, is safe for code that does not expect {@code null}. Then {@code IS_NULL},
+ * then the current value. A record component has no current value: when the current value would
+ * be kept, its missing key fails.
  * <p>
  * A field skipped with {@code ALWAYS} implies no value: its missing key fails as for a field
  * without any skip. The deserialization skips and the defaults for a missing value are applied
- * before, and keep their priority.
+ * before, and keep their priority; the defaults for a null or an empty value are not applied to
+ * an implied value, since the serializer skips the field before looking at its defaults. A
+ * {@link SerdeSkip} predicate is never called with a missing key, see
+ * {@link #missingKeySkipPredicate(SerdeSkip...)}.
  */
 final class SkippedOnSave {
 	/** The value implied by a missing key: keep the current value. */
@@ -79,31 +85,40 @@ final class SkippedOnSave {
 			}
 		}
 		if (isEmpty) {
-			Optional<Object> empty = emptyValue(field, ctx);
-			if (empty.isPresent()) {
-				return new Implied(false, empty.get());
-			}
+			return emptyValue(field, ctx).map(empty -> new Implied(false, empty)).orElse(KEEP);
 		}
 		if (isNull && !field.getType().isPrimitive()) {
 			return new Implied(false, null);
 		}
-		return isEmpty || custom ? KEEP : null;
+		return custom ? KEEP : null;
+	}
+
+	/**
+	 * Returns the deserialization predicate of {@link SerdeSkip} annotations for a missing key. A
+	 * missing key is read by {@link #resolve(Field, DeserializerContext)}: the predicates, written
+	 * for the values of the field, are not called with it. Only {@code ALWAYS} skips it.
+	 *
+	 * @param skips the {@link SerdeSkip} annotations of the field
+	 * @return a predicate that is true when one of the annotations is {@code ALWAYS}
+	 */
+	static Predicate<Object> missingKeySkipPredicate(SerdeSkip... skips) {
+		for (SerdeSkip skip : skips) {
+			if (List.of(skip.value()).contains(SerdeSkip.SkipIf.ALWAYS)) {
+				return v -> true;
+			}
+		}
+		return v -> false;
 	}
 
 	/**
 	 * Explains why a record component without a key cannot be read, when its key was skipped on
 	 * save by a condition whose value cannot be rebuilt.
 	 *
-	 * @param field the field of the record component
-	 * @param ctx   the deserialization context
-	 * @return the explanation, or null when the component has no conditional skip
+	 * @param key the config key of the component
+	 * @return the explanation
 	 */
-	static @Nullable String explainForRecord(Field field, DeserializerContext ctx) {
-		Implied implied = resolve(field, ctx);
-		if (implied == null || !implied.keepsCurrentValue()) {
-			return null;
-		}
-		return "component `" + field.getName() + "` is skipped on save by a condition (CUSTOM, or IS_EMPTY for a"
+	static String explainForRecord(String key) {
+		return "component `" + key + "` is skipped on save by a condition (CUSTOM, or IS_EMPTY for a"
 				+ " type without an empty value) whose value cannot be rebuilt, and a record has no current value"
 				+ " to keep";
 	}
@@ -142,11 +157,16 @@ final class SkippedOnSave {
 		if (raw == Optional.class) {
 			return Optional.of(Optional.empty());
 		}
-		if (Collection.class.isAssignableFrom(raw) || raw.isArray()) {
-			return Optional.of(ctx.deserializeValue(new ArrayList<>(0), type));
-		}
-		if (Map.class.isAssignableFrom(raw) || UnmodifiableConfig.class.isAssignableFrom(raw)) {
-			return Optional.of(ctx.deserializeValue(CommentedConfig.inMemory(), type));
+		try {
+			if (Collection.class.isAssignableFrom(raw) || raw.isArray()) {
+				return Optional.of(ctx.deserializeValue(new ArrayList<>(0), type));
+			}
+			if (Map.class.isAssignableFrom(raw) || UnmodifiableConfig.class.isAssignableFrom(raw)) {
+				return Optional.of(ctx.deserializeValue(CommentedConfig.inMemory(), type));
+			}
+		} catch (SerdeException e) {
+			// a type the deserializer cannot build (EnumSet, EnumMap, Properties...): keep the value
+			return Optional.empty();
 		}
 		return Optional.empty();
 	}

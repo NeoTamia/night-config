@@ -162,7 +162,10 @@ public final class SerdeTestMissingSkippedKey {
 		List<String> list = new ArrayList<>(List.of("default"));
 
 		@SerdeSkipSerializingIf({ SkipSerIf.IS_NULL, SkipSerIf.IS_EMPTY })
-		Section section = new Section();
+		Section section = new Section(List.of("current"));
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_NULL)
+		Section nullable = new Section();
 
 		@SerdeSkip(SkipIf.IS_EMPTY)
 		@SerdeSkipSerializingIf(value = SkipSerIf.CUSTOM, customCheck = "isDefault")
@@ -178,8 +181,10 @@ public final class SerdeTestMissingSkippedKey {
 		Combined read = deserializer().deserializeFields(Config.inMemory(), Combined::new);
 		// IS_EMPTY first: the list is read empty, not null.
 		assertEquals(List.of(), read.list);
-		// No empty value for a plain object: IS_NULL applies.
-		assertNull(read.section);
+		// IS_EMPTY without an empty value for a plain object keeps the current value, even with IS_NULL.
+		assertEquals(List.of("current"), read.section.tags);
+		// IS_NULL alone reads null.
+		assertNull(read.nullable);
 		// No empty value and no IS_NULL: the current value is kept.
 		assertEquals(List.of("default"), read.custom.tags);
 	}
@@ -379,5 +384,91 @@ public final class SerdeTestMissingSkippedKey {
 		SerdeException e = assertThrows(SerdeException.class,
 				() -> deserializer().deserializeToRecord(Config.inMemory(), Plain.class));
 		assertTrue(e.getMessage().contains("name, other"), e.getMessage());
+	}
+
+	// ---- a CUSTOM @SerdeSkip is never called with a missing key ----
+
+	static class SkipCustom {
+		@SerdeSkip(value = SkipIf.CUSTOM, customCheck = "isDefaultPort")
+		int port = 25565;
+
+		@SerdeConfig(skip = @SerdeSkip(value = SkipIf.CUSTOM, customCheck = "isDefaultName"))
+		String name = "main";
+
+		boolean isDefaultPort(int value) {
+			return value == 25565;
+		}
+
+		boolean isDefaultName(String value) {
+			return value.equals("main");
+		}
+	}
+
+	@Test
+	public void aCustomSerdeSkipKeepsTheCurrentValueOfAMissingKey() {
+		Config serialized = serialize(new SkipCustom());
+		assertTrue(serialized.isEmpty(), serialized.toString());
+
+		SkipCustom current = new SkipCustom();
+		current.port = 42;
+		current.name = "other";
+		deserializer().deserializeFields(serialized, current);
+		assertEquals(42, current.port);
+		assertEquals("other", current.name);
+	}
+
+	// ---- an empty value the deserializer cannot build keeps the current value ----
+
+	enum Color { RED, GREEN }
+
+	static class Unbuildable {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		java.util.EnumSet<Color> colors = java.util.EnumSet.of(Color.RED);
+
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		java.util.EnumMap<Color, String> names = new java.util.EnumMap<>(Map.of(Color.GREEN, "g"));
+	}
+
+	@Test
+	public void anEmptyValueTheDeserializerCannotBuildKeepsTheCurrentValue() {
+		Unbuildable read = deserializer().deserializeFields(Config.inMemory(), Unbuildable::new);
+		assertEquals(java.util.EnumSet.of(Color.RED), read.colors);
+		assertEquals(Map.of(Color.GREEN, "g"), read.names);
+	}
+
+	// ---- errors name the key ----
+
+	record KeyedServer(
+		String name,
+		@re.neotamia.nightconfig.core.serde.annotations.SerdeKey("server-port")
+		@SerdeSkipSerializingIf(value = SkipSerIf.CUSTOM, customCheck = "isDefaultPort") int port
+	) {
+		boolean isDefaultPort(int value) {
+			return value == 25565;
+		}
+	}
+
+	@Test
+	public void aRecordErrorNamesTheComponentByItsKey() {
+		Config onlyName = Config.inMemory();
+		onlyName.set("name", "main");
+		SerdeException e = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeToRecord(onlyName, KeyedServer.class));
+		assertTrue(e.getMessage().contains("missing: server-port"), e.getMessage());
+		assertTrue(e.getMessage().contains("component `server-port` is skipped on save"), e.getMessage());
+	}
+
+	static class AssertedImplied {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		@re.neotamia.nightconfig.core.serde.annotations.SerdeAssert(
+			re.neotamia.nightconfig.core.serde.annotations.SerdeAssert.AssertThat.NOT_EMPTY)
+		String motd = "hello";
+	}
+
+	@Test
+	public void anAssertionFailingOnAnImpliedValueSaysTheKeyWasMissing() {
+		SerdeAssertException e = assertThrows(SerdeAssertException.class,
+				() -> deserializer().deserializeFields(Config.inMemory(), AssertedImplied::new));
+		assertTrue(e.getMessage().contains("missing key"), e.getMessage());
 	}
 }

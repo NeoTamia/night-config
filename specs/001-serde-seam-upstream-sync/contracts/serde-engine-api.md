@@ -1,7 +1,7 @@
 # Contrat : point d'extension du moteur de conversion
 
 **Module** : `core` · **Paquet** : `re.neotamia.nightconfig.core.serde` (et `re.neotamia.nightconfig.core` pour l'accès typé)
-**Consommateur principal** : NTConfig `003-serialization-engines` (moteurs Gson puis Jackson)
+**Consommateur principal** : [`003-serde-engines`](../../003-serde-engines/spec.md) (moteurs Gson puis Jackson), intégrés dans NTConfig par sa spec `003-serialization-engines`
 **Exigences** : FR-001 à FR-009 · **Décisions** : [research.md](../research.md) R1 à R6
 
 Ce document fait foi pour les signatures publiques. Les noms de paramètres et la Javadoc peuvent être

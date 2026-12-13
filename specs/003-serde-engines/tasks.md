@@ -33,27 +33,39 @@ la couche de métadonnées ») ; voir l'écart E8. Le module Gson est livrable �
 - **Ne pas modifier** les tests existants (SC-006). Ne jamais affaiblir une attente d'une suite
   commune pour faire passer un moteur : un écart réel va dans la liste des écarts documentés
   (research R17, README) avec l'accord de la relecture, et le modèle concerné sort de la suite.
-- **Fichiers d'origine** (`SerdeException.java`, `SerdeAssertException.java`) : seulement les ajouts
-  de la tâche T011, sans reformater ni retoucher les lignes existantes (constitution I). Ne pas
-  modifier `AnnotationProcessor.java`, `SerializerContext.java`, `DeserializerContext.java`,
-  `ObjectSerializer.java`, `ObjectDeserializer.java` ni `AbstractObjectDeserializer.java` : le moteur
-  par défaut ne change pas (FR-041).
+- **Fichiers d'origine** : seulement les ajouts de T011 (`SerdeException.java`,
+  `SerdeAssertException.java`) et de T030 (`ObjectSerializer.java` : une méthode package-private),
+  sans reformater ni retoucher les lignes existantes (constitution I, E7). Ne pas modifier
+  `AnnotationProcessor.java`, `SerializerContext.java`, `DeserializerContext.java`,
+  `ObjectDeserializer.java` ni `AbstractObjectDeserializer.java` : le moteur par défaut ne change pas
+  (FR-041).
 - **Style** : fichiers nouveaux en 4 espaces, comme les fichiers du fork de `core.serde`
   (`ConfigSerializer.java`, `SerdeContext.java`) ; lignes de 100 caractères au plus ; code, Javadoc
   et messages d'erreur en anglais. Annotations `org.jetbrains.annotations.NotNull` / `Nullable` et
   Javadoc sur toute API publique ajoutée. `final` sur les classes qui ne sont pas faites pour être
   étendues.
 - **Gson** : le code de `serde-gson/src/main` ne doit utiliser que l'API de Gson **2.10.1** (il est
-  compilé contre elle). Seule exception : `GsonExclusions` appelle `Gson.excluder()` (plan,
-  Complexity Tracking). `FieldNamingStrategy.alternateNames` (2.13.1+) n'est appelée que par
+  compilé contre elle). `FieldNamingStrategy.alternateNames` (2.13.1+) n'est appelée que par
   réflexion.
+- **JPMS (Gson)** : aucune référence symbolique à `com.google.gson.internal.*` dans `serde-gson`,
+  code principal et tests compris (import, nom de classe, `instanceof`, type de retour utilisé comme
+  `Gson.excluder()`). Le module Gson n'exporte pas ce paquet : sous NeoForge et Forge, qui chargent
+  Gson comme module nommé, la référence lève `IllegalAccessError` (research R18, contrat
+  engine-modules G10). Un objet d'une classe interne n'est manipulé que par un type public
+  (`Number`, `TypeAdapter`, `Class` obtenue par `getClass()`). Contrôlé par T026.
+- **Filtres de test** : `--tests` ne s'applique qu'à la tâche qui le précède. Pour filtrer la borne
+  haute de Gson aussi, écrire `:serde-gson:test --tests X :serde-gson:gsonUpperBound --tests X`.
+  `./gradlew :serde-gson:check` lance les deux bornes sans filtre.
 - **Source sets** : une classe de test qui ne compile pas bloque tous les `--tests` de son module.
   Les tâches de code d'un même source set ne sont donc jamais `[P]` : elles s'enchaînent dans l'ordre
   des numéros. `[P]` ne marque que des documents ou un autre module.
 - **Références** : « contrat X § n » renvoie à `contracts/X.md` ; « data-model `Entité.champ` »
   renvoie à [data-model.md](data-model.md), source canonique des contraintes ; « R n » renvoie à
   [research.md](research.md) ; « En » renvoie à la liste des écarts ci-dessous.
-- **Commits** : conventionnels, au point « Commit » indiqué, jamais sur un état rouge.
+- **Commits** : conventionnels, au point « Commit » indiqué, jamais sur un état rouge : à chaque
+  point de commit, `./gradlew build -x test` réussit en plus de la commande « Fait quand » (un module
+  qui n'a qu'un `package-info.java` fait échouer `javadoc` ; un module sans aucun fichier Java ne le
+  fait pas).
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -64,17 +76,24 @@ la couche de métadonnées ») ; voir l'écart E8. Le module Gson est livrable �
 ## Écarts relevés entre les documents
 
 Constatés en préparant le plan et cette liste, en confrontant la spec au code de `dev` et aux sources
-de Gson et Jackson. Tous sont tranchés : aucun n'attend de décision pour avancer. T004 reporte dans
-la spec ceux qui la contredisent ; les deux points à trancher plus tard sont dans le plan
-(« Points ouverts »).
+de Gson et Jackson. Tous ont une décision qui permet d'avancer. **E1 et E4 restent à trancher par
+l'utilisateur** : leur décision est provisoire, et la changer coûte peu (indiqué pour chacun). E3 est
+reporté (plan, « Points ouverts »). Les corrections de la spec (E1, E2, E3, E7, E9) sont faites
+(T004).
 
-- **E1 — Classes sans constructeur avec Gson (FR-004 contre FR-017).** FR-004 n'autorise que les
-  changements de réglages exigés par FR-011 à FR-016. Or Gson construit par défaut une classe sans
-  constructeur sans argument par `Unsafe`, sans exécuter de constructeur, alors que FR-017 et le cas
-  limite « classe sans constructeur utilisable et sans adaptateur » exigent une erreur, jamais un
-  objet partiellement construit (règle D1). Décision : FR-017 l'emporte ; l'instance dérivée appelle
-  `disableJdkUnsafe()` (R10) ; un `InstanceCreator` de l'utilisateur reste possible. T004 ajoute
-  FR-017 à la liste de FR-004. Testé par T023.
+- **E1 — Classes sans constructeur avec Gson (FR-004 contre FR-017). À TRANCHER PAR L'UTILISATEUR.**
+  FR-004 n'autorisait que les changements exigés par FR-011 à FR-016. Or Gson construit par défaut
+  une classe sans constructeur sans argument par `Unsafe`, sans exécuter de constructeur, alors que
+  FR-017 et le cas limite « classe sans constructeur utilisable et sans adaptateur » exigent une
+  erreur, jamais un objet partiellement construit (règle D1). Deux options. (a) **Interdire
+  `Unsafe`** (`disableJdkUnsafe()` sur l'instance dérivée) : FR-017 et D1 tenus, mais une classe qui
+  n'a qu'un constructeur avec arguments (courant chez les utilisateurs de Gson) est refusée par le
+  moteur Gson, à la lecture et pour l'accès aux clés, tant que l'utilisateur n'enregistre pas un
+  `InstanceCreator` ; les records ne sont pas concernés. (b) **Garder le réglage de Gson** : ces
+  classes se lisent comme avec Gson seul, mais un champ absent de la configuration reçoit `0` ou
+  `null` au lieu de la valeur de son initialiseur, sans erreur, ce qui contredit FR-017 (à modifier
+  alors). Provisoire : (a), FR-004 corrigé en conséquence dans la spec (T004). Passer à (b) coûte une
+  ligne de T020, un cas de T023 et la limite de sonde de T025. Testé par T023.
 - **E2 — Dates natives (TOML, YAML) avec Gson.** Le cas limite dit « sans adaptateur, l'erreur nomme
   le chemin et le type », ce qui laisse croire qu'un adaptateur Gson suffirait. Un `JsonElement` ne
   peut porter qu'une chaîne, un nombre ou un booléen : un `LocalDate` de la configuration ne peut
@@ -88,12 +107,20 @@ la spec ceux qui la contredisent ; les deux points à trancher plus tard sont da
   record (`ConfigToPojoDeserializer.deserializeToRecord` ne résout que la clé), mais les applique en
   l'écrivant. Décision : la couche fait de même (contrat metadata-layer M5) ; la correction du moteur
   par défaut est un point ouvert du plan. Testé par T035.
-- **E4 — `@SerdeConfig` sans `key` ignore la stratégie de nommage.**
+- **E4 — `@SerdeConfig` sans `key` ignore la stratégie de nommage. À TRANCHER PAR L'UTILISATEUR.**
   `AnnotationProcessor.resolveSerdeConfigKey` rend le nom Java brut : un champ `maxHP` qui porte
   `@SerdeConfig(comments = …)` s'écrit `maxHP` même en kebab-case. Le pont de nommage appliquerait
   `max-hp`, ce qui casserait US2-6 (même fichier relu par Gson). Décision : les ponts et l'accès aux
-  clés reproduisent la règle actuelle (contrat engine-modules G9 et J6, key-access K4) ; la
-  corriger est un point ouvert du plan. Testé par T028 et T037.
+  clés reproduisent la règle actuelle (contrat engine-modules G9 et J6, key-access K4). Deux
+  options. (a) **Recopier le défaut dans les ponts** (provisoire) : mêmes clés avec les trois
+  moteurs, aucun fichier existant ne change, mais un champ qui porte `@SerdeConfig` sans `key` garde
+  son nom Java (`maxHP`) au milieu de clés en kebab-case, avec tous les moteurs, et le défaut devient
+  un comportement dont dépendent trois moteurs. (b) **Corriger le moteur par défaut**
+  (`fix(core)` : la stratégie s'applique aussi à ces champs) : les clés deviennent cohérentes, mais
+  la clé de ces champs change dans les fichiers déjà écrits avec une stratégie autre que l'identité
+  (l'ancienne clé devient inconnue, la valeur est perdue au chargement sans migration côté
+  NTConfig) ; les ponts n'ont alors plus d'exception. Passer de (a) à (b) : retirer l'exception de
+  G9 et J6 et de K4, et un correctif du moteur par défaut avec son test. Testé par T028 et T037.
 - **E5 — Visibilité de Jackson.** US4-1 veut le même résultat que le moteur par défaut, qui lit tous
   les champs, privés compris ; Jackson ne voit pas un champ privé sans accesseur, et FR-004 interdit
   de changer sa visibilité. Décision : réglage de l'utilisateur conservé ; les modèles de la suite
@@ -108,14 +135,18 @@ la spec ceux qui la contredisent ; les deux points à trancher plus tard sont da
   clés et la couche de métadonnées « dans des fichiers propres au fork ». FR-012 exige aussi un
   chemin structuré sur les erreurs, y compris d'assertion, ce qui n'est possible qu'en ajoutant un
   champ à `SerdeException` et un constructeur à `SerdeAssertException` (`final`), deux fichiers
-  d'origine. Décision : ajouts minimaux (contrat key-access § 6), justifiés dans « Complexity
-  Tracking » du plan ; T004 complète l'hypothèse. Fait par T010-T011.
+  d'origine. De même, `DefaultKeyDescriber` ne peut pas savoir si un type est une section sans une
+  recherche de sérialiseur par classe : les fournisseurs de `ObjectSerializer` sont privés et
+  `findValueSerializer` prend une valeur. Décision : ajouts minimaux, sans retoucher de ligne
+  existante (contrat key-access § 6 et K4 : `findValueSerializerForClass`, package-private), justifiés
+  dans « Complexity Tracking » du plan ; hypothèse de la spec corrigée (T004). Fait par T010-T011 et
+  T030.
 - **E8 — Ordre des stories.** US2 (P1) s'appuie sur US3 (P2). Décision : phases US1, US3, US2, US4.
   Les priorités de la spec ne changent pas.
 - **E9 — Valeur nulle vers TOML (règle S3).** La règle S3 de la spec 001 dit que `Config.set`
   transforme un `null`. En fait, avec un format qui n'accepte pas `null` (TOML), le moteur par défaut
   échoue (R6). FR-013 demande « la même chose qu'avec le moteur par défaut ». Décision : les moteurs
-  lèvent une `SerdeException` au chemin (contrôle `supportsType`, R4). T004 l'ajoute aux cas limites
+  lèvent une `SerdeException` au chemin (contrôle `supportsType`, R4). T004 l'a ajouté aux cas limites
   de la spec. Testé par T017.
 - **E10 — Décimal vers entier.** FR-014 interdit toute perte de précision. Gson (lecteur d'arbre)
   tronque `3.5` vers un `int` ; Jackson aussi (`ACCEPT_FLOAT_AS_INT`). Décision : Gson applique la
@@ -133,6 +164,11 @@ la spec ceux qui la contredisent ; les deux points à trancher plus tard sont da
   Décision : `char` hors de la suite d'équivalence, comme les dates, documenté comme écart connu
   (FR-033, T041 et T051) et couvert par T017 et T043 ; `BigInteger` et `BigDecimal` dans la suite
   (T014).
+- **E13 — Dictionnaire à clés non textuelles.** Le moteur par défaut lève une `SerdeException` pour
+  un `Map<Integer, String>` ; Gson et Jackson écrivent la clé par `String.valueOf` et la relisent,
+  sans erreur. Le cas limite de la spec admet une conversion en texte (« ou erreur explicite… si le
+  moteur ne sait pas écrire ces clés en texte »). Décision : comportement des moteurs conservé,
+  écart documenté (T041, T051), testé par T017 et T043 (écrit en clés texte, relu).
 
 ---
 
@@ -158,21 +194,11 @@ réconciliés.
   `mkdir -p build/sc002 && ./gradlew -q :core:dependencies :json:dependencies :toml:dependencies :yaml:dependencies :hocon:dependencies --configuration runtimeClasspath > build/sc002/before.txt`.
   Ne pas lancer `./gradlew clean` avant T052 (sinon refaire cet instantané sur `dev`).
   **Fait quand** : `test -s build/sc002/before.txt && ! grep -Eq 'gson|jackson' build/sc002/before.txt`.
-- [ ] T004 [P] Reporter dans `specs/003-serde-engines/spec.md` les écarts qui la contredisent, sans
-  rien changer d'autre :
-  - FR-004 : la liste des exceptions devient « FR-011 à FR-017 » (E1) ;
-  - cas limite « Types que le moteur par défaut gère et pas Gson » : ajouter qu'avec Gson, une
-    valeur de configuration sans représentation JSON donne toujours l'erreur, même avec un
-    adaptateur, et que Jackson la transmet telle quelle (E2) ;
-  - cas limite « Valeurs nulles » : avec un format qui n'accepte pas `null` (TOML), le moteur par
-    défaut échoue, et les moteurs aussi (E9) ;
-  - hypothèses, premier point : ajouter « sauf deux ajouts dans `SerdeException` et
-    `SerdeAssertException` pour le chemin des erreurs (FR-012) » (E7) ;
-  - cas limite « Clé absente » : ajouter « un record lu par le moteur par défaut ne reçoit ni valeur
-    par défaut ni assertion ; la couche de métadonnées fait de même » (E3).
-
-  **Fait quand** : `grep -c 'FR-011 à FR-017' specs/003-serde-engines/spec.md` affiche `1`.
-  **Commit** : `docs(specs): record the engine plan decisions in the spec`.
+- [X] T004 Reporter dans `specs/003-serde-engines/spec.md` les écarts qui la contredisent (E1 :
+  FR-004 renvoie à FR-011 à FR-017 ; E2 : dates natives avec Gson ; E3 : records lus sans
+  métadonnées ; E7 : ajouts dans trois fichiers d'origine ; E9 : `null` vers TOML).
+  **Fait** dans la branche de la spec (PR #48), commit
+  `docs(specs): record the engine plan decisions in the spec`. Rien à faire à l'implémentation.
 
 **Checkpoint** : environnement prêt, base connue.
 
@@ -227,14 +253,19 @@ commun. Rien de visible pour un utilisateur.
     `useJUnitJupiter(junitVersion)` (version lue comme dans la convention),
     `sources { java { setSrcDirs(listOf("src/test/java")) } }`, dépendances `implementation(project())`,
     `implementation(libs.gsonUpperBound)`, `implementation(project(":test-serde"))`,
-    `compileOnly(libs.jetbrainsAnnotations)` ; puis `tasks.named("test") { finalizedBy("gsonUpperBound") }`.
-    Si le plugin `mrjar` empêche la suite de se configurer, la remplacer par une tâche `Test`
-    `gsonUpperBound` avec une configuration résolvable qui contient Gson 2.15.0 (R3, repli) ;
-  - `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/package-info.java` : Javadoc du
-    paquet (moteur Gson, Gson fourni par l'environnement, plage 2.10.1 à 2.15.0).
+    `compileOnly(libs.jetbrainsAnnotations)` ; puis
+    `tasks.named("check") { dependsOn(testing.suites.named("gsonUpperBound")) }`. Pas de
+    `finalizedBy` sur `test` : il ignore `--tests` (R3). Si le plugin `mrjar` empêche la suite de se
+    configurer, la remplacer par une tâche `Test` `gsonUpperBound` avec une configuration résolvable
+    qui contient Gson 2.15.0 (R3, repli) ;
+  - `.github/workflows/test.yml` : `test-command: "./gradlew test gsonUpperBound testCodeCoverageReport japicmp --continue"`
+    (la CI lance `test`, pas `check`) ;
+  - **aucun fichier Java** dans `serde-gson/src/main` : `package-info.java` arrive avec la première
+    classe publique (T020) ; seul, il fait échouer `javadoc` (« No public or protected classes found
+    to document »).
 
   **Fait quand** :
-  1. `./gradlew :serde-gson:build` réussit ;
+  1. `./gradlew :serde-gson:build` réussit (`compileJava` et `javadoc` en NO-SOURCE) ;
   2. même contrôle qu'en T007 sur le jar de `serde-gson/build/libs/` :
      `Automatic-Module-Name: re.neotamia.nightconfig.serde.gson` ;
   3. `./gradlew -q :serde-gson:dependencies --configuration runtimeClasspath | grep -c com.google.code.gson`
@@ -243,7 +274,9 @@ commun. Rien de visible pour un utilisateur.
      (noms vérifiés par `./gradlew :serde-gson:tasks --all | grep -i generate`), puis
      `! grep -rq com.google.code.gson serde-gson/build/publications/` (FR-003 ; chercher le groupe,
      le nom `serde-gson` contient déjà `gson`) ;
-  5. `./gradlew :serde-gson:tasks --all | grep -q gsonUpperBound`.
+  5. `./gradlew :serde-gson:tasks --all | grep -q gsonUpperBound`, et
+     `./gradlew :serde-gson:check --dry-run | grep -q ':serde-gson:gsonUpperBound'` ;
+  6. `grep -q 'gsonUpperBound' .github/workflows/test.yml`.
 
   **Commit (T008 et T009)** : `build(serde-gson): add the Gson engine module and the serde test kit`.
 
@@ -319,7 +352,7 @@ démarrer ; la chaîne `core` de US3 (T028 à T030) aussi, en parallèle, dans u
 **Goal** : `GsonSerdeEngine` écrit et lit tous les modèles comme le moteur par défaut, dans chaque
 format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemin.
 
-**Independent Test** : `./gradlew :serde-gson:test` (bornes 2.10.1 puis 2.15.0).
+**Independent Test** : `./gradlew :serde-gson:check` (bornes 2.10.1 et 2.15.0).
 
 - [ ] T015 [US1] Créer
   `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/AbstractEngineEquivalenceTest.java`
@@ -337,7 +370,12 @@ format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemi
   - (e) pour `Point` : `deserializeToRecord(config, Point.class)` égale (FR-017) ;
   - (f) accès typé : configuration du format avec `new SerdeContext(moteur, moteur)` attaché ;
     `setTyped("m", modèle)` puis `getTyped("m", classe)` égale, et pour une `List<Point>`,
-    `getTyped("l", typeListePoint)` égale, avec un `ParameterizedType` local (US1-6, FR-005).
+    `getTyped("l", typeListePoint)` égale, avec un `ParameterizedType` local (US1-6, FR-005) ;
+  - (g) aller-retour par le texte : la configuration écrite par le moteur est écrite par le format
+    (`format.createWriter().writeToString(config)`), relue par `format.createParser().parse(texte)`,
+    puis lue par le moteur : égale au modèle. Ce cas attrape les dérives de type à la relecture
+    (`Float` relu en `Double`, `Integer` en `Long`) que les cas (c) et (d), en mémoire, ne voient
+    pas.
 
   Ajouter `test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/DefaultEngineEquivalenceTest.java`,
   qui l'étend avec le moteur par défaut : contrôle de la mécanique de la suite.
@@ -354,6 +392,10 @@ format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemi
   - renommage `@SerializedName("display-name")` : clé écrite et relue sous ce nom (US1-4) ;
   - adaptateur `TypeAdapter<Color>` enregistré sur la `Gson` (écrit `"#RRGGBB"`) : utilisé à
     l'écriture et à la lecture (US1-5) ;
+  - fabrique `TypeAdapterFactory` enregistrée sur la `Gson` (par exemple, toutes les classes qui
+    implémentent une interface `Named` s'écrivent par leur nom) : utilisée dans les deux sens (FR-010) ;
+  - `Map<Integer, String>` : écrit avec des clés texte (`"1"`, `"2"`), relu égal (E13 ; le moteur par
+    défaut lève une `SerdeException`, écart documenté) ;
   - nombres (G3, FR-014) : champs `int`, `long`, `short`, `byte`, `float`, `double` écrits en
     `Integer`, `Long`, `Short`, `Byte`, `Float`, `Double` ; un `Map<String, Object>` relu garde
     `Integer`, `Long`, `BigInteger` et `Double` tels qu'ils sont dans la configuration ; `3.0` vers un
@@ -380,7 +422,9 @@ format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemi
   - `JsonElement toTree(Object configValue, List<Object> path)` ;
   - contrôle `configFormat().supportsType(...)` de chaque scalaire et de `null` : sinon
     `SerdeException` avec le chemin et la classe (E9) ; valeur sans représentation JSON → idem (E2) ;
-  - normalisation des nombres (R5, `LazilyParsedNumber` et types inconnus).
+  - normalisation des nombres (R4, R5) : un `Number` d'une autre classe que les huit classes
+    standard passe par `new BigDecimal(n.toString())` ; aucune référence à une classe de
+    `com.google.gson.internal` (conventions, JPMS).
 
   Prévoir dès maintenant deux points d'accroche sans effet pour l'instant, utilisés par T040 :
   à l'écriture, avant chaque membre, un appel « remplacer la valeur à ce chemin ? » ; à la lecture,
@@ -408,10 +452,12 @@ format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemi
   - toute exception autre que `SerdeException` → `SerdeException` avec l'exception en cause, chemin
     vide pour l'instant (complété en T025).
 
-  Javadoc de classe : construction, contexte, plage de Gson, liste des réglages imposés.
-  **Fait quand** : `./gradlew :serde-gson:test --tests '*GsonConversionTest*'` réussit (la tâche
-  finale `gsonUpperBound` peut encore échouer sur `GsonEquivalenceTest`). Dépend de T016, T017 et
-  T019.
+  Javadoc de classe : construction, contexte, plage de Gson, liste des réglages imposés. Créer aussi
+  `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/package-info.java` (Javadoc du paquet :
+  moteur Gson, Gson fourni par l'environnement, plage 2.10.1 à 2.15.0), maintenant qu'il y a une
+  classe publique à documenter.
+  **Fait quand** : `./gradlew :serde-gson:test --tests '*GsonConversionTest*'` réussit (borne basse ;
+  les deux bornes sont contrôlées en T026). Dépend de T016, T017 et T019.
 - [ ] T021 [US1] Écrire
   `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonExistingObjectTest.java` (G4,
   FR-018) :
@@ -429,7 +475,7 @@ format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemi
   appel avec un `InstanceCreator` à un coup ; constructeur sans argument ensuite ; adaptateur
   utilisateur pour le type de la destination → `SerdeException`.
   **Fait quand** : `./gradlew :serde-gson:test --tests '*GsonExistingObjectTest*' --tests '*GsonEquivalenceTest*'`
-  réussit à la borne basse. Dépend de T021.
+  réussit (borne basse ; les deux bornes en T026). Dépend de T021.
 - [ ] T023 [US1] Écrire `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonErrorTest.java`
   (G6, FR-012, FR-015, FR-017, SC-003). Pour chaque cas : l'exception est une `SerdeException`, sa
   cause est une exception de `com.google.gson` (ou celle de l'adaptateur), et `getConfigPath()` vaut
@@ -442,8 +488,6 @@ format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemi
     message liste les noms acceptés (FR-015) ;
   - valeur `LocalDate` dans une configuration TOML lue vers un champ `LocalDate` : chemin et
     `java.time.LocalDate` dans le message (E2) ;
-  - champ `Map<Integer, String>` à l'écriture : `SerdeException` au chemin du champ (cas limite
-    « Dictionnaire à clés non textuelles ») ;
   - écriture d'un champ dont l'adaptateur lève une `IllegalStateException` : chemin du champ.
 
   **Rouge attendu** : `./gradlew :serde-gson:test --tests '*GsonErrorTest*'` échoue (chemins vides,
@@ -453,23 +497,30 @@ format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemi
   (data-model `Instance.enums`). Les noms acceptés sont ceux qu'écrit `toJsonTree(constante)`.
   **Fait quand** : `./gradlew :serde-gson:compileJava`.
 - [ ] T025 [US1] Créer dans `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/` :
-  - `GsonExclusions.java` : seul appel à `Gson.excluder()` (`excludeField(field, serialize)`,
-    `excludeClass(type, serialize)`) ;
-  - `GsonFields.java` : les champs d'une classe comme Gson les voit (sous-classe d'abord, exclusions,
-    clé par `@SerializedName` ou `gson.fieldNamingStrategy()`, noms alternatifs, type générique
-    résolu) ; réutilisé par T033 ;
+  - `GsonFields.java` : les champs candidats d'une classe (non synthétiques, sous-classe d'abord),
+    leur clé par `@SerializedName` ou `gson.fieldNamingStrategy().translateName`, leurs noms
+    alternatifs et leur type générique résolu ; réutilisé par T033 ;
+  - `GsonFieldProbe.java` : la sonde de research R12, qui observe avec une copie de l'instance
+    dérivée (`newBuilder()` + fabrique de sonde) les clés écrites (instance neuve écrite avec des
+    adaptateurs de champ qui écrivent `null`) et les clés lues (`JsonObject` de `null`, adaptateurs
+    de champ qui notent `in.getPath()`) ; classe non constructible → `SerdeException` qui le dit ;
+    réutilisée par T033. Aucun appel à `Gson.excluder()` (conventions, JPMS) ;
   - `GsonErrorLocator.java` : passe de diagnostic de R11, en écriture (objet) et en lecture (arbre),
     qui rend le chemin le plus profond où l'échec se reproduit, ou un chemin vide.
 
   Dans `GsonSerdeEngine`, construire la `SerdeException` avec ce chemin
   (`SerdeException(String, Throwable, List<?>)`) ; le message cite le chemin.
-  **Fait quand** : `./gradlew :serde-gson:test --tests '*GsonErrorTest*'` réussit. Dépend de T023
+  **Fait quand** : `./gradlew :serde-gson:test --tests '*GsonErrorTest*'` réussit (borne basse ; les
+  deux bornes en T026). Dépend de T023
   et T024.
-- [ ] T026 [US1] Faire passer tout le module aux deux bornes : `./gradlew :serde-gson:test` (qui
-  lance `gsonUpperBound`). Corriger le code du module, jamais les attentes de la suite commune
-  (conventions).
-  **Fait quand** : la commande réussit, et les rapports `serde-gson/build/reports/tests/test/` et
-  `serde-gson/build/reports/tests/gsonUpperBound/` comptent le même nombre de tests (FR-032).
+- [ ] T026 [US1] Faire passer tout le module aux deux bornes : `./gradlew :serde-gson:check` (qui
+  lance `test` et `gsonUpperBound`). Corriger le code du module, jamais les attentes de la suite
+  commune (conventions).
+  **Fait quand** :
+  1. la commande réussit, et les rapports `serde-gson/build/reports/tests/test/` et
+     `serde-gson/build/reports/tests/gsonUpperBound/` comptent le même nombre de tests (FR-032) ;
+  2. `! grep -rnE 'com\.google\.gson\.internal' serde-gson/src` ne trouve rien (JPMS, R18, G10) ;
+  3. `./gradlew build -x test` réussit (javadoc du module compris).
 - [ ] T027 [US1] Vérifier les dépendances (US1-8, FR-002, FR-003) et la non-régression.
   1. `./gradlew -q :json:dependencies --configuration runtimeClasspath | grep -c gson` affiche `0`.
   2. Refaire les contrôles 3 et 4 de T009.
@@ -489,7 +540,7 @@ valeurs par défaut du fork (elles arrivent en Phase 5).
 chaque moteur écrit et lit.
 
 **Independent Test** : `./gradlew :core:test --tests '*DefaultKeyDescriberTest*'`, puis
-`./gradlew :test-serde:test :serde-gson:test`.
+`./gradlew :test-serde:test :serde-gson:check`.
 
 - [ ] T028 [P] [US3] Écrire `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultKeyDescriberTest.java`
   (contrat key-access K1, K2, K4, K6, K7 ; data-model `TypeKeys`, `KeyEntry.key`,
@@ -513,7 +564,13 @@ chaque moteur écrit et lit.
   - `SerdeContext.builder().build().keyDescriber()` est présent ; un `SerdeContext` construit avec
     un moteur de test qui n'implémente que `ConfigSerializer` et `ConfigDeserializer` rend
     `Optional.empty()`, alors qu'une classe sans champ donne une `Section` vide (US3-6, K6) ;
-  - deux appels de `describe` sur le même type rendent le même objet (K7).
+  - contexte mixte : `new SerdeContext(ObjectSerializer.standard(), moteurExterneDeTest)` rend le
+    descripteur du moteur par défaut (côté écriture) ; `new SerdeContext(moteurExterneDeTest,
+    ObjectDeserializer.standard())` rend celui du moteur par défaut construit depuis le désérialiseur
+    (contrat key-access § 4) ;
+  - pas de cache (K7) : après `serializer.setNamingStrategy(NamingStrategy.SNAKE_CASE)`, le même
+    descripteur et un nouvel appel de `keyDescriber()` rendent `max_hp` ; après
+    `context.registerTypeAdapter(adaptateur)`, le type de l'adaptateur devient `Value(ADAPTER)`.
 
   **Rouge attendu** : `./gradlew :core:compileTestJava` échoue (`ConfigKeyDescriber`, `TypeKeys`,
   `KeyEntry`, `keyDescriber` absents). Dépend de T011.
@@ -529,9 +586,17 @@ chaque moteur écrit et lit.
 - [ ] T030 [US3] Créer `core/src/main/java/re/neotamia/nightconfig/core/serde/DefaultKeyDescriber.java`
   (package-private, contrat K4 et K7), compléter `ConfigKeyDescriber.of` (K6), et ajouter
   `keyDescriber()` à `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeContext.java`
-  (contrat § 4, Javadoc). Le descripteur lit `ObjectSerializer.namingStrategy`,
-  `applyTransientModifier` et ses fournisseurs (même paquet) sans modifier `ObjectSerializer.java` ;
-  depuis un `ObjectDeserializer` seul, il utilise ses propres règles (même paquet).
+  (contrat § 4, Javadoc). Le descripteur lit `ObjectSerializer.namingStrategy` et
+  `applyTransientModifier` (même paquet) et ne garde rien en cache (K7). Pour savoir si un type est
+  une section, ajouter à `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java`
+  la méthode package-private
+  `@Nullable ValueSerializer<?, ?> findValueSerializerForClass(Class<?> valueClass, SerializerContext ctx)`,
+  avec Javadoc : même ordre de recherche que `findValueSerializer` (fournisseurs généraux, puis
+  sérialiseurs de classe, puis fournisseur par défaut), `null` si rien ne convient ; aucune ligne
+  existante ne change (E7, plan « Complexity Tracking »). Le contexte est
+  `new SerializerContext(serializer, InMemoryFormat::defaultInstance, Config::inMemory)`. Depuis un
+  `ObjectDeserializer` seul, il utilise `findValueDeserializer` (`protected`, même paquet) avec une
+  `Config` vide comme valeur témoin.
   **Fait quand** : `./gradlew :core:test japicmp`. Dépend de T029.
   **Commit (T028 à T030)** : `feat(core): describe the keys an engine writes and reads`.
 - [ ] T031 [US3] Créer
@@ -561,6 +626,15 @@ chaque moteur écrit et lit.
     type d'un adaptateur enregistré sur la `Gson` → `Value(ADAPTER)` (US3-2) ; énumération avec
     `@SerializedName` → noms écrits, pas les noms Java (US3-3) ; record (US3-5) ; une classe que Gson
     ne peut pas décrire (`java.time.LocalDate` sans adaptateur) → `SerdeException` ;
+  - exclusions observées par la sonde (R12), sans `Gson.excluder()` : une `ExclusionStrategy` de
+    l'utilisateur qui écarte un champ par son nom → `ALWAYS` / `ALWAYS` ; `@Since(2.0)` avec
+    `setVersion(1.0)` → `ALWAYS` / `ALWAYS` ; `excludeFieldsWithModifiers(Modifier.STATIC)` : un
+    champ `transient` devient une clé (`NEVER` / `NEVER`) ; une classe qui n'a qu'un constructeur avec
+    arguments, sans `InstanceCreator` → `SerdeException` qui nomme la limite de la sonde (E1) ; avec
+    un `InstanceCreator` enregistré → décrite ;
+  - contexte mixte : `new SerdeContext(ObjectSerializer.standard(), moteurGson)` rend le
+    descripteur du moteur par défaut, `new SerdeContext(moteurGson, ObjectDeserializer.standard())`
+    celui de Gson (contrat key-access § 4) ;
   - un cas pour `FieldNamingStrategy.alternateNames` : une stratégie de test qui déclare une méthode
     publique `alternateNames(Field)` **sans** `@Override` (le fichier compile contre 2.10.1 et
     2.15.0) ; `assumeTrue` que `FieldNamingStrategy` a cette méthode (borne haute seulement) ; ses
@@ -570,10 +644,12 @@ chaque moteur écrit et lit.
   `ConfigKeyDescriber`). Dépend de T031.
 - [ ] T033 [US3] Créer `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonKeyDescriber.java`
   (package-private, research R12 ; contrat key-access K1 à K3, K5, K7 ; data-model `GsonSerdeEngine.keys`) :
-  champs par `GsonFields` (T025), classification par comparaison de classe d'adaptateur avec
-  `new Gson()`, noms des constantes par `toJsonTree`, `alternateNames` par réflexion. Faire
-  implémenter `ConfigKeyDescriber` à `GsonSerdeEngine` (délégation, cache concurrent).
-  **Fait quand** : `./gradlew :serde-gson:test` réussit (deux bornes). Dépend de T032.
+  champs et clés par `GsonFields`, exclusions et ordre d'écriture par `GsonFieldProbe` (T025),
+  classification par comparaison de classe d'adaptateur avec `new Gson()`, noms des constantes par
+  `toJsonTree`, `alternateNames` par réflexion. Faire implémenter `ConfigKeyDescriber` à
+  `GsonSerdeEngine` (délégation, cache concurrent).
+  **Fait quand** : `./gradlew :serde-gson:check` réussit (deux bornes), et le `grep` de T026 (JPMS)
+  ne trouve rien. Dépend de T032.
   **Commit (T031 à T033)** : `feat(serde-gson): describe the keys Gson writes and reads`.
 
 **Checkpoint** : US3 livrable pour le moteur par défaut et Gson (SC-004 partiel ; Jackson en
@@ -587,8 +663,8 @@ Phase 6).
 stratégie de nommage du fork applicable à Gson ; annotations de clé du moteur par défaut refusées
 avec leur équivalent.
 
-**Independent Test** : `./gradlew :core:test --tests '*SerdeMetadataTest*'` puis
-`./gradlew :serde-gson:test`.
+**Independent Test** : `./gradlew :core:test --tests '*metadata.SerdeMetadataTest*'` puis
+`./gradlew :serde-gson:check`.
 
 - [ ] T034 [US2] Dans `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/` :
   - `model/MetadataModel.java` (et ses classes) : champs publics qui combinent plusieurs
@@ -598,15 +674,20 @@ avec leur équivalent.
     `@SerdeConfig(comments, defaults, asserts)` sans `key` ; un champ `maxHP` ; une section imbriquée
     commentée ; une `List` de sections commentées ; un champ `int` avec un `@SerdeDefault(IS_EMPTY)`
     pour une chaîne vide (valeur que le moteur par défaut ne convertit pas) ;
-  - `AbstractMetadataEquivalenceTest.java` (SC-005, contrat metadata-layer M1 à M4, M7) : méthode
-    abstraite `SerdeContext engineContext(NamingStrategy)` ; référence : moteur par défaut avec la
-    même stratégie (`SerdeContext.builder().withNamingStrategy(...)`). Cas, sur `Formats.commented()`
-    et en kebab-case : commentaires identiques (US2-1) ; valeurs par défaut identiques dans chaque
-    condition et chaque phase, à l'écriture et à la lecture, nouvel objet et objet existant (US2-2) ;
-    même type d'erreur d'assertion à l'écriture et à la lecture, et `getConfigPath()` du moteur égal au
-    chemin de l'entrée (US2-3) ; mêmes clés (`max-hp`) (US2-4).
+  - `AbstractMetadataEquivalenceTest.java` (SC-005, contrat metadata-layer M1 à M4, M7) : méthodes
+    abstraites `SerdeContext engineContext(NamingStrategy)` et `boolean reportsPaths()` (le moteur
+    testé renseigne-t-il `getConfigPath()` ? `false` pour le moteur par défaut, P1) ; référence :
+    moteur par défaut avec la même stratégie (`SerdeContext.builder().withNamingStrategy(...)`).
+    Cas, sur `Formats.commented()` et en kebab-case : commentaires identiques (US2-1) ; valeurs par
+    défaut identiques dans chaque condition et chaque phase, à l'écriture et à la lecture, nouvel
+    objet et objet existant (US2-2) ; mêmes clés (`max-hp`) (US2-4) ; assertions (US2-3), pour un
+    champ de premier niveau **et** pour un champ d'une section imbriquée, à l'écriture et à la
+    lecture : chez les deux moteurs, la chaîne des causes contient une `SerdeAssertException`, et la
+    première de chaque chaîne a le même message (le moteur par défaut l'enveloppe dans une
+    `SerdeException` pour une section imbriquée, la couche non : M3, M7) ; si `reportsPaths()`, le
+    `getConfigPath()` de l'exception levée par le moteur testé est le chemin de l'entrée.
   - `test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/DefaultEngineMetadataEquivalenceTest.java` :
-    la suite avec le moteur par défaut (contrôle de la mécanique).
+    la suite avec le moteur par défaut et `reportsPaths() == false` (contrôle de la mécanique).
 
   **Fait quand** : `./gradlew :test-serde:test`. Dépend de T031.
 - [ ] T035 [P] [US2] Écrire, dans `core` :
@@ -616,8 +697,11 @@ avec leur équivalent.
     sans lire aucune annotation, et suit le protocole du contrat metadata-layer § 4 ;
   - `core/src/test/java/re/neotamia/nightconfig/core/serde/metadata/SerdeMetadataTest.java` : sur un
     modèle local équivalent à `MetadataModel` (un test de `core` ne dépend pas de `test-serde`),
-    `NaiveEngine` + `SerdeMetadata` donne les mêmes commentaires, valeurs par défaut et erreurs
-    d'assertion que `ObjectSerializer.standard()` / `ObjectDeserializer.standard()` (M1 à M4, M7) ;
+    `NaiveEngine` + `SerdeMetadata` donne les mêmes commentaires et valeurs par défaut que
+    `ObjectSerializer.standard()` / `ObjectDeserializer.standard()`, et des erreurs d'assertion
+    équivalentes au sens de M7 (même message pour la première `SerdeAssertException` de la chaîne des
+    causes, champ de premier niveau et champ imbriqué), la couche levant une `SerdeAssertException`
+    avec son chemin (M1 à M4, M7) ;
     `@SerdeConfig` remplace les `@SerdeComment` (M1) ; `IS_EMPTY` sur une chaîne vide vers un `int`
     ne convertit jamais la chaîne (M2) ; record écrit avec commentaires et valeurs par défaut, record
     lu sans (E3, M5) ; nom alternatif présent à la place de la clé (M8, avec un descripteur de test
@@ -659,20 +743,21 @@ avec leur équivalent.
 - [ ] T038 [US2] Créer `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonNamingBridge.java`
   (public, contrat G9, data-model `GsonNamingBridge.strategy`) et ajouter
   `Builder.namingStrategy(NamingStrategy)` à `GsonSerdeEngine` (data-model `Instance.naming`).
-  **Fait quand** : `./gradlew :serde-gson:test --tests '*GsonNamingBridgeTest*'` réussit à la borne
-  basse, sauf le cas US2-6 s'il dépend de T040. Dépend de T037.
+  **Fait quand** : `./gradlew :serde-gson:test --tests '*GsonNamingBridgeTest*'` réussit (borne
+  basse ; les deux bornes en T040), sauf le cas US2-6 s'il dépend de T040. Dépend de T037.
 - [ ] T039 [US2] Dans `GsonKeyDescriber.java`, lever les erreurs de FR-019 (contrat engine-modules
   § 4, colonne Gson ; key-access K5 : chemin `[clé du champ]`).
   **Fait quand** : `./gradlew :serde-gson:test --tests '*GsonForbiddenAnnotationsTest*'` réussit
-  pour les cas `describe`. Dépend de T038.
+  pour les cas `describe` (borne basse ; les deux bornes en T040). Dépend de T038.
 - [ ] T040 [US2] Intégrer la couche dans `GsonSerdeEngine` (contrat metadata-layer § 4, G7 ;
   data-model `GsonSerdeEngine.metadata`) : `planWrite`, remplacement à sa place dans
   `JsonTreeConverter` (le remplacement est converti par `serialize` du moteur avec le type déclaré du
   champ), `applyComments` ; `planRead` / `planReadInto`, omissions lors de la construction de l'arbre,
   `complete`. Les chemins de la couche et ceux du convertisseur sont les mêmes (clés de
   `KeyEntry.key`).
-  **Fait quand** : `./gradlew :serde-gson:test` réussit (deux bornes), puis
-  `./gradlew test-everything japicmp --continue` sans échec nouveau. Dépend de T039.
+  **Fait quand** : `./gradlew :serde-gson:check` réussit (deux bornes), le `grep` de T026 (JPMS) ne
+  trouve rien, puis `./gradlew test-everything japicmp --continue` sans échec nouveau. Dépend de
+  T039.
   **Commit (T037 à T040)** : `feat(serde-gson): apply the fork's metadata and naming strategy with Gson`.
 - [ ] T041 [P] [US2] Documenter le module Gson (FR-033, SC-007) :
   - `README.md` : nouvelle section « Gson engine » après « SerdeContext: Type-Aware Config
@@ -682,9 +767,12 @@ avec leur équivalent.
     (`GsonSerdeEngine.of`, `builder(...).namingStrategy(...)`, `serdeContext()`,
     `config.setSerdeContext`) ; `GsonNamingBridge` ; table des équivalences d'annotations (contrat
     engine-modules § 4) ; réglages imposés (R10) ; écarts connus : clé absente sans valeur par défaut,
-    `char` écrit en chaîne (E12), dates natives (E2), chaîne numérique acceptée pour un
-    nombre, records lus sans métadonnées (E3), `@SerdeConfig` sans `key` (E4), polymorphisme hors
-    périmètre ;
+    `char` écrit en chaîne (E12), dictionnaire à clés non textuelles écrit avec des clés texte au
+    lieu de l'erreur du moteur par défaut (E13), dates natives (E2), chaîne numérique acceptée pour
+    un nombre, records lus sans métadonnées (E3), `@SerdeConfig` sans `key` (E4), classes sans
+    constructeur sans argument refusées sans `InstanceCreator` (E1), polymorphisme hors
+    périmètre ; Gson peut être un module nommé (NeoForge, Forge) : le module n'exige aucun
+    `--add-exports` (R18) ;
   - `README.md`, sous-section « Using another serialization engine » : remplacer l'exemple
     `GsonSerializer` / `GsonDeserializer` par `GsonSerdeEngine` (E11) ;
   - `README.md`, « Modules and Dependencies » : lignes `serde-gson` (puis `serde-jackson` en T051) ;
@@ -709,9 +797,10 @@ défaut malgré le tri de Jackson 3 ; constructions non descriptibles refusées.
   `include("serde-jackson")`, `"serde-jackson"` dans `jacocoAggregation`,
   `serde-jackson/build.gradle.kts` (plugins `night-config-lib`, `mrjar` ; `api(project(":core"))`,
   `api(libs.jacksonDatabind)`, `compileOnly(libs.jetbrainsAnnotations)`,
-  `testImplementation(project(":test-serde"))` ; pas de suite de borne haute), `package-info.java`
-  (Jackson 3.x seulement, annotations `com.fasterxml.jackson.annotation`).
-  **Fait quand** : `./gradlew :serde-jackson:build` ; le manifeste porte
+  `testImplementation(project(":test-serde"))` ; pas de suite de borne haute). **Aucun fichier
+  Java** dans `serde-jackson/src/main` : `package-info.java` arrive avec `JacksonSerdeEngine` (T046),
+  pour que `javadoc` ne casse pas le build au point de commit.
+  **Fait quand** : `./gradlew :serde-jackson:build` (`compileJava` et `javadoc` en NO-SOURCE) ; le manifeste porte
   `re.neotamia.nightconfig.serde.jackson` ; `./gradlew -q :serde-jackson:dependencies --configuration runtimeClasspath | grep -q 'tools.jackson.core:jackson-databind:3.3.0'` ;
   `./gradlew -q :json:dependencies --configuration runtimeClasspath | grep -c jackson` affiche `0`
   (US4-5).
@@ -721,7 +810,10 @@ défaut malgré le tri de Jackson 3 ; constructions non descriptibles refusées.
     US4-1) ;
   - `JacksonConversionTest.java` (contrat J1 à J4, J7) : `@JsonProperty("display-name")` (US4-2) ;
     `SimpleModule` avec sérialiseur et désérialiseur de `Color` (US4-3) ; objet existant partiel
-    (FR-018) ; nombres comme T017, mais `3.0` et `3.5` vers un `int` refusés (E10) ; mapper construit
+    (FR-018) ; nombres comme T017, mais `3.0` et `3.5` vers un `int` refusés (E10) ; un champ
+    `byte` et un champ `short` (et leurs enveloppes) écrits en `Byte` et `Short`, comme le moteur par
+    défaut (sans le module `ExactNumbers`, Jackson donnerait un `Integer` : R15), puis relus égaux ;
+    `Map<Integer, String>` écrit avec des clés texte et relu (E13) ; mapper construit
     avec une inclusion globale `NON_NULL` : un champ nul donne la même entrée que le moteur par
     défaut, alors qu'une propriété `@JsonInclude(NON_NULL)` est omise (E6) ; ordre : `Derived` dans
     l'ordre du moteur par défaut malgré `SORT_PROPERTIES_ALPHABETICALLY` actif par défaut, et
@@ -739,14 +831,20 @@ défaut malgré le tri de Jackson 3 ; constructions non descriptibles refusées.
   **Fait quand** : `./gradlew :serde-jackson:compileJava`.
 - [ ] T045 [US4] Créer `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/DeclarationOrder.java`
   (package-private) : `ValueSerializerModifier.orderProperties` de R7 et un `SimpleModule` qui
-  l'enregistre (data-model `Instance.order`). La fonction d'ordre est réutilisée par T048.
+  l'enregistre (data-model `Instance.order`). La fonction d'ordre est réutilisée par T048. Créer
+  aussi `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/ExactNumbers.java`
+  (package-private) : un `SimpleModule` dont le sérialiseur de `byte`, `Byte`, `short`, `Short`
+  appelle `JsonGenerator.writePOJO(valeur)`, pour que l'arbre garde le type (R15 ; data-model
+  `Instance.numbers`).
   **Fait quand** : `./gradlew :serde-jackson:compileJava`. Dépend de T044.
 - [ ] T046 [US4] Créer `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonSerdeEngine.java`
   (contrat § 3 ; data-model `JacksonSerdeEngine.mapper`, `Instance.nulls`, `Instance.numbers`,
   `Instance.rest`) : `of`, `builder` (sans `namingStrategy`, ajouté en T050),
   `serdeContext()` ; instance dérivée par `mapper.rebuild()` (J1) ; conversions par `valueToTree`,
   `readerFor(type).readValue(JsonNode)`, `readerForUpdating(destination)` ; erreurs (J5) avec le
-  chemin de `JacksonException.getPath()`.
+  chemin de `JacksonException.getPath()`. Créer aussi
+  `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/package-info.java` (Jackson 3.x
+  seulement, annotations `com.fasterxml.jackson.annotation`).
   **Fait quand** : `./gradlew :serde-jackson:test --tests '*JacksonEquivalenceTest*' --tests '*JacksonConversionTest*' --tests '*JacksonErrorTest*'`.
   Dépend de T043 et T045.
 - [ ] T047 [US4] Écrire dans `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/` :
@@ -802,7 +900,7 @@ défaut malgré le tri de Jackson 3 ; constructions non descriptibles refusées.
   **Fait quand** : chaque section donne le résultat attendu ; noter tout écart dans la PR. Dépend de
   T053.
 - [ ] T055 Vérifier l'historique de la branche :
-  `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|build|ci|chore|refactor)(\([a-z0-9-]+\))?!?: '`
+  `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|build|ci|chore|refactor|perf|revert|style|deps)(\([a-z0-9-]+\))?!?: '`
   ne doit rien afficher.
   **Fait quand** : la commande n'affiche rien. Dépend de T054.
 
@@ -837,7 +935,6 @@ puis commit, puis documentation.
 
 ### Parallel Opportunities
 
-- Phase 1 : T004 (document) en parallèle de T002 et T003.
 - Phase 2 : T005, T006, T007 en parallèle (fichiers différents) ; T010-T011 (`core`) en parallèle de
   T008-T009 et T012 à T014 (autres modules).
 - Après T011 : la chaîne `core` de US3 (T028 → T029 → T030) en parallèle de la Phase 3, dans un autre

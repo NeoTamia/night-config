@@ -144,7 +144,9 @@ public @NotNull Optional<ConfigKeyDescriber> keyDescriber();
     `SCALAR` ;
   - records : un `KeyEntry` par composant, `kind = RECORD_COMPONENT`, clé résolue comme un champ.
 - K5. **Erreurs** : `describe` lève `SerdeException` (jamais `null`, jamais une description
-  partielle) pour `@JsonUnwrapped`, un any-getter ou un any-setter (FR-024), et, avec Gson ou
+  partielle) pour `@JsonUnwrapped`, un any-getter ou un any-setter (FR-024), pour une classe que le
+  descripteur Gson ne peut pas instancier pour sa sonde (research R12 : pas de constructeur
+  utilisable, ou constructeur qui refuse les valeurs par défaut), et, avec Gson ou
   Jackson, pour une annotation du moteur par défaut qui change une clé ou la présence d'un champ
   (FR-019, table de [engine-modules.md § 4](engine-modules.md)). Le message nomme la classe, le
   membre et l'équivalent du moteur, ou dit qu'il n'y en a pas. `getConfigPath()` vaut `[clé]`, la

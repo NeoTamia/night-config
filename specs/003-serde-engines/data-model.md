@@ -26,7 +26,7 @@ sous la forme `Entité.champ`.
 | Champ | Gson | Jackson | Contrainte |
 |---|---|---|---|
 | `Instance.nulls` | `serializeNulls()` | inclusion globale `ALWAYS` | FR-013 ; une annotation explicite `@JsonInclude` reste |
-| `Instance.numbers` | `ExactNumberStrategy` (objet et `Number`) + fabrique `IntegralNumbers` | `ACCEPT_FLOAT_AS_INT` désactivé + module `ExactNumbers` (`Byte`, `Short` écrits tels quels) | FR-014 |
+| `Instance.numbers` | `ExactNumberStrategy` (objet et `Number`) + fabrique `IntegralNumbers` | `ACCEPT_FLOAT_AS_INT` désactivé + module `ExactNumbers` (`Byte` écrit par `writeTree(new POJONode(…))` ; `Short` déjà conservé) | FR-014 |
 | `Instance.enums` | fabrique `StrictEnums` | défaut (strict) | FR-015 |
 | `Instance.order` | aucun changement (déjà l'ordre du moteur par défaut) | module `DeclarationOrder` (`orderProperties`) | FR-016 ; ordre explicite respecté |
 | `Instance.construction` | `disableJdkUnsafe()` | défaut | FR-017 (écart E1) |

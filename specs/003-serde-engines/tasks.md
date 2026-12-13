@@ -500,10 +500,16 @@ format, aux deux bornes de Gson, avec des erreurs du fork qui portent leur chemi
   - `GsonFields.java` : les champs candidats d'une classe (non synthétiques, sous-classe d'abord),
     leur clé par `@SerializedName` ou `gson.fieldNamingStrategy().translateName`, leurs noms
     alternatifs et leur type générique résolu ; réutilisé par T033 ;
-  - `GsonFieldProbe.java` : la sonde de research R12, qui observe avec une copie de l'instance
-    dérivée (`newBuilder()` + fabrique de sonde) les clés écrites (instance neuve écrite avec des
-    adaptateurs de champ qui écrivent `null`) et les clés lues (`JsonObject` de `null`, adaptateurs
-    de champ qui notent `in.getPath()`) ; classe non constructible → `SerdeException` qui le dit ;
+  - `GsonFieldProbe.java` : la sonde de research R12, avec une copie de l'instance dérivée :
+    - écriture : instance neuve (`fromJson(new JsonObject(), classe)`) écrite avec une fabrique qui
+      remplace les adaptateurs de champ par un adaptateur qui écrit `null` quand elle le peut ; les
+      clés de l'objet obtenu, dans l'ordre, sont les clés écrites ;
+    - lecture : pour **chaque** clé candidate, un appel `gson.fromJson(lecteur, classe)` sur le
+      texte `{"<clé>": null}` (écrit par un `JsonWriter`), où `lecteur` est une sous-classe de
+      `JsonReader` dont `skipValue()` note `getPath()` puis appelle `super.skipValue()` ; une
+      exception après coup est ignorée ; la clé est ignorée à la lecture si `$.<clé>` est noté ;
+    - classe non instanciable, ou constructeur qui refuse les valeurs par défaut →
+      `SerdeException` qui nomme la classe et la limite, avec l'exception d'origine en cause ;
     réutilisée par T033. Aucun appel à `Gson.excluder()` (conventions, JPMS) ;
   - `GsonErrorLocator.java` : passe de diagnostic de R11, en écriture (objet) et en lecture (arbre),
     qui rend le chemin le plus profond où l'échec se reproduit, ou un chemin vide.
@@ -631,7 +637,15 @@ chaque moteur écrit et lit.
     `setVersion(1.0)` → `ALWAYS` / `ALWAYS` ; `excludeFieldsWithModifiers(Modifier.STATIC)` : un
     champ `transient` devient une clé (`NEVER` / `NEVER`) ; une classe qui n'a qu'un constructeur avec
     arguments, sans `InstanceCreator` → `SerdeException` qui nomme la limite de la sonde (E1) ; avec
-    un `InstanceCreator` enregistré → décrite ;
+    un `InstanceCreator` enregistré → décrite ; un record dont le constructeur canonique appelle
+    `Objects.requireNonNull` sur un composant `String` → `SerdeException` qui nomme la limite de la
+    sonde (R12, limite b) ;
+  - sonde de lecture sans faux `readSkip = ALWAYS` (R12) : un champ `Object` et un champ
+    `JsonElement` → `readSkip = NEVER` (leurs adaptateurs intégrés passent avant toute fabrique de
+    l'utilisateur) ; un champ annoté `@JsonAdapter` → `NEVER` (son adaptateur ne passe pas par les
+    fabriques) ; un record `record R(int a, String b, int c)` → `NEVER` pour les trois composants
+    (un `null` vers un composant primitif lève une exception en pleine lecture) ; chaque cas
+    confirmé par la conformité (une configuration qui porte la clé est bien lue dans le champ) ;
   - contexte mixte : `new SerdeContext(ObjectSerializer.standard(), moteurGson)` rend le
     descripteur du moteur par défaut, `new SerdeContext(moteurGson, ObjectDeserializer.standard())`
     celui de Gson (contrat key-access § 4) ;
@@ -771,7 +785,11 @@ avec leur équivalent.
     lieu de l'erreur du moteur par défaut (E13), dates natives (E2), chaîne numérique acceptée pour
     un nombre, records lus sans métadonnées (E3), `@SerdeConfig` sans `key` (E4), classes sans
     constructeur sans argument refusées sans `InstanceCreator` (E1), polymorphisme hors
-    périmètre ; Gson peut être un module nommé (NeoForge, Forge) : le module n'exige aucun
+    périmètre ; limites de l'accès aux clés (R12) : `describe` doit créer une instance neuve, donc
+    une classe sans constructeur utilisable, ou dont le constructeur refuse les valeurs par défaut
+    (record avec `requireNonNull` dans son constructeur canonique), ne peut pas être décrite, ni
+    entrer dans un schéma généré par NTConfig, tant qu'un `InstanceCreator` ne rend pas une
+    instance valide ; Gson peut être un module nommé (NeoForge, Forge) : le module n'exige aucun
     `--add-exports` (R18) ;
   - `README.md`, sous-section « Using another serialization engine » : remplacer l'exemple
     `GsonSerializer` / `GsonDeserializer` par `GsonSerdeEngine` (E11) ;
@@ -812,7 +830,9 @@ défaut malgré le tri de Jackson 3 ; constructions non descriptibles refusées.
     `SimpleModule` avec sérialiseur et désérialiseur de `Color` (US4-3) ; objet existant partiel
     (FR-018) ; nombres comme T017, mais `3.0` et `3.5` vers un `int` refusés (E10) ; un champ
     `byte` et un champ `short` (et leurs enveloppes) écrits en `Byte` et `Short`, comme le moteur par
-    défaut (sans le module `ExactNumbers`, Jackson donnerait un `Integer` : R15), puis relus égaux ;
+    défaut, puis relus égaux : `Byte` grâce au module `ExactNumbers` (sans lui, Jackson donnerait un
+    `Integer`), `Short` sans aide (`ShortNode`) ; l'écriture d'un `Byte` se termine (pas de
+    `StackOverflowError`, R15) ;
     `Map<Integer, String>` écrit avec des clés texte et relu (E13) ; mapper construit
     avec une inclusion globale `NON_NULL` : un champ nul donne la même entrée que le moteur par
     défaut, alors qu'une propriété `@JsonInclude(NON_NULL)` est omise (E6) ; ordre : `Derived` dans
@@ -833,9 +853,10 @@ défaut malgré le tri de Jackson 3 ; constructions non descriptibles refusées.
   (package-private) : `ValueSerializerModifier.orderProperties` de R7 et un `SimpleModule` qui
   l'enregistre (data-model `Instance.order`). La fonction d'ordre est réutilisée par T048. Créer
   aussi `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/ExactNumbers.java`
-  (package-private) : un `SimpleModule` dont le sérialiseur de `byte`, `Byte`, `short`, `Short`
-  appelle `JsonGenerator.writePOJO(valeur)`, pour que l'arbre garde le type (R15 ; data-model
-  `Instance.numbers`).
+  (package-private) : un `SimpleModule` dont le sérialiseur de `byte` et `Byte` **seulement**
+  appelle `gen.writeTree(new POJONode(valeur))`, pour que l'arbre garde le type (R15 ; data-model
+  `Instance.numbers`). Ne pas utiliser `writePOJO` : dans `TreeBuildingGenerator`, il rappelle le
+  sérialiseur (récursion sans fin). Rien pour `Short`, que Jackson garde déjà.
   **Fait quand** : `./gradlew :serde-jackson:compileJava`. Dépend de T044.
 - [ ] T046 [US4] Créer `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonSerdeEngine.java`
   (contrat § 3 ; data-model `JacksonSerdeEngine.mapper`, `Instance.nulls`, `Instance.numbers`,

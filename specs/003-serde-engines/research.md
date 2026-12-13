@@ -309,7 +309,7 @@ l'instance de l'utilisateur. Changements, et seulement eux (FR-004) :
 | Gson | Jackson | Raison |
 |---|---|---|
 | `serializeNulls()` | `changeDefaultPropertyInclusion(… ALWAYS)` | FR-013 (R6) |
-| `setObjectToNumberStrategy`, `setNumberToNumberStrategy`, fabrique `IntegralNumbers` | `disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)`, module `ExactNumbers` (`Byte`, `Short`) | FR-014 (R5, R15) |
+| `setObjectToNumberStrategy`, `setNumberToNumberStrategy`, fabrique `IntegralNumbers` | `disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)`, module `ExactNumbers` (`Byte`) | FR-014 (R5, R15) |
 | fabrique `StrictEnums` | (défaut déjà strict) | FR-015 (R9) |
 | — | module d'ordre (`orderProperties`) | FR-016 (R7) |
 | `disableJdkUnsafe()` | (déjà : pas de construction sans créateur) | FR-017 (écart E1) |
@@ -378,21 +378,39 @@ Implémentations :
   `@Since` / `@Until`, stratégies d'exclusion de l'utilisateur) ne sont pas recalculées mais
   **observées** avec la copie de Gson du moteur, par une sonde (`GsonFieldProbe`) :
   - écriture : une instance neuve (`fromJson(new JsonObject(), classe)`, donc constructeur sans
-    argument, `InstanceCreator` de l'utilisateur ou record) est écrite par une copie de l'instance
-    dérivée (`serializeNulls()` y est actif) à laquelle on ajoute une fabrique qui remplace
-    l'adaptateur de tout type autre que la classe sondée par un adaptateur qui écrit `null`. Les
-    clés de l'objet obtenu sont exactement les clés écrites, dans l'ordre d'écriture ;
-  - lecture : la même copie lit un `JsonObject` qui associe `null` à chaque clé candidate ; la
-    fabrique remplace les adaptateurs des champs par un adaptateur qui note `in.getPath()` (à la
-    profondeur 1, `$.` suivi de la clé, sans ambiguïté) puis consomme la valeur. Les clés notées
-    sont les clés lues ; une exception levée après la lecture (record avec composant primitif à
-    `null`) est ignorée.
-  Une clé candidate absente du résultat d'écriture → `writeSkip = ALWAYS` ; absente des lectures →
-  `readSkip = ALWAYS`. Limite documentée : une classe que Gson ne sait pas construire (ni
-  constructeur sans argument, ni `InstanceCreator`, ni record) ne peut pas être sondée à l'écriture ;
-  `describe` lève alors une `SerdeException` qui le dit (c'est déjà une classe que le moteur ne sait
-  pas lire, E1). Un champ annoté `@JsonAdapter` garde son adaptateur pendant la sonde, qui doit
-  accepter `null` (vrai par défaut, `nullSafe = true`). Noms alternatifs par
+    argument, `InstanceCreator` de l'utilisateur ou constructeur canonique d'un record, appelé avec
+    les valeurs par défaut des composants) est écrite par une copie de l'instance dérivée
+    (`serializeNulls()` y est actif). Une fabrique ajoutée à cette copie remplace, quand elle le
+    peut, l'adaptateur des champs par un adaptateur qui écrit `null`, pour ne pas descendre dans des
+    valeurs imbriquées ; les champs qu'elle ne voit pas (`Object`, `JsonElement`, dont les fabriques
+    intégrées passent avant celles de l'utilisateur, et `@JsonAdapter`, dont l'adaptateur de champ ne
+    passe pas par les fabriques) sont écrits avec leur adaptateur réel et la valeur de l'instance
+    neuve, ce qui ne change pas la présence de la clé. Les clés de l'objet obtenu sont exactement les
+    clés écrites, dans l'ordre d'écriture ;
+  - lecture : on observe les **sauts**, pas les lectures. L'adaptateur réflexif appelle
+    `in.skipValue()` pour un nom qui ne correspond à aucun champ lisible (2.10.1
+    `ReflectiveTypeAdapterFactory.java` l. 391 et 509 ; 2.15.0 l. 539). Pour chaque clé candidate,
+    un appel `gson.fromJson(lecteur, classe)` (API publique) lit le texte `{"<clé>": null}` (écrit
+    par un `JsonWriter`, qui échappe la clé) avec un lecteur `JsonReader` sur ce texte dont
+    `skipValue()` note `getPath()` avant d'appeler la méthode d'origine. La clé est ignorée à la
+    lecture si `$.<clé>` a été noté. Une exception levée ensuite (adaptateur qui refuse `null`,
+    composant primitif d'un record : `readIntoArray` lève « null is not allowed as value for record
+    component ») est ignorée : le saut, s'il a eu lieu, est déjà noté. Une clé par appel, parce
+    qu'une telle exception arrête la lecture des clés suivantes. Ce lecteur est un vrai
+    `JsonReader` sur du texte : aucune des limites d'une sous-classe qui lirait une `Config` (R4)
+    ne s'applique. Cette lecture voit tous les champs, `Object`, `JsonElement` et `@JsonAdapter`
+    compris, puisqu'elle n'intercepte aucun adaptateur.
+  Une clé candidate absente du résultat d'écriture → `writeSkip = ALWAYS` ; sautée à la lecture →
+  `readSkip = ALWAYS`. Limites documentées (README, écarts connus) : la sonde d'écriture a besoin
+  d'une instance neuve, donc (a) une classe que Gson ne sait pas construire (ni constructeur sans
+  argument, ni `InstanceCreator`, ni record) ne peut pas être décrite (c'est déjà une classe que le
+  moteur ne sait pas lire, E1) ; (b) un constructeur qui refuse les valeurs par défaut fait échouer
+  la sonde, par exemple un record dont le constructeur canonique appelle
+  `Objects.requireNonNull` sur un composant, ou une classe dont le constructeur sans argument lève
+  une exception. Dans les deux cas, `describe` lève une `SerdeException` qui nomme la classe et la
+  limite, avec l'exception du constructeur en cause. Conséquence pour NTConfig : un tel type ne peut
+  pas entrer dans un schéma généré avec le moteur Gson ; l'utilisateur enregistre un
+  `InstanceCreator` qui rend une instance valide. Noms alternatifs par
   `@SerializedName.alternate`, et, à partir de Gson 2.13.1, par `FieldNamingStrategy.alternateNames`
   appelée par réflexion (méthode absente de 2.10.1, ajoutée en 2.13.1 : vérifié, absente de 2.12.0).
   « Section » : l'adaptateur délégué est de la même classe que celui qu'une instance `new Gson()`
@@ -509,11 +527,16 @@ l'entrée a dû être omise, et convertit des valeurs que le moteur par défaut 
   `VALUE_EMBEDDED_OBJECT` (`LocalDateDeserializer` l. 103 et 132), et
   `JsonNodeFactory.pojoNode(Object)` existe.
 - `JsonNodeFactory.numberNode(int)` → `IntNode`, `numberNode(long)` → `LongNode` : les types des
-  nombres sont conservés dans l'arbre, dans les deux sens, **sauf** `Byte` et `Short` :
-  `NumberSerializers` associe `Byte` à `IntLikeSerializer` et `Short` à `ShortSerializer`, et
-  `valueToTree` relit le tampon en `IntNode` ; le moteur par défaut écrit, lui, un `Byte` ou un
-  `Short`. `JsonGenerator.writePOJO(Object)` (jackson-core 3.3.0, l. 1602) garde l'objet tel quel
-  dans l'arbre (`POJONode`).
+  nombres sont conservés dans l'arbre, dans les deux sens, **sauf** `Byte`. `valueToTree` écrit
+  directement dans un générateur qui construit l'arbre (`TreeBuildingGenerator`), sans relire de
+  tampon. `NumberSerializers` associe `Short` à `ShortSerializer`, qui donne un `ShortNode`
+  (`numberValue()` rend un `Short`) : rien à faire. Il associe `Byte` à `IntLikeSerializer`, qui
+  donne un `IntNode` : le `Byte` du moteur par défaut deviendrait un `Integer`. (Constat de la
+  relecture.)
+- `writePOJO` ne convient pas pour corriger `Byte` : dans `TreeBuildingGenerator` (l. 457-478), il
+  rappelle `_objectWriteContext.writeValue(this, value)` pour tout ce qui n'est ni `byte[]` ni
+  `RawValue`, donc le sérialiseur qui l'a appelé : récursion sans fin (`StackOverflowError`).
+  `writeTree(JsonNode)` (l. 481-492) insère le nœud tel quel.
 - Visibilité par défaut : champs publics et accesseurs ; un champ privé sans accesseur n'est pas une
   propriété.
 - Une instance Jackson 2.x (`com.fasterxml.jackson.databind.ObjectMapper`) n'est pas un
@@ -526,10 +549,11 @@ l'entrée a dû être omise, et convertit des valeurs que le moteur par défaut 
   Dans l'autre sens, une valeur que JSON ne représente pas (date native) devient un `POJONode` : un
   désérialiseur `java.time` la reçoit telle quelle, une cible non typée la garde (aucune conversion
   en texte).
-- Un petit module (`ExactNumbers`) enregistre pour `byte`, `Byte`, `short`, `Short` un sérialiseur
-  qui appelle `writePOJO(valeur)` : la configuration reçoit un `Byte` ou un `Short`, comme avec le
-  moteur par défaut et le module Gson (R5). À la lecture, ces valeurs deviennent des nœuds
-  numériques (`numberNode(int)`), que Jackson lit vers un champ `byte` ou `short`.
+- Un petit module (`ExactNumbers`) enregistre pour `byte` et `Byte` seulement un sérialiseur qui
+  appelle `gen.writeTree(new POJONode(valeur))` : la configuration reçoit un `Byte`, comme avec le
+  moteur par défaut et le module Gson (R5). `Short` garde son type sans aide (`ShortNode`). À la
+  lecture, un `Byte` de la configuration devient un nœud numérique (`numberNode(int)`), que Jackson
+  lit vers un champ `byte`.
 - `ACCEPT_FLOAT_AS_INT` désactivé (FR-014) : un décimal vers un entier est refusé, même `3.0`, que le
   moteur par défaut accepte (écart E10, documenté).
 - La visibilité n'est pas modifiée (FR-004) : les modèles de la suite d'équivalence ont des champs

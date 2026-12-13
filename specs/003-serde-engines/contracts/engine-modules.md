@@ -80,7 +80,9 @@ Règles :
 - G7. **Métadonnées** : `serialize`, `serializeFields`, `deserialize`, `deserializeFields` et
   `deserializeToRecord` suivent le protocole de [metadata-layer-api.md § 4](metadata-layer-api.md),
   avec `SerdeMetadata.of(this)`.
-- G8. **Accès aux clés** : `describe` suit research R12 ; il lève les erreurs de § 4 (FR-019).
+- G8. **Accès aux clés** : `describe` suit research R12 (sonde : écriture d'une instance neuve,
+  sauts observés à la lecture) ; il lève les erreurs de § 4 (FR-019) et une `SerdeException` pour
+  une classe que la sonde ne peut pas instancier (limites de R12).
 - G9. **Pont de nommage** : `translateName(field)` rend `field.getName()` si le champ porte
   `@SerdeConfig` (écart E4), sinon `strategy.transformName(field.getName())` ; `@SerializedName`
   l'emporte (règle de Gson).
@@ -116,7 +118,8 @@ Règles :
 - J1. **Instance dérivée** : `mapper.rebuild()` avec exactement les changements de research R10
   (inclusion `ALWAYS`, `ACCEPT_FLOAT_AS_INT` désactivé, module d'ordre, pont de nommage sur demande).
 - J2. **Conversion** : par l'arbre `JsonNode` (R15) ; même règle S1 que G2 et mêmes nombres que G3
-  (`BigInteger` et `BigDecimal` en texte ; `Byte` et `Short` gardés par le module `ExactNumbers`),
+  (`BigInteger` et `BigDecimal` en texte ; `Byte` gardé par le module `ExactNumbers`, `Short` déjà
+  gardé par Jackson),
   sauf le décimal vers un entier (écart E10). Une valeur de
   configuration que JSON ne représente pas devient un `POJONode` à la lecture.
 - J3. **Ordre** : ordre du moteur par défaut (classe la plus dérivée d'abord, puis déclaration),

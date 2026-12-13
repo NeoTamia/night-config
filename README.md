@@ -637,7 +637,7 @@ Available strategies:
 - `IDENTITY` - No transformation (default)
 - `SNAKE_CASE` - `userName` → `user_name`
 - `KEBAB_CASE` - `userName` → `user-name`
-- `CAMEL_CASE` - `user_name` → `userName`
+- `CAMEL_CASE` - `user_name` → `userName`, `MAX_PLAYERS` → `maxPlayers` (a camelCase name such as `serverURL` is kept unchanged)
 - `PASCAL_CASE` - `userName` → `UserName`
 
 ---

@@ -83,9 +83,9 @@ Règles :
 - G8. **Accès aux clés** : `describe` suit research R12 (sonde : écriture d'une instance neuve,
   sauts observés à la lecture) ; il lève les erreurs de § 4 (FR-019) et une `SerdeException` pour
   une classe que la sonde ne peut pas instancier (limites de R12).
-- G9. **Pont de nommage** : `translateName(field)` rend `field.getName()` si le champ porte
-  `@SerdeConfig` (écart E4), sinon `strategy.transformName(field.getName())` ; `@SerializedName`
-  l'emporte (règle de Gson).
+- G9. **Pont de nommage** : `translateName(field)` rend `strategy.transformName(field.getName())`,
+  pour tout champ, `@SerdeConfig` compris (écart E4, règle corrigée du moteur par défaut) ;
+  `@SerializedName` l'emporte (règle de Gson).
 - G10. **JPMS** : aucune référence symbolique à `com.google.gson.internal.*` (paquet non exporté par
   le module Gson ; research R18), dans le code principal comme dans les tests.
 
@@ -128,8 +128,8 @@ Règles :
 - J5. **Erreurs** : comme G6 ; le chemin vient de `JacksonException.getPath()`. `@JsonUnwrapped`,
   any-getter et any-setter → `SerdeException` à la conversion comme à l'accès aux clés (FR-024).
 - J6. **Métadonnées**, **accès aux clés**, **pont de nommage** : comme G7 à G9, avec
-  `nameForField`, `nameForGetterMethod`, `nameForSetterMethod` et `nameForConstructorParameter` ; le
-  nom du champ sous-jacent sert à appliquer la règle de `@SerdeConfig` ; `@JsonProperty` avec un nom
+  `nameForField`, `nameForGetterMethod`, `nameForSetterMethod` et `nameForConstructorParameter`, qui
+  appliquent la stratégie au nom implicite, sans cas particulier ; `@JsonProperty` avec un nom
   l'emporte (règle de Jackson).
 - J7. **Visibilité** : non modifiée ; un champ privé sans accesseur n'est pas une propriété (écart
   E5, documenté).

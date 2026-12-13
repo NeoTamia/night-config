@@ -502,17 +502,20 @@ l'entrée a dû être omise, et convertit des valeurs que le moteur par défaut 
 - Jackson 3.3.0 : `PropertyNamingStrategy` (classe) expose `nameForField`, `nameForGetterMethod`,
   `nameForSetterMethod`, `nameForConstructorParameter` (l. 58-117) ; une stratégie ne s'applique
   qu'aux noms implicites : `@JsonProperty("x")` l'emporte.
-- Moteur par défaut : `AnnotationProcessor.resolveSerdeConfigKey` rend le nom Java brut quand un
-  `@SerdeConfig` n'a pas de `key` : la stratégie de nommage n'est **pas** appliquée à ce champ
-  (écart E4).
+- Moteur par défaut, sur `dev` au 2026-12-14 : `AnnotationProcessor.resolveSerdeConfigKey` rend le
+  nom Java brut quand un `@SerdeConfig` n'a pas de `key` : la stratégie de nommage n'est **pas**
+  appliquée à ce champ (écart E4). Décision de l'utilisateur : ce défaut est corrigé dans le moteur
+  par défaut par une PR à part (branche `fix/serde-config-key-naming`), fusionnée avant
+  l'implémentation de cette spec ; après elle, un `@SerdeConfig` à `key` vide suit la stratégie.
 
 **Décision** :
 - `GsonNamingBridge.of(NamingStrategy)` rend un `FieldNamingStrategy` ;
   `JacksonNamingBridge.of(NamingStrategy)` rend une `PropertyNamingStrategy`. Ils sont publics, pour
   un intégrateur qui construit son instance lui-même, et utilisés par
   `GsonSerdeEngine.Builder.namingStrategy` / `JacksonSerdeEngine.Builder.namingStrategy`.
-- Les deux reproduisent la règle du moteur par défaut, y compris E4 : un champ qui porte
-  `@SerdeConfig` garde son nom Java.
+- Les deux appliquent la stratégie au nom Java de tout champ sans renommage explicite du moteur,
+  sans cas particulier pour `@SerdeConfig` : c'est la règle du moteur par défaut une fois corrigé
+  (E4).
 
 ## R15. Jackson : autres réglages vérifiés
 

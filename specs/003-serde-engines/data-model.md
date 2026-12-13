@@ -29,7 +29,7 @@ sous la forme `Entité.champ`.
 | `Instance.numbers` | `ExactNumberStrategy` (objet et `Number`) + fabrique `IntegralNumbers` | `ACCEPT_FLOAT_AS_INT` désactivé + module `ExactNumbers` (`Byte` écrit par `writeTree(new POJONode(…))` ; `Short` déjà conservé) | FR-014 |
 | `Instance.enums` | fabrique `StrictEnums` | défaut (strict) | FR-015 |
 | `Instance.order` | aucun changement (déjà l'ordre du moteur par défaut) | module `DeclarationOrder` (`orderProperties`) | FR-016 ; ordre explicite respecté |
-| `Instance.construction` | `disableJdkUnsafe()` | défaut | FR-017 (écart E1) |
+| `Instance.construction` | `disableJdkUnsafe()` | défaut | FR-017 (écart E1, décidé) : sans constructeur sans argument utilisable, un `InstanceCreator` est nécessaire avec Gson |
 | `Instance.naming` | `GsonNamingBridge.of(s)` si demandé | `JacksonNamingBridge.of(s)` si demandé | FR-042 ; renommage explicite prioritaire |
 | `Instance.rest` | repris de l'instance fournie | repris | FR-004 : aucun autre changement |
 
@@ -82,8 +82,8 @@ puis abandonné. Il n'est pas partagé entre fils.
 
 | Champ | Type | Contrainte |
 |---|---|---|
-| `GsonNamingBridge.strategy` | `NamingStrategy` | appliquée au nom Java, sauf champ qui porte `@SerdeConfig` (E4) |
-| `JacksonNamingBridge.strategy` | `NamingStrategy` | idem, sur le nom implicite de la propriété (nom du champ sous-jacent pour la règle de `@SerdeConfig`) |
+| `GsonNamingBridge.strategy` | `NamingStrategy` | appliquée au nom Java de tout champ, `@SerdeConfig` compris (E4) ; `@SerializedName` prioritaire |
+| `JacksonNamingBridge.strategy` | `NamingStrategy` | appliquée au nom implicite de la propriété ; `@JsonProperty` avec un nom prioritaire |
 
 ## 8. Modules Gradle
 

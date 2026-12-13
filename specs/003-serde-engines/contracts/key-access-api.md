@@ -128,8 +128,9 @@ public @NotNull Optional<ConfigKeyDescriber> keyDescriber();
 - K4. **Moteur par défaut** (`DefaultKeyDescriber`, package-private) :
   - champs de la classe puis de ses superclasses, dans l'ordre de `getDeclaredFields()` ; sans les
     champs statiques et synthétiques ; sans les champs `transient` si `applyTransientModifier` ;
-  - clé : `@SerdeConfig.key` non vide, sinon le nom Java si le champ porte `@SerdeConfig` (règle
-    actuelle, écart E4), sinon `@SerdeKey`, sinon la stratégie de nommage ;
+  - clé : `@SerdeConfig.key` non vide, sinon `@SerdeKey`, sinon la stratégie de nommage ; un
+    `@SerdeConfig` à `key` vide n'est pas un cas particulier (règle du moteur par défaut après le
+    correctif prérequis, écart E4) ;
   - `alternateKeys` vide ;
   - `@SerdeSkip(ALWAYS)` → `ALWAYS` dans les deux sens ; autre condition → `CONDITIONAL` ;
     `@SerdeSkipSerializingIf` / `@SerdeSkipDeserializingIf` (et les membres `skip…` de

@@ -174,18 +174,19 @@ a besoin de US3. US4 réutilise tout.
 - Gson 2.10.1 à 2.15.0 (spec) ; procédure de relèvement de la borne haute dans R3 et le README.
 - Jackson 3.3.0, version courante au 2026-12-14 (R1).
 - Les écarts relevés entre spec, code et moteurs sont listés dans [tasks.md](tasks.md) (E1 à
-  E13). Tous ont une décision ; E1 et E4 restent **à trancher par l'utilisateur**, avec une décision
-  provisoire qui permet d'avancer (voir ci-dessous).
+  E13), tous tranchés.
+- **E1 (utilisateur)** : le moteur Gson désactive la construction par `Unsafe`
+  (`disableJdkUnsafe()`) ; une classe sans constructeur sans argument utilisable demande un
+  `InstanceCreator`.
+- **E4 (utilisateur)** : le moteur par défaut est corrigé, pas recopié : un `@SerdeConfig` à `key`
+  vide suit la stratégie de nommage. Le correctif est une PR de night-config à part (branche
+  `fix/serde-config-key-naming`), fusionnée avant l'implémentation de cette spec (prérequis, T001) ;
+  les ponts et l'accès aux clés n'ont donc aucun cas particulier.
 - Aucune référence à `com.google.gson.internal` : Gson est un module nommé sous NeoForge et Forge
   (R18).
 
 ## Points ouverts
 
-- **À trancher : E1, classes sans constructeur sous Gson.** Provisoire : `disableJdkUnsafe()`.
-  Détail des options dans [tasks.md](tasks.md), E1.
-- **À trancher : E4, `@SerdeConfig` sans `key` ignore la stratégie de nommage** dans le moteur par
-  défaut. Provisoire : les ponts et l'accès aux clés reproduisent ce comportement. Détail des
-  options dans [tasks.md](tasks.md), E4.
 - **Records en lecture** : le moteur par défaut n'applique ni `@SerdeDefault` ni `@SerdeAssert` à la
   lecture d'un record (E3) ; la couche de métadonnées fait de même. Un correctif du moteur par défaut
   changerait les deux ensemble.

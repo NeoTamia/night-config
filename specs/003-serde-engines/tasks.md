@@ -76,12 +76,12 @@ la couche de métadonnées ») ; voir l'écart E8. Le module Gson est livrable �
 ## Écarts relevés entre les documents
 
 Constatés en préparant le plan et cette liste, en confrontant la spec au code de `dev` et aux sources
-de Gson et Jackson. Tous ont une décision qui permet d'avancer. **E1 et E4 restent à trancher par
-l'utilisateur** : leur décision est provisoire, et la changer coûte peu (indiqué pour chacun). E3 est
-reporté (plan, « Points ouverts »). Les corrections de la spec (E1, E2, E3, E7, E9) sont faites
+de Gson et Jackson. Tous sont tranchés ; E1 et E4 l'ont été par l'utilisateur. E3 est reporté
+(plan, « Points ouverts »). E4 a un prérequis : un correctif du moteur par défaut, livré par sa
+propre PR avant cette implémentation (T001). Les corrections de la spec (E1, E2, E3, E7, E9) sont faites
 (T004).
 
-- **E1 — Classes sans constructeur avec Gson (FR-004 contre FR-017). À TRANCHER PAR L'UTILISATEUR.**
+- **E1 — Classes sans constructeur avec Gson (FR-004 contre FR-017). Tranché par l'utilisateur.**
   FR-004 n'autorisait que les changements exigés par FR-011 à FR-016. Or Gson construit par défaut
   une classe sans constructeur sans argument par `Unsafe`, sans exécuter de constructeur, alors que
   FR-017 et le cas limite « classe sans constructeur utilisable et sans adaptateur » exigent une
@@ -92,8 +92,10 @@ reporté (plan, « Points ouverts »). Les corrections de la spec (E1, E2, E3, E
   `InstanceCreator` ; les records ne sont pas concernés. (b) **Garder le réglage de Gson** : ces
   classes se lisent comme avec Gson seul, mais un champ absent de la configuration reçoit `0` ou
   `null` au lieu de la valeur de son initialiseur, sans erreur, ce qui contredit FR-017 (à modifier
-  alors). Provisoire : (a), FR-004 corrigé en conséquence dans la spec (T004). Passer à (b) coûte une
-  ligne de T020, un cas de T023 et la limite de sonde de T025. Testé par T023.
+  alors). **Décision de l'utilisateur : (a).** Le moteur Gson désactive la construction par
+  `Unsafe` (`disableJdkUnsafe()`, T020) ; FR-004 est corrigé en conséquence dans la spec (T004).
+  Conséquence documentée (T041) : une classe sans constructeur sans argument utilisable demande un
+  `InstanceCreator` enregistré sur la `Gson` fournie. Testé par T023 et T032.
 - **E2 — Dates natives (TOML, YAML) avec Gson.** Le cas limite dit « sans adaptateur, l'erreur nomme
   le chemin et le type », ce qui laisse croire qu'un adaptateur Gson suffirait. Un `JsonElement` ne
   peut porter qu'une chaîne, un nombre ou un booléen : un `LocalDate` de la configuration ne peut
@@ -107,20 +109,20 @@ reporté (plan, « Points ouverts »). Les corrections de la spec (E1, E2, E3, E
   record (`ConfigToPojoDeserializer.deserializeToRecord` ne résout que la clé), mais les applique en
   l'écrivant. Décision : la couche fait de même (contrat metadata-layer M5) ; la correction du moteur
   par défaut est un point ouvert du plan. Testé par T035.
-- **E4 — `@SerdeConfig` sans `key` ignore la stratégie de nommage. À TRANCHER PAR L'UTILISATEUR.**
-  `AnnotationProcessor.resolveSerdeConfigKey` rend le nom Java brut : un champ `maxHP` qui porte
-  `@SerdeConfig(comments = …)` s'écrit `maxHP` même en kebab-case. Le pont de nommage appliquerait
-  `max-hp`, ce qui casserait US2-6 (même fichier relu par Gson). Décision : les ponts et l'accès aux
-  clés reproduisent la règle actuelle (contrat engine-modules G9 et J6, key-access K4). Deux
-  options. (a) **Recopier le défaut dans les ponts** (provisoire) : mêmes clés avec les trois
-  moteurs, aucun fichier existant ne change, mais un champ qui porte `@SerdeConfig` sans `key` garde
-  son nom Java (`maxHP`) au milieu de clés en kebab-case, avec tous les moteurs, et le défaut devient
-  un comportement dont dépendent trois moteurs. (b) **Corriger le moteur par défaut**
-  (`fix(core)` : la stratégie s'applique aussi à ces champs) : les clés deviennent cohérentes, mais
-  la clé de ces champs change dans les fichiers déjà écrits avec une stratégie autre que l'identité
-  (l'ancienne clé devient inconnue, la valeur est perdue au chargement sans migration côté
-  NTConfig) ; les ponts n'ont alors plus d'exception. Passer de (a) à (b) : retirer l'exception de
-  G9 et J6 et de K4, et un correctif du moteur par défaut avec son test. Testé par T028 et T037.
+- **E4 — `@SerdeConfig` sans `key` ignore la stratégie de nommage. Tranché par l'utilisateur.**
+  Sur `dev`, `AnnotationProcessor.resolveSerdeConfigKey` rend le nom Java brut quand `key` est
+  vide : un champ `maxHP` qui porte `@SerdeConfig(comments = …)` s'écrit `maxHP` même en kebab-case,
+  alors que le pont de nommage appliquerait `max-hp`, ce qui casserait US2-6. Options : recopier ce
+  défaut dans les ponts et l'accès aux clés, ou corriger le moteur par défaut. **Décision de
+  l'utilisateur : corriger le moteur par défaut.** Un champ qui porte `@SerdeConfig` avec une `key`
+  vide suit la stratégie de nommage comme tout autre champ (`AnnotationProcessor.resolveSerdeConfigKey`,
+  `AbstractDeSerializerContext.configKey`). Le correctif est livré par sa propre PR de night-config
+  (branche `fix/serde-config-key-naming`), **avant** cette implémentation : c'est un prérequis
+  vérifié par T001. Conséquence, portée par ce correctif et son changelog, pas par cette spec : la
+  clé de ces champs change dans les fichiers déjà écrits avec une stratégie autre que l'identité.
+  Ici : aucun cas particulier pour `@SerdeConfig` sans `key`, ni dans les ponts (contrat
+  engine-modules G9 et J6), ni dans l'accès aux clés (key-access K4). Testé par T028 et T037 avec la
+  règle corrigée.
 - **E5 — Visibilité de Jackson.** US4-1 veut le même résultat que le moteur par défaut, qui lit tous
   les champs, privés compris ; Jackson ne voit pas un champ privé sans accesseur, et FR-004 interdit
   de changer sa visibilité. Décision : réglage de l'utilisateur conservé ; les modèles de la suite
@@ -184,8 +186,13 @@ réconciliés.
   4. Le point d'extension de la spec 001 est là :
      `grep -q 'public interface ConfigSerializer' core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigSerializer.java`.
   5. `git submodule update --init`.
+  6. Prérequis E4 : la PR de night-config de la branche `fix/serde-config-key-naming` (un champ
+     `@SerdeConfig` à `key` vide suit la stratégie de nommage) est fusionnée dans `dev` :
+     `gh pr list --repo NeoTamia/night-config --head fix/serde-config-key-naming --state merged`
+     affiche une PR. Sinon, s'arrêter et le signaler : T028, T037 et la suite des métadonnées
+     supposent la règle corrigée.
 
-  **Fait quand** : les cinq étapes réussissent.
+  **Fait quand** : les six étapes réussissent.
 - [ ] T002 Établir la base : `./gradlew test-everything japicmp --continue`.
   **Fait quand** : la commande a tourné jusqu'au bout. Noter dans le journal de la tâche la liste
   exacte des tests en échec, s'il y en a (aucun correctif ici). À partir de là, chaque checkpoint
@@ -553,9 +560,10 @@ chaque moteur écrit et lit.
   `KeyEntry.writeSkip`, `KeyEntry.readSkip`, `KeyEntry.kind`). Descripteur obtenu par
   `ConfigKeyDescriber.of(ObjectSerializer.builder().withNamingStrategy(NamingStrategy.KEBAB_CASE).build())` :
   - classe avec `maxHP`, `@SerdeKey("custom")`, `@SerdeConfig(key = "configured")`,
-    `@SerdeConfig(comments = "c")` sur `userName` (clé `userName` : E4), champ `transient`, champ
-    statique : clés `max-hp`, `custom`, `configured`, `userName`, dans l'ordre de déclaration ; aucun
-    champ statique ni `transient` (K4) ;
+    `@SerdeConfig(comments = "c")` sur `userName` (clé `user-name` : la stratégie s'applique, règle
+    corrigée par le prérequis E4), champ `transient`, champ statique : clés `max-hp`, `custom`,
+    `configured`, `user-name`, dans l'ordre de déclaration ; aucun champ statique ni `transient`
+    (K4) ;
   - héritage : entrées de la sous-classe puis de la superclasse (K1) ;
   - `@SerdeSkip` → `ALWAYS` / `ALWAYS` ; `@SerdeSkip(IS_NULL)` → `CONDITIONAL` / `CONDITIONAL` ;
     `@SerdeSkipSerializingIf(ALWAYS)` → `ALWAYS` / `NEVER` ;
@@ -739,8 +747,8 @@ avec leur équivalent.
     `GsonSerdeEngine.builder(new Gson()).namingStrategy(s).build().serdeContext()` ;
   - `GsonNamingBridgeTest.java` (FR-042) : `maxHP` → `max-hp` avec le pont, et `max-h-p` avec
     `FieldNamingPolicy.LOWER_CASE_WITH_DASHES` (US2-4) ; `@SerializedName` l'emporte sur le pont
-    (US2-5) ; `@SerdeConfig(comments = …)` sur `userName` garde `userName` (E4, comme le moteur par
-    défaut) ; `GsonNamingBridge.of(s)` posé par l'utilisateur sur son `GsonBuilder` donne les mêmes
+    (US2-5) ; `@SerdeConfig(comments = …)` sur `userName` donne `user-name`, comme le moteur par
+    défaut corrigé (E4) ; `GsonNamingBridge.of(s)` posé par l'utilisateur sur son `GsonBuilder` donne les mêmes
     clés que l'option du constructeur ; US2-6 et SC-005 : un fichier TOML écrit par le moteur par
     défaut en kebab-case (`TomlFormat.instance().createWriter().writeToString(...)`) est relu par
     `TomlFormat.instance().createParser()`, lu par Gson avec le pont, réécrit par Gson : mêmes clés
@@ -783,8 +791,8 @@ avec leur équivalent.
     engine-modules § 4) ; réglages imposés (R10) ; écarts connus : clé absente sans valeur par défaut,
     `char` écrit en chaîne (E12), dictionnaire à clés non textuelles écrit avec des clés texte au
     lieu de l'erreur du moteur par défaut (E13), dates natives (E2), chaîne numérique acceptée pour
-    un nombre, records lus sans métadonnées (E3), `@SerdeConfig` sans `key` (E4), classes sans
-    constructeur sans argument refusées sans `InstanceCreator` (E1), polymorphisme hors
+    un nombre, records lus sans métadonnées (E3), classes sans constructeur sans argument
+    utilisable refusées sans `InstanceCreator` (E1), polymorphisme hors
     périmètre ; limites de l'accès aux clés (R12) : `describe` doit créer une instance neuve, donc
     une classe sans constructeur utilisable, ou dont le constructeur refuse les valeurs par défaut
     (record avec `requireNonNull` dans son constructeur canonique), ne peut pas être décrite, ni

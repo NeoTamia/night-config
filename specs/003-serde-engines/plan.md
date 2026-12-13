@@ -44,7 +44,7 @@ appliquent une stratégie de nommage du fork à Gson et à Jackson. Gson est fou
 
 **Constraints**: aucune rupture d'API (japicmp, exclusions inchangées) ; Gson jamais transitif ; moteur par défaut inchangé (FR-041) ; divergence minimale (constitution I) ; tests d'abord (constitution V).
 
-**Scale/Scope**: environ 14 classes nouvelles dans `core` (dont 5 publiques de l'accès aux clés, 3 de la couche de métadonnées), 2 fichiers d'origine modifiés (`SerdeException`, `SerdeAssertException`), 2 fichiers du fork modifiés (`SerdeContext`, convention `night-config-lib`), environ 10 classes par module de moteur.
+**Scale/Scope**: environ 14 classes nouvelles dans `core` (dont 5 publiques de l'accès aux clés, 3 de la couche de métadonnées), 3 fichiers d'origine modifiés par ajout (`SerdeException`, `SerdeAssertException`, `ObjectSerializer`), 2 fichiers du fork modifiés (`SerdeContext`, convention `night-config-lib`), environ 10 classes par module de moteur.
 
 Aucun « NEEDS CLARIFICATION » ne reste : les inconnues techniques sont levées dans
 [research.md](research.md) (R1 à R17).
@@ -55,7 +55,7 @@ Aucun « NEEDS CLARIFICATION » ne reste : les inconnues techniques sont levées
 
 | Principe | Vérification | Avant Phase 0 | Après Phase 1 |
 |---|---|---|---|
-| I. Divergence minimale | Accès aux clés, couche de métadonnées, ponts, modules : fichiers nouveaux. `DefaultKeyDescriber` et `SerdeMetadata` réutilisent `AnnotationProcessor` et les membres package-private d'`ObjectSerializer` sans les modifier. Fichiers d'origine modifiés : `SerdeException` (constructeur, champ, accesseur), `SerdeAssertException` (un constructeur package-private), pour le chemin d'erreur (FR-012) ; justifié en « Complexity Tracking ». | ✅ | ✅ ([R11](research.md), [R13](research.md)) |
+| I. Divergence minimale | Accès aux clés, couche de métadonnées, ponts, modules : fichiers nouveaux. `SerdeMetadata` réutilise `AnnotationProcessor` sans le modifier. Fichiers d'origine modifiés, par ajout seulement : `SerdeException` (constructeur, champ, accesseur) et `SerdeAssertException` (un constructeur package-private) pour le chemin d'erreur (FR-012) ; `ObjectSerializer` (une méthode package-private de recherche par classe) pour `DefaultKeyDescriber` ; justifiés en « Complexity Tracking ». | ✅ | ✅ ([R11](research.md), [R13](research.md)) |
 | II. Registre tenu à jour | Aucune reprise de l'origine ; le registre n'est pas touché. Les deux fichiers d'origine modifiés le sont par ajout, sans changer les lignes existantes. | ✅ | ✅ |
 | III. Compatibilité de l'API | Seulement des ajouts dans `core` (types, méthode `SerdeContext.keyDescriber()`, constructeur et méthode de `SerdeException`). japicmp vert sans nouvelle exclusion. L'accès aux clés et la couche n'exposent ni `ValueSerializer`, ni `SerializerContext`, ni `TypeConstraint`. | ✅ | ✅ ([R16](research.md)) |
 | IV. Lecture sûre | Les moteurs ne lisent pas de texte : le texte reste lu par les formats du fork, déjà couverts. Aucun nom de classe n'est lu depuis la configuration ; pas de polymorphisme (hors périmètre). `disableJdkUnsafe()` empêche Gson de créer un objet sans constructeur. | ✅ | ✅ |
@@ -103,12 +103,14 @@ core/src/main/java/re/neotamia/nightconfig/core/serde/
 ├── MetadataWalker.java                  # NOUVEAU (package-private : parcours commun)
 ├── SerdeContext.java                    # fork : keyDescriber()
 ├── SerdeException.java                  # origine : chemin (ajout)
-└── SerdeAssertException.java            # origine : constructeur avec chemin (ajout)
+├── SerdeAssertException.java            # origine : constructeur avec chemin (ajout)
+└── ObjectSerializer.java                # origine : findValueSerializerForClass, package-private (ajout)
 core/src/test/java/re/neotamia/nightconfig/core/serde/
 ├── SerdeExceptionPathTest.java          # NOUVEAU
 ├── DefaultKeyDescriberTest.java         # NOUVEAU
-├── SerdeMetadataTest.java               # NOUVEAU
-└── metadata/NaiveEngine.java            # NOUVEAU : moteur de test qui ignore les annotations
+└── metadata/                            # paquet à part : n'utilise que l'API publique
+    ├── SerdeMetadataTest.java           # NOUVEAU
+    └── NaiveEngine.java                 # NOUVEAU : moteur de test qui ignore les annotations
 
 test-serde/                              # NOUVEAU, non publié
 ├── build.gradle.kts
@@ -121,7 +123,7 @@ test-serde/                              # NOUVEAU, non publié
 test-serde/src/test/java/…/ConfigAssertionsTest.java
 
 serde-gson/                              # NOUVEAU, publié
-├── build.gradle.kts                     # compileOnly gson ; suite gsonUpperBound
+├── build.gradle.kts                     # compileOnly gson ; suite gsonUpperBound, dont check dépend
 └── src/main/java/re/neotamia/nightconfig/serde/gson/
     ├── GsonSerdeEngine.java             # public
     ├── GsonNamingBridge.java            # public
@@ -129,7 +131,7 @@ serde-gson/                              # NOUVEAU, publié
     ├── JsonTreeConverter.java           # arbre ↔ configuration (S1)
     ├── ExactNumberStrategy.java, IntegralNumbers.java, StrictEnums.java
     ├── ExistingInstanceReader.java      # lecture dans un objet existant
-    ├── GsonFields.java, GsonExclusions.java   # champs, clés, exclusions de Gson
+    ├── GsonFields.java, GsonFieldProbe.java   # champs, clés ; exclusions observées par sonde (R12)
     ├── GsonKeyDescriber.java            # accès aux clés et FR-019
     └── GsonErrorLocator.java            # passe de diagnostic (chemin d'erreur)
 serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/
@@ -140,7 +142,7 @@ serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/
 serde-jackson/                           # NOUVEAU, publié (structure parallèle)
 └── src/main/java/re/neotamia/nightconfig/serde/jackson/
     ├── JacksonSerdeEngine.java, JacksonNamingBridge.java, package-info.java
-    ├── JsonNodeConverter.java, DeclarationOrder.java
+    ├── JsonNodeConverter.java, DeclarationOrder.java, ExactNumbers.java
     └── JacksonKeyDescriber.java
 ```
 
@@ -171,15 +173,19 @@ a besoin de US3. US4 réutilise tout.
   `.serde.jackson` (R2).
 - Gson 2.10.1 à 2.15.0 (spec) ; procédure de relèvement de la borne haute dans R3 et le README.
 - Jackson 3.3.0, version courante au 2026-12-14 (R1).
-- Les écarts relevés entre spec, code et moteurs sont tranchés dans [tasks.md](tasks.md)
-  (E1 à E12) : aucun ne bloque.
+- Les écarts relevés entre spec, code et moteurs sont listés dans [tasks.md](tasks.md) (E1 à
+  E13). Tous ont une décision ; E1 et E4 restent **à trancher par l'utilisateur**, avec une décision
+  provisoire qui permet d'avancer (voir ci-dessous).
+- Aucune référence à `com.google.gson.internal` : Gson est un module nommé sous NeoForge et Forge
+  (R18).
 
 ## Points ouverts
 
-- **`@SerdeConfig` sans `key` ignore la stratégie de nommage** dans le moteur par défaut (E4). Les
-  ponts et l'accès aux clés reproduisent ce comportement pour garder les mêmes clés. Le corriger
-  changerait les clés de fichiers existants : décision à prendre séparément (correctif
-  `fix(core)` qui changerait aussi les ponts).
+- **À trancher : E1, classes sans constructeur sous Gson.** Provisoire : `disableJdkUnsafe()`.
+  Détail des options dans [tasks.md](tasks.md), E1.
+- **À trancher : E4, `@SerdeConfig` sans `key` ignore la stratégie de nommage** dans le moteur par
+  défaut. Provisoire : les ponts et l'accès aux clés reproduisent ce comportement. Détail des
+  options dans [tasks.md](tasks.md), E4.
 - **Records en lecture** : le moteur par défaut n'applique ni `@SerdeDefault` ni `@SerdeAssert` à la
   lecture d'un record (E3) ; la couche de métadonnées fait de même. Un correctif du moteur par défaut
   changerait les deux ensemble.
@@ -191,5 +197,6 @@ a besoin de US3. US4 réutilise tout.
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Modification de deux fichiers d'origine (`SerdeException`, `SerdeAssertException`), alors que les hypothèses de la spec prévoient des fichiers propres au fork (écart E7) | FR-012 exige un chemin exploitable sans analyser le message, y compris pour une erreur d'assertion | Une sous-classe propre au fork ne couvre pas `SerdeAssertException`, qui est `final` ; un chemin seulement dans le message ne satisfait pas FR-012. Les ajouts ne changent aucune ligne existante (conflit de synchronisation improbable). |
-| Utilisation de `Gson.excluder()` (public, `@Deprecated`, type interne) | L'accès aux clés doit dire quels champs Gson ignore (`@Expose`, stratégies d'exclusion, `@Since`) : aucune autre API publique ne le donne | Réimplémenter les règles d'exclusion ignorerait les stratégies de l'utilisateur. L'appel est isolé dans `GsonExclusions` et couvert aux deux bornes (R12). |
+| Ajouts dans deux fichiers d'origine (`SerdeException`, `SerdeAssertException`), alors que les hypothèses de la spec prévoyaient des fichiers propres au fork (écart E7, hypothèse corrigée dans la spec) | FR-012 exige un chemin exploitable sans analyser le message, y compris pour une erreur d'assertion | Une sous-classe propre au fork ne couvre pas `SerdeAssertException`, qui est `final` ; un chemin seulement dans le message ne satisfait pas FR-012. Les ajouts ne changent aucune ligne existante (conflit de synchronisation improbable). |
+| Ajout d'une méthode package-private `findValueSerializerForClass(Class<?>, SerializerContext)` dans `ObjectSerializer` (fichier d'origine, écart E7) | `DefaultKeyDescriber` doit savoir si un type est une section sans avoir de valeur : les fournisseurs sont privés et `findValueSerializer` prend une valeur | Une copie des fournisseurs par réflexion dans un fichier du fork serait plus fragile qu'une méthode de quelques lignes ; les lignes existantes ne changent pas (R12). |
+| Sonde des champs Gson (`GsonFieldProbe`) au lieu de lire les règles d'exclusion | `Gson.excluder()` rend une classe de `com.google.gson.internal`, non exportée : `IllegalAccessError` quand Gson est un module nommé (NeoForge, Forge) (R18) | Réimplémenter les exclusions ignorerait les stratégies de l'utilisateur ; la sonde les observe toutes, avec une seule limite documentée (classe non constructible, R12). |

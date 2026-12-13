@@ -135,7 +135,9 @@ public @NotNull Optional<ConfigKeyDescriber> keyDescriber();
     `@SerdeSkipSerializingIf` / `@SerdeSkipDeserializingIf` (et les membres `skip…` de
     `@SerdeConfig`) → `ALWAYS` ou `CONDITIONAL` dans leur sens ;
   - `Section` si aucun fournisseur enregistré, aucun sérialiseur de classe ni aucun adaptateur de
-    type ne prend le type, et que le fournisseur par défaut choisirait `FieldsToConfigSerializer`
+    type ne prend le type (recherche par la méthode package-private
+    `ObjectSerializer.findValueSerializerForClass(Class<?>, SerializerContext)`, seul ajout à
+    `ObjectSerializer.java`, research R12), et que le fournisseur par défaut choisirait `FieldsToConfigSerializer`
     pour le format `InMemoryFormat.defaultInstance()` ; énumération sans sérialiseur dédié →
     `EnumConstants` avec `name()` ; `Collection`, tableau, `Iterable` → `COLLECTION` ; `Map` → `MAP` ;
     type pris par un fournisseur ou un adaptateur enregistré par l'utilisateur → `ADAPTER` ; autre →
@@ -151,7 +153,11 @@ public @NotNull Optional<ConfigKeyDescriber> keyDescriber();
 - K6. **Non disponible** : `ConfigKeyDescriber.of` et `SerdeContext.keyDescriber()` rendent
   `Optional.empty()` pour un moteur externe qui n'implémente pas l'interface ; une classe sans champ
   donne `Section` avec une liste vide (FR-025).
-- K7. **Cache** : une description par `Type` est calculée une fois par descripteur ; les
+- K7. **Cache** : les descripteurs de Gson et de Jackson calculent une description par `Type` une
+  seule fois (leur instance dérivée est immuable). Le descripteur du moteur par défaut ne met
+  **rien** en cache, ni d'un appel de `describe` à l'autre, ni d'un appel de
+  `SerdeContext.keyDescriber()` à l'autre : `ObjectSerializer` reste modifiable
+  (`setNamingStrategy`, `registerTypeAdapter`) et chaque réponse reflète son état courant. Tous les
   descripteurs sont sûrs en accès concurrent.
 
 ## 6. Chemin des erreurs (fichiers d'origine, modification minimale)
@@ -174,7 +180,8 @@ public @NotNull Optional<ConfigKeyDescriber> keyDescriber();
 ## 7. Vérification
 
 - japicmp contre la dernière release : aucune rupture (R16).
-- `DefaultKeyDescriberTest` (core) : K1, K2, K4, K6 sur des modèles du moteur par défaut, et K3
-  contre la sortie réelle de `ObjectSerializer`.
+- `DefaultKeyDescriberTest` (core) : K1, K2, K4, K6, K7 sur des modèles du moteur par défaut (dont
+  un contexte qui mélange moteur par défaut et moteur externe), et K3 contre la sortie réelle de
+  `ObjectSerializer`.
 - Conformité commune (`test-serde`) étendue par Gson et Jackson : K1 à K3, K5.
 - `SerdeExceptionPathTest` (core) : P1 à P3.

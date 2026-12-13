@@ -75,7 +75,8 @@ Règles :
   `getConfigPath()` est le chemin trouvé par la passe de diagnostic (R11). Cas couverts : type non
   constructible (interface, classe abstraite, classe sans constructeur sans argument ni
   `InstanceCreator`), valeur d'un mauvais type, constante inconnue (message : noms acceptés), valeur
-  de configuration sans représentation JSON (date native…), dictionnaire à clés non textuelles.
+  de configuration sans représentation JSON (date native…). Un dictionnaire à clés non textuelles
+  n'est pas une erreur : ses clés sont écrites en texte (`String.valueOf`) et relues (écart E13).
 - G7. **Métadonnées** : `serialize`, `serializeFields`, `deserialize`, `deserializeFields` et
   `deserializeToRecord` suivent le protocole de [metadata-layer-api.md § 4](metadata-layer-api.md),
   avec `SerdeMetadata.of(this)`.
@@ -83,6 +84,8 @@ Règles :
 - G9. **Pont de nommage** : `translateName(field)` rend `field.getName()` si le champ porte
   `@SerdeConfig` (écart E4), sinon `strategy.transformName(field.getName())` ; `@SerializedName`
   l'emporte (règle de Gson).
+- G10. **JPMS** : aucune référence symbolique à `com.google.gson.internal.*` (paquet non exporté par
+  le module Gson ; research R18), dans le code principal comme dans les tests.
 
 ## 3. `serde-jackson`
 
@@ -113,7 +116,8 @@ Règles :
 - J1. **Instance dérivée** : `mapper.rebuild()` avec exactement les changements de research R10
   (inclusion `ALWAYS`, `ACCEPT_FLOAT_AS_INT` désactivé, module d'ordre, pont de nommage sur demande).
 - J2. **Conversion** : par l'arbre `JsonNode` (R15) ; même règle S1 que G2 et mêmes nombres que G3
-  (`BigInteger` et `BigDecimal` en texte), sauf le décimal vers un entier (écart E10). Une valeur de
+  (`BigInteger` et `BigDecimal` en texte ; `Byte` et `Short` gardés par le module `ExactNumbers`),
+  sauf le décimal vers un entier (écart E10). Une valeur de
   configuration que JSON ne représente pas devient un `POJONode` à la lecture.
 - J3. **Ordre** : ordre du moteur par défaut (classe la plus dérivée d'abord, puis déclaration),
   sauf `@JsonPropertyOrder` ou `@JsonProperty(index)` (R7).
@@ -148,7 +152,7 @@ couche de métadonnées l'applique.
 
 - Équivalence (FR-031, SC-001) : suite commune de `test-serde`, pour chaque format, étendue par
   `GsonEquivalenceTest` (aux deux bornes de Gson) et `JacksonEquivalenceTest`.
-- Comportements G1 à G9, J1 à J7 et § 4 : tests de chaque module, cités par les tâches.
+- Comportements G1 à G10, J1 à J7 et § 4 : tests de chaque module, cités par les tâches.
 - Dépendances (FR-002, FR-003, SC-002) : graphe de dépendances de `core` et des formats inchangé ;
   POM et métadonnées Gradle de `serde-gson` sans Gson ; `runtimeClasspath` de `serde-jackson` avec
   `jackson-databind`.

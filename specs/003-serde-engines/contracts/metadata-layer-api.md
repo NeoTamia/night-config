@@ -115,9 +115,12 @@ Lecture (`deserialize`, `deserializeFields`, `deserializeToRecord`) :
     construit par le moteur), ou membre statique de `cls` ; mêmes contrôles et messages que
     `AnnotationProcessor.resolveConfigDefaultProvider`.
 - M3. **Assertions** : `@SerdeAssert` du champ et `@SerdeConfig.asserts`, phase courante ou `BOTH`,
-  sur la valeur effective (après valeur par défaut). Échec → `SerdeAssertException` dont le message
-  nomme le champ et la valeur, comme le moteur par défaut, et dont `getConfigPath()` est le chemin de
-  l'entrée.
+  sur la valeur effective (après valeur par défaut). Échec → `SerdeAssertException`, levée
+  directement à toute profondeur, dont le message est celui du moteur par défaut
+  (``Field `…` has an invalid value: …``) et dont `getConfigPath()` est le chemin de l'entrée. Le
+  moteur par défaut, lui, enveloppe l'assertion d'un champ de section imbriquée dans une
+  `SerdeException` (research R13) ; seule une assertion d'un champ de premier niveau sort chez lui
+  comme `SerdeAssertException`.
 - M4. **Ordre** : à l'écriture, une valeur par défaut est écrite à la place de la valeur du champ
   (M2), donc à la même position ; une assertion qui échoue est levée avant toute conversion.
 - M5. **Records** : à l'écriture, comme une classe (M1 à M3). À la lecture, rien n'est appliqué,
@@ -127,8 +130,10 @@ Lecture (`deserialize`, `deserializeFields`, `deserializeToRecord`) :
   la lecture d'après le type déclaré et la forme des valeurs brutes. Une valeur `Value` ou
   `EnumConstants` arrête la descente.
 - M7. **Équivalence** : pour un même objet ou une même configuration, un moteur qui suit § 4 produit
-  les mêmes commentaires, les mêmes valeurs par défaut dans les mêmes conditions et les mêmes erreurs
-  d'assertion que le moteur par défaut (SC-005).
+  les mêmes commentaires et les mêmes valeurs par défaut dans les mêmes conditions que le moteur par
+  défaut ; pour une assertion qui échoue, les deux lèvent une exception dont la chaîne des causes
+  contient une `SerdeAssertException`, et la première de chaque chaîne a le même message (SC-005).
+  Le chemin n'est comparé que pour le moteur testé, le moteur par défaut n'en donnant pas (P1).
 - M8. **Noms alternatifs** : à la lecture, la valeur brute d'une entrée est celle de sa clé, sinon
   celle du premier nom alternatif présent ; `omits` vaut pour la clé effectivement présente.
 - M9. **Erreurs du parcours** : une `SerdeException` de `describe` (K5) est relevée comme une

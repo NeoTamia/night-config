@@ -12,7 +12,7 @@ sous la forme `Entité.champ`.
 |---|---|---|
 | `GsonSerdeEngine.gson` | `Gson` | instance dérivée (§ 2), jamais celle de l'utilisateur ; non null |
 | `GsonSerdeEngine.metadata` | `SerdeMetadata` | `SerdeMetadata.of(this)` ; non null |
-| `GsonSerdeEngine.keys` | cache `Type` → `TypeKeys` | concurrent ; rempli à la demande (K7) |
+| `GsonSerdeEngine.keys` | cache `Type` → `TypeKeys` | concurrent ; rempli à la demande (K7) ; l'instance dérivée est immuable, donc le cache ne vieillit pas |
 | `JacksonSerdeEngine.mapper` | `ObjectMapper` (Jackson 3) | instance dérivée (§ 2) ; non null |
 | `JacksonSerdeEngine.metadata` | `SerdeMetadata` | `SerdeMetadata.of(this)` |
 | `JacksonSerdeEngine.keys` | cache `Type` → `TypeKeys` | concurrent |
@@ -26,7 +26,7 @@ sous la forme `Entité.champ`.
 | Champ | Gson | Jackson | Contrainte |
 |---|---|---|---|
 | `Instance.nulls` | `serializeNulls()` | inclusion globale `ALWAYS` | FR-013 ; une annotation explicite `@JsonInclude` reste |
-| `Instance.numbers` | `ExactNumberStrategy` (objet et `Number`) + fabrique `IntegralNumbers` | `ACCEPT_FLOAT_AS_INT` désactivé | FR-014 |
+| `Instance.numbers` | `ExactNumberStrategy` (objet et `Number`) + fabrique `IntegralNumbers` | `ACCEPT_FLOAT_AS_INT` désactivé + module `ExactNumbers` (`Byte`, `Short` écrits tels quels) | FR-014 |
 | `Instance.enums` | fabrique `StrictEnums` | défaut (strict) | FR-015 |
 | `Instance.order` | aucun changement (déjà l'ordre du moteur par défaut) | module `DeclarationOrder` (`orderProperties`) | FR-016 ; ordre explicite respecté |
 | `Instance.construction` | `disableJdkUnsafe()` | défaut | FR-017 (écart E1) |
@@ -89,6 +89,6 @@ puis abandonné. Il n'est pas partagé entre fils.
 
 | Module | Publié | Dépendances | Contrainte |
 |---|---|---|---|
-| `serde-gson` | oui | `api(:core)`, `compileOnly(gson 2.10.1)` | Gson absent du POM et des métadonnées Gradle (FR-003) ; suites `test` (2.10.1) et `gsonUpperBound` (2.15.0) |
+| `serde-gson` | oui | `api(:core)`, `compileOnly(gson 2.10.1)` | Gson absent du POM et des métadonnées Gradle (FR-003) ; suites `test` (2.10.1) et `gsonUpperBound` (2.15.0), `check` dépend des deux ; aucune référence à `com.google.gson.internal` (R18) |
 | `serde-jackson` | oui | `api(:core)`, `api(jackson-databind 3.3.0)` | — |
 | `test-serde` | non | `api` de `core`, `json`, `toml`, `yaml`, `hocon`, API JUnit | modèles et suites abstraites (R17) |

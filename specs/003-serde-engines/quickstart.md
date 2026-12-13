@@ -38,11 +38,12 @@ Phase 1 de [tasks.md](tasks.md)) et ne contient ni `gson` ni `jackson` ; la deux
 ## 3. Moteur Gson, deux bornes (US1, FR-031, FR-032, SC-001)
 
 ```sh
-./gradlew :serde-gson:test        # Gson 2.10.1, puis gsonUpperBound (finalizedBy)
+./gradlew :serde-gson:check            # test (Gson 2.10.1) et gsonUpperBound (Gson 2.15.0)
 ./gradlew :serde-gson:gsonUpperBound   # Gson 2.15.0 seul
+! grep -rn 'com\.google\.gson\.internal' serde-gson/src   # R18 : aucune référence
 ```
 
-Résultat attendu : les deux tâches passent. `GsonEquivalenceTest` compare, pour chaque format et
+Résultat attendu : les deux tâches passent, le `grep` ne trouve rien. `GsonEquivalenceTest` compare, pour chaque format et
 chaque modèle, la configuration écrite par Gson à celle du moteur par défaut (clés, ordre, valeurs,
 classes des valeurs, aucun objet Gson) et relit chaque configuration en nouvel objet, en objet
 existant et en record. Vérifier dans les rapports
@@ -63,7 +64,8 @@ engine.serializeFields(new Settings(), config);   // keys in kebab-case, comment
 
 ```sh
 ./gradlew :core:test --tests '*DefaultKeyDescriberTest*'
-./gradlew :serde-gson:test --tests '*KeyAccess*' --tests '*KeyConformance*'
+./gradlew :serde-gson:test --tests '*KeyAccess*' --tests '*KeyConformance*' \
+          :serde-gson:gsonUpperBound --tests '*KeyAccess*' --tests '*KeyConformance*'
 ```
 
 Résultat attendu : succès. La conformité confronte chaque réponse de `describe` à ce que le moteur
@@ -73,8 +75,8 @@ Résultat attendu : succès. La conformité confronte chaque réponse de `descri
 ## 5. Métadonnées et nommage (US2, FR-040 à FR-042, SC-005)
 
 ```sh
-./gradlew :core:test --tests '*SerdeMetadataTest*'
-./gradlew :serde-gson:test --tests '*Metadata*' --tests '*NamingBridge*' --tests '*ForbiddenAnnotations*'
+./gradlew :core:test --tests '*metadata.SerdeMetadataTest*'
+./gradlew :serde-gson:check   # les deux bornes
 ```
 
 Résultat attendu : mêmes commentaires, mêmes valeurs par défaut, mêmes erreurs d'assertion qu'avec le
@@ -98,3 +100,6 @@ Lire les sections Gson et Jackson du `README.md` : construire et attacher le con
 nommage, plage de versions de Gson et procédure pour la relever, table des équivalences
 d'annotations, écarts connus. Critère de revue SC-007 : un lecteur qui connaît Gson branche le
 moteur sur une configuration existante en suivant seulement le README.
+
+`--tests` ne s'applique qu'à la tâche qui le précède : pour filtrer les deux bornes, le répéter après
+`test` et après `gsonUpperBound`.

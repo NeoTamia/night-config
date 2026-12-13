@@ -611,7 +611,7 @@ class Player {
 ```
 
 Available `@SerdeConfig` options:
-- `key` - Custom config key name
+- `key` - Custom config key name; when omitted, the key comes from `@SerdeKey`, then from the naming strategy
 - `comments` - Array of `@SerdeComment`
 - `asserts` - Array of `@SerdeAssert`
 - `defaults` - Array of `@SerdeDefault`
@@ -632,6 +632,9 @@ ObjectDeserializer deserializer = ObjectDeserializer.builder()
     .withNamingStrategy(NamingStrategy.SNAKE_CASE)
     .build();
 ```
+
+The strategy applies to every field without an explicit key, including fields annotated with
+`@SerdeConfig` without `key`. A key set with `@SerdeConfig(key = ...)` or `@SerdeKey` is used as is.
 
 Available strategies:
 - `IDENTITY` - No transformation (default)

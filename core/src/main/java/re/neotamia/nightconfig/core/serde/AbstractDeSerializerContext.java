@@ -12,10 +12,20 @@ public abstract class AbstractDeSerializerContext {
      */
     protected abstract NamingStrategy getNamingStrategy();
 
+    /**
+     * Resolves the config key of a field: the non-blank {@code key} of {@link SerdeConfig} first, then
+     * {@link SerdeKey}, then the naming strategy applied to the field name.
+     *
+     * @param field the field
+     * @return the key of the field in the config
+     */
     protected String configKey(Field field) {
-        // Check for SerdeConfig first
+        // Check for a non-blank SerdeConfig key first
         SerdeConfig configAnnot = field.getAnnotation(SerdeConfig.class);
-        if (configAnnot != null) return AnnotationProcessor.resolveSerdeConfigKey(configAnnot, field.getName());
+        if (configAnnot != null) {
+            String configKey = AnnotationProcessor.resolveSerdeConfigKey(configAnnot);
+            if (configKey != null) return configKey;
+        }
 
         // Check for standalone SerdeKey
         SerdeKey keyAnnot = field.getAnnotation(SerdeKey.class);

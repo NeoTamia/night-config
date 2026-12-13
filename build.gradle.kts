@@ -1,12 +1,36 @@
 import me.champeau.gradle.japicmp.JapicmpTask
 
 plugins {
+	base
+	`jacoco-report-aggregation`
 	id("me.champeau.gradle.japicmp") version "0.4.2"
 }
 
 repositories {
 	mavenCentral()
 	maven("https://repo.neotamia.re/snapshots")
+}
+
+// One coverage report for the whole build. Each module measures only its own classes, so the code of
+// core run by the tests of the format modules, or by test-multiple, would be counted as missed. The
+// XML is named jacoco.xml so that the Codecov action finds it.
+dependencies {
+	for (m in listOf("core", "hocon", "json", "toml", "yaml", "test-multiple")) {
+		jacocoAggregation(project(":$m"))
+	}
+}
+
+reporting {
+	reports {
+		create<JacocoCoverageReport>("testCodeCoverageReport") {
+			testSuiteName = "test"
+			reportTask {
+				reports.xml.required = true
+				reports.xml.outputLocation = layout.buildDirectory.file("reports/jacoco/aggregate/jacoco.xml")
+				reports.html.outputLocation = layout.buildDirectory.dir("reports/jacoco/aggregate/html")
+			}
+		}
+	}
 }
 
 tasks.register("test-everything") {

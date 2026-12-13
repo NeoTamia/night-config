@@ -190,7 +190,11 @@ Même parcours que les User Stories 1 à 3, avec Jackson : le développeur const
 
 - Le point d'extension de la spec 001 (User Story 1) est livré dans `dev` et ne change pas. Cette spec ajoute à `core` l'accès aux clés et la couche de métadonnées, dans des fichiers propres au fork (constitution, principe I) ; le moteur par défaut garde son propre traitement des annotations.
 - Les modules suivent la convention des modules existants : un module par moteur, publié sous le nom du module (par exemple `serde-gson` et `serde-jackson`, groupe `re.neotamia.night-config`). Le nom définitif est fixé au plan.
-- Gson est fourni par l'environnement d'exécution ; la plage de versions supportée couvre celles embarquées par les versions de Minecraft ciblées par NeoTamia et sera fixée au plan. Sa borne basse prend en charge les records.
+- Gson est fourni par l'environnement d'exécution. La plage supportée va de **Gson 2.10.1 à 2.15.0** (relevé le 2026-12-13 dans les manifestes de version de Mojang) :
+  - la borne basse est fixée par Java, pas par Gson : le fork exige Java 21, et Minecraft ne passe à Java 21 qu'en 1.20.5. Les versions 1.20 à 1.20.4 (Java 17, Gson 2.10 et 2.10.1) ne peuvent donc pas charger le fork ;
+  - Minecraft embarque Gson 2.10.1 de 1.20.5 à 1.21.3, 2.11.0 de 1.21.4 à 1.21.10, 2.13.2 de 1.21.11 à 26.1.2 (Java 25), 2.14.0 en 26.2 et 26.3, et 2.15.0 en 26.4 ;
+  - Gson prend en charge les records depuis 2.10, donc sur toute la plage ;
+  - la borne haute suit les nouvelles versions de Minecraft ; le plan dit comment la relever.
 - Jackson n'est pas fourni par Minecraft : le module Jackson dépend normalement de Jackson, qui n'est transitif que pour les projets qui choisissent ce module.
 - Version majeure de Jackson : la 3.x seulement, version courante, compatible avec la version Java du fork. Une instance ou un module Jackson 2.x ne peut pas être utilisé. Les annotations Jackson restent celles de la 2.x, donc les classes annotées des utilisateurs restent valables. Le choix peut être revu en clarification ou au plan si un consommateur a besoin de la 2.x.
 - Les formats du fork (JSON, TOML, YAML, HOCON) restent les seuls à lire et écrire le texte : Gson et Jackson ne servent qu'à convertir entre objets et configurations.

@@ -519,15 +519,17 @@ implies, so a config is read as it was written:
 
 | Condition | Missing key read as |
 |---|---|
-| `IS_EMPTY` | an empty value of the declared type (collection, map, array, config, string, `Optional`); any other type keeps its current value |
+| `IS_EMPTY` | an empty value of the declared type (collection, map, array, config, string, `Optional`); a type that cannot be built empty (`EnumSet`, `EnumMap`, a plain object...) keeps its current value |
 | `IS_NULL` | `null`; a primitive is never skipped as null, so its missing key still fails |
-| `CUSTOM` | the current value of the field |
-| several | `IS_EMPTY` first, then `IS_NULL`, then the current value |
+| `CUSTOM` | the current value of the field (a `CUSTOM` `@SerdeSkip` predicate is not called) |
+| several | `IS_EMPTY` first (empty value, or current value when none can be built), then `IS_NULL`, then the current value |
 | `ALWAYS` | nothing: the missing key fails, as for a field without any skip |
 
-A record component has no current value: when no value can be implied, its missing key fails with
-an error that names it. `@SerdeDefault` for `IS_MISSING` and `@SerdeSkipDeserializingIf` keep
-their priority.
+A record component has no current value: when the current value would be kept, its missing key
+fails with an error that names it. `@SerdeDefault` for `IS_MISSING` and `@SerdeSkipDeserializingIf`
+keep their priority. `@SerdeDefault` for `IS_NULL` or `IS_EMPTY` is not applied to an implied
+value: the serializer skips the field before looking at its defaults, so the implied value is the
+one that was skipped.
 
 #### `@SerdeDefault` - Default Value Providers
 

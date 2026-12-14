@@ -188,7 +188,7 @@ for sha in "${shas[@]}"; do
 			echo "  1. resolve the conflicts in the files above"
 			echo "  2. git add the resolved files"
 			echo "  3. git am --continue"
-			echo "  4. update UPSTREAM-SYNC.md: set this commit's status to \"reprise\";"
+			echo "  4. update UPSTREAM-SYNC.md: set this commit's status to \"ported\";"
 			echo "     scripts/upstream/check.sh proves it by its Upstream-Commit trailer"
 		} >&2
 		exit 1
@@ -204,5 +204,5 @@ for sha in "${shas[@]}"; do
 done
 
 echo ""
-echo "All commits applied. Update UPSTREAM-SYNC.md: set their status to \"reprise\" and check that"
+echo "All commits applied. Update UPSTREAM-SYNC.md: set their status to \"ported\" and check that"
 echo "each Upstream-Commit trailer is in the history (scripts/upstream/check.sh)."

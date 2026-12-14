@@ -1,64 +1,63 @@
-# Contrat : registre de synchronisation, script de reprise et vérification périodique
+# Contract: sync registry, port script and periodic check
 
-**Exigences** : FR-030 à FR-032, SC-005, SC-006 · **Décisions** : [research.md](../research.md) R8 et R9
+**Requirements**: FR-030 to FR-032, SC-005, SC-006 · **Decisions**: [research.md](../research.md) R8 and R9
 
-## 1. Registre `UPSTREAM-SYNC.md` (racine du dépôt)
+## 1. Registry `UPSTREAM-SYNC.md` (repository root)
 
 ### Format
 
 ````markdown
-# Synchronisation avec night-config d'origine
+# Synchronization with the upstream night-config
 
-- Origine : https://github.com/TheElectronWill/night-config (branche `master`)
-- Base du fork : `a3f403b26eb8cfd8a87ab4d49418798b6e8efe3b` (2025-08-08, tag d'origine `v3.8.3`)
-- Procédure de reprise : voir « Reprendre une modification » plus bas.
-- Les commits de fusion ne sont pas listés : leur contenu est celui des commits qu'ils fusionnent.
+- Origin: https://github.com/TheElectronWill/night-config (branch `master`)
+- Fork base: `a3f403b26eb8cfd8a87ab4d49418798b6e8efe3b` (2025-08-08, upstream tag `v3.8.3`)
+- Porting procedure: see "Porting a change" below.
+- Merge commits are not listed: their content is that of the commits they merge.
 
-| SHA | Date | Sujet d'origine | Lot | Statut | Détail |
+| SHA | Date | Upstream subject | Batch | Status | Detail |
 |---|---|---|---|---|---|
-| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | reprise | hunk de version `buildSrc` retiré (le pied `Upstream-Commit` prouve la reprise) |
+| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | ported | `buildSrc` version hunk removed (the `Upstream-Commit` trailer proves the port) |
 | … | | | | | |
 
-## Reprendre une modification
-(procédure, voir § 2)
+## Porting a change
+(procedure, see § 2)
 ````
 
-### Règles lues par `check.sh`
+### Rules read by `check.sh`
 
-- R1. La ligne de base contient `Base du fork : \`<sha>\`` ; le SHA a au moins 7 caractères.
-- R2. Une ligne de commit est une ligne de tableau dont la première cellule est un SHA entre
-  backquotes : `` ^\| `[0-9a-f]{7,40}` \| ``. Elle correspond au commit d'origine dont le SHA commence
-  par cette valeur.
-- R3. Statut (5ᵉ cellule) : `reprise`, `à reprendre` ou `écartée`.
-- R4. Pour `reprise`, l'historique du fork contient un pied `Upstream-Commit: <sha d'origine>` dont
-  la valeur commence par le SHA de la ligne (c'est le pied écrit par `port.sh`). Rien d'autre ne
-  prouve une reprise, pas même un numéro de PR dans la colonne Détail. La colonne Détail ne cite pas
-  de SHA du fork (voir la règle du § 2).
-- R5. Pour `écartée`, la colonne Détail contient une raison non vide. Quand c'est vérifiable, elle
-  cite aussi le test qui prouve que le fork n'est pas concerné (constitution II).
-- R6. Pour `à reprendre`, la colonne Détail peut contenir une note de conflit.
-- R7. Chaque SHA n'apparaît qu'une fois.
+- R1. The base line contains `` Fork base: `<sha>` ``; the SHA has at least 7 characters.
+- R2. A commit line is a table line whose first cell is a SHA between backticks:
+  `` ^\| `[0-9a-f]{7,40}` \| ``. It matches the upstream commit whose SHA starts with this value.
+- R3. Status (5th cell): `ported`, `pending` or `declined`.
+- R4. For `ported`, the fork history contains an `Upstream-Commit: <upstream sha>` trailer whose value
+  starts with the SHA of the line (this is the trailer written by `port.sh`). Nothing else proves a
+  port, not even a PR number in the Detail column. The Detail column cites no fork SHA (see the rule of
+  § 2).
+- R5. For `declined`, the Detail column contains a non-empty reason. When it is verifiable, it also cites
+  the test that proves the fork is not concerned (constitution II).
+- R6. For `pending`, the Detail column can contain a conflict note.
+- R7. Each SHA appears only once.
 
-### Contenu initial prévu (12 commits hors merges, `a3f403b..upstream/master` au 2026-12-01)
+### Planned initial content (12 commits outside merges, `a3f403b..upstream/master` as of 2026-12-01)
 
-| SHA | Date | Sujet | Lot | Statut visé à la fin de la spec | Détail prévu |
+| SHA | Date | Subject | Batch | Status targeted at the end of the spec | Planned detail |
 |---|---|---|---|---|---|
-| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | reprise | hunk de version `buildSrc` retiré |
-| `8e767c2` | 2026-03-22 | Implement TOML v1.1 | TOML 1.1 | reprise | conflits `StringParser`, `TableParser` ; défaut `v1_0` conservé |
-| `d47ee2a` | 2026-03-22 | toml: update the test suite and fix bugs for TOML v1.1 | TOML 1.1 | reprise | pointeur du sous-module `toml-test` mis à jour |
-| `4279e15` | 2026-03-22 | Bump version | — | écartée | version du fork gérée par release-please |
-| `77d6684` | 2026-05-02 | Check SerdeKey annotation when deserializing records | records | reprise | clé du composant résolue par `configKey` (`@SerdeKey` puis stratégie de nommage) |
-| `311c857` | 2026-05-02 | Deserialize config objects when deserializing records | records | reprise | |
-| `bd97c85` | 2026-05-02 | Fix helpful error message | records | reprise | |
-| `6c02403` | 2026-06-06 | update the readme | docs | reprise | ligne TOML du README adaptée à la main |
-| `9e61e56` | 2026-06-06 | upgrade foojay gradle plugin to fix IBM_SEMERU error | build | reprise | s'applique proprement (même Gradle 8.8 que l'origine) |
-| `9d2c956` | 2026-06-06 | fix some javadoc issues | docs | reprise | hunks `toml/` ; hunk `YamlFormat` sans objet (fichier réécrit pour SnakeYAML Engine) |
-| `9c3631b` | 2026-07-14 | yaml: Use a safe constructor by default | YAML | écartée | vise SnakeYAML 1.x ; le fork utilise SnakeYAML Engine v2 ; preuve : test YAML des deux chemins (contrat `yaml-unknown-tags.md`) |
-| `7d4b04f` | 2026-11-20 | Fix parsing hex integers ending in E/e | TOML 1.1 | reprise | ajouté par clarification Q2 |
+| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | ported | version hunk of `buildSrc` removed |
+| `8e767c2` | 2026-03-22 | Implement TOML v1.1 | TOML 1.1 | ported | `StringParser`, `TableParser` conflicts; `v1_0` default kept |
+| `d47ee2a` | 2026-03-22 | toml: update the test suite and fix bugs for TOML v1.1 | TOML 1.1 | ported | `toml-test` submodule pointer updated |
+| `4279e15` | 2026-03-22 | Bump version | — | declined | fork version managed by release-please |
+| `77d6684` | 2026-05-02 | Check SerdeKey annotation when deserializing records | records | ported | component key resolved by `configKey` (`@SerdeKey` then naming strategy) |
+| `311c857` | 2026-05-02 | Deserialize config objects when deserializing records | records | ported | |
+| `bd97c85` | 2026-05-02 | Fix helpful error message | records | ported | |
+| `6c02403` | 2026-06-06 | update the readme | docs | ported | TOML line of the README adapted by hand |
+| `9e61e56` | 2026-06-06 | upgrade foojay gradle plugin to fix IBM_SEMERU error | build | ported | applies cleanly (same Gradle 8.8 as upstream) |
+| `9d2c956` | 2026-06-06 | fix some javadoc issues | docs | ported | `toml/` hunks; `YamlFormat` hunk not applicable (file rewritten for SnakeYAML Engine) |
+| `9c3631b` | 2026-07-14 | yaml: Use a safe constructor by default | YAML | declined | targets SnakeYAML 1.x; the fork uses SnakeYAML Engine v2; proof: YAML test of both paths (contract `yaml-unknown-tags.md`) |
+| `7d4b04f` | 2026-11-20 | Fix parsing hex integers ending in E/e | TOML 1.1 | ported | added by clarification Q2 |
 
-Les merges `afff983`, `d91d791`, `8f47687` et `a971a95` ne sont pas listés (règle de format).
+The merges `afff983`, `d91d791`, `8f47687` and `a971a95` are not listed (format rule).
 
-## 2. Script de reprise `scripts/upstream/port.sh`
+## 2. Port script `scripts/upstream/port.sh`
 
 ```text
 Usage: scripts/upstream/port.sh --type <type(scope)> <sha>...
@@ -70,37 +69,34 @@ Requires a clean worktree and every <sha> present locally (run: git fetch upstre
 Exit codes: 0 all applied, 1 conflict (git am stopped), 2 usage error, unknown or already ported sha.
 ```
 
-Pour chaque SHA, dans l'ordre :
-1. Refus (code 2, message `already ported`) si le SHA figure déjà dans un trailer `Upstream-Commit:` de l'historique de `HEAD` (idempotence), ou s'il est absent localement.
-2. `git format-patch -1 --full-index --stdout <sha>`. `--full-index` donne des identifiants de blob
-   complets, pour que la reconstruction du point de fusion ne travaille jamais sur un identifiant
-   court ambigu.
-3. Réécriture : `com/electronwill/nightconfig` → `re/neotamia/nightconfig` ;
-   `com.electronwill.nightconfig` → `re.neotamia.nightconfig` ; `src/main/java17/` →
-   `src/main/java/` ; `src/test/java11/` et `src/test/java17/` → `src/test/java/`. Après réécriture,
-   le script refuse (code 2, rien n'est appliqué) un commit que ces règles feraient porter sur une
-   seule et même destination (les deux variantes d'un fichier, par exemple) : `git am` appliquerait
-   deux diffs sur un chemin.
-4. Sujet : `<type>: <sujet d'origine>`. Si le sujet d'origine commence déjà par `<portée> : `, cette
-   portée est retirée (`toml: fix` porté en `fix(toml)` donne `fix(toml): fix`, pas
-   `fix(toml): toml: fix`). `git format-patch` replie un sujet long sur des lignes de continuation :
-   elles sont supprimées, sinon la fin du sujet apparaît deux fois. Trailer :
-   `Upstream-Commit: <sha complet>`.
-5. `git am -3`. En cas de conflit : arrêt (code 1). Le script affiche les fichiers en conflit et la
-   suite à faire (résoudre, `git add`, `git am --continue`, puis mettre à jour le registre). Le
-   fichier en conflit garde de vrais marqueurs de conflit et aucun commit n'est créé.
-6. Une fois tous les SHA appliqués, le script rappelle de passer leur ligne à `reprise` dans le
-   registre ; c'est le pied `Upstream-Commit` qui la prouve, pas un SHA du fork.
+For each SHA, in order:
+1. Refusal (code 2, message `already ported`) if the SHA already appears in an `Upstream-Commit:` trailer of the `HEAD` history (idempotence), or if it is absent locally.
+2. `git format-patch -1 --full-index --stdout <sha>`. `--full-index` gives full blob identifiers, so that
+   the reconstruction of the merge point never works on an ambiguous short identifier.
+3. Rewriting: `com/electronwill/nightconfig` → `re/neotamia/nightconfig`;
+   `com.electronwill.nightconfig` → `re.neotamia.nightconfig`; `src/main/java17/` → `src/main/java/`;
+   `src/test/java11/` and `src/test/java17/` → `src/test/java/`. After rewriting, the script refuses
+   (code 2, nothing is applied) a commit that these rules would make land on one and the same
+   destination (the two variants of a file, for example): `git am` would apply two diffs on one path.
+4. Subject: `<type>: <upstream subject>`. If the upstream subject already starts with `<scope>: `, this
+   scope is removed (`toml: fix` ported as `fix(toml)` gives `fix(toml): fix`, not
+   `fix(toml): toml: fix`). `git format-patch` folds a long subject onto continuation lines: they are
+   removed, otherwise the end of the subject appears twice. Trailer: `Upstream-Commit: <full sha>`.
+5. `git am -3`. On conflict: stop (code 1). The script shows the files in conflict and what to do next
+   (resolve, `git add`, `git am --continue`, then update the registry). The file in conflict keeps real
+   conflict markers and no commit is created.
+6. Once all the SHAs are applied, the script reminds to set their line to `ported` in the registry; it
+   is the `Upstream-Commit` trailer that proves it, not a fork SHA.
 
-La colonne Détail ne cite **pas** de SHA du fork : une fusion squash (T034) réécrit tous les SHA de
-la branche, alors qu'elle conserve le corps du commit fusionné, pieds compris. `check.sh` vérifie donc
-le statut `reprise` par ces pieds (R4), et une PR squashée doit garder les lignes
-`Upstream-Commit:` dans son corps (entre `BEGIN_COMMIT_OVERRIDE` et `END_COMMIT_OVERRIDE`).
+The Detail column does **not** cite a fork SHA: a squash merge (T034) rewrites all the SHAs of the
+branch, whereas it keeps the body of the merged commit, trailers included. `check.sh` therefore checks
+the `ported` status through these trailers (R4), and a squashed PR must keep the `Upstream-Commit:`
+lines in its body (between `BEGIN_COMMIT_OVERRIDE` and `END_COMMIT_OVERRIDE`).
 
-Les règles de réécriture vivent dans un seul fichier, `scripts/upstream/rewrite.sed`, partagé et
-testé sur un patch d'exemple.
+The rewriting rules live in a single file, `scripts/upstream/rewrite.sed`, shared and tested on a sample
+patch.
 
-## 3. Script de vérification `scripts/upstream/check.sh`
+## 3. Check script `scripts/upstream/check.sh`
 
 ```text
 Usage: scripts/upstream/check.sh [--registry UPSTREAM-SYNC.md] [--ref upstream/master] [--format text|issue]
@@ -110,26 +106,26 @@ Exit codes: 0 registry valid and complete
             2 registry invalid (format rules R1-R7)
 ```
 
-- Liste `git rev-list --no-merges --reverse <base>..<ref>`.
-- Lit les pieds `Upstream-Commit:` de `git log --format=%B` pour vérifier R4.
-- Un commit est répertorié si une ligne du registre a un SHA qui en est un préfixe.
-- `--format issue` écrit sur la sortie standard le corps Markdown de l'issue : base, nombre de commits
-  manquants, et un tableau SHA / date / auteur / sujet / lien vers le commit d'origine.
+- Lists `git rev-list --no-merges --reverse <base>..<ref>`.
+- Reads the `Upstream-Commit:` trailers of `git log --format=%B` to check R4.
+- A commit is listed if a registry line has a SHA that is a prefix of it.
+- `--format issue` writes to standard output the Markdown body of the issue: base, number of missing
+  commits, and a table SHA / date / author / subject / link to the upstream commit.
 
 ## 4. Workflow `.github/workflows/upstream-sync.yml`
 
-| Élément | Valeur |
+| Element | Value |
 |---|---|
-| Déclencheurs | `schedule: cron '0 6 * * 1'` (lundi 06:00 UTC) ; `workflow_dispatch` |
+| Triggers | `schedule: cron '0 6 * * 1'` (Monday 06:00 UTC); `workflow_dispatch` |
 | Permissions | `contents: read`, `issues: write` |
-| Extraction | `actions/checkout` avec `ref: dev` et `fetch-depth: 0` : le fichier vit sur la branche par défaut, mais les reprises et leurs pieds sont sur `dev` |
-| Concurrence | groupe `upstream-sync`, `cancel-in-progress: false` : une exécution manuelle et l'exécution hebdomadaire font la queue au lieu de créer deux issues |
-| Source d'origine | `git fetch --no-tags https://github.com/TheElectronWill/night-config.git master` → `FETCH_HEAD` |
-| Clé d'unicité | issue **ouverte** portant le label `upstream-sync` (au plus une) |
-| Titre | `Synchronisation : <n> modification(s) d'origine non répertoriée(s)` |
+| Checkout | `actions/checkout` with `ref: dev` and `fetch-depth: 0`: the file lives on the default branch, but the ports and their trailers are on `dev` |
+| Concurrency | group `upstream-sync`, `cancel-in-progress: false`: a manual run and the weekly run queue instead of creating two issues |
+| Upstream source | `git fetch --no-tags https://github.com/TheElectronWill/night-config.git master` → `FETCH_HEAD` |
+| Uniqueness key | **open** issue with the `upstream-sync` label (at most one) |
+| Title | `Upstream sync: <n> upstream change(s) not listed in the registry` |
 
-La logique de l'issue vit dans `scripts/upstream/sync-issue.sh`, pas dans le YAML du workflow, pour
-pouvoir la tester sans GitHub :
+The issue logic lives in `scripts/upstream/sync-issue.sh`, not in the workflow YAML, so that it can be
+tested without GitHub:
 
 ```text
 Usage: scripts/upstream/sync-issue.sh <check-exit-code> <issue-body-file> <origin-sha>
@@ -137,18 +133,18 @@ Env:   GH (default: gh), the GitHub CLI to call; tests set it to a fake script.
 Exit:  0 action done or nothing to do, 2 check-exit-code 2 (invalid registry) or usage error.
 ```
 
-Le workflow lance `check.sh`, en garde le code de sortie, puis appelle `sync-issue.sh`.
+The workflow runs `check.sh`, keeps its exit code, then calls `sync-issue.sh`.
 
-Comportement selon le code de sortie de `check.sh` :
+Behavior according to the exit code of `check.sh`:
 
-| `check.sh` | Issue `upstream-sync` ouverte | Action |
+| `check.sh` | `upstream-sync` issue open | Action |
 |---|---|---|
-| 1 (manquants) | aucune | crée le label s'il manque, puis crée l'issue avec le corps `--format issue` |
-| 1 (manquants) | une | remplace le titre et le corps (pas de nouvelle issue, pas de commentaire) |
-| 0 (à jour) | une | commente « registre à jour (<SHA de origin>) » puis ferme l'issue |
-| 0 (à jour) | aucune | rien |
-| 2 (registre invalide) | — | le job échoue ; GitHub notifie le mainteneur de l'échec |
+| 1 (missing) | none | creates the label if missing, then creates the issue with the body of `--format issue` |
+| 1 (missing) | one | replaces the title and the body (no new issue, no comment) |
+| 0 (up to date) | one | comments "Registry up to date (<origin SHA>)" then closes the issue |
+| 0 (up to date) | none | nothing |
+| 2 (invalid registry) | none | the job fails; GitHub notifies the maintainer of the failure |
 
-Contrainte : `schedule` et `workflow_dispatch` ne s'exécutent que si le fichier existe sur la branche
-par défaut (`main`). Le workflow y arrive avec la prochaine release ; aucune fusion anticipée de `dev`
-dans `main` n'est prévue. Le travail se fait ensuite sur `dev`, d'où l'extraction explicite.
+Constraint: `schedule` and `workflow_dispatch` only run if the file exists on the default branch
+(`main`). The workflow arrives there with the next release; no early merge of `dev` into `main` is
+planned. The work is then done on `dev`, hence the explicit checkout.

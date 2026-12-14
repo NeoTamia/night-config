@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Moteurs de conversion Gson et Jackson
+# Specification Quality Checklist: Gson and Jackson conversion engines
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-13
@@ -31,15 +31,15 @@
 
 ## Notes
 
-- Spec F de `NTConfig/docs/roadmap.md`, issue du découpage de la spec NTConfig `003-serialization-engines` : les moteurs viennent ici, l'intégration reste dans NTConfig. Dépend de la spec 001 (User Story 1, livrée).
-- Gson et Jackson sont le sujet même de la fonctionnalité, pas des choix d'implémentation. Les annotations du moteur par défaut (`@SerdeKey`, `@SerdeComment`…) et les règles S1 à D3 de la spec 001 sont des faits du dépôt, cités pour délimiter le comportement attendu. L'accès aux clés est décrit comme un besoin, sans signature.
-- Les noms de modules (`serde-gson`, `serde-jackson`) sont une proposition en hypothèse, fixée au plan.
-- Pas de [NEEDS CLARIFICATION] : la version majeure de Jackson (3.x seulement) et la plage de versions Gson (fixée au plan) sont des hypothèses explicites. Une clé absente sans valeur par défaut suit le comportement du moteur choisi (cas limites), à revoir en clarification si besoin.
-- SC-007 suppose un petit test utilisateur ; à défaut, le relire comme critère de revue manuelle.
-- Itération 1 : tous les items passent.
-- Itération 2 (2026-12-13, après revue) :
-  - Les annotations de métadonnées du fork ne sont pas lues par NTConfig mais appliquées par le moteur par défaut pendant la conversion. Nouvelle User Story 2 et FR-040 à FR-042 : une couche de métadonnées publique dans `core`, appliquée par les modules Gson et Jackson à l'identique, et un pont qui applique une stratégie de nommage du fork au moteur (le renommage du moteur l'emporte). FR-004 l'autorise sur demande. FR-019 ne garde l'erreur que pour les annotations qui changent une clé ou la présence d'un champ ; `@SerdeConfig` n'est concerné que si `key` ou un membre `skip…` est renseigné.
-  - L'accès aux clés devient la User Story 3 et s'étend : sens dans lequel un champ est ignoré, section ou valeur opaque (adaptateurs de l'instance compris), « propriété » pour Jackson, erreur pour `@JsonUnwrapped` et any-getter/any-setter (FR-024), réponse « non disponible » pour un moteur externe sans cet accès (FR-025). Jackson devient la User Story 4.
-  - L'ordre des clés fait partie de l'équivalence (FR-016, FR-031, SC-001) ; les modules suivent le moteur par défaut, qui ne trie jamais, et neutralisent un éventuel tri du moteur.
-  - La lecture dans un objet existant est un scénario de la User Story 1 et une exigence explicite (FR-018). Les cas « Gson absent » et « version trouvée » sont retirés (non vérifiables de façon fiable) ; reste la plage de versions testée à ses bornes. Une instance ou un module Jackson 2.x ne peut pas être utilisé.
-  - Tous les items passent.
+- Spec F of `NTConfig/docs/roadmap.md`, resulting from the split of the NTConfig spec `003-serialization-engines`: the engines come here, the integration stays in NTConfig. Depends on spec 001 (User Story 1, shipped).
+- Gson and Jackson are the very subject of the feature, not implementation choices. The annotations of the default engine (`@SerdeKey`, `@SerdeComment`…) and the rules S1 to D3 of spec 001 are facts of the repository, cited to delimit the expected behavior. Key access is described as a need, without signature.
+- The module names (`serde-gson`, `serde-jackson`) are a proposal in the assumptions, fixed in the plan.
+- No [NEEDS CLARIFICATION]: the major version of Jackson (3.x only) and the Gson version range (fixed in the plan) are explicit assumptions. A missing key without default value follows the behavior of the chosen engine (edge cases), to review in clarification if needed.
+- SC-007 assumes a small user test; failing that, read it again as a manual review criterion.
+- Iteration 1: all the items pass.
+- Iteration 2 (2026-12-13, after review):
+  - The metadata annotations of the fork are not read by NTConfig but applied by the default engine during the conversion. New User Story 2 and FR-040 to FR-042: a public metadata layer in `core`, applied by the Gson and Jackson modules identically, and a bridge that applies a naming strategy of the fork to the engine (the rename of the engine wins). FR-004 allows it on request. FR-019 keeps the error only for the annotations that change a key or the presence of a field; `@SerdeConfig` is concerned only if `key` or a `skip…` member is filled.
+  - Key access becomes User Story 3 and is extended: direction in which a field is skipped, section or opaque value (adapters of the instance included), "property" for Jackson, error for `@JsonUnwrapped` and any-getter/any-setter (FR-024), "not available" answer for an external engine without this access (FR-025). Jackson becomes User Story 4.
+  - The key order is part of the equivalence (FR-016, FR-031, SC-001); the modules follow the default engine, which never sorts, and neutralize a possible sort of the engine.
+  - Read into an existing object is a scenario of User Story 1 and an explicit requirement (FR-018). The "Gson absent" and "found version" cases are removed (not verifiable reliably); the version range tested at its bounds remains. A Jackson 2.x instance or module cannot be used.
+  - All the items pass.

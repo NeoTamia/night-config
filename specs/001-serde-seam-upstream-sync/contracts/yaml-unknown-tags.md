@@ -1,9 +1,9 @@
-# Contrat : lecture YAML sûre, étiquettes inconnues et limites
+# Contract: safe YAML reading, unknown tags and limits
 
-**Module** : `yaml` · **Paquet** : `re.neotamia.nightconfig.yaml`
-**Exigences** : FR-010 à FR-012, SC-003 · **Décisions** : [research.md](../research.md) R7
+**Module**: `yaml` · **Package**: `re.neotamia.nightconfig.yaml`
+**Requirements**: FR-010 to FR-012, SC-003 · **Decisions**: [research.md](../research.md) R7
 
-## 1. API publique ajoutée
+## 1. Public API added
 
 ```java
 /** What the YAML parser does with a tag that is not a standard YAML tag. */
@@ -16,7 +16,7 @@ public enum UnknownTagPolicy {
 }
 ```
 
-`YamlFormat` :
+`YamlFormat`:
 
 ```java
 // new
@@ -25,79 +25,73 @@ public static YamlFormat configuredInstance(LoadSettings loadSettings, DumpSetti
 public UnknownTagPolicy getUnknownTagPolicy();
 ```
 
-Les fabriques existantes (`defaultInstance()`, `configuredInstance(LoadSettings, DumpSettings)`,
-`configuredInstance(LoadSettings)`) et le constructeur `YamlParser(LoadSettings)` restent et utilisent
+The existing factories (`defaultInstance()`, `configuredInstance(LoadSettings, DumpSettings)`,
+`configuredInstance(LoadSettings)`) and the `YamlParser(LoadSettings)` constructor remain and use
 `REJECT`.
 
-« Étiquette standard » : les étiquettes du schéma de base YAML 1.2 reconnues par SnakeYAML Engine
-(`!!str`, `!!int`, `!!float`, `!!bool`, `!!null`, `!!seq`, `!!map`), plus les étiquettes implicites
-(aucune étiquette écrite). Toute autre étiquette (`!foo`, `!!java.io.File`, `!<tag:…>`, mais aussi
-`!!binary`, `!!set`, `!!timestamp`, `!!omap`) est inconnue, même quand SnakeYAML Engine sait la
-construire.
+"Standard tag": the tags of the YAML 1.2 core schema recognized by SnakeYAML Engine (`!!str`, `!!int`,
+`!!float`, `!!bool`, `!!null`, `!!seq`, `!!map`), plus the implicit tags (no tag written). Any other tag
+(`!foo`, `!!java.io.File`, `!<tag:…>`, but also `!!binary`, `!!set`, `!!timestamp`, `!!omap`) is
+unknown, even when SnakeYAML Engine knows how to build it.
 
-La comparaison se fait sur la valeur de l'étiquette : le moteur ne renvoie ses instances partagées
-que pour les étiquettes implicites, une étiquette écrite (`!!str`) est une nouvelle instance.
+The comparison is done on the tag value: the engine only returns its shared instances for implicit
+tags, a written tag (`!!str`) is a new instance.
 
-Un constructeur d'étiquette enregistré par l'appelant dans `LoadSettings` (`setTagConstructors`) est
-ignoré : son étiquette n'est pas standard, donc elle est refusée (`REJECT`) ou lue comme donnée
-brute (`KEEP_RAW`). Cette règle découle de la définition ci-dessus, ce n'est pas une décision
-nouvelle.
+A tag constructor registered by the caller in `LoadSettings` (`setTagConstructors`) is ignored: its tag
+is not standard, so it is rejected (`REJECT`) or read as raw data (`KEEP_RAW`). This rule follows from
+the definition above, it is not a new decision.
 
-## 2. Comportement exigé, identique sur les deux chemins
+## 2. Required behavior, identical on both paths
 
-Les deux chemins de lecture sont : destination `CommentedConfig`, qui passe par `Compose` et garde
-les commentaires ; et destination `Config`, qui passe par le même `Compose` puis construit l'arbre
-avec `StandardConstructor`, après les mêmes contrôles.
+The two read paths are: destination `CommentedConfig`, which goes through `Compose` and keeps the
+comments; and destination `Config`, which goes through the same `Compose` then builds the tree with
+`StandardConstructor`, after the same checks.
 
-| Entrée | `REJECT` (défaut) | `KEEP_RAW` |
+| Input | `REJECT` (default) | `KEEP_RAW` |
 |---|---|---|
-| Scalaire avec étiquette inconnue (`a: !foo bar`) | `ParsingException` | `a = "bar"` (String) |
-| Séquence avec étiquette inconnue (`a: !foo [1, 2]`) | `ParsingException` | `a = [1, 2]` (List) |
-| Table avec étiquette inconnue (`a: !foo {b: 1}`) | `ParsingException` | `a` = sous-configuration `{b = 1}` |
-| Étiquette de classe Java (`a: !!java.io.File /tmp/x`) | `ParsingException` | `a = "/tmp/x"` ; aucune instance de `File` |
-| Étiquette connue du moteur mais non standard (`a: !!binary "aGk="`, `a: !!set {b: null}`, `a: !!java.util.UUID '…'`) | `ParsingException` | donnée brute : `"aGk="`, `{b = null}`, la chaîne de l'UUID |
-| Constructeur d'étiquette enregistré par l'appelant (`a: !thing x`) | `ParsingException` | `a = "x"` ; le constructeur n'est pas appelé |
-| Étiquette standard écrite (`a: !!str 123`, `a: !!int '7'`) | `a = "123"`, `a = 7` | idem |
-| Étiquette standard sur un nœud du mauvais genre (`m: !!str {b: 1}`, `m: !!int [1]`, `m: !!map x`, `m: !!seq {b: 1}`) | `ParsingException` | `ParsingException` |
-| Clé dupliquée (`a: 1` puis `a: 2`) | `ParsingException` | `ParsingException` |
-| Clé non scalaire (`{x: 1}: 2`) | `ParsingException` | `ParsingException` |
-| Clé récursive (`&k [*k]: 1`, limite `setAllowRecursiveKeys(false)`) | `ParsingException` | `ParsingException` |
-| Structure auto-référente (`a: &r [*r]`) | `ParsingException` | `ParsingException` |
-| Plus de 50 alias de collections (bombe d'alias) | `ParsingException` | `ParsingException` |
+| Scalar with unknown tag (`a: !foo bar`) | `ParsingException` | `a = "bar"` (String) |
+| Sequence with unknown tag (`a: !foo [1, 2]`) | `ParsingException` | `a = [1, 2]` (List) |
+| Table with unknown tag (`a: !foo {b: 1}`) | `ParsingException` | `a` = sub-configuration `{b = 1}` |
+| Java class tag (`a: !!java.io.File /tmp/x`) | `ParsingException` | `a = "/tmp/x"`; no instance of `File` |
+| Tag known to the engine but not standard (`a: !!binary "aGk="`, `a: !!set {b: null}`, `a: !!java.util.UUID '…'`) | `ParsingException` | raw data: `"aGk="`, `{b = null}`, the string of the UUID |
+| Tag constructor registered by the caller (`a: !thing x`) | `ParsingException` | `a = "x"`; the constructor is not called |
+| Standard tag written (`a: !!str 123`, `a: !!int '7'`) | `a = "123"`, `a = 7` | same |
+| Standard tag on a node of the wrong kind (`m: !!str {b: 1}`, `m: !!int [1]`, `m: !!map x`, `m: !!seq {b: 1}`) | `ParsingException` | `ParsingException` |
+| Duplicate key (`a: 1` then `a: 2`) | `ParsingException` | `ParsingException` |
+| Non-scalar key (`{x: 1}: 2`) | `ParsingException` | `ParsingException` |
+| Recursive key (`&k [*k]: 1`, limit `setAllowRecursiveKeys(false)`) | `ParsingException` | `ParsingException` |
+| Self-referencing structure (`a: &r [*r]`) | `ParsingException` | `ParsingException` |
+| More than 50 collection aliases (alias bomb) | `ParsingException` | `ParsingException` |
 
-Règles :
-- Y1. Aucune valeur stockée dans une configuration n'est un objet de SnakeYAML Engine (`Node`,
-  `ScalarNode`…).
-- Y2. Aucune classe n'est instanciée à partir d'une étiquette, quelle que soit la politique. La
-  politique est appliquée sur l'arbre de nœuds, avant toute construction : une étiquette inconnue
-  n'atteint jamais un constructeur, même celui que l'appelant a enregistré.
-- Y3. Le message de la `ParsingException` (ou de sa cause directe) nomme l'étiquette, avec la ligne
-  et la colonne quand SnakeYAML Engine les fournit.
-- Y4. Aucun `Error` (dont `StackOverflowError`) ne sort du parseur pour une entrée de la table
-  ci-dessus.
-- Y5. Les réglages de `LoadSettings` fournis par l'appelant (nombre d'alias, clés dupliquées)
-  s'appliquent aux deux chemins : les deux composent le document, donc le composeur applique les
-  limites d'alias et de clés récursives, et le fork refuse lui-même une clé non scalaire, contrôle
-  que SnakeYAML Engine fait d'habitude dans son constructeur.
+Rules:
+- Y1. No value stored in a configuration is an object of SnakeYAML Engine (`Node`, `ScalarNode`...).
+- Y2. No class is instantiated from a tag, whatever the policy. The policy is applied on the node tree,
+  before any construction: an unknown tag never reaches a constructor, even the one the caller
+  registered.
+- Y3. The message of the `ParsingException` (or of its direct cause) names the tag, with the line and
+  the column when SnakeYAML Engine provides them.
+- Y4. No `Error` (including `StackOverflowError`) escapes the parser for an input of the table above.
+- Y5. The `LoadSettings` settings provided by the caller (number of aliases, duplicate keys) apply to
+  both paths: both compose the document, so the composer applies the alias and recursive key limits,
+  and the fork itself rejects a non-scalar key, a check that SnakeYAML Engine usually does in its
+  constructor.
 
-## 3. Tests exigés
+## 3. Required tests
 
-Une classe de test paramétrée sur les deux chemins couvre chaque ligne du tableau, pour les deux
-politiques, et chaque étiquette que le moteur sait construire sans être standard (`!!binary`,
-`!!set`, `!!timestamp`, `!!java.util.UUID`). Ce sont des fichiers de test YAML « malveillants ». Pour
-chacun, le test vérifie qu'aucune classe n'est chargée ni instanciée, au moyen d'une classe sentinelle
-dont le constructeur et l'initialiseur statique incrémentent un compteur (SC-003 : 0 instanciation).
-Le test enregistre aussi un constructeur pour l'étiquette de la classe sentinelle dans les
-`LoadSettings` de l'appelant : le compteur prouve que ce constructeur n'est jamais appelé. Ces tests
-constituent la preuve qui classe `9c3631b` comme « écartée » dans le registre.
+A test class parameterized on both paths covers each row of the table, for both policies, and each tag
+that the engine knows how to build without being standard (`!!binary`, `!!set`, `!!timestamp`,
+`!!java.util.UUID`). These are "malicious" YAML test files. For each, the test checks that no class is
+loaded or instantiated, by means of a sentinel class whose constructor and static initializer increment
+a counter (SC-003: 0 instantiation). The test also registers a constructor for the tag of the sentinel
+class in the `LoadSettings` of the caller: the counter proves that this constructor is never called.
+These tests are the proof that classifies `9c3631b` as "declined" in the registry.
 
-## 4. Ce qui ne change pas
+## 4. What does not change
 
-L'écriture YAML, les commentaires et la conversion des scalaires standard (`convertScalarValue`
-pour `!!bool`, `!!int`, `!!float`, `!!str`, `!!null`) restent inchangés ; la conversion se fait
-désormais sur la valeur de l'étiquette, y compris quand elle est écrite explicitement.
+YAML writing, the comments and the conversion of the standard scalars (`convertScalarValue` for
+`!!bool`, `!!int`, `!!float`, `!!str`, `!!null`) stay unchanged; the conversion is now done on the tag
+value, including when it is written explicitly.
 
-Une exception : `'null'` et `"null"` entre guillemets donnent la chaîne `"null"` sur les deux
-chemins, alors que `dev` la lisait `null` sur le chemin avec commentaires et perdait la valeur à
-l'aller-retour, puisque `YamlWriter` écrit la chaîne `"null"` en `'null'`. Une étiquette `!!null`
-écrite reste `null`.
+One exception: quoted `'null'` and `"null"` give the string `"null"` on both paths, whereas `dev` read
+it as `null` on the path with comments and lost the value on the round trip, since `YamlWriter` writes
+the string `"null"` as `'null'`. A written `!!null` tag stays `null`.

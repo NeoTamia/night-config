@@ -1,612 +1,612 @@
-# Research : moteurs de conversion Gson et Jackson
+# Research: Gson and Jackson conversion engines
 
-**Date** : 2026-12-14 · **Spec** : [spec.md](spec.md) · **Plan** : [plan.md](plan.md)
+**Date**: 2026-12-14 · **Spec**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md)
 
-Chaque section donne la décision, la raison et les alternatives écartées. Les constats marqués
-« vérifié » ont été faits le 2026-12-14 :
+Each section gives the decision, the reason and the rejected alternatives. The findings marked
+"verified" were made on 2026-12-14:
 
-- sur la branche de la spec, alors basée sur `dev` au commit `22eb2e39` (point d'extension de la
-  spec 001 livré : `ConfigSerializer`, `ConfigDeserializer`, `SerdeContext(ConfigSerializer,
-  ConfigDeserializer)`) ;
-- sur les métadonnées de Maven Central (`maven-metadata.xml`) ;
-- sur les sources publiées (`-sources.jar` de Maven Central) de Gson 2.10.1, 2.11.0, 2.12.0, 2.13.2,
-  2.14.0 et 2.15.0, de `tools.jackson.core:jackson-databind:3.3.0` et de
+- on the branch of the spec, then based on `dev` at commit `22eb2e39` (extension point of
+  spec 001 shipped: `ConfigSerializer`, `ConfigDeserializer`, `SerdeContext(ConfigSerializer,
+  ConfigDeserializer)`);
+- on the Maven Central metadata (`maven-metadata.xml`);
+- on the published sources (`-sources.jar` of Maven Central) of Gson 2.10.1, 2.11.0, 2.12.0, 2.13.2,
+  2.14.0 and 2.15.0, of `tools.jackson.core:jackson-databind:3.3.0` and of
   `tools.jackson.core:jackson-core:3.3.0`.
 
-Les numéros de ligne cités renvoient à ces sources.
+The line numbers quoted refer to these sources.
 
 ---
 
-## R1. Versions vérifiées
+## R1. Verified versions
 
-**Constats (vérifiés)** :
+**Findings (verified)**:
 
-| Artefact | Fait | Source |
+| Artifact | Fact | Source |
 |---|---|---|
-| `com.google.code.gson:gson` | 2.10.1 et 2.15.0 publiés (2.15.0 le 2026-10-24) ; 2.15.0 est la dernière version | `maven-metadata.xml`, `lastUpdated 20261024012745` |
-| `tools.jackson.core:jackson-databind` | dernière version **3.3.0** (publiée le 2026-11-08) ; série 3.1.x, 3.2.x puis 3.3.0 | `maven-metadata.xml`, `lastUpdated 20261124221823` |
-| Annotations de Jackson 3.3.0 | `com.fasterxml.jackson.core:jackson-annotations` **2.23** (paquet `com.fasterxml.jackson.annotation`) | `jackson-bom-3.3.0.pom` : `jackson.version.annotations = 2.23` ; `jackson-databind-3.3.0.pom` : « Annotations remain at Jackson 2.x group id » |
-| Java requis par Jackson 3.x | 17 (`javac.src.version 17` de `jackson-base-3.3.0.pom`) : compatible avec le fork (Java 21) | |
+| `com.google.code.gson:gson` | 2.10.1 and 2.15.0 published (2.15.0 on 2026-10-24); 2.15.0 is the latest version | `maven-metadata.xml`, `lastUpdated 20261024012745` |
+| `tools.jackson.core:jackson-databind` | latest version **3.3.0** (published on 2026-11-08); series 3.1.x, 3.2.x then 3.3.0 | `maven-metadata.xml`, `lastUpdated 20261124221823` |
+| Jackson 3.3.0 annotations | `com.fasterxml.jackson.core:jackson-annotations` **2.23** (package `com.fasterxml.jackson.annotation`) | `jackson-bom-3.3.0.pom`: `jackson.version.annotations = 2.23`; `jackson-databind-3.3.0.pom`: "Annotations remain at Jackson 2.x group id" |
+| Java required by Jackson 3.x | 17 (`javac.src.version 17` of `jackson-base-3.3.0.pom`): compatible with the fork (Java 21) | |
 
-Des versions `jackson-annotations` `3.0-rc1` à `3.0-rc5` existent sur Central, mais Jackson 3.3.0
-dépend de la 2.23 : les classes annotées des utilisateurs gardent `com.fasterxml.jackson.annotation`.
+Versions of `jackson-annotations` `3.0-rc1` to `3.0-rc5` exist on Central, but Jackson 3.3.0
+depends on 2.23: the annotated classes of users keep `com.fasterxml.jackson.annotation`.
 
-**Décision** : Gson est compilé contre **2.10.1** (borne basse) et testé aussi contre **2.15.0**
-(borne haute) ; Jackson est en **3.3.0**. Les trois versions vont dans `gradle/libs.versions.toml`
+**Decision**: Gson is compiled against **2.10.1** (lower bound) and also tested against **2.15.0**
+(upper bound); Jackson is in **3.3.0**. The three versions go into `gradle/libs.versions.toml`
 (R3, R15).
 
-## R2. Modules, artefacts et publication
+## R2. Modules, artifacts and publication
 
-**Constats (vérifiés)** :
-- `settings.gradle.kts` inclut `core`, `hocon`, `json`, `toml`, `yaml`, `test-shared`,
-  `test-multiple`. Les modules publiés appliquent le plugin de convention `night-config-lib`
-  (`buildSrc/src/main/kotlin/night-config-lib.gradle.kts`) et `me.champeau.mrjar` 0.1.1 avec
-  `multiRelease { targetVersions(21) }`, qui fixe la cible Java 21. `test-shared` et `test-multiple`
-  n'appliquent pas `night-config-lib` : ils ne sont pas publiés.
-- La convention publie chaque module avec `groupId = re.neotamia.night-config`,
-  `artifactId = <nom du projet>`, via `com.vanniktech.maven.publish.base` (Maven Central sur
-  `-PmavenCentral=true`, sinon `repo.neotamia.re`). release-please n'a qu'un paquet (`"."`) et une
-  version commune (`gradle.properties`) : tout module qui applique la convention est publié par le
-  workflow de build sur un tag `v*`, sans autre configuration.
-- La convention écrit `Automatic-Module-Name = re.neotamia.nightconfig.${project.name}` et
-  `Bundle-SymbolicName` de même. Un nom de projet avec un tiret (`serde-gson`) donnerait
-  `re.neotamia.nightconfig.serde-gson`, qui n'est pas un nom de module JPMS valide.
-- Le rapport Jacoco agrégé de la racine liste ses modules en dur (`build.gradle.kts`, bloc
-  `jacocoAggregation`). `test-everything` dépend des tâches `Test` de tous les sous-projets.
+**Findings (verified)**:
+- `settings.gradle.kts` includes `core`, `hocon`, `json`, `toml`, `yaml`, `test-shared`,
+  `test-multiple`. The published modules apply the convention plugin `night-config-lib`
+  (`buildSrc/src/main/kotlin/night-config-lib.gradle.kts`) and `me.champeau.mrjar` 0.1.1 with
+  `multiRelease { targetVersions(21) }`, which fixes the Java 21 target. `test-shared` and `test-multiple`
+  do not apply `night-config-lib`: they are not published.
+- The convention publishes each module with `groupId = re.neotamia.night-config`,
+  `artifactId = <project name>`, via `com.vanniktech.maven.publish.base` (Maven Central on
+  `-PmavenCentral=true`, otherwise `repo.neotamia.re`). release-please has only one package (`"."`) and one
+  common version (`gradle.properties`): every module that applies the convention is published by the
+  build workflow on a `v*` tag, without other configuration.
+- The convention writes `Automatic-Module-Name = re.neotamia.nightconfig.${project.name}` and
+  `Bundle-SymbolicName` likewise. A project name with a dash (`serde-gson`) would give
+  `re.neotamia.nightconfig.serde-gson`, which is not a valid JPMS module name.
+- The aggregated Jacoco report of the root lists its modules hard-coded (`build.gradle.kts`, block
+  `jacocoAggregation`). `test-everything` depends on the `Test` tasks of all the subprojects.
 
-**Décision** :
-- Deux modules publiés : **`serde-gson`** et **`serde-jackson`** (artefacts
-  `re.neotamia.night-config:serde-gson` et `:serde-jackson`), paquets
-  `re.neotamia.nightconfig.serde.gson` et `re.neotamia.nightconfig.serde.jackson`.
-- Dans la convention, le nom de module et le `Bundle-SymbolicName` remplacent `-` par `.` :
-  `re.neotamia.nightconfig.serde.gson`. Les modules existants n'ont pas de tiret : leur manifeste ne
-  change pas (vérifié par une tâche).
-- Chaque module applique `night-config-lib` et `me.champeau.mrjar` comme `json` ou `toml`, est ajouté
-  à `settings.gradle.kts` et à `jacocoAggregation`. La publication et le changelog suivent sans
-  autre changement.
-- Un module de test non publié, **`test-serde`** (comme `test-shared`), porte les modèles et les
-  suites abstraites communes aux deux moteurs (R17).
+**Decision**:
+- Two published modules: **`serde-gson`** and **`serde-jackson`** (artifacts
+  `re.neotamia.night-config:serde-gson` and `:serde-jackson`), packages
+  `re.neotamia.nightconfig.serde.gson` and `re.neotamia.nightconfig.serde.jackson`.
+- In the convention, the module name and the `Bundle-SymbolicName` replace `-` with `.`:
+  `re.neotamia.nightconfig.serde.gson`. The existing modules have no dash: their manifest does not
+  change (verified by a task).
+- Each module applies `night-config-lib` and `me.champeau.mrjar` like `json` or `toml`, is added
+  to `settings.gradle.kts` and to `jacocoAggregation`. The publication and the changelog follow without
+  other change.
+- An unpublished test module, **`test-serde`** (like `test-shared`), carries the models and the
+  abstract suites common to both engines (R17).
 
-**Raison** : `serde-` dit que ce sont des moteurs de conversion, pas des formats. Un artefact
-`gson` laisserait croire à un format JSON lu par Gson, ce que la spec exclut (hors périmètre).
+**Reason**: `serde-` says that these are conversion engines, not formats. An artifact
+`gson` would suggest a JSON format read by Gson, which the spec excludes (out of scope).
 
-**Alternatives écartées** : `gson` / `jackson` (ambigus, voir plus haut) ; un seul module
-`serde-engines` (imposerait Jackson aux utilisateurs de Gson, contraire à FR-002) ; changer la règle
-du nom de module seulement pour ces deux projets (une exception de plus dans la convention).
+**Rejected alternatives**: `gson` / `jackson` (ambiguous, see above); a single module
+`serde-engines` (would impose Jackson on the users of Gson, contrary to FR-002); changing the rule
+of the module name only for these two projects (one more exception in the convention).
 
-## R3. Dépendance Gson et tests aux deux bornes
+## R3. Gson dependency and tests at both bounds
 
-**Constats** :
-- FR-003 : Gson n'est ni embarqué ni imposé ; c'est l'environnement (Minecraft, serveur) qui le
-  fournit. L'API publique du module expose `Gson` et `FieldNamingStrategy`.
-- Renovate est actif (`.github/renovate.json5`, `config:best-practices`) : il proposerait de monter
-  la borne basse, qui doit rester 2.10.1.
+**Findings**:
+- FR-003: Gson is neither embedded nor imposed; it is the environment (Minecraft, server) that
+  provides it. The public API of the module exposes `Gson` and `FieldNamingStrategy`.
+- Renovate is active (`.github/renovate.json5`, `config:best-practices`): it would suggest raising
+  the lower bound, which must stay 2.10.1.
 
-**Décision** :
-- `serde-gson` déclare Gson en `compileOnly(libs.gson)` (2.10.1) : ni le POM ni les métadonnées
-  Gradle publiées ne le citent. Un projet hors Minecraft ajoute Gson lui-même (README).
-- Le source set de test utilise la borne basse (`testImplementation(libs.gson)`).
-- Une suite de test JVM `gsonUpperBound` (API `testing.suites` de Gradle) reprend les sources de
-  `src/test/java` avec `libs.gsonUpperBound` (2.15.0) et `project()`. Le jar du module, compilé
-  contre 2.10.1, est donc exécuté contre 2.15.0 : c'est la compatibilité binaire qui compte pour un
-  utilisateur. `check` dépend de `gsonUpperBound`, et la commande de test de la CI
-  (`.github/workflows/test.yml`, `test-command`) l'ajoute à `test`. `finalizedBy` est écarté : il
-  ignore `--tests`, si bien qu'un test filtré à la borne basse lancerait toute la suite à la borne
-  haute (reproduit par la relecture).
-- Renovate : une règle désactive les mises à jour de `com.google.code.gson:gson` ; les bornes ne
-  bougent qu'avec Minecraft.
-- **Relever la borne haute** (procédure du README, section de développement de `CONTRIBUTING.md`) :
-  1. lire la version de Gson dans le manifeste de version Mojang de la nouvelle version de Minecraft
-     (`libraries[].name = com.google.code.gson:gson:<v>`) ;
-  2. changer `gsonUpperBound` dans `gradle/libs.versions.toml` ;
-  3. `./gradlew :serde-gson:gsonUpperBound` ; corriger le module si un test échoue (ne jamais
-     monter la borne basse pour cela) ;
-  4. mettre à jour le tableau de versions du README et la plage de la spec.
+**Decision**:
+- `serde-gson` declares Gson in `compileOnly(libs.gson)` (2.10.1): neither the POM nor the published
+  Gradle metadata cite it. A project outside Minecraft adds Gson itself (README).
+- The test source set uses the lower bound (`testImplementation(libs.gson)`).
+- A JVM test suite `gsonUpperBound` (Gradle `testing.suites` API) reuses the sources of
+  `src/test/java` with `libs.gsonUpperBound` (2.15.0) and `project()`. The jar of the module, compiled
+  against 2.10.1, is therefore run against 2.15.0: what counts for a user is the binary
+  compatibility. `check` depends on `gsonUpperBound`, and the test command of the CI
+  (`.github/workflows/test.yml`, `test-command`) adds it to `test`. `finalizedBy` is rejected: it
+  ignores `--tests`, so that a test filtered at the lower bound would launch the whole suite at the upper
+  bound (reproduced by the review).
+- Renovate: a rule disables the updates of `com.google.code.gson:gson`; the bounds only
+  move with Minecraft.
+- **Raising the upper bound** (procedure of the README, development section of `CONTRIBUTING.md`):
+  1. read the Gson version in the Mojang version manifest of the new Minecraft version
+     (`libraries[].name = com.google.code.gson:gson:<v>`);
+  2. change `gsonUpperBound` in `gradle/libs.versions.toml`;
+  3. `./gradlew :serde-gson:gsonUpperBound`; fix the module if a test fails (never raise the lower
+     bound for that);
+  4. update the version table of the README and the range of the spec.
 
-**Alternatives écartées** :
-- `implementation` ou `api` : rendrait Gson transitif, contraire à FR-003.
-- `compileOnlyApi` : publié dans les métadonnées Gradle, ce que FR-003 ne veut pas.
-- Une tâche `Test` « à la main » avec un classpath recomposé : plus de code de build et plus
-  fragile que la suite JVM (le plugin `mrjar` configure déjà les tâches `Test`). Elle reste le repli
-  si la suite entre en conflit avec `mrjar` (noté dans la tâche concernée).
+**Rejected alternatives**:
+- `implementation` or `api`: would make Gson transitive, contrary to FR-003.
+- `compileOnlyApi`: published in the Gradle metadata, which FR-003 does not want.
+- A hand-made `Test` task with a recomposed classpath: more build code and more
+  fragile than the JVM suite (the `mrjar` plugin already configures the `Test` tasks). It remains the fallback
+  if the suite conflicts with `mrjar` (noted in the task concerned).
 
-## R4. Chemin de conversion Gson : arbre `JsonElement`
+## R4. Gson conversion path: the `JsonElement` tree
 
-**Constats (vérifiés)** :
-- `Gson` 2.10.1 et 2.15.0 offrent `toJsonTree(Object, Type)` et `fromJson(JsonElement, Type)`
-  (`Gson.java`), qui passent par les classes internes `JsonTreeWriter` et `JsonTreeReader`.
-- Une sous-classe de `JsonReader` qui lirait directement une `Config` ne fonctionne pas pour les
-  dictionnaires : `MapTypeAdapterFactory` appelle `JsonReaderInternalAccess.INSTANCE.promoteNameToValue(in)`,
-  qui ne traite à part que `JsonTreeReader` et, sinon, manipule les champs privés de `JsonReader`
-  (`peeked`, `doPeek()`), qu'une sous-classe ne peut pas alimenter.
-- Une sous-classe de `JsonWriter` devrait surcharger toutes les méthodes `value(...)`, dont la liste
-  change d'une version à l'autre ; `JsonTreeWriter` est maintenu par Gson.
+**Findings (verified)**:
+- `Gson` 2.10.1 and 2.15.0 offer `toJsonTree(Object, Type)` and `fromJson(JsonElement, Type)`
+  (`Gson.java`), which go through the internal classes `JsonTreeWriter` and `JsonTreeReader`.
+- A subclass of `JsonReader` that would read a `Config` directly does not work for
+  dictionaries: `MapTypeAdapterFactory` calls `JsonReaderInternalAccess.INSTANCE.promoteNameToValue(in)`,
+  which treats specially only `JsonTreeReader` and, otherwise, manipulates the private fields of `JsonReader`
+  (`peeked`, `doPeek()`), which a subclass cannot feed.
+- A subclass of `JsonWriter` would have to override all the methods `value(...)`, whose list
+  changes from one version to another; `JsonTreeWriter` is maintained by Gson.
 
-**Décision** : écriture = `gson.toJsonTree(source, type)` puis conversion de l'arbre en valeurs de
-configuration ; lecture = conversion de la valeur de configuration en arbre puis
-`gson.fromJson(tree, type)`. Le convertisseur (classe interne `JsonTreeConverter`) applique la règle
-S1 de la spec 001 :
+**Decision**: write = `gson.toJsonTree(source, type)` then conversion of the tree into
+configuration values; read = conversion of the configuration value into a tree then
+`gson.fromJson(tree, type)`. The converter (internal class `JsonTreeConverter`) applies rule
+S1 of spec 001:
 
-| `JsonElement` | Valeur de configuration |
+| `JsonElement` | Configuration value |
 |---|---|
-| `JsonObject` | `Config` : `configSupplier.get()` à la racine, `parent.createSubConfig()` en dessous ; membres dans l'ordre de l'objet |
+| `JsonObject` | `Config`: `configSupplier.get()` at the root, `parent.createSubConfig()` below; members in the order of the object |
 | `JsonArray` | `ArrayList` |
-| `JsonPrimitive` chaîne / booléen | `String` / `Boolean` |
-| `JsonPrimitive` nombre | le `Number` stocké (R5) ; `BigInteger` et `BigDecimal` en texte (`toString()`) |
-| `JsonNull` | `null` (`Config.set` le transforme) |
+| `JsonPrimitive` string / boolean | `String` / `Boolean` |
+| `JsonPrimitive` number | the stored `Number` (R5); `BigInteger` and `BigDecimal` as text (`toString()`) |
+| `JsonNull` | `null` (`Config.set` transforms it) |
 
-`BigInteger` et `BigDecimal` deviennent du texte comme avec le moteur par défaut, dont le
-sérialiseur standard les écrit par `toString()` (`ObjectSerializerBuilder.registerStandardSerializers`) ;
-le prédicat par défaut des formats JSON, TOML et HOCON (`InMemoryFormat.DEFAULT_PREDICATE`) ne les
-accepte d'ailleurs pas. Gson et Jackson relisent ce texte vers un champ `BigInteger` ou
-`BigDecimal`. Chaque scalaire est contrôlé par `configFormat().supportsType(classe)` de la configuration cible ;
-un type non accepté donne une `SerdeException` au chemin (R11). Dans l'autre sens : `Config` →
+`BigInteger` and `BigDecimal` become text as with the default engine, whose standard
+serializer writes them by `toString()` (`ObjectSerializerBuilder.registerStandardSerializers`);
+the default predicate of the JSON, TOML and HOCON formats (`InMemoryFormat.DEFAULT_PREDICATE`) does not
+accept them anyway. Gson and Jackson read this text back into a `BigInteger` or
+`BigDecimal` field. Each scalar is checked by `configFormat().supportsType(type)` of the target configuration;
+a type not accepted gives a `SerdeException` at the path (R11). In the other direction: `Config` →
 `JsonObject`, `List` → `JsonArray`, `String`, `Boolean`, `Number`, `NullObject.NULL_OBJECT` →
-`JsonNull`, `Character` → chaîne, `Enum` → `name()`. Toute autre valeur (dates natives de TOML ou
-YAML, `byte[]`, …) donne une `SerdeException` qui nomme le chemin et le type (écart E2 de
+`JsonNull`, `Character` → string, `Enum` → `name()`. Any other value (native dates of TOML or
+YAML, `byte[]`, …) gives a `SerdeException` that names the path and the type (gap E2 of
 [tasks.md](tasks.md)).
 
-Un dictionnaire à clés non textuelles (`Map<Integer, String>`) n'est pas une erreur : Gson
-(`MapTypeAdapterFactory`, sans `enableComplexMapKeySerialization`) et Jackson (sérialiseurs de clés
-standard) écrivent la clé par `String.valueOf` et la relisent. Le moteur par défaut, lui, lève une
-`SerdeException`. Le cas limite de la spec admet cette conversion en texte ; c'est un écart connu,
-documenté (E13 de [tasks.md](tasks.md)).
+A dictionary with non-textual keys (`Map<Integer, String>`) is not an error: Gson
+(`MapTypeAdapterFactory`, without `enableComplexMapKeySerialization`) and Jackson (standard key
+serializers) write the key by `String.valueOf` and read it back. The default engine, for its part,
+raises a `SerdeException`. The edge case of the spec allows this conversion into text; it is a known gap,
+documented (E13 of [tasks.md](tasks.md)).
 
-Un `Number` d'une classe autre que `Byte`, `Short`, `Integer`, `Long`, `Float`, `Double`,
-`BigInteger` et `BigDecimal` (par exemple le nombre « paresseux » que Gson crée en lisant du texte)
-est normalisé par `new BigDecimal(n.toString())`, sans nommer sa classe (R18).
+A `Number` of a class other than `Byte`, `Short`, `Integer`, `Long`, `Float`, `Double`,
+`BigInteger` and `BigDecimal` (for example the "lazy" number Gson creates when reading text)
+is normalized by `new BigDecimal(n.toString())`, without naming its class (R18).
 
-**Raison** : seule voie publique et stable sur toute la plage ; l'ordre des membres de `JsonObject`
-est l'ordre d'insertion (`LinkedTreeMap`).
+**Reason**: the only public and stable path over the whole range; the member order of `JsonObject`
+is the insertion order (`LinkedTreeMap`).
 
-## R5. Nombres avec Gson
+## R5. Numbers with Gson
 
-**Constats (vérifiés)** :
-- `TypeAdapters.INTEGER`, `SHORT` et `BYTE` écrivent `out.value(value.intValue())` (resp.
-  `shortValue`, `byteValue`), c'est-à-dire `JsonWriter.value(long)` ; `JsonTreeWriter.value(long)`
-  crée `new JsonPrimitive(long)`. Un champ `int` devient donc un `Long` dans l'arbre, alors que le
-  moteur par défaut écrit un `Integer` (sérialiseur trivial). `FLOAT` passe un `Number` (`Float`) et
-  `DOUBLE` un `double` : leur type est conservé. (2.10.1 : `TypeAdapters.java` l. 175-260 ; 2.15.0 :
+**Findings (verified)**:
+- `TypeAdapters.INTEGER`, `SHORT` and `BYTE` write `out.value(value.intValue())` (resp.
+  `shortValue`, `byteValue`), that is `JsonWriter.value(long)`; `JsonTreeWriter.value(long)`
+  creates `new JsonPrimitive(long)`. An `int` field therefore becomes a `Long` in the tree, whereas the
+  default engine writes an `Integer` (trivial serializer). `FLOAT` passes a `Number` (`Float`) and
+  `DOUBLE` a `double`: their type is kept. (2.10.1: `TypeAdapters.java` l. 175-260; 2.15.0:
   l. 192-283.)
-- Une cible non typée (`Object`, `Map<String, Object>`) passe par `ObjectTypeAdapter` et la
-  `ToNumberStrategy` (défaut `DOUBLE`) : un entier deviendrait un `Double`. La stratégie ne reçoit
-  que le `JsonReader`.
-- `JsonParser.parseReader(JsonReader)` appelle `TypeAdapters.JSON_ELEMENT.read`, qui, pour un
-  `JsonTreeReader`, rend `nextJsonElement()`, c'est-à-dire **l'instance de `JsonElement` de l'arbre**
-  (2.10.1 : `TypeAdapters.java` l. 763, `JsonTreeReader.java` l. 258 ; 2.15.0 :
+- An untyped target (`Object`, `Map<String, Object>`) goes through `ObjectTypeAdapter` and the
+  `ToNumberStrategy` (default `DOUBLE`): an integer would become a `Double`. The strategy receives
+  only the `JsonReader`.
+- `JsonParser.parseReader(JsonReader)` calls `TypeAdapters.JSON_ELEMENT.read`, which, for a
+  `JsonTreeReader`, returns `nextJsonElement()`, that is **the `JsonElement` instance of the tree**
+  (2.10.1: `TypeAdapters.java` l. 763, `JsonTreeReader.java` l. 258; 2.15.0:
   `JsonElementTypeAdapter.java` l. 79, `JsonTreeReader.java` l. 311). `JsonPrimitive.getAsNumber()`
-  rend le `Number` stocké.
-- `JsonTreeReader.nextInt()` tronque en silence un décimal (`getAsInt()` sur `3.5` rend `3`) ; le
-  moteur par défaut refuse une conversion avec perte (`RiskyNumberDeserializer`).
+  returns the stored `Number`.
+- `JsonTreeReader.nextInt()` silently truncates a decimal (`getAsInt()` on `3.5` returns `3`); the
+  default engine refuses a lossy conversion (`RiskyNumberDeserializer`).
 
-**Décision** : l'instance Gson dérivée par le module (R10) reçoit :
-1. une `ToNumberStrategy` « exacte » (`ExactNumberStrategy`), posée par `setObjectToNumberStrategy`
-   et `setNumberToNumberStrategy` : `JsonParser.parseReader(in).getAsNumber()`, puis normalisation
-   (un `Number` d'une autre classe que les huit classes standard → `Integer`, `Long`, `BigInteger`
-   ou `Double` selon la valeur, sans référence à une classe interne de Gson, R18). Une cible non typée reçoit donc exactement le nombre de la configuration (FR-014) ;
-2. une fabrique d'adaptateurs pour `byte`, `short`, `int`, `long` et leurs enveloppes
-   (`IntegralNumbers`), qui ne s'applique que si l'adaptateur délégué
-   (`gson.getDelegateAdapter`) est l'adaptateur intégré, reconnu par identité avec celui d'une
-   instance `new Gson()` (les adaptateurs intégrés sont des singletons statiques). Un adaptateur
-   enregistré par l'utilisateur pour ces types est laissé tel quel (FR-010).
-   - écriture : la valeur Java d'origine (`Integer`, `Short`, `Byte`, `Long`) est passée à
-     `out.value(Number)`, ce qui garde son type dans l'arbre ;
-   - lecture : le nombre de l'arbre est converti sans perte, avec la règle de
-     `RiskyNumberDeserializer` du moteur par défaut ; sinon erreur au chemin (FR-014). Un
-     `JsonPrimitive` chaîne est laissé à l'adaptateur intégré (Gson accepte `"5"` pour un `int`,
-     écart documenté).
+**Decision**: the Gson instance derived by the module (R10) receives:
+1. an "exact" `ToNumberStrategy` (`ExactNumberStrategy`), set by `setObjectToNumberStrategy`
+   and `setNumberToNumberStrategy`: `JsonParser.parseReader(in).getAsNumber()`, then normalization
+   (a `Number` of a class other than the eight standard classes → `Integer`, `Long`, `BigInteger`
+   or `Double` according to the value, without reference to an internal class of Gson, R18). An untyped
+   target therefore receives exactly the number of the configuration (FR-014);
+2. an adapter factory for `byte`, `short`, `int`, `long` and their wrappers
+   (`IntegralNumbers`), which applies only if the delegate adapter
+   (`gson.getDelegateAdapter`) is the built-in adapter, recognized by identity with that of a
+   `new Gson()` instance (the built-in adapters are static singletons). An adapter
+   registered by the user for these types is left as is (FR-010).
+   - write: the original Java value (`Integer`, `Short`, `Byte`, `Long`) is passed to
+     `out.value(Number)`, which keeps its type in the tree;
+   - read: the number of the tree is converted without loss, with the rule of
+     `RiskyNumberDeserializer` of the default engine; otherwise error at the path (FR-014). A
+     `JsonPrimitive` string is left to the built-in adapter (Gson accepts `"5"` for an `int`,
+     documented gap).
 
-**Alternatives écartées** : laisser `Long` (types différents de ceux du moteur par défaut, contraire
-à la suite d'équivalence) ; `ToNumberPolicy.LONG_OR_DOUBLE` (un `Integer` relu en `Long`, un grand
-entier en `Double`) ; `registerTypeAdapter(Object.class, …)` (refusé depuis Gson 2.11.0,
-« Cannot override built-in adapter », et sans effet avant : `ObjectTypeAdapter` passe avant les
-fabriques de l'utilisateur).
+**Rejected alternatives**: leaving `Long` (types different from those of the default engine, contrary
+to the equivalence suite); `ToNumberPolicy.LONG_OR_DOUBLE` (an `Integer` read back as `Long`, a large
+integer as `Double`); `registerTypeAdapter(Object.class, …)` (refused since Gson 2.11.0,
+"Cannot override built-in adapter", and without effect before: `ObjectTypeAdapter` comes before the
+factories of the user).
 
-## R6. Valeurs nulles
+## R6. Null values
 
-**Constats (vérifiés)** :
-- Gson omet les champs nuls sauf `serializeNulls()`. Le moteur par défaut écrit `null` par
+**Findings (verified)**:
+- Gson omits null fields unless `serializeNulls()`. The default engine writes `null` by
   `destination.set(path, null)`.
-- Avec un format qui n'accepte pas `null` (`TomlFormat.supportsType(null)` rend `false`), le moteur
-  par défaut échoue : aucun sérialiseur standard ne convient, le fournisseur par défaut choisit
-  `FieldsToConfigSerializer`, qui lève une `NullPointerException`, transformée en `SerdeException`
-  (« Error during serialization of field »). La règle S3 de la spec 001 (« `Config.set` le
-  transforme ») ne décrit pas ce cas.
-- Jackson : l'inclusion des propriétés suit `JsonInclude` (réglage global et annotations).
+- With a format that does not accept `null` (`TomlFormat.supportsType(null)` returns `false`), the default
+  engine fails: no standard serializer fits, the default provider chooses
+  `FieldsToConfigSerializer`, which raises a `NullPointerException`, turned into a `SerdeException`
+  ("Error during serialization of field"). Rule S3 of spec 001 ("`Config.set` transforms it")
+  does not describe this case.
+- Jackson: the inclusion of the properties follows `JsonInclude` (global setting and annotations).
 
-**Décision** :
-- Gson : `serializeNulls()` sur l'instance dérivée (FR-013). Jackson : inclusion globale forcée à
-  `ALWAYS` (`changeDefaultPropertyInclusion`). Une annotation explicite `@JsonInclude` sur une classe
-  ou une propriété reste respectée, et l'accès aux clés la signale comme « ignorée à l'écriture selon
-  sa valeur » (écart E6).
-- `null` vers un format qui ne l'accepte pas : `SerdeException` au chemin, comme le moteur par défaut
-  (R4, contrôle `supportsType`) (écart E9).
+**Decision**:
+- Gson: `serializeNulls()` on the derived instance (FR-013). Jackson: global inclusion forced to
+  `ALWAYS` (`changeDefaultPropertyInclusion`). An explicit `@JsonInclude` annotation on a class
+  or a property stays respected, and key access reports it as "skipped on write according to
+  its value" (gap E6).
+- `null` towards a format that does not accept it: `SerdeException` at the path, like the default engine
+  (R4, `supportsType` check) (gap E9).
 
-## R7. Ordre des clés
+## R7. Key order
 
-**Constats (vérifiés)** :
-- Moteur par défaut : `SerializerContext.serializeFields` parcourt la classe, puis ses superclasses
-  (champs de la sous-classe d'abord), dans l'ordre de `getDeclaredFields()`.
-- Gson : `ReflectiveTypeAdapterFactory.getBoundFields` fait le même parcours (sous-classe d'abord) et
-  range les champs dans une `LinkedHashMap` : même ordre que le moteur par défaut.
-- Jackson 3.3.0 :
-  - `MapperFeature.SORT_PROPERTIES_ALPHABETICALLY(true)` : « enabled by default since 3.0 (in 2.x was
-    disabled) » (`MapperFeature.java` l. 343-360) ;
-  - `SORT_CREATOR_PROPERTIES_FIRST(true)` (l. 380) place les propriétés de créateur en tête
-    (`POJOPropertiesCollector._sortProperties`, l. 1987-2079) ;
-  - `AnnotatedFieldCollector._findFields` ajoute les champs de la **superclasse d'abord**
-    (l. 61, « Let's add super-class' fields first, then ours »).
+**Findings (verified)**:
+- Default engine: `SerializerContext.serializeFields` walks the class, then its superclasses
+  (fields of the subclass first), in the order of `getDeclaredFields()`.
+- Gson: `ReflectiveTypeAdapterFactory.getBoundFields` does the same walk (subclass first) and
+  stores the fields in a `LinkedHashMap`: same order as the default engine.
+- Jackson 3.3.0:
+  - `MapperFeature.SORT_PROPERTIES_ALPHABETICALLY(true)`: "enabled by default since 3.0 (in 2.x was
+    disabled)" (`MapperFeature.java` l. 343-360);
+  - `SORT_CREATOR_PROPERTIES_FIRST(true)` (l. 380) puts the creator properties first
+    (`POJOPropertiesCollector._sortProperties`, l. 1987-2079);
+  - `AnnotatedFieldCollector._findFields` adds the fields of the **superclass first**
+    (l. 61, "Let's add super-class' fields first, then ours").
 
-**Décision** :
-- Gson : rien à faire ; un test d'héritage le prouve.
-- Jackson : un `ValueSerializerModifier.orderProperties` (enregistré par un `SimpleModule` du module)
-  remet les propriétés dans l'ordre du moteur par défaut (classe la plus dérivée d'abord, puis ordre
-  de déclaration des champs ; propriétés sans champ à la fin, dans l'ordre de Jackson) ; il ne fait
-  rien si la classe demande un ordre explicite (`@JsonPropertyOrder` avec des noms ou `alphabetic`,
-  ou un `@JsonProperty(index)`), qui reste respecté (FR-016). Ce mécanisme neutralise le tri
-  alphabétique quel que soit le réglage de l'instance.
-- Les deux moteurs : l'accès aux clés rend les entrées dans l'ordre d'écriture (FR-023).
+**Decision**:
+- Gson: nothing to do; an inheritance test proves it.
+- Jackson: a `ValueSerializerModifier.orderProperties` (registered by a `SimpleModule` of the module)
+  puts the properties back in the order of the default engine (most derived class first, then field
+  declaration order; properties without a field at the end, in Jackson order); it does
+  nothing if the class requests an explicit order (`@JsonPropertyOrder` with names or `alphabetic`,
+  or a `@JsonProperty(index)`), which stays respected (FR-016). This mechanism neutralizes the
+  alphabetical sort whatever the setting of the instance.
+- Both engines: key access returns the entries in write order (FR-023).
 
-**Alternative écartée** : désactiver `SORT_PROPERTIES_ALPHABETICALLY` et
-`SORT_CREATOR_PROPERTIES_FIRST` : n'inverse pas l'ordre superclasse / sous-classe.
+**Rejected alternative**: disabling `SORT_PROPERTIES_ALPHABETICALLY` and
+`SORT_CREATOR_PROPERTIES_FIRST`: does not reverse the superclass / subclass order.
 
-## R8. Lecture dans un objet existant (FR-018)
+## R8. Read into an existing object (FR-018)
 
-**Constats (vérifiés)** :
-- Gson n'a pas de fusion. Son adaptateur réflexif ne modifie que les champs présents dans l'entrée ;
-  l'instance vient d'un `InstanceCreator` s'il en existe un pour le type exact.
-- Jackson 3.3.0 : `ObjectMapper.readerForUpdating(Object)` (l. 2200), puis
-  `ObjectReader.readValue(JsonNode)` (l. 1388). Les objets imbriqués sont remplacés, pas fusionnés,
-  sans `@JsonMerge` : comme le moteur par défaut, qui crée un nouvel objet pour une section
-  imbriquée.
+**Findings (verified)**:
+- Gson has no merge. Its reflective adapter only modifies the fields present in the input;
+  the instance comes from an `InstanceCreator` if one exists for the exact type.
+- Jackson 3.3.0: `ObjectMapper.readerForUpdating(Object)` (l. 2200), then
+  `ObjectReader.readValue(JsonNode)` (l. 1388). Nested objects are replaced, not merged,
+  without `@JsonMerge`: like the default engine, which creates a new object for a nested
+  section.
 
-**Décision** :
-- Gson : à chaque appel, `derived.newBuilder().registerTypeAdapter(destination.getClass(), creator).create()`,
-  puis `fromJson(tree, destination.getClass())`. `creator` rend `destination` à la première demande,
-  puis une nouvelle instance par le constructeur sans argument (cas d'un objet imbriqué de la même
-  classe), sinon `SerdeException`. Si le type de la destination est pris en charge par un adaptateur
-  (valeur opaque), lire dans l'objet existant est impossible : `SerdeException`.
-- Jackson : `readerForUpdating(destination).readValue(tree)`.
-- Le coût de création d'une instance Gson par appel est accepté : NTConfig ne lit un fichier qu'au
-  chargement et au rechargement.
+**Decision**:
+- Gson: on each call, `derived.newBuilder().registerTypeAdapter(destination.getClass(), creator).create()`,
+  then `fromJson(tree, destination.getClass())`. `creator` returns `destination` on the first request,
+  then a new instance through the no-argument constructor (case of a nested object of the same
+  class), otherwise `SerdeException`. If the type of the destination is handled by an adapter
+  (opaque value), reading into the existing object is impossible: `SerdeException`.
+- Jackson: `readerForUpdating(destination).readValue(tree)`.
+- The cost of creating one Gson instance per call is accepted: NTConfig reads a file only on
+  loading and on reloading.
 
-**Alternative écartée (Gson)** : lire dans un nouvel objet puis copier les champs présents. Elle
-exige un objet constructible et l'accès aux clés dès la User Story 1, et copie aussi les champs que
-Gson aurait laissés.
+**Rejected alternative (Gson)**: reading into a new object then copying the fields present. It
+requires a constructible object and key access from User Story 1 on, and also copies the fields that
+Gson would have left.
 
-## R9. Énumérations
+## R9. Enums
 
-**Constats (vérifiés)** :
-- Gson : `EnumTypeAdapter.read` rend `null` pour un nom inconnu (2.10.1 `TypeAdapters.java`
-  l. 911-912 ; 2.15.0 `EnumTypeAdapter.java` l. 119-122, « If none of the approaches find the
-  constant, this returns null »). Le nom écrit vient de `@SerializedName` sur la constante.
-- Jackson 3.3.0 : `EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL(false)` : un nom inconnu lève une
-  exception, avec son chemin.
+**Findings (verified)**:
+- Gson: `EnumTypeAdapter.read` returns `null` for an unknown name (2.10.1 `TypeAdapters.java`
+  l. 911-912; 2.15.0 `EnumTypeAdapter.java` l. 119-122, "If none of the approaches find the
+  constant, this returns null"). The written name comes from `@SerializedName` on the constant.
+- Jackson 3.3.0: `EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL(false)`: an unknown name raises an
+  exception, with its path.
 
-**Décision** :
-- Gson : une fabrique (`StrictEnums`) enveloppe l'adaptateur de tout type énuméré : elle lit
-  l'élément (`JsonParser.parseReader`), le passe à l'adaptateur délégué, et lève une erreur si le
-  résultat est `null` pour un élément non nul. Le message liste les noms acceptés (FR-015).
-- Jackson : réglage par défaut conservé ; un test le vérifie.
-- Accès aux clés : le nom écrit de chaque constante est obtenu en la convertissant avec le moteur
-  (`gson.toJsonTree(constante)`, `mapper.valueToTree(constante)`) : il reflète exactement ce que le
-  moteur écrit, `@SerializedName`, `@JsonProperty`, `@JsonValue` compris. Si une constante ne donne
-  pas une chaîne, le type est une valeur opaque.
+**Decision**:
+- Gson: a factory (`StrictEnums`) wraps the adapter of any enum type: it reads
+  the element (`JsonParser.parseReader`), passes it to the delegate adapter, and raises an error if the
+  result is `null` for a non-null element. The message lists the accepted names (FR-015).
+- Jackson: default setting kept; a test verifies it.
+- Key access: the written name of each constant is obtained by converting it with the engine
+  (`gson.toJsonTree(constant)`, `mapper.valueToTree(constant)`): it reflects exactly what the
+  engine writes, `@SerializedName`, `@JsonProperty`, `@JsonValue` included. If a constant does not give
+  a string, the type is an opaque value.
 
-## R10. Instance dérivée et construction des objets
+## R10. Derived instance and object construction
 
-**Constats (vérifiés)** :
-- `Gson.newBuilder()` (2.10.1 l. 353, 2.15.0 l. 287) rend un `GsonBuilder` qui reprend tous les
-  réglages de l'instance (fabriques, `InstanceCreator`, stratégies de nommage et de nombres).
-- Gson construit une classe sans constructeur sans argument par `Unsafe`, sans exécuter de
-  constructeur ; `GsonBuilder.disableJdkUnsafe()` (2.10.1 l. 714) l'interdit. Les records sont pris en
-  charge depuis 2.10 (`ReflectiveTypeAdapterFactory.RecordAdapter`).
-- Jackson 3.3.0 : `ObjectMapper.rebuild()` (l. 368) rend un constructeur qui reprend les réglages.
+**Findings (verified)**:
+- `Gson.newBuilder()` (2.10.1 l. 353, 2.15.0 l. 287) returns a `GsonBuilder` that takes over all the
+  settings of the instance (factories, `InstanceCreator`, naming and number strategies).
+- Gson constructs a class without a no-argument constructor by `Unsafe`, without running a
+  constructor; `GsonBuilder.disableJdkUnsafe()` (2.10.1 l. 714) forbids it. Records are supported
+  since 2.10 (`ReflectiveTypeAdapterFactory.RecordAdapter`).
+- Jackson 3.3.0: `ObjectMapper.rebuild()` (l. 368) returns a builder that takes over the settings.
 
-**Décision** : chaque module dérive, une fois, sa propre instance du moteur fourni, sans modifier
-l'instance de l'utilisateur. Changements, et seulement eux (FR-004) :
+**Decision**: each module derives, once, its own instance of the supplied engine, without modifying
+the instance of the user. Changes, and only them (FR-004):
 
-| Gson | Jackson | Raison |
+| Gson | Jackson | Reason |
 |---|---|---|
 | `serializeNulls()` | `changeDefaultPropertyInclusion(… ALWAYS)` | FR-013 (R6) |
-| `setObjectToNumberStrategy`, `setNumberToNumberStrategy`, fabrique `IntegralNumbers` | `disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)`, module `ExactNumbers` (`Byte`) | FR-014 (R5, R15) |
-| fabrique `StrictEnums` | (défaut déjà strict) | FR-015 (R9) |
-| — | module d'ordre (`orderProperties`) | FR-016 (R7) |
-| `disableJdkUnsafe()` | (déjà : pas de construction sans créateur) | FR-017 (écart E1) |
-| `setFieldNamingStrategy(pont)`, sur demande | `propertyNamingStrategy(pont)`, sur demande | FR-042 (R14) |
+| `setObjectToNumberStrategy`, `setNumberToNumberStrategy`, factory `IntegralNumbers` | `disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)`, module `ExactNumbers` (`Byte`) | FR-014 (R5, R15) |
+| factory `StrictEnums` | (already strict by default) | FR-015 (R9) |
+| — | order module (`orderProperties`) | FR-016 (R7) |
+| `disableJdkUnsafe()` | (already: no construction without creator) | FR-017 (gap E1) |
+| `setFieldNamingStrategy(bridge)`, on request | `propertyNamingStrategy(bridge)`, on request | FR-042 (R14) |
 
-## R11. Chemin des erreurs (FR-012)
+## R11. Error path (FR-012)
 
-**Constats** :
-- `SerdeException` et `SerdeAssertException` (fichiers d'origine) ne portent qu'un message.
-- Gson n'expose pas de chemin structuré : `JsonReader.getPath()` rend un texte (`$.a.b[0]`) qui
-  n'échappe pas les clés contenant `.` ou `[`, et le lecteur d'arbre est créé dans `Gson.fromJson`.
-  Envelopper tous les adaptateurs pour capturer ce chemin changerait le choix de l'adaptateur par
-  `TypeAdapterRuntimeTypeWrapper`, qui teste `instanceof ReflectiveTypeAdapterFactory.Adapter`.
-- Jackson 3.3.0 : `JacksonException.getPath()` rend une `List<Reference>` (`getPropertyName()`,
-  `getIndex()`) (`jackson-core` `JacksonException.java` l. 35-98 et 391).
+**Findings**:
+- `SerdeException` and `SerdeAssertException` (upstream files) carry only a message.
+- Gson exposes no structured path: `JsonReader.getPath()` returns a text (`$.a.b[0]`) which
+  does not escape the keys containing `.` or `[`, and the tree reader is created in `Gson.fromJson`.
+  Wrapping all the adapters to capture this path would change the choice of the adapter by
+  `TypeAdapterRuntimeTypeWrapper`, which tests `instanceof ReflectiveTypeAdapterFactory.Adapter`.
+- Jackson 3.3.0: `JacksonException.getPath()` returns a `List<Reference>` (`getPropertyName()`,
+  `getIndex()`) (`jackson-core` `JacksonException.java` l. 35-98 and 391).
 
-**Décision** :
-- `SerdeException` reçoit un chemin optionnel : un constructeur public
-  `SerdeException(String, Throwable, List<?>)` et `getConfigPath()`, qui rend une liste non
-  modifiable de clés (`String`) et d'index (`Integer`), vide si le chemin est inconnu.
-  `SerdeAssertException` reçoit un constructeur package-private `(String, List<?>)`, utilisé par la
-  couche de métadonnées (même paquet). Les erreurs du moteur par défaut gardent un chemin vide.
-  Contrat : [key-access-api.md § 6](contracts/key-access-api.md).
-- Gson : en cas d'erreur, une passe de diagnostic (`GsonErrorLocator`, seulement sur le chemin
-  d'erreur) redescend l'objet (écriture) ou l'arbre (lecture) champ par champ, élément par élément,
-  avec les mêmes adaptateurs (`toJsonTree(valeur, typeDuChamp)` / `fromJson(sousArbre, typeDuChamp)`),
-  jusqu'à l'élément le plus profond qui échoue encore. Son chemin est celui de l'erreur. Si la passe
-  ne reproduit pas l'échec, le chemin est vide. La descente s'arrête sur une valeur opaque.
-- Jackson : le chemin vient de `JacksonException.getPath()`.
-- Erreur d'origine en cause (S2, D1) ; message en anglais qui contient le chemin et, pour un type,
-  son nom.
+**Decision**:
+- `SerdeException` receives an optional path: a public constructor
+  `SerdeException(String, Throwable, List<?>)` and `getConfigPath()`, which returns an unmodifiable
+  list of keys (`String`) and indexes (`Integer`), empty if the path is unknown.
+  `SerdeAssertException` receives a package-private constructor `(String, List<?>)`, used by the
+  metadata layer (same package). The errors of the default engine keep an empty path.
+  Contract: [key-access-api.md § 6](contracts/key-access-api.md).
+- Gson: on error, a diagnostic pass (`GsonErrorLocator`, only on the error path) descends the
+  object (write) or the tree (read) field by field, element by element, with the same adapters
+  (`toJsonTree(value, fieldType)` / `fromJson(subTree, fieldType)`), down to the deepest element
+  that still fails. Its path is the path of the error. If the pass does not reproduce the failure,
+  the path is empty. The descent stops on an opaque value.
+- Jackson: the path comes from `JacksonException.getPath()`.
+- Original error as cause (S2, D1); message in English which contains the path and, for a type,
+  its name.
 
-**Alternatives écartées** : analyser le texte de `getPath()` (ambigu) ; une sous-classe
-`SerdePathException` propre au fork (ne couvre pas `SerdeAssertException`, qui est `final`) ;
-envelopper tous les adaptateurs Gson (voir constat).
+**Rejected alternatives**: parsing the text of `getPath()` (ambiguous); a fork-specific
+`SerdePathException` subclass (does not cover `SerdeAssertException`, which is `final`); wrapping
+all the Gson adapters (see finding).
 
-## R12. Accès aux clés (US3)
+## R12. Key access (US3)
 
-**Décision** : API publique nouvelle dans `core`, détaillée dans
-[contracts/key-access-api.md](contracts/key-access-api.md) :
-`ConfigKeyDescriber.describe(Type)` rend un `TypeKeys` scellé : `Section` (entrées `KeyEntry` dans
-l'ordre d'écriture), `EnumConstants` (nom écrit de chaque constante) ou `Value` (raison : scalaire,
-collection, dictionnaire, adaptateur). `ConfigKeyDescriber.of(moteur)` et
-`SerdeContext.keyDescriber()` rendent `Optional.empty()` pour un moteur sans accès (FR-025).
+**Decision**: new public API in `core`, detailed in
+[contracts/key-access-api.md](contracts/key-access-api.md):
+`ConfigKeyDescriber.describe(Type)` returns a sealed `TypeKeys`: `Section` (entries `KeyEntry` in
+write order), `EnumConstants` (written name of each constant) or `Value` (reason: scalar,
+collection, dictionary, adapter). `ConfigKeyDescriber.of(engine)` and
+`SerdeContext.keyDescriber()` return `Optional.empty()` for an engine without access (FR-025).
 
-Implémentations :
-- **Moteur par défaut** : `DefaultKeyDescriber`, fichier nouveau du paquet `core.serde`. Il reprend
-  les règles de `AbstractDeSerializerContext.configKey` (`@SerdeConfig.key`, puis `@SerdeKey`, puis la
-  stratégie de nommage), de `preCheck` (statiques, synthétiques, `transient` selon
-  `applyTransientModifier`) et des `@SerdeSkip…` (toujours ou selon la valeur). « Section » veut
-  dire : aucun fournisseur ni sérialiseur enregistré ne prend le type, et le fournisseur par défaut
-  choisit `FieldsToConfigSerializer` pour le format `InMemoryFormat.defaultInstance()`. Les
-  fournisseurs (`generalProviders`, `classBasedSerializers`, `defaultProvider`) sont **privés**
-  dans `ObjectSerializer`, et `findValueSerializer(Object, SerializerContext)` prend une valeur, pas
-  une classe. Décision : ajouter à `ObjectSerializer` une méthode package-private
-  `@Nullable ValueSerializer<?, ?> findValueSerializerForClass(Class<?>, SerializerContext)` (même
-  ordre de recherche, `null` si rien ne convient), sans toucher aux lignes existantes ; c'est le
-  troisième fichier d'origine modifié (écart E7, plan « Complexity Tracking »). Côté lecture,
-  `AbstractObjectDeserializer.findValueDeserializer` est `protected`, donc accessible depuis le même
-  paquet avec une `Config` vide comme valeur témoin.
-  Pas de cache : un `ObjectSerializer` reste modifiable (`setNamingStrategy`,
-  `registerTypeAdapter`), donc chaque `describe` relit son état (K7).
-- **Gson** (API publique seulement, R18) : candidats = champs non synthétiques de la classe puis de
-  ses superclasses (ordre de `getBoundFields`) ; clé par `@SerializedName`, sinon
-  `gson.fieldNamingStrategy().translateName(field)`. Les exclusions (modificateurs, `@Expose`,
-  `@Since` / `@Until`, stratégies d'exclusion de l'utilisateur) ne sont pas recalculées mais
-  **observées** avec la copie de Gson du moteur, par une sonde (`GsonFieldProbe`) :
-  - écriture : une instance neuve (`fromJson(new JsonObject(), classe)`, donc constructeur sans
-    argument, `InstanceCreator` de l'utilisateur ou constructeur canonique d'un record, appelé avec
-    les valeurs par défaut des composants) est écrite par une copie de l'instance dérivée
-    (`serializeNulls()` y est actif). Une fabrique ajoutée à cette copie remplace, quand elle le
-    peut, l'adaptateur des champs par un adaptateur qui écrit `null`, pour ne pas descendre dans des
-    valeurs imbriquées ; les champs qu'elle ne voit pas (`Object`, `JsonElement`, dont les fabriques
-    intégrées passent avant celles de l'utilisateur, et `@JsonAdapter`, dont l'adaptateur de champ ne
-    passe pas par les fabriques) sont écrits avec leur adaptateur réel et la valeur de l'instance
-    neuve, ce qui ne change pas la présence de la clé. Les clés de l'objet obtenu sont exactement les
-    clés écrites, dans l'ordre d'écriture ;
-  - lecture : on observe les **sauts**, pas les lectures. L'adaptateur réflexif appelle
-    `in.skipValue()` pour un nom qui ne correspond à aucun champ lisible (2.10.1
-    `ReflectiveTypeAdapterFactory.java` l. 391 et 509 ; 2.15.0 l. 539). Pour chaque clé candidate,
-    un appel `gson.fromJson(lecteur, classe)` (API publique) lit le texte `{"<clé>": null}` (écrit
-    par un `JsonWriter`, qui échappe la clé) avec un lecteur `JsonReader` sur ce texte dont
-    `skipValue()` note `getPath()` avant d'appeler la méthode d'origine. La clé est ignorée à la
-    lecture si `$.<clé>` a été noté. Une exception levée ensuite (adaptateur qui refuse `null`,
-    composant primitif d'un record : `readIntoArray` lève « null is not allowed as value for record
-    component ») est ignorée : le saut, s'il a eu lieu, est déjà noté. Une clé par appel, parce
-    qu'une telle exception arrête la lecture des clés suivantes. Ce lecteur est un vrai
-    `JsonReader` sur du texte : aucune des limites d'une sous-classe qui lirait une `Config` (R4)
-    ne s'applique. Cette lecture voit tous les champs, `Object`, `JsonElement` et `@JsonAdapter`
-    compris, puisqu'elle n'intercepte aucun adaptateur.
-  Une clé candidate absente du résultat d'écriture → `writeSkip = ALWAYS` ; sautée à la lecture →
-  `readSkip = ALWAYS`. Limites documentées (README, écarts connus) : la sonde d'écriture a besoin
-  d'une instance neuve, donc (a) une classe que Gson ne sait pas construire (ni constructeur sans
-  argument, ni `InstanceCreator`, ni record) ne peut pas être décrite (c'est déjà une classe que le
-  moteur ne sait pas lire, E1) ; (b) un constructeur qui refuse les valeurs par défaut fait échouer
-  la sonde, par exemple un record dont le constructeur canonique appelle
-  `Objects.requireNonNull` sur un composant, ou une classe dont le constructeur sans argument lève
-  une exception. Dans les deux cas, `describe` lève une `SerdeException` qui nomme la classe et la
-  limite, avec l'exception du constructeur en cause. Conséquence pour NTConfig : un tel type ne peut
-  pas entrer dans un schéma généré avec le moteur Gson ; l'utilisateur enregistre un
-  `InstanceCreator` qui rend une instance valide. Noms alternatifs par
-  `@SerializedName.alternate`, et, à partir de Gson 2.13.1, par `FieldNamingStrategy.alternateNames`
-  appelée par réflexion (méthode absente de 2.10.1, ajoutée en 2.13.1 : vérifié, absente de 2.12.0).
-  « Section » : l'adaptateur délégué est de la même classe que celui qu'une instance `new Gson()`
-  rend pour ce type et le type n'est ni un scalaire, ni une collection, ni un dictionnaire, ni une
-  énumération ; sinon c'est un adaptateur de l'utilisateur, donc une valeur opaque (US3-2).
-  `Gson.excluder()` est écarté : il rend `com.google.gson.internal.Excluder`, d'un paquet que le
-  module Gson n'exporte pas (R18).
-- **Jackson** : `mapper.serializationConfig().classIntrospectorInstance().introspectForSerialization(type, annotatedClass)`
-  (et l'équivalent de désérialisation) ; `BeanDescription.findProperties()` : nom, alias
-  (`findAliases()`), sens (`couldSerialize()`, `couldDeserialize()`), inclusion
-  (`findInclusion()`) ; champ Java quand il existe. « Section » : le sérialiseur appelle
-  `expectObjectFormat` sur un `JsonFormatVisitorWrapper` (`mapper.acceptJsonFormatVisitor`, API
-  publique) ; `expectMapFormat` → dictionnaire ; autre chose → scalaire ou adaptateur.
-  `@JsonUnwrapped` (`AnnotationIntrospector.findUnwrappingNameTransformer` non nul), any-getter
-  (`findAnyGetter()`) et any-setter (`findAnySetterAccessor()`) → `SerdeException` (FR-024).
-- Les trois descripteurs mettent leurs réponses en cache par `Type`.
+Implementations:
+- **Default engine**: `DefaultKeyDescriber`, new file of the `core.serde` package. It takes over
+  the rules of `AbstractDeSerializerContext.configKey` (`@SerdeConfig.key`, then `@SerdeKey`, then the
+  naming strategy), of `preCheck` (static, synthetic, `transient` according to
+  `applyTransientModifier`) and of the `@SerdeSkip…` (always or according to the value). "Section" means:
+  no registered provider nor serializer handles the type, and the default provider
+  chooses `FieldsToConfigSerializer` for the `InMemoryFormat.defaultInstance()` format. The
+  providers (`generalProviders`, `classBasedSerializers`, `defaultProvider`) are **private**
+  in `ObjectSerializer`, and `findValueSerializer(Object, SerializerContext)` takes a value, not
+  a class. Decision: add to `ObjectSerializer` a package-private method
+  `@Nullable ValueSerializer<?, ?> findValueSerializerForClass(Class<?>, SerializerContext)` (same
+  search order, `null` if nothing fits), without touching the existing lines; it is the
+  third upstream file modified (gap E7, plan "Complexity Tracking"). On the read side,
+  `AbstractObjectDeserializer.findValueDeserializer` is `protected`, therefore accessible from the same
+  package with an empty `Config` as witness value.
+  No cache: an `ObjectSerializer` stays modifiable (`setNamingStrategy`,
+  `registerTypeAdapter`), so each `describe` rereads its state (K7).
+- **Gson** (public API only, R18): candidates = non-synthetic fields of the class then of
+  its superclasses (order of `getBoundFields`); key by `@SerializedName`, otherwise
+  `gson.fieldNamingStrategy().translateName(field)`. The exclusions (modifiers, `@Expose`,
+  `@Since` / `@Until`, exclusion strategies of the user) are not recomputed but
+  **observed** with the Gson copy of the engine, by a probe (`GsonFieldProbe`):
+  - write: a fresh instance (`fromJson(new JsonObject(), type)`, therefore no-argument constructor,
+    `InstanceCreator` of the user or canonical constructor of a record, called with
+    the default values of the components) is written by a copy of the derived instance
+    (`serializeNulls()` is active there). A factory added to this copy replaces, when it
+    can, the adapter of the fields by an adapter that writes `null`, so as not to descend into nested
+    values; the fields it does not see (`Object`, `JsonElement`, whose built-in factories come before those
+    of the user, and `@JsonAdapter`, whose field adapter does not go through the factories) are written with
+    their real adapter and the value of the fresh instance, which does not change the presence of the key.
+    The keys of the object obtained are exactly the keys written, in write order;
+  - read: the **skips** are observed, not the reads. The reflective adapter calls
+    `in.skipValue()` for a name that matches no readable field (2.10.1
+    `ReflectiveTypeAdapterFactory.java` l. 391 and 509; 2.15.0 l. 539). For each candidate key,
+    a call `gson.fromJson(reader, type)` (public API) reads the text `{"<key>": null}` (written
+    by a `JsonWriter`, which escapes the key) with a `JsonReader` on this text whose
+    `skipValue()` notes `getPath()` before calling the original method. The key is skipped on
+    read if `$.<key>` was noted. An exception raised afterwards (adapter that refuses `null`,
+    primitive component of a record: `readIntoArray` raises "null is not allowed as value for record
+    component") is ignored: the skip, if it happened, is already noted. One key per call, because
+    such an exception stops the reading of the following keys. This reader is a real
+    `JsonReader` on text: none of the limits of a subclass that would read a `Config` (R4)
+    applies. This read sees all the fields, `Object`, `JsonElement` and `@JsonAdapter`
+    included, since it intercepts no adapter.
+  A candidate key absent from the write result → `writeSkip = ALWAYS`; skipped on read →
+  `readSkip = ALWAYS`. Documented limits (README, known gaps): the write probe needs
+  a fresh instance, so (a) a class Gson cannot construct (no no-argument constructor, no
+  `InstanceCreator`, no record) cannot be described (it is already a class the
+  engine cannot read, E1); (b) a constructor that refuses the default values makes the probe fail,
+  for example a record whose canonical constructor calls
+  `Objects.requireNonNull` on a component, or a class whose no-argument constructor raises
+  an exception. In both cases, `describe` raises a `SerdeException` that names the class and the
+  limit, with the exception of the constructor in question. Consequence for NTConfig: such a type cannot
+  enter a schema generated with the Gson engine; the user registers an
+  `InstanceCreator` that returns a valid instance. Alternate names by
+  `@SerializedName.alternate`, and, from Gson 2.13.1, by `FieldNamingStrategy.alternateNames`
+  called by reflection (method absent from 2.10.1, added in 2.13.1: verified, absent from 2.12.0).
+  "Section": the delegate adapter is of the same class as the one a `new Gson()` instance
+  returns for this type and the type is neither a scalar, nor a collection, nor a dictionary, nor an
+  enum; otherwise it is an adapter of the user, therefore an opaque value (US3-2).
+  `Gson.excluder()` is rejected: it returns `com.google.gson.internal.Excluder`, from a package that the
+  Gson module does not export (R18).
+- **Jackson**: `mapper.serializationConfig().classIntrospectorInstance().introspectForSerialization(type, annotatedClass)`
+  (and the deserialization equivalent); `BeanDescription.findProperties()`: name, alias
+  (`findAliases()`), direction (`couldSerialize()`, `couldDeserialize()`), inclusion
+  (`findInclusion()`); Java field when it exists. "Section": the serializer calls
+  `expectObjectFormat` on a `JsonFormatVisitorWrapper` (`mapper.acceptJsonFormatVisitor`, public
+  API); `expectMapFormat` → dictionary; anything else → scalar or adapter.
+  `@JsonUnwrapped` (`AnnotationIntrospector.findUnwrappingNameTransformer` non-null), any-getter
+  (`findAnyGetter()`) and any-setter (`findAnySetterAccessor()`) → `SerdeException` (FR-024).
+- The three describers cache their answers by `Type`.
 
-**Raison** : un seul accès, une seule forme de réponse pour les trois moteurs (FR-022). Les réponses
-sont tirées des mêmes règles que la conversion, et un test de conformité commun les confronte à ce
-que chaque moteur écrit et lit (FR-023, SC-004).
+**Reason**: a single access, a single answer shape for the three engines (FR-022). The answers
+are drawn from the same rules as the conversion, and a shared conformance test confronts them with what
+each engine writes and reads (FR-023, SC-004).
 
-**Alternatives écartées** : une méthode par question (clé, alias, sens…) au lieu d'une description
-complète (plus d'appels, plus d'API) ; des classes finales avec accesseurs au lieu de records (plus
-de code pour le même contrat ; ajouter un composant à un record plus tard sera une évolution
-majeure, ce que le contrat assume).
+**Rejected alternatives**: one method per question (key, alias, direction…) instead of a complete
+description (more calls, more API); final classes with accessors instead of records (more
+code for the same contract; adding a component to a record later will be a major
+evolution, which the contract accepts).
 
-## R13. Couche de métadonnées (US2)
+## R13. Metadata layer (US2)
 
-**Constats (vérifiés)** :
-- `AnnotationProcessor` (package-private) contient la résolution des annotations : commentaires
-  (`resolveSerdeConfigComment`, `getSerdeComment`, lignes jointes par `\n`), valeurs par défaut
+**Findings (verified)**:
+- `AnnotationProcessor` (package-private) contains the resolution of the annotations: comments
+  (`resolveSerdeConfigComment`, `getSerdeComment`, lines joined by `\n`), default values
   (`createSerdePhaseEnumMapEnumMap`, `resolveConfigDefaultProvider`), assertions
-  (`resolveAssertPredicate`, `resolveSerdeConfigAssertPredicate`). La colle autour (ordre des
-  contrôles, conditions de valeur) est privée dans `SerializerContext`, `DeserializerContext`,
-  `ObjectSerializer.findDefaultValueSupplier` et `AbstractObjectDeserializer.findDefaultValueSupplier`.
-- Règles observées du moteur par défaut :
-  - écriture, par champ : saut, puis valeur par défaut (phase `SERIALIZING`, valeur `null` →
-    `IS_NULL`, valeur vide → `IS_EMPTY`), puis assertion sur la valeur effective, puis écriture,
-    puis commentaire ;
-  - lecture, par champ : valeur brute (absente → `IS_MISSING`, `NULL_OBJECT` → `IS_NULL`, vide →
-    `IS_EMPTY`) ; si une valeur par défaut s'applique, elle est utilisée **sans convertir** la valeur
-    brute ; puis assertion (phase `DESERIALIZING`) ; puis affectation ;
-  - un `@SerdeConfig` qui porte des commentaires remplace les `@SerdeComment` isolés ; ses valeurs
-    par défaut remplacent celles des `@SerdeDefault` isolés pour la même condition ;
-  - lecture d'un **record** (`ConfigToPojoDeserializer.deserializeToRecord`) : seule la clé est
-    résolue ; ni valeur par défaut, ni assertion (écart E3). L'écriture d'un record passe par
-    `serializeFields` et applique tout ;
-  - une assertion qui échoue dans une **section imbriquée** remonte enveloppée : la conversion du
-    champ parent est dans un `try` / `catch (Exception)` qui lève une `SerdeException` (« Error
-    during serialization of field … », et l'équivalent à la lecture) avec la
-    `SerdeAssertException` en cause. Seule une assertion d'un champ de premier niveau sort comme
+  (`resolveAssertPredicate`, `resolveSerdeConfigAssertPredicate`). The glue around it (order of the
+  checks, value conditions) is private in `SerializerContext`, `DeserializerContext`,
+  `ObjectSerializer.findDefaultValueSupplier` and `AbstractObjectDeserializer.findDefaultValueSupplier`.
+- Observed rules of the default engine:
+  - write, per field: skip, then default value (phase `SERIALIZING`, value `null` →
+    `IS_NULL`, empty value → `IS_EMPTY`), then assertion on the effective value, then write,
+    then comment;
+  - read, per field: raw value (missing → `IS_MISSING`, `NULL_OBJECT` → `IS_NULL`, empty →
+    `IS_EMPTY`); if a default value applies, it is used **without converting** the raw
+    value; then assertion (phase `DESERIALIZING`); then assignment;
+  - a `@SerdeConfig` that carries comments replaces the isolated `@SerdeComment`; its default
+    values replace those of the isolated `@SerdeDefault` for the same condition;
+  - read of a **record** (`ConfigToPojoDeserializer.deserializeToRecord`): only the key is
+    resolved; neither default value, nor assertion (gap E3). Writing a record goes through
+    `serializeFields` and applies everything;
+  - an assertion that fails in a **nested section** surfaces wrapped: the conversion of the
+    parent field is in a `try` / `catch (Exception)` that raises a `SerdeException` ("Error
+    during serialization of field …", and the equivalent on read) with the
+    `SerdeAssertException` in question. Only an assertion of a top-level field surfaces as
     `SerdeAssertException`.
 
-**Décision** : `SerdeMetadata`, fichier nouveau de `core.serde`, public, qui s'appuie sur un
-`ConfigKeyDescriber` pour trouver les sections, les champs et leurs clés, et appelle les méthodes
-package-private d'`AnnotationProcessor` (aucune modification d'un fichier d'origine, le moteur par
-défaut ne change pas : FR-041). Contrat : [contracts/metadata-layer-api.md](contracts/metadata-layer-api.md).
-- Écriture : `planWrite(source)` résout valeurs par défaut et assertions **avant** la conversion (une
-  assertion qui échoue ne laisse rien d'écrit par le moteur) ; le moteur, pendant sa propre
-  conversion, remplace à sa place une valeur par défaut (`replacement(path)`), ce qui garde l'ordre
-  des clés et évite de convertir une valeur que le moteur par défaut n'aurait pas convertie (un
-  `null` vers TOML) ; puis `applyComments(config)`.
-- Lecture : `planRead(source, type)` / `planReadInto(source, destination)` décident, sur les valeurs
-  brutes, quelles valeurs par défaut s'appliquent ; le moteur ne convertit pas ces entrées
-  (`omits(path)`) ; puis `complete(résultat)` affecte les valeurs par défaut (fournisseur résolu sur
-  l'instance obtenue, comme le moteur par défaut) et vérifie les assertions.
-- Records en lecture : rien n'est appliqué, comme le moteur par défaut (E3).
-- Le parcours descend dans les sections imbriquées, les listes, tableaux et dictionnaires de
+**Decision**: `SerdeMetadata`, new file of `core.serde`, public, which relies on a
+`ConfigKeyDescriber` to find the sections, the fields and their keys, and calls the package-private methods
+of `AnnotationProcessor` (no modification of an upstream file, the default engine does not change:
+FR-041). Contract: [contracts/metadata-layer-api.md](contracts/metadata-layer-api.md).
+- Write: `planWrite(source)` resolves default values and assertions **before** the conversion (an
+  assertion that fails leaves nothing written by the engine); the engine, during its own
+  conversion, replaces in place a default value (`replacement(path)`), which keeps the key
+  order and avoids converting a value the default engine would not have converted (a
+  `null` towards TOML); then `applyComments(config)`.
+- Read: `planRead(source, type)` / `planReadInto(source, destination)` decide, on the raw
+  values, which default values apply; the engine does not convert these entries
+  (`omits(path)`); then `complete(result)` assigns the default values (supplier resolved on
+  the instance obtained, like the default engine) and checks the assertions.
+- Records on read: nothing is applied, like the default engine (E3).
+- The walk descends into nested sections, lists, arrays and dictionaries of
   sections.
-- La couche lève la `SerdeAssertException` directement, avec son chemin, à toute profondeur.
-  L'équivalence se juge donc sur la chaîne des causes : la première `SerdeAssertException` de la
-  chaîne a le même message dans les deux cas (contrat metadata-layer M3, M7).
-- L'équivalence avec le moteur par défaut est prouvée dans `core` par un moteur de test naïf (qui
-  ignore toute annotation) combiné à la couche, comparé au moteur par défaut sur le modèle de
-  métadonnées (SC-005), puis avec Gson et Jackson.
+- The layer raises the `SerdeAssertException` directly, with its path, at any depth.
+  The equivalence is therefore judged on the cause chain: the first `SerdeAssertException` of the
+  chain has the same message in both cases (metadata-layer contract M3, M7).
+- The equivalence with the default engine is proven in `core` by a naive test engine (which
+  ignores every annotation) combined with the layer, compared with the default engine on the
+  metadata model (SC-005), then with Gson and Jackson.
 
-**Alternatives écartées** : refondre `SerializerContext` et `DeserializerContext` pour qu'ils
-appellent la nouvelle couche (modifie des fichiers d'origine, risque de changer le moteur par
-défaut) ; une passe après conversion qui remplace les valeurs par défaut (change l'ordre des clés si
-l'entrée a dû être omise, et convertit des valeurs que le moteur par défaut ne convertit pas).
+**Rejected alternatives**: reworking `SerializerContext` and `DeserializerContext` so that they
+call the new layer (modifies upstream files, risk of changing the default
+engine); a pass after conversion that replaces the default values (changes the key order if
+the entry had to be omitted, and converts values the default engine does not convert).
 
-## R14. Ponts de nommage (FR-042)
+## R14. Naming bridges (FR-042)
 
-**Constats (vérifiés)** :
-- Gson : `ReflectiveTypeAdapterFactory.getFieldNames` utilise `@SerializedName` s'il est présent,
-  sinon `fieldNamingPolicy.translateName(f)` : le renommage explicite l'emporte (2.10.1 l. 85-99 ;
-  2.15.0 l. 89-105). `FieldNamingPolicy.LOWER_CASE_WITH_DASHES` insère un séparateur avant chaque
-  majuscule : `maxHP` → `max-h-p` ; `NamingStrategy.KEBAB_CASE` du fork donne `max-hp`.
-- Jackson 3.3.0 : `PropertyNamingStrategy` (classe) expose `nameForField`, `nameForGetterMethod`,
-  `nameForSetterMethod`, `nameForConstructorParameter` (l. 58-117) ; une stratégie ne s'applique
-  qu'aux noms implicites : `@JsonProperty("x")` l'emporte.
-- Moteur par défaut, sur `dev` au 2026-12-14 : `AnnotationProcessor.resolveSerdeConfigKey` rend le
-  nom Java brut quand un `@SerdeConfig` n'a pas de `key` : la stratégie de nommage n'est **pas**
-  appliquée à ce champ (écart E4). Décision de l'utilisateur : ce défaut est corrigé dans le moteur
-  par défaut par une PR à part (branche `fix/serde-config-key-naming`), fusionnée avant
-  l'implémentation de cette spec ; après elle, un `@SerdeConfig` à `key` vide suit la stratégie.
+**Findings (verified)**:
+- Gson: `ReflectiveTypeAdapterFactory.getFieldNames` uses `@SerializedName` if it is present,
+  otherwise `fieldNamingPolicy.translateName(f)`: the explicit rename wins (2.10.1 l. 85-99;
+  2.15.0 l. 89-105). `FieldNamingPolicy.LOWER_CASE_WITH_DASHES` inserts a separator before each
+  uppercase letter: `maxHP` → `max-h-p`; `NamingStrategy.KEBAB_CASE` of the fork gives `max-hp`.
+- Jackson 3.3.0: `PropertyNamingStrategy` (class) exposes `nameForField`, `nameForGetterMethod`,
+  `nameForSetterMethod`, `nameForConstructorParameter` (l. 58-117); a strategy applies
+  only to implicit names: `@JsonProperty("x")` wins.
+- Default engine, on `dev` on 2026-12-14: `AnnotationProcessor.resolveSerdeConfigKey` returns the
+  raw Java name when a `@SerdeConfig` has no `key`: the naming strategy is **not**
+  applied to this field (gap E4). Decision of the user: this default is fixed in the default
+  engine by a separate PR (branch `fix/serde-config-key-naming`), merged before the
+  implementation of this spec; after it, a `@SerdeConfig` with an empty `key` follows the strategy.
 
-**Décision** :
-- `GsonNamingBridge.of(NamingStrategy)` rend un `FieldNamingStrategy` ;
-  `JacksonNamingBridge.of(NamingStrategy)` rend une `PropertyNamingStrategy`. Ils sont publics, pour
-  un intégrateur qui construit son instance lui-même, et utilisés par
+**Decision**:
+- `GsonNamingBridge.of(NamingStrategy)` returns a `FieldNamingStrategy`;
+  `JacksonNamingBridge.of(NamingStrategy)` returns a `PropertyNamingStrategy`. They are public, for
+  an integrator who builds their instance themselves, and used by
   `GsonSerdeEngine.Builder.namingStrategy` / `JacksonSerdeEngine.Builder.namingStrategy`.
-- Les deux appliquent la stratégie au nom Java de tout champ sans renommage explicite du moteur,
-  sans cas particulier pour `@SerdeConfig` : c'est la règle du moteur par défaut une fois corrigé
+- Both apply the strategy to the Java name of any field without an explicit rename of the engine,
+  without a special case for `@SerdeConfig`: it is the rule of the default engine once fixed
   (E4).
 
-## R15. Jackson : autres réglages vérifiés
+## R15. Jackson: other verified settings
 
-**Constats (vérifiés, Jackson 3.3.0)** :
-- `DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES(false)` : les clés inconnues sont ignorées,
-  comme le moteur par défaut et Gson.
-- `DeserializationFeature.ACCEPT_FLOAT_AS_INT(true)` : `3.5` vers un `int` est tronqué.
+**Findings (verified, Jackson 3.3.0)**:
+- `DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES(false)`: unknown keys are ignored,
+  like the default engine and Gson.
+- `DeserializationFeature.ACCEPT_FLOAT_AS_INT(true)`: `3.5` towards an `int` is truncated.
 - `FAIL_ON_NULL_FOR_PRIMITIVES(true)`.
-- `java.time` est intégré à `jackson-databind` 3.x (`ext/javatime`), et
-  `DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS(false)` : les dates sont écrites en ISO-8601, comme le
-  `toString()` du moteur par défaut. Les désérialiseurs `java.time` acceptent
-  `VALUE_EMBEDDED_OBJECT` (`LocalDateDeserializer` l. 103 et 132), et
-  `JsonNodeFactory.pojoNode(Object)` existe.
-- `JsonNodeFactory.numberNode(int)` → `IntNode`, `numberNode(long)` → `LongNode` : les types des
-  nombres sont conservés dans l'arbre, dans les deux sens, **sauf** `Byte`. `valueToTree` écrit
-  directement dans un générateur qui construit l'arbre (`TreeBuildingGenerator`), sans relire de
-  tampon. `NumberSerializers` associe `Short` à `ShortSerializer`, qui donne un `ShortNode`
-  (`numberValue()` rend un `Short`) : rien à faire. Il associe `Byte` à `IntLikeSerializer`, qui
-  donne un `IntNode` : le `Byte` du moteur par défaut deviendrait un `Integer`. (Constat de la
-  relecture.)
-- `writePOJO` ne convient pas pour corriger `Byte` : dans `TreeBuildingGenerator` (l. 457-478), il
-  rappelle `_objectWriteContext.writeValue(this, value)` pour tout ce qui n'est ni `byte[]` ni
-  `RawValue`, donc le sérialiseur qui l'a appelé : récursion sans fin (`StackOverflowError`).
-  `writeTree(JsonNode)` (l. 481-492) insère le nœud tel quel.
-- Visibilité par défaut : champs publics et accesseurs ; un champ privé sans accesseur n'est pas une
-  propriété.
-- Une instance Jackson 2.x (`com.fasterxml.jackson.databind.ObjectMapper`) n'est pas un
-  `tools.jackson.databind.ObjectMapper` : elle ne compile pas avec le module.
+- `java.time` is built into `jackson-databind` 3.x (`ext/javatime`), and
+  `DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS(false)`: dates are written in ISO-8601, like the
+  `toString()` of the default engine. The `java.time` deserializers accept
+  `VALUE_EMBEDDED_OBJECT` (`LocalDateDeserializer` l. 103 and 132), and
+  `JsonNodeFactory.pojoNode(Object)` exists.
+- `JsonNodeFactory.numberNode(int)` → `IntNode`, `numberNode(long)` → `LongNode`: the types of the
+  numbers are kept in the tree, in both directions, **except** `Byte`. `valueToTree` writes
+  directly into a generator which builds the tree (`TreeBuildingGenerator`), without rereading a
+  buffer. `NumberSerializers` maps `Short` to `ShortSerializer`, which gives a `ShortNode`
+  (`numberValue()` returns a `Short`): nothing to do. It maps `Byte` to `IntLikeSerializer`, which
+  gives an `IntNode`: the `Byte` of the default engine would become an `Integer`. (Finding of the
+  review.)
+- `writePOJO` does not work to fix `Byte`: in `TreeBuildingGenerator` (l. 457-478), it
+  calls back `_objectWriteContext.writeValue(this, value)` for everything that is neither `byte[]` nor
+  `RawValue`, therefore the serializer that called it: endless recursion (`StackOverflowError`).
+  `writeTree(JsonNode)` (l. 481-492) inserts the node as is.
+- Default visibility: public fields and accessors; a private field without accessor is not a
+  property.
+- A Jackson 2.x instance (`com.fasterxml.jackson.databind.ObjectMapper`) is not a
+  `tools.jackson.databind.ObjectMapper`: it does not compile with the module.
 
-**Décision** :
-- Arbre `JsonNode` (`mapper.valueToTree`, `mapper.readerFor(type).readValue(JsonNode)`), convertisseur
-  `JsonNodeConverter` : `ObjectNode` → `Config`, `ArrayNode` → `List`, `TextNode`, `BooleanNode`,
-  `NumericNode.numberValue()`, `NullNode` → `null`, `POJONode` → sa valeur si le format l'accepte.
-  Dans l'autre sens, une valeur que JSON ne représente pas (date native) devient un `POJONode` : un
-  désérialiseur `java.time` la reçoit telle quelle, une cible non typée la garde (aucune conversion
-  en texte).
-- Un petit module (`ExactNumbers`) enregistre pour `byte` et `Byte` seulement un sérialiseur qui
-  appelle `gen.writeTree(new POJONode(valeur))` : la configuration reçoit un `Byte`, comme avec le
-  moteur par défaut et le module Gson (R5). `Short` garde son type sans aide (`ShortNode`). À la
-  lecture, un `Byte` de la configuration devient un nœud numérique (`numberNode(int)`), que Jackson
-  lit vers un champ `byte`.
-- `ACCEPT_FLOAT_AS_INT` désactivé (FR-014) : un décimal vers un entier est refusé, même `3.0`, que le
-  moteur par défaut accepte (écart E10, documenté).
-- La visibilité n'est pas modifiée (FR-004) : les modèles de la suite d'équivalence ont des champs
-  publics ou sont des records (écart E5).
+**Decision**:
+- `JsonNode` tree (`mapper.valueToTree`, `mapper.readerFor(type).readValue(JsonNode)`), converter
+  `JsonNodeConverter`: `ObjectNode` → `Config`, `ArrayNode` → `List`, `TextNode`, `BooleanNode`,
+  `NumericNode.numberValue()`, `NullNode` → `null`, `POJONode` → its value if the format accepts it.
+  In the other direction, a value JSON does not represent (native date) becomes a `POJONode`: a
+  `java.time` deserializer receives it as is, an untyped target keeps it (no conversion
+  into text).
+- A small module (`ExactNumbers`) registers for `byte` and `Byte` only a serializer which
+  calls `gen.writeTree(new POJONode(value))`: the configuration receives a `Byte`, as with the
+  default engine and the Gson module (R5). `Short` keeps its type without help (`ShortNode`). On
+  read, a `Byte` of the configuration becomes a numeric node (`numberNode(int)`), which Jackson
+  reads into a `byte` field.
+- `ACCEPT_FLOAT_AS_INT` disabled (FR-014): a decimal towards an integer is refused, even `3.0`, which the
+  default engine accepts (gap E10, documented).
+- The visibility is not modified (FR-004): the models of the equivalence suite have public fields
+  or are records (gap E5).
 
-## R16. Impact sur l'API de `core` (japicmp)
+## R16. Impact on the API of `core` (japicmp)
 
-**Constats (vérifiés)** : `./gradlew japicmp` compare `core`, `hocon`, `json`, `toml`, `yaml` à la
-dernière release publiée et exclut les changements compatibles (`compatibilityChangeExcludes`).
+**Findings (verified)**: `./gradlew japicmp` compares `core`, `hocon`, `json`, `toml`, `yaml` with the
+last published release and excludes the compatible changes (`compatibilityChangeExcludes`).
 
-**Décision** :
-- `core` ne reçoit que des ajouts : types nouveaux (`ConfigKeyDescriber`, `TypeKeys` et ses records,
-  `KeyEntry`, `SerdeMetadata`, `WritePlan`, `ReadPlan`), méthode `SerdeContext.keyDescriber()`,
-  constructeur et méthode `getConfigPath()` de `SerdeException`, constructeur package-private de
-  `SerdeAssertException`. Aucun n'est incompatible : japicmp doit rester vert sans nouvelle exclusion.
-- `serde-gson` et `serde-jackson` n'entrent pas dans japicmp avant leur première release
-  (`latest.release` n'existerait pas). Les ajouter à la liste après cette release est un suivi
-  (plan, « Points ouverts »).
+**Decision**:
+- `core` receives only additions: new types (`ConfigKeyDescriber`, `TypeKeys` and its records,
+  `KeyEntry`, `SerdeMetadata`, `WritePlan`, `ReadPlan`), method `SerdeContext.keyDescriber()`,
+  constructor and method `getConfigPath()` of `SerdeException`, package-private constructor of
+  `SerdeAssertException`. None is incompatible: japicmp must stay green without new exclusion.
+- `serde-gson` and `serde-jackson` do not enter japicmp before their first release
+  (`latest.release` would not exist). Adding them to the list after this release is a follow-up
+  (plan, "Open questions").
 
-## R17. Outillage de test commun : `test-serde`
+## R17. Shared test tooling: `test-serde`
 
-**Décision** : module Gradle `test-serde` (non publié, comme `test-shared`), qui dépend de `core`,
-`json`, `toml`, `yaml`, `hocon` et de l'API JUnit. Il contient :
-- les modèles de la suite d'équivalence, à champs publics ou en records (scalaires `boolean`, `int`,
-  `long`, `float`, `double`, `String`, énumération, sections imbriquées, héritage, record, `List` de
-  scalaires et de sections, `Map<String, …>`, `Map<String, Object>` non typé) et le modèle de
-  métadonnées de US2 ;
-- `Formats` : les formats du fork (`JsonFormat.fancyInstance()`, `TomlFormat.instance()`,
-  `YamlFormat.defaultInstance()`, `HoconFormat.instance()`) et leurs configurations ;
-- `ConfigAssertions` : comparaison profonde de deux configurations (clés dans l'ordre, valeurs,
-  classes des valeurs) et contrôle qu'aucune valeur n'est d'une classe de `com.google.gson` ou de
-  `tools.jackson` (S1) ;
-- des suites abstraites JUnit, étendues par chaque module : équivalence (US1, FR-031), conformité de
-  l'accès aux clés (US3, FR-023), équivalence des métadonnées (US2, SC-005).
+**Decision**: Gradle module `test-serde` (unpublished, like `test-shared`), which depends on `core`,
+`json`, `toml`, `yaml`, `hocon` and the JUnit API. It contains:
+- the models of the equivalence suite, with public fields or as records (scalars `boolean`, `int`,
+  `long`, `float`, `double`, `String`, enum, nested sections, inheritance, record, `List` of
+  scalars and of sections, `Map<String, …>`, untyped `Map<String, Object>`) and the metadata model
+  of US2;
+- `Formats`: the formats of the fork (`JsonFormat.fancyInstance()`, `TomlFormat.instance()`,
+  `YamlFormat.defaultInstance()`, `HoconFormat.instance()`) and their configurations;
+- `ConfigAssertions`: deep comparison of two configurations (keys in order, values,
+  classes of the values) and check that no value is of a class of `com.google.gson` or of
+  `tools.jackson` (S1);
+- abstract JUnit suites, extended by each module: equivalence (US1, FR-031), conformance of
+  key access (US3, FR-023), metadata equivalence (US2, SC-005).
 
-Hors équivalence, et documentés comme écarts : `char` (le moteur par défaut écrit un `Character`,
-Gson et Jackson une chaîne), dates et heures, clés absentes sans valeur par défaut. `BigInteger` et
-`BigDecimal` sont dans la suite : les moteurs les écrivent en texte, comme le moteur par défaut (R4).
+Out of equivalence, and documented as gaps: `char` (the default engine writes a `Character`,
+Gson and Jackson a string), dates and times, keys missing without default value. `BigInteger` and
+`BigDecimal` are in the suite: the engines write them as text, like the default engine (R4).
 
-## R18. Gson chargé comme module nommé (JPMS)
+## R18. Gson loaded as a named module (JPMS)
 
-**Constats (vérifiés)** : le `module-info.java` de Gson 2.10.1 et 2.15.0 n'exporte que
-`com.google.gson`, `com.google.gson.annotations`, `com.google.gson.reflect` et
-`com.google.gson.stream`. NeoForge et Forge chargent Gson comme module nommé : une référence
-symbolique à une classe de `com.google.gson.internal` depuis un autre module (appel de
-`Gson.excluder()`, qui rend `com.google.gson.internal.Excluder`, `instanceof LazilyParsedNumber`,
-`ReflectiveTypeAdapterFactory.Adapter`…) lève `IllegalAccessError` à l'exécution, même si la
-compilation passe sur le classpath.
+**Findings (verified)**: the `module-info.java` of Gson 2.10.1 and 2.15.0 exports only
+`com.google.gson`, `com.google.gson.annotations`, `com.google.gson.reflect` and
+`com.google.gson.stream`. NeoForge and Forge load Gson as a named module: a symbolic
+reference to a class of `com.google.gson.internal` from another module (call of
+`Gson.excluder()`, which returns `com.google.gson.internal.Excluder`, `instanceof LazilyParsedNumber`,
+`ReflectiveTypeAdapterFactory.Adapter`…) raises `IllegalAccessError` at runtime, even if the
+compilation passes on the classpath.
 
-**Décision** : aucune référence symbolique à `com.google.gson.internal.*` dans `serde-gson` (code
-principal et tests), contrôlée par un `grep` dans la vérification finale du module US1 (tâches).
-Les décisions R5, R9 et R12 n'utilisent que l'API exportée : identité d'adaptateurs, comparaison
-d'objets `Class` obtenus par `getClass()`, `Number`, sonde par l'instance dérivée.
+**Decision**: no symbolic reference to `com.google.gson.internal.*` in `serde-gson` (main code
+and tests), checked by a `grep` in the final verification of the US1 module (tasks).
+The decisions R5, R9 and R12 use only the exported API: adapter identity, comparison
+of `Class` objects obtained by `getClass()`, `Number`, probe through the derived instance.

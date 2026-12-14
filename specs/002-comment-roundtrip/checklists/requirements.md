@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Conservation des commentaires YAML et TOML à l'aller-retour
+# Specification Quality Checklist: Keeping YAML and TOML comments on round trip
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-03
@@ -31,22 +31,22 @@
 
 ## Notes
 
-- Itération 1 : tous les items passent.
-- Itération 2 (2026-12-03, après réponses) : les **quatre** questions de la section Clarifications ont
-  une réponse. Q1 (modèle complet de BoostedYAML : avant / en fin de ligne / après, séparément pour la
-  clé et pour la valeur), Q2 (alors : comme BoostedYAML), Q3 (lignes vides conservées) et Q4 (en-tête =
-  bloc suivi d'une ligne vide) sont tranchées dans FR-001 à FR-005, FR-014, FR-015, les scénarios
-  d'acceptation, le modèle de données et les contrats.
-- Itération 3 (réponse de Q2 revue) : Q2 devient **YAML d'abord, TOML inchangé** et remplace la
-  réponse « comme BoostedYAML ». Les commentaires par élément de liste ont leur stockage par index en
-  YAML (`ListComments`, avec l'empreinte de la liste lue), et se replient dans « avant la valeur »
-  quand la liste a changé, en YAML comme en TOML. FR-014 est réécrite, US5 et SC-001 suivent, et
-  FR-031 ajoute une exigence de **documentation utilisateur** (README du fork), avec sa tâche dans le
+- Iteration 1: all the items pass.
+- Iteration 2 (2026-12-03, after answers): the **four** questions of the Clarifications section have
+  an answer. Q1 (full BoostedYAML model: before / at end of line / after, separately for the
+  key and for the value), Q2 (then: like BoostedYAML), Q3 (blank lines kept) and Q4 (header =
+  block followed by a blank line) are settled in FR-001 to FR-005, FR-014, FR-015, the acceptance
+  scenarios, the data model and the contracts.
+- Iteration 3 (answer of Q2 reviewed): Q2 becomes **YAML first, TOML unchanged** and replaces the
+  answer "like BoostedYAML". The comments per list item have their storage by index in
+  YAML (`ListComments`, with the fingerprint of the read list), and fold into "before the value"
+  when the list has changed, in YAML as in TOML. FR-014 is rewritten, US5 and SC-001 follow, and
+  FR-031 adds a requirement of **user documentation** (README of the fork), with its task in the
   plan.
-- La réponse de Q2 s'accompagne de **limites de périmètre assumées**, pas de points en suspens : la
-  place par élément n'est pas conservée en TOML ; la mise en page d'origine des commentaires
-  d'éléments YAML n'est pas retrouvée (`- # …` du moteur) ; les solutions écartées sont listées dans
-  la recherche et chiffrées dans le plan.
-- Les noms de formats (YAML, TOML, JSON, HOCON) et de projets (NTConfig, BoostedYAML) sont des faits
-  du domaine, pas des choix d'implémentation. FR-031 nomme `README.md` comme emplacement de la
-  documentation : c'est un fait du dépôt, pas un détail d'implémentation.
+- The answer of Q2 comes with **deliberate scope limits**, not open points: the
+  place per item is not kept in TOML; the original layout of the comments of
+  YAML items is not restored (`- # …` of the engine); the rejected solutions are listed in
+  the research and given with figures in the plan.
+- The format names (YAML, TOML, JSON, HOCON) and project names (NTConfig, BoostedYAML) are facts
+  of the domain, not implementation choices. FR-031 names `README.md` as the location of the
+  documentation: it is a fact of the repository, not an implementation detail.

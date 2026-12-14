@@ -53,20 +53,20 @@ git -C "$repo" merge -q --no-ff -m "Merge the side branch" -m "Upstream-Commit: 
 merge="$(git -C "$repo" rev-parse HEAD)"
 
 row() {
-	# row <sha> <statut> <détail>
-	printf '| `%s` | 2026-12-09 | Sujet de %s | lot | %s | %s |\n' "$1" "$1" "$2" "$3"
+	# row <sha> <status> <detail>
+	printf '| `%s` | 2026-12-09 | Subject of %s | batch | %s | %s |\n' "$1" "$1" "$2" "$3"
 }
 
 write_registry() {
 	local file="$1"
 	{
-		echo '# Synchronisation avec night-config d origine'
+		echo '# Synchronization with the upstream night-config'
 		echo ''
-		echo '- Origine : https://github.com/TheElectronWill/night-config (branche `master`)'
-		echo "- Base du fork : \`$base\` (2025-08-08, tag d origine \`v3.8.3\`)"
-		echo '- Les commits de fusion ne sont pas listes.'
+		echo '- Origin: https://github.com/TheElectronWill/night-config (branch `master`)'
+		echo "- Fork base: \`$base\` (2025-08-08, upstream tag \`v3.8.3\`)"
+		echo '- Merge commits are not listed.'
 		echo ''
-		echo '| SHA | Date | Sujet d origine | Lot | Statut | Detail |'
+		echo '| SHA | Date | Upstream subject | Batch | Status | Detail |'
 		echo '|---|---|---|---|---|---|'
 		cat
 	} > "$file"
@@ -74,10 +74,10 @@ write_registry() {
 
 complete_registry() {
 	{
-		row "$commit1" 'à reprendre' ''
-		row "$commit2" 'à reprendre' ''
-		row "$commit3" 'à reprendre' ''
-		row "$side" 'à reprendre' ''
+		row "$commit1" 'pending' ''
+		row "$commit2" 'pending' ''
+		row "$commit3" 'pending' ''
+		row "$side" 'pending' ''
 	} | write_registry "$1"
 }
 
@@ -93,9 +93,9 @@ set -e
 
 # 2. A missing line is reported, with the SHA of the missing commit, and never the merge.
 {
-	row "$commit1" 'à reprendre' ''
-	row "$commit2" 'à reprendre' ''
-	row "$side" 'à reprendre' ''
+	row "$commit1" 'pending' ''
+	row "$commit2" 'pending' ''
+	row "$side" 'pending' ''
 } | write_registry "$registry"
 set +e
 out="$(cd "$repo" && "$check" --registry "$registry" --ref main 2>&1)"
@@ -123,78 +123,78 @@ expect_invalid() {
 
 # R3: unknown status.
 {
-	row "$commit1" 'fait' ''
-	row "$commit2" 'à reprendre' ''
-	row "$commit3" 'à reprendre' ''
-	row "$side" 'à reprendre' ''
+	row "$commit1" 'done' ''
+	row "$commit2" 'pending' ''
+	row "$commit3" 'pending' ''
+	row "$side" 'pending' ''
 } | write_registry "$work/r3.md"
 expect_invalid "R3 unknown status" "$work/r3.md"
 
-# R5: 'écartée' without a reason.
+# R5: 'declined' without a reason.
 {
-	row "$commit1" 'écartée' ''
-	row "$commit2" 'à reprendre' ''
-	row "$commit3" 'à reprendre' ''
-	row "$side" 'à reprendre' ''
+	row "$commit1" 'declined' ''
+	row "$commit2" 'pending' ''
+	row "$commit3" 'pending' ''
+	row "$side" 'pending' ''
 } | write_registry "$work/r5.md"
-expect_invalid "R5 discarded without a reason" "$work/r5.md"
+expect_invalid "R5 declined without a reason" "$work/r5.md"
 
-# R4: 'reprise' without the trailer of the origin commit nor a pull request.
+# R4: 'ported' without the trailer of the origin commit nor a pull request.
 {
-	row "$commit2" 'reprise' 'reprise plus tard'
-	row "$commit1" 'à reprendre' ''
-	row "$commit3" 'à reprendre' ''
-	row "$side" 'à reprendre' ''
+	row "$commit2" 'ported' 'port later'
+	row "$commit1" 'pending' ''
+	row "$commit3" 'pending' ''
+	row "$side" 'pending' ''
 } | write_registry "$work/r4.md"
 expect_invalid "R4 ported without a reference" "$work/r4.md"
 
 # R4: a fork SHA is not a reference any more, a squash merge rewrites it.
 {
-	row "$commit2" 'reprise' "\`deadbee\`"
-	row "$commit1" 'à reprendre' ''
-	row "$commit3" 'à reprendre' ''
-	row "$side" 'à reprendre' ''
+	row "$commit2" 'ported' "\`deadbee\`"
+	row "$commit1" 'pending' ''
+	row "$commit3" 'pending' ''
+	row "$side" 'pending' ''
 } | write_registry "$work/r4sha.md"
 expect_invalid "R4 ported citing a fork SHA" "$work/r4sha.md"
 
 # R4: a pull request number is not a reference either, only the trailer of the history is.
 {
-	row "$side" 'reprise' '#12'
-	row "$commit1" 'à reprendre' ''
-	row "$commit2" 'à reprendre' ''
-	row "$commit3" 'à reprendre' ''
+	row "$side" 'ported' '#12'
+	row "$commit1" 'pending' ''
+	row "$commit2" 'pending' ''
+	row "$commit3" 'pending' ''
 } | write_registry "$work/r4pr.md"
 expect_invalid "R4 ported citing a pull request number" "$work/r4pr.md"
 
 # R7: the same SHA twice.
 {
-	row "$commit1" 'à reprendre' ''
-	row "$commit1" 'à reprendre' ''
-	row "$commit2" 'à reprendre' ''
-	row "$commit3" 'à reprendre' ''
-	row "$side" 'à reprendre' ''
+	row "$commit1" 'pending' ''
+	row "$commit1" 'pending' ''
+	row "$commit2" 'pending' ''
+	row "$commit3" 'pending' ''
+	row "$side" 'pending' ''
 } | write_registry "$work/r7.md"
 expect_invalid "R7 duplicate SHA" "$work/r7.md"
 
 # R1: no base line.
 {
-	echo '# Synchronisation avec night-config d origine'
+	echo '# Synchronization with the upstream night-config'
 	echo ''
-	echo '- Origine : https://github.com/TheElectronWill/night-config (branche `master`)'
+	echo '- Origin: https://github.com/TheElectronWill/night-config (branch `master`)'
 	echo ''
-	echo '| SHA | Date | Sujet d origine | Lot | Statut | Detail |'
+	echo '| SHA | Date | Upstream subject | Batch | Status | Detail |'
 	echo '|---|---|---|---|---|---|'
-	row "$commit1" 'à reprendre' ''
+	row "$commit1" 'pending' ''
 } > "$work/r1.md"
 expect_invalid "R1 missing base" "$work/r1.md"
 
-# 4. Valid statuses: 'reprise' proven by an Upstream-Commit trailer, 'écartée' with a reason,
-# 'à reprendre' with a note.
+# 4. Valid statuses: 'ported' proven by an Upstream-Commit trailer, 'declined' with a reason,
+# 'pending' with a note.
 {
-	row "$commit1" 'reprise' 'hunk de version retiré'
-	row "$commit2" 'écartée' "vise une autre bibliothèque ; preuve : un test"
-	row "$commit3" 'à reprendre' 'conflit attendu'
-	row "$side" 'à reprendre' ''
+	row "$commit1" 'ported' 'version hunk removed'
+	row "$commit2" 'declined' 'targets another library; proof: a test'
+	row "$commit3" 'pending' 'conflict expected'
+	row "$side" 'pending' ''
 } | write_registry "$registry"
 set +e
 out="$(cd "$repo" && "$check" --registry "$registry" --ref main 2>&1)"
@@ -204,9 +204,9 @@ set -e
 
 # 5. --format issue writes the body of the issue, with a link to the origin commit.
 {
-	row "$commit1" 'à reprendre' ''
-	row "$commit2" 'à reprendre' ''
-	row "$side" 'à reprendre' ''
+	row "$commit1" 'pending' ''
+	row "$commit2" 'pending' ''
+	row "$side" 'pending' ''
 } | write_registry "$registry"
 set +e
 out="$(cd "$repo" && "$check" --registry "$registry" --ref main --format issue 2>&1)"

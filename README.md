@@ -519,7 +519,7 @@ implies, so a config is read as it was written:
 
 | Condition | Missing key read as |
 |---|---|
-| `IS_EMPTY` | an empty value of the declared type (collection, map, array, config, string, `Optional`); a type whose empty value cannot be built (`EnumSet`, `EnumMap`...) keeps its current value |
+| `IS_EMPTY` | an empty value of the declared type (collection, map, array, config, string, `Optional`); a type whose empty value cannot be built (`EnumSet`, `EnumMap`...) keeps its current value, and so does a type that is not final (a plain class, an interface, an abstract class), since a subtype may declare `isEmpty()` |
 | `IS_NULL` | `null`; a primitive is never skipped as null, so its missing key still fails |
 | `CUSTOM` | the current value of the field (a `CUSTOM` `@SerdeSkip` predicate is not called) |
 | several | `IS_EMPTY` first (empty value, or current value when none can be built), then `IS_NULL`, then the current value |
@@ -527,9 +527,12 @@ implies, so a config is read as it was written:
 
 A missing key is read as the implied value only when the serializer could have skipped such a
 value, since `Util.isEmpty` is what decides what it skips. A condition no value of the declared
-type can satisfy is vacuous: a primitive, a boxed number, a `Boolean`, an enum and a final class
-without an `isEmpty()` method are never skipped as empty, so their missing key is a genuinely
-missing key and fails, exactly like a primitive skipped as null.
+type can satisfy is vacuous: a primitive, a boxed number, a `Boolean`, an enum without constant
+bodies and a final class without a public `boolean isEmpty()` method are never skipped as empty,
+so their missing key is a genuinely missing key and fails, exactly like a primitive skipped as
+null. A type that is not final, a plain class, an interface or an abstract class, is the
+opposite case: a value of it may be of a subtype that declares `isEmpty()`, so its field keeps
+its current value.
 
 A record component has no current value: when the current value would be kept, its missing key
 fails with an error that names it. `@SerdeDefault` for `IS_MISSING` and `@SerdeSkipDeserializingIf`

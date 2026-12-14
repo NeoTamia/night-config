@@ -38,9 +38,11 @@ import java.util.function.Predicate;
  * </ul>
  * A missing key is only read as an implied value when the serializer could have skipped such a
  * value, since {@link Util#isEmpty(Object)} is what decides what it skips: a type no value of
- * which can be empty (a primitive, a boxed number, a {@code Boolean}, an enum, a final class
- * without an {@code isEmpty()} method) never lets a skip fire, so its missing key is a genuinely
- * missing key and fails.
+ * which can be empty (a primitive, a boxed number, a {@code Boolean}, an enum without constant
+ * bodies, a final class without a public {@code boolean isEmpty()} method) never lets a skip
+ * fire, so its missing key is a genuinely missing key and fails. A type that is not final (a
+ * plain class, an interface, an abstract class) is the opposite case: a value of it may be of a
+ * subtype that declares {@code isEmpty()}, so its field keeps its current value.
  * <p>
  * When several conditions apply, {@code IS_EMPTY} wins: an empty value, or the current value when
  * none can be built, is safe for code that does not expect {@code null}. Then {@code IS_NULL},
@@ -189,10 +191,6 @@ final class SkippedOnSave {
 		return Optional.empty();
 	}
 
-	/** The kinds of value that {@link Util#isEmpty(Object)} considers empty by the type alone. */
-	private static final List<Class<?>> EMPTY_TYPES = List.of(Collection.class, Map.class,
-			UnmodifiableConfig.class, CharSequence.class, Optional.class, Buffer.class);
-
 	/**
 	 * Whether a value of this type may be empty, as {@link Util#isEmpty(Object)} defines it. When
 	 * none may be, the serializer never skips such a field as empty, so its missing key is a
@@ -205,14 +203,9 @@ final class SkippedOnSave {
 		if (type.isPrimitive()) {
 			return false;
 		}
-		// an array, and a value of a type that declares isEmpty(), can be empty
-		if (type.isArray() || declaresIsEmpty(type)) {
+		// an array, a buffer, and a value of a type that declares isEmpty(), can be empty
+		if (type.isArray() || declaresIsEmpty(type) || Buffer.class.isAssignableFrom(type)) {
 			return true;
-		}
-		for (Class<?> emptyType : EMPTY_TYPES) {
-			if (emptyType.isAssignableFrom(type)) {
-				return true;
-			}
 		}
 		// a value of a non-final type may be of a subtype that declares isEmpty()
 		return !Modifier.isFinal(type.getModifiers());

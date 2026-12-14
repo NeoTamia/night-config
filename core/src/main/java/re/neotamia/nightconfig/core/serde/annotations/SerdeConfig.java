@@ -36,7 +36,8 @@ public @interface SerdeConfig {
 
     /**
      * Key to use in the config for the annotated field. <br/>
-     * Only one {@link SerdeKey}
+     * When blank (the default), the key comes from {@link SerdeKey} if the field has one,
+     * otherwise from the naming strategy applied to the field name.
      *
      * @return the key to use
      */

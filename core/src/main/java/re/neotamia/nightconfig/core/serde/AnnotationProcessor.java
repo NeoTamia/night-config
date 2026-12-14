@@ -567,11 +567,14 @@ final class AnnotationProcessor {
     }
 
     /**
-     * Extracts SerdeKey annotation from SerdeConfig and returns the key value.
+     * Extracts the key from SerdeConfig.
+     *
+     * @return the key, or {@code null} if it is blank
      */
-    static String resolveSerdeConfigKey(SerdeConfig config, String fieldName) {
+    @Nullable
+    static String resolveSerdeConfigKey(SerdeConfig config) {
         var key = config.key();
-        return key.isBlank() ? fieldName : key;
+        return key.isBlank() ? null : key;
     }
 
     /**

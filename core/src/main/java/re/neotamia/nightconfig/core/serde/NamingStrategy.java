@@ -1,5 +1,7 @@
 package re.neotamia.nightconfig.core.serde;
 
+import java.util.List;
+
 /**
  * Strategy for transforming field names during serialization and deserialization.
  * <p>
@@ -19,8 +21,30 @@ public interface NamingStrategy {
     String transformName(String fieldName);
 
     /**
+     * Builds the key from the words of a
+     * {@link re.neotamia.nightconfig.core.serde.annotations.SerdeWords} annotation.
+     * <p>
+     * The words are already split, so this method must not split them again: it joins them in the
+     * convention of the strategy. The default implementation joins them in camelCase (the first word
+     * lowercased, each later word with its first code point uppercased and the rest lowercased, with
+     * {@link java.util.Locale#ROOT}) and passes the result to {@link #transformName(String)}, so that
+     * a custom strategy written as a lambda still applies. The built-in strategies override it to
+     * join the words exactly.
+     *
+     * @param words the words of the key, in order; must not be null and must not contain null
+     * @return the key to use
+     */
+    default String transformWords(List<String> words) {
+        return transformName(Util.joinCamelCase(words));
+    }
+
+    /**
      * Identity strategy that returns the field name unchanged.
      * This is the default behavior.
+     * <p>
+     * For {@link re.neotamia.nightconfig.core.serde.annotations.SerdeWords}, it uses the default
+     * {@link #transformWords(List)} and therefore the camelCase join: {@code {"max", "hp", "value"}}
+     * gives {@code maxHpValue}.
      */
     NamingStrategy IDENTITY = fieldName -> fieldName;
 
@@ -53,6 +77,11 @@ public interface NamingStrategy {
      */
     final class SnakeCaseStrategy implements NamingStrategy {
         @Override
+        public String transformWords(List<String> words) {
+            return Util.joinWords(words, "_");
+        }
+
+        @Override
         public String transformName(String fieldName) {
             if (fieldName == null || fieldName.isEmpty()) return fieldName;
 
@@ -84,6 +113,11 @@ public interface NamingStrategy {
      * Kebab case implementation
      */
     final class KebabCaseStrategy implements NamingStrategy {
+        @Override
+        public String transformWords(List<String> words) {
+            return Util.joinWords(words, "-");
+        }
+
         @Override
         public String transformName(String fieldName) {
             if (fieldName == null || fieldName.isEmpty()) return fieldName;
@@ -155,6 +189,11 @@ public interface NamingStrategy {
         }
 
         @Override
+        public String transformWords(List<String> words) {
+            return Util.joinCamelCase(words);
+        }
+
+        @Override
         public String transformName(String fieldName) {
             if (fieldName == null || fieldName.isEmpty()) return fieldName;
 
@@ -166,6 +205,11 @@ public interface NamingStrategy {
      * Pascal case implementation
      */
     final class PascalCaseStrategy implements NamingStrategy {
+        @Override
+        public String transformWords(List<String> words) {
+            return Util.joinPascalCase(words);
+        }
+
         @Override
         public String transformName(String fieldName) {
             if (fieldName == null || fieldName.isEmpty()) return fieldName;

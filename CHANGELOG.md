@@ -1,5 +1,69 @@
 # Changelog
 
+## [3.12.0](https://github.com/NeoTamia/night-config/compare/v3.11.0...v3.12.0) (2026-12-14)
+
+
+### ✨ Features
+
+* **core:** Add @SerdeWords to give a key's words to the naming strategy ([0360202](https://github.com/NeoTamia/night-config/commit/03602024803e9a8e4f4c4692b8c7a1dceb1ee621))
+* **core:** Add @SerdeWords to give a key's words to the naming strategy ([80393be](https://github.com/NeoTamia/night-config/commit/80393beaf813ff9124f2fdd5f6aea15e974f17c0))
+
+
+### 🐛 Bug Fixes
+
+* **core:** Apply the naming strategy to @SerdeConfig fields without a key ([3c45135](https://github.com/NeoTamia/night-config/commit/3c4513563baede91980787c1e9c01dd8120a6f97))
+* **core:** Apply the naming strategy to @SerdeConfig fields without a key ([59694a6](https://github.com/NeoTamia/night-config/commit/59694a696400d813c76ac3438e4b44119db4f501))
+* **core:** Fail on a missing primitive key skipped when empty ([2f5186b](https://github.com/NeoTamia/night-config/commit/2f5186b6a3c2dbc6131696682f9444ca93f3d79c))
+* **core:** Keep camelCase names unchanged in CAMEL_CASE ([1394efa](https://github.com/NeoTamia/night-config/commit/1394efa05f6108d81679697307e874aa9f114266))
+* **core:** Keep camelCase names unchanged in CAMEL_CASE ([972279f](https://github.com/NeoTamia/night-config/commit/972279ffc0b7a3ec778b598dd2a7d1ecfa1e8930))
+* **core:** Keep the current value when a missing key cannot be read otherwise ([c5419af](https://github.com/NeoTamia/night-config/commit/c5419afbfd804e59d65dcdd6165fcc1e8b9994cb))
+* **core:** Read a key skipped on save as the value its condition implies ([460f936](https://github.com/NeoTamia/night-config/commit/460f936526c101b5c88e769aeddfb8a8fa965f99))
+* **core:** Read a key skipped on save as the value its condition implies ([bd50fae](https://github.com/NeoTamia/night-config/commit/bd50faeadd6cdb2d5eb327f8d2d761aadf980722))
+* **core:** Split acronyms in snake_case and kebab-case names ([84d8ce7](https://github.com/NeoTamia/night-config/commit/84d8ce7ca312562f585e80acca380a5c4a164785))
+
+
+### 📚 Documentation
+
+* **core:** Describe how a key skipped on save is read back ([2c27b4b](https://github.com/NeoTamia/night-config/commit/2c27b4b2750d6a0ce6f60027f0e8afa11a068fb6))
+* **core:** Say which types keep their value when skipped as empty ([1c3a4e4](https://github.com/NeoTamia/night-config/commit/1c3a4e4be0e79a63fa59ad32eff308dfc48b41df))
+* **core:** Say which values a skipped key cannot be read as ([1236df0](https://github.com/NeoTamia/night-config/commit/1236df0679d325f5e90ec49eaba6d01452989fef))
+* **specs:** Add Gson and Jackson engine spec ([37fd0b3](https://github.com/NeoTamia/night-config/commit/37fd0b3b5e785c7268a8f34d1f356dd3776e339a))
+* **specs:** Add implementation plan for Gson and Jackson engines ([a21b491](https://github.com/NeoTamia/night-config/commit/a21b4915ec31363b0d30283dde3f3ba54840e08d))
+* **specs:** Add task list for Gson and Jackson engines ([24a8360](https://github.com/NeoTamia/night-config/commit/24a8360a47f015eb0c3f5968b549d5d05c81d8a4))
+* **specs:** Apply the review of the engine task list ([e545065](https://github.com/NeoTamia/night-config/commit/e5450655ae38a0b282edd28b1056b798f2ec254c))
+* **specs:** Engines follow the default engine's key order, never sorted ([6237a4d](https://github.com/NeoTamia/night-config/commit/6237a4d166a9bbbeb32bae1d1c6236abb7adf119))
+* **specs:** Fix the English wording of the specs and the registry ([e308e26](https://github.com/NeoTamia/night-config/commit/e308e2682ae71665c7724cb6b2e4a95bb99f673c))
+* **specs:** Fix the Jackson Byte serializer and the Gson field probe ([f29106d](https://github.com/NeoTamia/night-config/commit/f29106db038e91d3db4f404dbb0c398ee83109e9))
+* **specs:** Gson and Jackson engine spec ([b0b19f3](https://github.com/NeoTamia/night-config/commit/b0b19f3135cbf68e302a5d3b505723e1c9530054))
+* **specs:** Make the engine plan safe for Gson as a named module ([f689b4b](https://github.com/NeoTamia/night-config/commit/f689b4b4a2c4b0207ce3ded3b75a19120412e8b4))
+* **specs:** Point spec 001 at the new engine spec ([21dc5b9](https://github.com/NeoTamia/night-config/commit/21dc5b9848762b57868d8fb3815b8bc8c4e17633))
+* **specs:** Record the decisions on Unsafe and @SerdeConfig keys ([c864e37](https://github.com/NeoTamia/night-config/commit/c864e3713b2645bd13d71f4d39ef7c3040920679))
+* **specs:** Record the engine plan decisions in the spec ([d2e8ced](https://github.com/NeoTamia/night-config/commit/d2e8ced2bf3bad00aab8efdd9c684d6dd1903529))
+* **specs:** Support Gson 2.10.1 to 2.15.0, the versions Minecraft ships on Java 21+ ([2edbeee](https://github.com/NeoTamia/night-config/commit/2edbeee1cd1eda44fd6eae3306637d5aa59422b4))
+* **specs:** Write the specs and the constitution in English ([07aa3a4](https://github.com/NeoTamia/night-config/commit/07aa3a46a4ff0899da3a35eb4ca90a8ac022adec))
+* **upstream:** Write the sync registry and its tooling in English ([fb6acab](https://github.com/NeoTamia/night-config/commit/fb6acabbdc9c7deb16c44ff79d436d13129d1d40))
+* Write the specs and the upstream sync registry in English ([f1a8854](https://github.com/NeoTamia/night-config/commit/f1a8854d963731d9a92d196ccd37f0ca68060a47))
+
+
+### ♻️ Code Refactoring
+
+* **core:** Look up the skip conditions of a field by name ([82f6fe0](https://github.com/NeoTamia/night-config/commit/82f6fe0bb3ae7205691fa1306e00f59b8e905bc9))
+
+
+### 🧪 Tests
+
+* **core:** Cover the remaining branches of the skipped-key read ([4c28bf2](https://github.com/NeoTamia/night-config/commit/4c28bf2f3d8b2f1ac1ecad019377788d1111a4bd))
+* **core:** Cover the remaining camelCase branches ([3525ffb](https://github.com/NeoTamia/night-config/commit/3525ffb9bffd4930493a1867b8dabc465d5739ea))
+* **core:** Load an AsyncFileConfig in AsyncFileConfigTest ([#41](https://github.com/NeoTamia/night-config/issues/41)) ([ef67a38](https://github.com/NeoTamia/night-config/commit/ef67a3802a92faf8a0b9261c4ce6b60148ff28d7))
+* **core:** Wait for the file watcher as long as a busy build needs in FileWatcherTest ([22eb2e3](https://github.com/NeoTamia/night-config/commit/22eb2e391b430b9896d653b40a3a8401c49c077b))
+* **core:** Wait for the file watcher as long as a busy build needs in FileWatcherTest ([2b6efa1](https://github.com/NeoTamia/night-config/commit/2b6efa133ed41a4946d0ad2a96e23b31eac467db))
+
+
+### 🔧 Build System
+
+* Report the coverage of the whole build in one Jacoco report ([9d96624](https://github.com/NeoTamia/night-config/commit/9d966244493078c605419ccd72340f21246444bb))
+* Report the coverage of the whole build in one Jacoco report ([7bdb4de](https://github.com/NeoTamia/night-config/commit/7bdb4de924ac11eaef3dcdf133d6242ae9a11923))
+
 ## [3.11.0](https://github.com/NeoTamia/night-config/compare/v3.10.5...v3.11.0) (2026-12-12)
 
 

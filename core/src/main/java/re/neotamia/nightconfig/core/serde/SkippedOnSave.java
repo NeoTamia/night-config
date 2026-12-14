@@ -8,6 +8,8 @@ import re.neotamia.nightconfig.core.serde.annotations.SerdeSkip;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipSerializingIf;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.nio.Buffer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -27,13 +29,19 @@ import java.util.function.Predicate;
  * <ul>
  * <li>{@code IS_EMPTY}: an empty value of the declared type, built by the deserializer from an
  * empty list (a collection or an array) or an empty config (a map or a config), so the usual
- * instantiation rules apply; an empty string; {@code Optional.empty()}. For a type the
- * deserializer cannot build empty ({@code EnumSet}, {@code EnumMap}, a plain object...), the
- * current value of the field is kept;</li>
+ * instantiation rules apply; an empty string; {@code Optional.empty()}. For a type whose empty
+ * value the deserializer cannot build ({@code EnumSet}, {@code EnumMap}...), the current value of
+ * the field is kept;</li>
  * <li>{@code IS_NULL}, without {@code IS_EMPTY}: {@code null}, for a type that is not primitive
  * (the serializer never skips a primitive as null);</li>
  * <li>{@code CUSTOM}: the current value of the field is kept.</li>
  * </ul>
+ * A missing key is only read as an implied value when the serializer could have skipped such a
+ * value, since {@link Util#isEmpty(Object)} is what decides what it skips: a type no value of
+ * which can be empty (a primitive, a boxed number, a {@code Boolean}, an enum, a final class
+ * without an {@code isEmpty()} method) never lets a skip fire, so its missing key is a genuinely
+ * missing key and fails.
+ * <p>
  * When several conditions apply, {@code IS_EMPTY} wins: an empty value, or the current value when
  * none can be built, is safe for code that does not expect {@code null}. Then {@code IS_NULL},
  * then the current value. A record component has no current value: when the current value would
@@ -73,7 +81,16 @@ final class SkippedOnSave {
 			return null;
 		}
 		if (conditions.contains(SerdeSkip.SkipIf.IS_EMPTY.name())) {
-			return emptyValue(field, ctx).map(empty -> new Implied(false, empty)).orElse(KEEP);
+			Optional<Object> empty = emptyValue(field, ctx);
+			if (empty.isPresent()) {
+				return new Implied(false, empty.get());
+			}
+			// an empty value that cannot be built keeps the current value, but only for a type
+			// whose values can be empty: the serializer never skips the others as empty, so their
+			// missing key is a genuinely missing one and the next condition decides
+			if (mayBeEmpty(field.getType())) {
+				return KEEP;
+			}
 		}
 		if (conditions.contains(SerdeSkip.SkipIf.IS_NULL.name()) && !field.getType().isPrimitive()) {
 			return new Implied(false, null);
@@ -170,5 +187,49 @@ final class SkippedOnSave {
 			return Optional.empty();
 		}
 		return Optional.empty();
+	}
+
+	/** The kinds of value that {@link Util#isEmpty(Object)} considers empty by the type alone. */
+	private static final List<Class<?>> EMPTY_TYPES = List.of(Collection.class, Map.class,
+			UnmodifiableConfig.class, CharSequence.class, Optional.class, Buffer.class);
+
+	/**
+	 * Whether a value of this type may be empty, as {@link Util#isEmpty(Object)} defines it. When
+	 * none may be, the serializer never skips such a field as empty, so its missing key is a
+	 * genuinely missing key.
+	 *
+	 * @param type the declared type of the field
+	 * @return true when a value of that type may be empty
+	 */
+	private static boolean mayBeEmpty(Class<?> type) {
+		if (type.isPrimitive()) {
+			return false;
+		}
+		// an array, and a value of a type that declares isEmpty(), can be empty
+		if (type.isArray() || declaresIsEmpty(type)) {
+			return true;
+		}
+		for (Class<?> emptyType : EMPTY_TYPES) {
+			if (emptyType.isAssignableFrom(type)) {
+				return true;
+			}
+		}
+		// a value of a non-final type may be of a subtype that declares isEmpty()
+		return !Modifier.isFinal(type.getModifiers());
+	}
+
+	/**
+	 * Whether a type declares the {@code isEmpty()} method that {@link Util#isEmpty(Object)} calls
+	 * for the values it does not know.
+	 *
+	 * @param type the type to inspect
+	 * @return true when a value of that type can be empty through its {@code isEmpty()} method
+	 */
+	private static boolean declaresIsEmpty(Class<?> type) {
+		try {
+			return type.getMethod("isEmpty").getReturnType() == boolean.class;
+		} catch (NoSuchMethodException | SecurityException e) {
+			return false;
+		}
 	}
 }

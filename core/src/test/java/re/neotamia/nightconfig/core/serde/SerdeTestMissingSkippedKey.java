@@ -223,6 +223,19 @@ public final class SerdeTestMissingSkippedKey {
 		assertEquals("current", read.text.toString());
 	}
 
+	static class MultiBoundArray<T extends CharSequence & Comparable<T>> {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		T[] items;
+	}
+
+	@Test
+	public void anEmptyValueOfASeveralBoundsArrayKeepsTheCurrentValue() {
+		MultiBoundArray<StringBuilder> read = new MultiBoundArray<>();
+		read.items = new StringBuilder[] { new StringBuilder("current") };
+		deserializer().deserializeFields(Config.inMemory(), read);
+		assertEquals("current", read.items[0].toString());
+	}
+
 	// ---- what does not change ----
 
 	static class PrimitiveIsNull {
@@ -243,8 +256,30 @@ public final class SerdeTestMissingSkippedKey {
 	}
 
 	@Test
-	public void anEmptyPrimitiveCannotBeBuiltSoItsCurrentValueIsKept() {
-		assertEquals(3, deserializer().deserializeFields(Config.inMemory(), PrimitiveIsEmpty::new).count);
+	public void aPrimitiveIsNeverSkippedAsEmptySoItsMissingKeyStillFails() {
+		Config serialized = serialize(new PrimitiveIsEmpty());
+		assertEquals(3, (int)serialized.<Integer>get("count"));
+
+		SerdeException e = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeFields(Config.inMemory(), PrimitiveIsEmpty::new));
+		assertTrue(e.getMessage().contains("Missing configuration entry [count]"), e.getMessage());
+		assertTrue(e.getMessage().contains("PrimitiveIsEmpty.count"), e.getMessage());
+	}
+
+	static class BoxedNumberIsEmpty {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		Integer count = 3;
+	}
+
+	@Test
+	public void aBoxedNumberIsNeverSkippedAsEmptySoItsMissingKeyStillFails() {
+		Config serialized = serialize(new BoxedNumberIsEmpty());
+		assertEquals(3, (int)serialized.<Integer>get("count"));
+
+		SerdeException e = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeFields(Config.inMemory(), BoxedNumberIsEmpty::new));
+		assertTrue(e.getMessage().contains("Missing configuration entry [count]"), e.getMessage());
+		assertTrue(e.getMessage().contains("BoxedNumberIsEmpty.count"), e.getMessage());
 	}
 
 	static class Always {
@@ -500,6 +535,71 @@ public final class SerdeTestMissingSkippedKey {
 		Unbuildable read = deserializer().deserializeFields(Config.inMemory(), Unbuildable::new);
 		assertEquals(java.util.EnumSet.of(Color.RED), read.colors);
 		assertEquals(Map.of(Color.GREEN, "g"), read.names);
+	}
+
+	public static final class Bag {
+		private final List<String> items;
+
+		Bag(List<String> items) {
+			this.items = items;
+		}
+
+		public boolean isEmpty() {
+			return items.isEmpty();
+		}
+	}
+
+	static class EmptyableClass {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		Bag bag = new Bag(List.of("current"));
+	}
+
+	@Test
+	public void aClassThatDeclaresIsEmptyIsSkippedWhenEmptyAndKeepsItsCurrentValue() {
+		EmptyableClass cleared = new EmptyableClass();
+		cleared.bag = new Bag(List.of());
+		Config serialized = serialize(cleared);
+		assertTrue(serialized.isEmpty(), serialized.toString());
+
+		EmptyableClass read = deserializer().deserializeFields(serialized, EmptyableClass::new);
+		assertEquals(List.of("current"), read.bag.items);
+	}
+
+	public static final class NotTheIsEmptyOfUtil {
+		public int isEmpty() {
+			return 0;
+		}
+	}
+
+	static class NonBooleanIsEmpty {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		NotTheIsEmptyOfUtil value = new NotTheIsEmptyOfUtil();
+	}
+
+	@Test
+	public void anIsEmptyThatUtilDoesNotCallCannotBeSkippedSoItsMissingKeyStillFails() {
+		Config serialized = serialize(new NonBooleanIsEmpty());
+		assertTrue(serialized.contains("value"), serialized.toString());
+
+		SerdeException e = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeFields(Config.inMemory(), NonBooleanIsEmpty::new));
+		assertTrue(e.getMessage().contains("Missing configuration entry [value]"), e.getMessage());
+	}
+
+	static class WithBuffer {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(new byte[] { 1 });
+	}
+
+	@Test
+	public void anEmptyBufferIsSkippedAndItsMissingKeyKeepsTheCurrentValue() {
+		WithBuffer cleared = new WithBuffer();
+		cleared.buffer = java.nio.ByteBuffer.wrap(new byte[0]);
+		Config serialized = serialize(cleared);
+		assertTrue(serialized.isEmpty(), serialized.toString());
+
+		WithBuffer read = deserializer().deserializeFields(serialized, WithBuffer::new);
+		assertEquals(1, read.buffer.remaining());
 	}
 
 	// ---- errors name the key ----

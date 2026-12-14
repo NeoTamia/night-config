@@ -186,4 +186,57 @@ final class Util {
         }
 
     }
+
+	/**
+	 * Joins words with a separator, every word lowercased. An empty word is skipped.
+	 *
+	 * @param words     the words to join, in order
+	 * @param separator the separator to put between two words
+	 * @return the lowercased words, joined by the separator
+	 */
+	static String joinWords(List<String> words, String separator) {
+		StringBuilder joined = new StringBuilder();
+		for (String word : words) {
+			if (word.isEmpty()) continue;
+			if (joined.length() > 0) joined.append(separator);
+			joined.append(word.toLowerCase(Locale.ROOT));
+		}
+		return joined.toString();
+	}
+
+	/**
+	 * Joins words in camelCase: the first word lowercased, each later word with its first code point
+	 * uppercased and the rest lowercased.
+	 *
+	 * @param words the words to join, in order
+	 * @return the words, joined in camelCase
+	 */
+	static String joinCamelCase(List<String> words) {
+		StringBuilder joined = new StringBuilder();
+		for (int i = 0; i < words.size(); i++) {
+			if (i == 0) joined.append(words.get(i).toLowerCase(Locale.ROOT));
+			else appendCapitalized(joined, words.get(i));
+		}
+		return joined.toString();
+	}
+
+	/**
+	 * Joins words in PascalCase: every word with its first code point uppercased and the rest
+	 * lowercased.
+	 *
+	 * @param words the words to join, in order
+	 * @return the words, joined in PascalCase
+	 */
+	static String joinPascalCase(List<String> words) {
+		StringBuilder joined = new StringBuilder();
+		for (String word : words) appendCapitalized(joined, word);
+		return joined.toString();
+	}
+
+	private static void appendCapitalized(StringBuilder target, String word) {
+		if (word.isEmpty()) return;
+		int firstCodePoint = word.codePointAt(0);
+		target.appendCodePoint(Character.toUpperCase(firstCodePoint));
+		target.append(word.substring(Character.charCount(firstCodePoint)).toLowerCase(Locale.ROOT));
+	}
 }

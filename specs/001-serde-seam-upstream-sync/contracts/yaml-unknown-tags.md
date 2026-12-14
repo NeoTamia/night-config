@@ -84,7 +84,7 @@ that the engine knows how to build without being standard (`!!binary`, `!!set`, 
 loaded or instantiated, by means of a sentinel class whose constructor and static initializer increment
 a counter (SC-003: 0 instantiation). The test also registers a constructor for the tag of the sentinel
 class in the `LoadSettings` of the caller: the counter proves that this constructor is never called.
-These tests are the proof that classifies `9c3631b` as "écartée" in the registry.
+These tests are the proof that classifies `9c3631b` as "declined" in the registry.
 
 ## 4. What does not change
 

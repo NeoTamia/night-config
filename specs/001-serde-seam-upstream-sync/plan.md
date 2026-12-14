@@ -153,7 +153,7 @@ of their module (`core.serde`, `yaml`) and into new files. The synchronization t
 3. **US2, YAML** (P1): red test matrix → `UnknownTagPolicy` → `Compose` path → tolerant constructor →
    recursion.
 4. **US5, sync tooling** (P3, moved forward because US3 and US4 depend on it): `rewrite.sed`,
-   `port.sh`, `check.sh`, initial registry (all "à reprendre", except the two "écartée").
+   `port.sh`, `check.sh`, initial registry (all "pending", except the two "declined").
 5. **US4, TOML** (P2) with `port.sh`: `71da4cc` → `8e767c2` → `d47ee2a` → `7d4b04f`, then `9d2c956`
    (`toml/` hunks) and `6c02403`.
 6. **US3, records** (P2) with `port.sh`: `77d6684` → `311c857` → `bd97c85`.

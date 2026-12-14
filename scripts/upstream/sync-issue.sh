@@ -54,7 +54,7 @@ esac
 
 if [ "$code" = '1' ]; then
 	missing="$(grep -c '^| `' "$body" || true)"
-	title="Synchronisation : ${missing} modification(s) d'origine non répertoriée(s)"
+	title="Upstream sync: ${missing} upstream change(s) not listed in the registry"
 	if [ -z "$number" ]; then
 		"$GH" label create "$LABEL" --force >/dev/null 2>&1 || true
 		"$GH" issue create --title "$title" --body-file "$body" --label "$LABEL"
@@ -62,7 +62,7 @@ if [ "$code" = '1' ]; then
 		"$GH" issue edit "$number" --title "$title" --body-file "$body"
 	fi
 elif [ -n "$number" ]; then
-	"$GH" issue comment "$number" --body "Registre à jour (${origin})."
+	"$GH" issue comment "$number" --body "Registry up to date (${origin})."
 	"$GH" issue close "$number"
 fi
 

@@ -85,7 +85,7 @@ scripts/upstream/check.sh --ref upstream/master; echo "exit=$?"
 ```
 
 Expected result: `exit=0`, which means the 12 commits outside merges are listed with a valid status.
-The `reprise` lines are proven by their `Upstream-Commit:` trailers in the history, not by a fork SHA
+The `ported` lines are proven by their `Upstream-Commit:` trailers in the history, not by a fork SHA
 (rule R4). A trailer lost by a squash merge is restored without touching the code:
 `git commit --allow-empty --trailer "Upstream-Commit: <upstream sha>"`; a PR number in the Detail
 column does not replace that trailer.

@@ -162,7 +162,7 @@ A user reads and writes TOML files using the TOML 1.1 novelties supported by the
 ### User Story 5 - Sync registry and alert (Priority: P3)
 
 The maintainer consults a registry that lists each change of the upstream project after the fork base
-with its status: reprise (and where), à reprendre, or écartée (with the reason). A periodic check
+with its status: ported (and where), pending, or declined (with the reason). A periodic check
 notifies it when a new change appears in the upstream project.
 
 **Why this priority**: Avoids discovering missed fixes after the fact; changes nothing for users in
@@ -191,10 +191,10 @@ single notification is created or updated; a second run does not create another 
   must not break any existing public signature.
 - Custom engine that does not handle records: it must be able to report it with an explicit error
   rather than a silent behavior.
-- Upstream fix that touches a file already heavily modified in the fork: status "à reprendre" with a
+- Upstream fix that touches a file already heavily modified in the fork: status "pending" with a
   conflict note rather than a silent partial port.
 - Upstream change irrelevant to the fork (e.g. hardening of a YAML library the fork no longer uses):
-  status "écartée" with the reason and, if relevant, the test that proves the fork is not concerned.
+  status "declined" with the reason and, if relevant, the test that proves the fork is not concerned.
 - YAML file with comments containing a legitimate custom tag: rejected by default on both paths;
   readable by enabling the setting that ignores unknown tags (the value is then kept as raw data).
 
@@ -250,7 +250,7 @@ single notification is created or updated; a second run does not create another 
 **Synchronization**
 
 - **FR-030**: The fork MUST contain a sync registry indicating the fork base and, for each later change
-  of the upstream project, its status (reprise, à reprendre, écartée) and a justification for écartée
+  of the upstream project, its status (ported, pending, declined) and a justification for declined
   changes. Merge commits are not listed, their content being that of the commits they merge.
 - **FR-031**: A documented procedure MUST allow porting an upstream change by automatically adapting
   package names.
@@ -292,7 +292,7 @@ single notification is created or updated; a second run does not create another 
   (TOML fix for hexadecimal integers, 2026-11-21), which enters the scope, and its merge `a971a95`. As
   of 2026-12-01, there are 16 commits, 12 of them outside merges.
 - The YAML hardening of the upstream project targets a YAML library the fork no longer uses; it is
-  expected to be "écartée" with a test proving the fork is not concerned (US2), rather than ported as
+  expected to be "declined" with a test proving the fork is not concerned (US2), rather than ported as
   is.
 - The conversion context, the type adapters and the naming strategy are specific to the fork; the
   concrete conversion components come from the upstream project but already diverge, so adding the

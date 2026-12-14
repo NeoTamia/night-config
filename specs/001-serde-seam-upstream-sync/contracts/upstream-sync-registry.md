@@ -7,53 +7,53 @@
 ### Format
 
 ````markdown
-# Synchronisation avec night-config d'origine
+# Synchronization with the upstream night-config
 
-- Origine : https://github.com/TheElectronWill/night-config (branche `master`)
-- Base du fork : `a3f403b26eb8cfd8a87ab4d49418798b6e8efe3b` (2025-08-08, tag d'origine `v3.8.3`)
-- Procédure de reprise : voir « Reprendre une modification » plus bas.
-- Les commits de fusion ne sont pas listés : leur contenu est celui des commits qu'ils fusionnent.
+- Origin: https://github.com/TheElectronWill/night-config (branch `master`)
+- Fork base: `a3f403b26eb8cfd8a87ab4d49418798b6e8efe3b` (2025-08-08, upstream tag `v3.8.3`)
+- Porting procedure: see "Porting a change" below.
+- Merge commits are not listed: their content is that of the commits they merge.
 
-| SHA | Date | Sujet d'origine | Lot | Statut | Détail |
+| SHA | Date | Upstream subject | Batch | Status | Detail |
 |---|---|---|---|---|---|
-| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | reprise | hunk de version `buildSrc` retiré (le pied `Upstream-Commit` prouve la reprise) |
+| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | ported | `buildSrc` version hunk removed (the `Upstream-Commit` trailer proves the port) |
 | … | | | | | |
 
-## Reprendre une modification
-(procédure, voir § 2)
+## Porting a change
+(procedure, see § 2)
 ````
 
 ### Rules read by `check.sh`
 
-- R1. The base line contains `Base du fork : \<sha>`; the SHA has at least 7 characters.
+- R1. The base line contains `Fork base: \<sha>`; the SHA has at least 7 characters.
 - R2. A commit line is a table line whose first cell is a SHA between backticks:
   `` ^\| `[0-9a-f]{7,40}` \| ``. It matches the upstream commit whose SHA starts with this value.
-- R3. Status (5th cell): `reprise`, `à reprendre` or `écartée`.
-- R4. For `reprise`, the fork history contains an `Upstream-Commit: <upstream sha>` trailer whose value
+- R3. Status (5th cell): `ported`, `pending` or `declined`.
+- R4. For `ported`, the fork history contains an `Upstream-Commit: <upstream sha>` trailer whose value
   starts with the SHA of the line (this is the trailer written by `port.sh`). Nothing else proves a
   port, not even a PR number in the Detail column. The Detail column cites no fork SHA (see the rule of
   § 2).
-- R5. For `écartée`, the Detail column contains a non-empty reason. When it is verifiable, it also cites
+- R5. For `declined`, the Detail column contains a non-empty reason. When it is verifiable, it also cites
   the test that proves the fork is not concerned (constitution II).
-- R6. For `à reprendre`, the Detail column can contain a conflict note.
+- R6. For `pending`, the Detail column can contain a conflict note.
 - R7. Each SHA appears only once.
 
 ### Planned initial content (12 commits outside merges, `a3f403b..upstream/master` as of 2026-12-01)
 
 | SHA | Date | Subject | Batch | Status targeted at the end of the spec | Planned detail |
 |---|---|---|---|---|---|
-| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | reprise | version hunk of `buildSrc` removed |
-| `8e767c2` | 2026-03-22 | Implement TOML v1.1 | TOML 1.1 | reprise | `StringParser`, `TableParser` conflicts; `v1_0` default kept |
-| `d47ee2a` | 2026-03-22 | toml: update the test suite and fix bugs for TOML v1.1 | TOML 1.1 | reprise | `toml-test` submodule pointer updated |
-| `4279e15` | 2026-03-22 | Bump version | — | écartée | fork version managed by release-please |
-| `77d6684` | 2026-05-02 | Check SerdeKey annotation when deserializing records | records | reprise | component key resolved by `configKey` (`@SerdeKey` then naming strategy) |
-| `311c857` | 2026-05-02 | Deserialize config objects when deserializing records | records | reprise | |
-| `bd97c85` | 2026-05-02 | Fix helpful error message | records | reprise | |
-| `6c02403` | 2026-06-06 | update the readme | docs | reprise | TOML line of the README adapted by hand |
-| `9e61e56` | 2026-06-06 | upgrade foojay gradle plugin to fix IBM_SEMERU error | build | reprise | applies cleanly (same Gradle 8.8 as upstream) |
-| `9d2c956` | 2026-06-06 | fix some javadoc issues | docs | reprise | `toml/` hunks; `YamlFormat` hunk irrelevant (file rewritten for SnakeYAML Engine) |
-| `9c3631b` | 2026-07-14 | yaml: Use a safe constructor by default | YAML | écartée | targets SnakeYAML 1.x; the fork uses SnakeYAML Engine v2; proof: YAML test of both paths (contract `yaml-unknown-tags.md`) |
-| `7d4b04f` | 2026-11-20 | Fix parsing hex integers ending in E/e | TOML 1.1 | reprise | added by clarification Q2 |
+| `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | ported | version hunk of `buildSrc` removed |
+| `8e767c2` | 2026-03-22 | Implement TOML v1.1 | TOML 1.1 | ported | `StringParser`, `TableParser` conflicts; `v1_0` default kept |
+| `d47ee2a` | 2026-03-22 | toml: update the test suite and fix bugs for TOML v1.1 | TOML 1.1 | ported | `toml-test` submodule pointer updated |
+| `4279e15` | 2026-03-22 | Bump version | — | declined | fork version managed by release-please |
+| `77d6684` | 2026-05-02 | Check SerdeKey annotation when deserializing records | records | ported | component key resolved by `configKey` (`@SerdeKey` then naming strategy) |
+| `311c857` | 2026-05-02 | Deserialize config objects when deserializing records | records | ported | |
+| `bd97c85` | 2026-05-02 | Fix helpful error message | records | ported | |
+| `6c02403` | 2026-06-06 | update the readme | docs | ported | TOML line of the README adapted by hand |
+| `9e61e56` | 2026-06-06 | upgrade foojay gradle plugin to fix IBM_SEMERU error | build | ported | applies cleanly (same Gradle 8.8 as upstream) |
+| `9d2c956` | 2026-06-06 | fix some javadoc issues | docs | ported | `toml/` hunks; `YamlFormat` hunk irrelevant (file rewritten for SnakeYAML Engine) |
+| `9c3631b` | 2026-07-14 | yaml: Use a safe constructor by default | YAML | declined | targets SnakeYAML 1.x; the fork uses SnakeYAML Engine v2; proof: YAML test of both paths (contract `yaml-unknown-tags.md`) |
+| `7d4b04f` | 2026-11-20 | Fix parsing hex integers ending in E/e | TOML 1.1 | ported | added by clarification Q2 |
 
 The merges `afff983`, `d91d791`, `8f47687` and `a971a95` are not listed (format rule).
 
@@ -85,12 +85,12 @@ For each SHA, in order:
 5. `git am -3`. On conflict: stop (code 1). The script shows the files in conflict and what to do next
    (resolve, `git add`, `git am --continue`, then update the registry). The file in conflict keeps real
    conflict markers and no commit is created.
-6. Once all the SHAs are applied, the script reminds to set their line to `reprise` in the registry; it
+6. Once all the SHAs are applied, the script reminds to set their line to `ported` in the registry; it
    is the `Upstream-Commit` trailer that proves it, not a fork SHA.
 
 The Detail column does **not** cite a fork SHA: a squash merge (T034) rewrites all the SHAs of the
 branch, whereas it keeps the body of the merged commit, trailers included. `check.sh` therefore checks
-the `reprise` status through these trailers (R4), and a squashed PR must keep the `Upstream-Commit:`
+the `ported` status through these trailers (R4), and a squashed PR must keep the `Upstream-Commit:`
 lines in its body (between `BEGIN_COMMIT_OVERRIDE` and `END_COMMIT_OVERRIDE`).
 
 The rewriting rules live in a single file, `scripts/upstream/rewrite.sed`, shared and tested on a sample
@@ -122,7 +122,7 @@ Exit codes: 0 registry valid and complete
 | Concurrency | group `upstream-sync`, `cancel-in-progress: false`: a manual run and the weekly run queue instead of creating two issues |
 | Upstream source | `git fetch --no-tags https://github.com/TheElectronWill/night-config.git master` → `FETCH_HEAD` |
 | Uniqueness key | **open** issue with the `upstream-sync` label (at most one) |
-| Title | `Synchronisation : <n> modification(s) d'origine non répertoriée(s)` |
+| Title | `Upstream sync: <n> upstream change(s) not listed in the registry` |
 
 The issue logic lives in `scripts/upstream/sync-issue.sh`, not in the workflow YAML, so that it can be
 tested without GitHub:
@@ -141,7 +141,7 @@ Behavior according to the exit code of `check.sh`:
 |---|---|---|
 | 1 (missing) | none | creates the label if missing, then creates the issue with the body of `--format issue` |
 | 1 (missing) | one | replaces the title and the body (no new issue, no comment) |
-| 0 (up to date) | one | comments "registre à jour (<origin SHA>)" then closes the issue |
+| 0 (up to date) | one | comments "Registry up to date (<origin SHA>)" then closes the issue |
 | 0 (up to date) | none | nothing |
 | 2 (invalid registry) | none | the job fails; GitHub notifies the maintainer of the failure |
 

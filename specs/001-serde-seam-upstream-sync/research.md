@@ -198,7 +198,7 @@ consumers received); pin the version in `gradle.properties` (one more manual upd
 | Alias bomb (10 levels × 9) | ParsingException (`max=50`) | ParsingException (`max=50`) |
 
 No arbitrary class instantiation: SnakeYAML Engine has no Java class constructor (it has no equivalent
-of `!!java...` as SnakeYAML 1.x). This is the expected proof to classify `9c3631b` as "écartée". On the
+of `!!java...` as SnakeYAML 1.x). This is the expected proof to classify `9c3631b` as "declined". On the
 other hand, the commented path bypasses the constructor, and with it the SnakeYAML Engine checks (tags,
 duplicate keys). Both paths crash on a self-referencing structure.
 
@@ -294,8 +294,8 @@ year).
   - reads the base in the registry;
   - lists `git rev-list --no-merges <base>..<ref>`;
   - reports the missing SHAs;
-  - validates the lines: status in the allowed set; reason mandatory for "écartée"; reference mandatory
-    (commit or PR of the fork) for "reprise".
+  - validates the lines: status in the allowed set; reason mandatory for "declined"; reference mandatory
+    (commit or PR of the fork) for "ported".
   - Exit codes: 0 up to date, 1 missing commits, 2 invalid registry.
   - `--format issue` produces the body of the issue.
 - `.github/workflows/upstream-sync.yml`:

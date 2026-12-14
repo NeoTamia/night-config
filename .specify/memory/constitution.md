@@ -17,7 +17,7 @@ project costs a conflict on every sync.
 ### II. A sync registry kept up to date
 
 - The repository MUST contain a registry stating the fork base and, for every later upstream change,
-  its status: reprise, à reprendre or écartée (with the reason).
+  its status: ported, pending or declined (with the reason).
 - An upstream change dropped because the fork is not concerned MUST, where this is verifiable, come
   with a test that proves it.
 - Porting an upstream change MUST follow the documented procedure for adapting package names.

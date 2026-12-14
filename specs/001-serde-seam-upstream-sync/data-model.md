@@ -74,12 +74,12 @@ Lifecycle of an entry:
 (absent) ──check.sh──▶ reported in the upstream-sync issue
     │ manual addition to the registry
     ▼
-à reprendre ──port.sh + review──▶ reprise (proof: Upstream-Commit trailer, or PR)
+pending ──port.sh + review──▶ ported (proof: Upstream-Commit trailer, or PR)
     │
-    └──justified decision──▶ écartée (detail: reason [+ test])
+    └──justified decision──▶ declined (detail: reason [+ test])
 ```
 
-`reprise` and `écartée` are final states. Reverting a decision is done by modifying the line, with an
+`ported` and `declined` are final states. Reverting a decision is done by modifying the line, with an
 explanation in the PR.
 
 ## 8. Tracking notification (GitHub issue)

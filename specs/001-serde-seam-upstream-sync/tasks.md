@@ -484,7 +484,7 @@ contract.
      `BEGIN_COMMIT_OVERRIDE` and `END_COMMIT_OVERRIDE` lines, with the other wanted entries
      (release-please mechanism). Report it in the PR description.
   3. Also copy the `Upstream-Commit:` trailers of the ported commits into this body: a squash merge
-     rewrites the fork SHAs, and it is through these trailers that `check.sh` proves the `reprise` lines
+     rewrites the fork SHAs, and it is through these trailers that `check.sh` proves the `ported` lines
      of the registry (R4, contract upstream-sync-registry § 1).
 
   **Done when**:
@@ -585,36 +585,36 @@ data-model § 7 and § 8).
   side branch. Cases checked:
   - complete registry → code 0;
   - one line removed → code 1, and the missing SHA in the output;
-  - invalid registries (unknown status; `écartée` without reason; `reprise` without SHA or `#n`;
+  - invalid registries (unknown status; `declined` without reason; `ported` without SHA or `#n`;
     duplicate SHA; absent base) → code 2, one case per rule R1 to R7 of the contract § 1;
   - the merge is never requested;
   - `--format issue` produces a Markdown table with a link
     `https://github.com/TheElectronWill/night-config/commit/<sha>`.
 
   **Expected red**: `scripts/upstream/test/run.sh` fails, because `check.sh` cannot be found.
-  **Precision (revision 2026-12-09)**: the R4 case is checked in both directions. A `reprise` line is
+  **Precision (revision 2026-12-09)**: the R4 case is checked in both directions. A `ported` line is
   valid when an `Upstream-Commit: <upstream sha>` trailer of the history proves it (the test sets it in
   the body of a merge commit, as a squash merge does), and invalid when it only cites a fork SHA or a
   free note.
 - [X] T044 [US5] Create `scripts/upstream/check.sh` (executable, `set -euo pipefail`, messages in
   English), conforming to the contract § 3 and to rules R1 to R7 of § 1, which implement data-model § 7
   `Header.fork base` (a single base) and `Entry.upstream SHA` (at least 7 characters, unique), as well
-  as `Entry.status` (`reprise`, `à reprendre` or `écartée`). Options `--registry` (default
+  as `Entry.status` (`ported`, `pending` or `declined`). Options `--registry` (default
   `UPSTREAM-SYNC.md`), `--ref` (default `upstream/master`) and `--format text|issue`.
   **Done when**: `scripts/upstream/test/run.sh` exits with code 0. Depends on T043.
 - [X] T045 [US5] Create `UPSTREAM-SYNC.md` at the root, in the format of the contract § 1 (data-model § 7
   `Header` and `Entry`, including `Entry.status` and `Entry.detail`).
   - The 12 lines follow the "planned initial content", with the final statuses.
-  - Each `reprise` is proven by the `Upstream-Commit: <upstream sha>` trailer of its fork commit
+  - Each `ported` is proven by the `Upstream-Commit: <upstream sha>` trailer of its fork commit
     (`git log --format=%B | grep "^Upstream-Commit: <full sha>"`). The Detail column cites no fork SHA:
     a squash merge rewrites them all, whereas it keeps the body of the merged commit. For `6c02403`,
     the trailer is in the commit of T040.
-  - `9c3631b` (`écartée`) cites `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
+  - `9c3631b` (`declined`) cites `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`.
   - A "Porting a change" section describes the procedure: `git fetch upstream`, `port.sh --type …`,
     conflict resolution, proof of the red (model of T032), update of the registry line, then `check.sh`.
 
   **Done when**: `scripts/upstream/check.sh --ref upstream/master; echo $?` shows `0`, and
-  `grep -c '| reprise |' UPSTREAM-SYNC.md` shows `10`. Depends on T029, T034, T041, T042 and T044.
+  `grep -c '| ported |' UPSTREAM-SYNC.md` shows `10`. Depends on T029, T034, T041, T042 and T044.
 - [X] T046 [P] [US5] Write `scripts/upstream/test/sync_issue_test.sh`, which must be red. A fake `gh`
   (temporary script passed through the `GH` variable) records its arguments in a file. It simulates the
   state "`upstream-sync` issue number 7 open" or "no issue" according to an environment variable of the

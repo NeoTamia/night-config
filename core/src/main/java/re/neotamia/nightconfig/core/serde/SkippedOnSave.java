@@ -10,9 +10,11 @@ import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipSerializingIf;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -66,31 +68,17 @@ final class SkippedOnSave {
 	 * @return the implied value, or null when the missing key implies nothing and is an error
 	 */
 	static @Nullable Implied resolve(Field field, DeserializerContext ctx) {
-		boolean isNull = false, isEmpty = false, custom = false;
-		for (Enum<?> condition : conditions(field)) {
-			switch (condition.name()) {
-				case "ALWAYS":
-					return null;
-				case "IS_NULL":
-					isNull = true;
-					break;
-				case "IS_EMPTY":
-					isEmpty = true;
-					break;
-				case "CUSTOM":
-					custom = true;
-					break;
-				default:
-					break;
-			}
+		Set<String> conditions = conditions(field);
+		if (conditions.contains(SerdeSkip.SkipIf.ALWAYS.name())) {
+			return null;
 		}
-		if (isEmpty) {
+		if (conditions.contains(SerdeSkip.SkipIf.IS_EMPTY.name())) {
 			return emptyValue(field, ctx).map(empty -> new Implied(false, empty)).orElse(KEEP);
 		}
-		if (isNull && !field.getType().isPrimitive()) {
+		if (conditions.contains(SerdeSkip.SkipIf.IS_NULL.name()) && !field.getType().isPrimitive()) {
 			return new Implied(false, null);
 		}
-		return custom ? KEEP : null;
+		return conditions.contains(SerdeSkip.SkipIf.CUSTOM.name()) ? KEEP : null;
 	}
 
 	/**
@@ -123,26 +111,39 @@ final class SkippedOnSave {
 				+ " to keep";
 	}
 
-	private static List<Enum<?>> conditions(Field field) {
-		List<Enum<?>> conditions = new ArrayList<>();
+	/**
+	 * Returns the conditions of the skips of a field, by name: {@link SerdeSkip.SkipIf} and
+	 * {@link SerdeSkipSerializingIf.SkipSerIf} declare the same conditions under the same names.
+	 *
+	 * @param field the field, or the field of a record component
+	 * @return the names of the conditions that apply
+	 */
+	private static Set<String> conditions(Field field) {
+		Set<String> conditions = new HashSet<>();
 		SerdeSkip skip = field.getAnnotation(SerdeSkip.class);
 		if (skip != null) {
-			conditions.addAll(List.of(skip.value()));
+			addNames(conditions, skip.value());
 		}
 		SerdeSkipSerializingIf skipSerializing = field.getAnnotation(SerdeSkipSerializingIf.class);
 		if (skipSerializing != null) {
-			conditions.addAll(List.of(skipSerializing.value()));
+			addNames(conditions, skipSerializing.value());
 		}
 		SerdeConfig config = field.getAnnotation(SerdeConfig.class);
 		if (config != null) {
 			for (SerdeSkip nested : config.skip()) {
-				conditions.addAll(List.of(nested.value()));
+				addNames(conditions, nested.value());
 			}
 			for (SerdeSkipSerializingIf nested : config.skipSerializingIf()) {
-				conditions.addAll(List.of(nested.value()));
+				addNames(conditions, nested.value());
 			}
 		}
 		return conditions;
+	}
+
+	private static void addNames(Set<String> conditions, Enum<?>[] values) {
+		for (Enum<?> value : values) {
+			conditions.add(value.name());
+		}
 	}
 
 	private static Optional<Object> emptyValue(Field field, DeserializerContext ctx) {

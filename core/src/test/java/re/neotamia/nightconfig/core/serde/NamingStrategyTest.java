@@ -49,8 +49,8 @@ public final class NamingStrategyTest {
         assertEquals("user-name", strategy.transformName("userName"));
         assertEquals("max-retries", strategy.transformName("maxRetries"));
         assertEquals("is-enabled", strategy.transformName("isEnabled"));
-        assertEquals("httpmethod", strategy.transformName("HTTPMethod"));
-        assertEquals("xmlparser", strategy.transformName("XMLParser"));
+        assertEquals("http-method", strategy.transformName("HTTPMethod"));
+        assertEquals("xml-parser", strategy.transformName("XMLParser"));
         assertEquals("simple", strategy.transformName("simple"));
         assertEquals("", strategy.transformName(""));
         assertNull(strategy.transformName(null));
@@ -151,13 +151,13 @@ public final class NamingStrategyTest {
         assertTrue(config.contains("user_name"));
         assertTrue(config.contains("max_retries"));
         assertTrue(config.contains("is_enabled"));
-        assertTrue(config.contains("httpmethod"));
+        assertTrue(config.contains("http_method"));
 
         // Vérifier que les valeurs sont correctes
         assertEquals("john", config.get("user_name"));
         assertEquals(5, config.getInt("max_retries"));
         assertEquals(true, config.get("is_enabled"));
-        assertEquals("GET", config.get("httpmethod"));
+        assertEquals("GET", config.get("http_method"));
 
         // Vérifier que les noms originaux ne sont pas présents
         assertFalse(config.contains("userName"));
@@ -177,13 +177,13 @@ public final class NamingStrategyTest {
         assertTrue(config.contains("user-name"));
         assertTrue(config.contains("max-retries"));
         assertTrue(config.contains("is-enabled"));
-        assertTrue(config.contains("httpmethod"));
+        assertTrue(config.contains("http-method"));
 
         // Vérifier que les valeurs sont correctes
         assertEquals("john", config.get("user-name"));
         assertEquals(5, config.getInt("max-retries"));
         assertEquals(true, config.get("is-enabled"));
-        assertEquals("GET", config.get("httpmethod"));
+        assertEquals("GET", config.get("http-method"));
     }
 
     @Test
@@ -197,8 +197,8 @@ public final class NamingStrategyTest {
         config.set("user_name", "jane");
         config.set("max_retries", 10);
         config.set("is_enabled", false);
-        config.set("httpmethod", "POST");
-        config.set("xmlparser", "default");
+        config.set("http_method", "POST");
+        config.set("xml_parser", "default");
 
         var obj = deserializer.deserializeFields(config, TestClass::new);
 
@@ -217,8 +217,8 @@ public final class NamingStrategyTest {
         config.set("user-name", "bob");
         config.set("max-retries", 15);
         config.set("is-enabled", true);
-        config.set("httpmethod", "PUT");
-        config.set("xmlparser", "default");
+        config.set("http-method", "PUT");
+        config.set("xml-parser", "default");
 
         var obj = deserializer.deserializeFields(config, TestClass::new);
 

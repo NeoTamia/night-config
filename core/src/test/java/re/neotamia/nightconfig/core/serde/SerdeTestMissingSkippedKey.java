@@ -106,6 +106,16 @@ public final class SerdeTestMissingSkippedKey {
 		assertEquals(Optional.empty(), deserializer().deserializeFields(Config.inMemory(), WithOptional::new).optional);
 	}
 
+	static class WithCharSequence {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		CharSequence text = new StringBuilder("t");
+	}
+
+	@Test
+	public void anEmptyCharSequenceIsReadAsAnEmptyString() {
+		assertEquals("", deserializer().deserializeFields(Config.inMemory(), WithCharSequence::new).text);
+	}
+
 	@Test
 	public void valuesThatAreWrittenStillRoundTrip() {
 		Config serialized = serialize(new Cleared());
@@ -200,6 +210,19 @@ public final class SerdeTestMissingSkippedKey {
 		assertEquals(List.of("current"), read.section.tags);
 	}
 
+	static class MultiBound<T extends CharSequence & Comparable<T>> {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		T text;
+	}
+
+	@Test
+	public void anEmptyValueOfATypeVariableWithSeveralBoundsKeepsTheCurrentValue() {
+		MultiBound<StringBuilder> read = new MultiBound<>();
+		read.text = new StringBuilder("current");
+		deserializer().deserializeFields(Config.inMemory(), read);
+		assertEquals("current", read.text.toString());
+	}
+
 	// ---- what does not change ----
 
 	static class PrimitiveIsNull {
@@ -212,6 +235,16 @@ public final class SerdeTestMissingSkippedKey {
 		Config serialized = serialize(new PrimitiveIsNull());
 		assertEquals(3, (int)serialized.<Integer>get("count"));
 		assertThrows(SerdeException.class, () -> deserializer().deserializeFields(Config.inMemory(), PrimitiveIsNull::new));
+	}
+
+	static class PrimitiveIsEmpty {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		int count = 3;
+	}
+
+	@Test
+	public void anEmptyPrimitiveCannotBeBuiltSoItsCurrentValueIsKept() {
+		assertEquals(3, deserializer().deserializeFields(Config.inMemory(), PrimitiveIsEmpty::new).count);
 	}
 
 	static class Always {
@@ -286,6 +319,27 @@ public final class SerdeTestMissingSkippedKey {
 		assertNull(read.skipNull);
 		assertEquals(List.of(), read.configSkipSerializing);
 		assertNull(read.configSkip);
+	}
+
+	static class AlwaysSkipped {
+		@SerdeSkip(SkipIf.ALWAYS)
+		String name = "current";
+
+		@SerdeConfig(skip = @SerdeSkip(SkipIf.ALWAYS))
+		String other = "current";
+	}
+
+	@Test
+	public void anAlwaysSkipLeavesTheCurrentValuesOfItsMissingKeys() {
+		Config serialized = serialize(new AlwaysSkipped());
+		assertTrue(serialized.isEmpty(), serialized.toString());
+
+		AlwaysSkipped current = new AlwaysSkipped();
+		current.name = "kept";
+		current.other = "kept";
+		deserializer().deserializeFields(serialized, current);
+		assertEquals("kept", current.name);
+		assertEquals("kept", current.other);
 	}
 
 	// ---- nesting ----
@@ -386,6 +440,18 @@ public final class SerdeTestMissingSkippedKey {
 		assertTrue(e.getMessage().contains("name, other"), e.getMessage());
 	}
 
+	record Listed(@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY) List<String> tags, String name) {
+	}
+
+	@Test
+	public void aRecordDoesNotListAComponentItsConditionImplies() {
+		SerdeException e = assertThrows(SerdeException.class,
+				() -> deserializer().deserializeToRecord(Config.inMemory(), Listed.class));
+		assertTrue(e.getMessage().contains("missing: name"), e.getMessage());
+		assertFalse(e.getMessage().contains("tags"), e.getMessage());
+		assertFalse(e.getMessage().contains("skipped on save"), e.getMessage());
+	}
+
 	// ---- a CUSTOM @SerdeSkip is never called with a missing key ----
 
 	static class SkipCustom {
@@ -470,5 +536,25 @@ public final class SerdeTestMissingSkippedKey {
 		SerdeAssertException e = assertThrows(SerdeAssertException.class,
 				() -> deserializer().deserializeFields(Config.inMemory(), AssertedImplied::new));
 		assertTrue(e.getMessage().contains("missing key"), e.getMessage());
+	}
+
+	static class AssertedDefault {
+		@SerdeSkipSerializingIf(SkipSerIf.IS_EMPTY)
+		@SerdeDefault(provider = "empty", phase = SerdePhase.DESERIALIZING)
+		@re.neotamia.nightconfig.core.serde.annotations.SerdeAssert(
+			re.neotamia.nightconfig.core.serde.annotations.SerdeAssert.AssertThat.NOT_EMPTY)
+		List<String> tags = new ArrayList<>(List.of("current"));
+
+		List<String> empty() {
+			return new ArrayList<>();
+		}
+	}
+
+	@Test
+	public void anAssertionFailingOnADefaultDoesNotBlameTheMissingKey() {
+		SerdeAssertException e = assertThrows(SerdeAssertException.class,
+				() -> deserializer().deserializeFields(Config.inMemory(), AssertedDefault::new));
+		assertTrue(e.getMessage().contains("invalid value"), e.getMessage());
+		assertFalse(e.getMessage().contains("missing key"), e.getMessage());
 	}
 }

@@ -139,7 +139,7 @@ S1 of spec 001:
 serializer writes them by `toString()` (`ObjectSerializerBuilder.registerStandardSerializers`);
 the default predicate of the JSON, TOML and HOCON formats (`InMemoryFormat.DEFAULT_PREDICATE`) does not
 accept them anyway. Gson and Jackson read this text back into a `BigInteger` or
-`BigDecimal` field. Each scalar is checked by `configFormat().supportsType(class)` of the target configuration;
+`BigDecimal` field. Each scalar is checked by `configFormat().supportsType(type)` of the target configuration;
 a type not accepted gives a `SerdeException` at the path (R11). In the other direction: `Config` →
 `JsonObject`, `List` → `JsonArray`, `String`, `Boolean`, `Number`, `NullObject.NULL_OBJECT` →
 `JsonNull`, `Character` → string, `Enum` → `name()`. Any other value (native dates of TOML or
@@ -378,7 +378,7 @@ Implementations:
   `gson.fieldNamingStrategy().translateName(field)`. The exclusions (modifiers, `@Expose`,
   `@Since` / `@Until`, exclusion strategies of the user) are not recomputed but
   **observed** with the Gson copy of the engine, by a probe (`GsonFieldProbe`):
-  - write: a fresh instance (`fromJson(new JsonObject(), class)`, therefore no-argument constructor,
+  - write: a fresh instance (`fromJson(new JsonObject(), type)`, therefore no-argument constructor,
     `InstanceCreator` of the user or canonical constructor of a record, called with
     the default values of the components) is written by a copy of the derived instance
     (`serializeNulls()` is active there). A factory added to this copy replaces, when it
@@ -390,7 +390,7 @@ Implementations:
   - read: the **skips** are observed, not the reads. The reflective adapter calls
     `in.skipValue()` for a name that matches no readable field (2.10.1
     `ReflectiveTypeAdapterFactory.java` l. 391 and 509; 2.15.0 l. 539). For each candidate key,
-    a call `gson.fromJson(reader, class)` (public API) reads the text `{"<key>": null}` (written
+    a call `gson.fromJson(reader, type)` (public API) reads the text `{"<key>": null}` (written
     by a `JsonWriter`, which escapes the key) with a `JsonReader` on this text whose
     `skipValue()` notes `getPath()` before calling the original method. The key is skipped on
     read if `$.<key>` was noted. An exception raised afterwards (adapter that refuses `null`,
@@ -435,7 +435,7 @@ each engine writes and reads (FR-023, SC-004).
 **Rejected alternatives**: one method per question (key, alias, direction…) instead of a complete
 description (more calls, more API); final classes with accessors instead of records (more
 code for the same contract; adding a component to a record later will be a major
-evolution, which the contract assumes).
+evolution, which the contract accepts).
 
 ## R13. Metadata layer (US2)
 

@@ -168,10 +168,10 @@ US5.
   A second run of the same call MUST exit with code 2 and a message that contains `already ported`.
   **Expected red**: `scripts/upstream/test/run.sh` fails, because `port.sh` cannot be found.
   Depends on T009.
-  **Precision (revision 2026-12-09)**: the test also covers a subject of more than 78 columns (folded
-  by `git format-patch`), a subject that already carries the scope (`core: …`), a commit whose two
-  variants of one file rewrite onto the same path, and the conflict path (code 1, real conflict
-  markers, no commit, porting procedure displayed).
+  **Clarification (revision 2026-12-09)**: the test also covers a subject of more than 78 columns
+  (folded by `git format-patch`), a subject that already carries the scope (`core: …`), a commit
+  whose two variants of one file rewrite onto the same path, and the conflict path (code 1, real
+  conflict markers, no commit, porting procedure displayed).
 - [X] T011 Create `scripts/upstream/port.sh` (executable, `set -euo pipefail`), conforming to the
   contract § 2.
   - It requires a clean worktree.
@@ -234,8 +234,9 @@ then `./gradlew japicmp`.
   Cases, one `@Test` each:
   - (a) `setTyped("p", point)` then `getTyped("p", Point.class)` return an equal point, and both calls
     go through the engine (US1, scenario 1);
-  - (b) `getTyped("l", typeListPoint)` and `getTypedOrElse(List.of("l"), typeListPoint, default)`: the
-    engine receives a `ParameterizedType` equal to `typeListPoint`, and the result is a `List<Point>`
+  - (b) `getTyped("l", typeListPoint)` and
+    `getTypedOrElse(List.of("l"), typeListPoint, defaultValue)`: the engine receives a
+    `ParameterizedType` equal to `typeListPoint`, and the result is a `List<Point>`
     (US1, scenario 5; contract § 6, T2);
   - (c) an engine that throws `new SerdeException("bad")`: `getTyped` propagates the same instance
     (`assertSame`). Same thing with `new SerdeAssertException("bad", cause)` (US1, scenario 4);
@@ -585,17 +586,18 @@ data-model § 7 and § 8).
   side branch. Cases checked:
   - complete registry → code 0;
   - one line removed → code 1, and the missing SHA in the output;
-  - invalid registries (unknown status; `declined` without reason; `ported` without SHA or `#n`;
-    duplicate SHA; absent base) → code 2, one case per rule R1 to R7 of the contract § 1;
+  - invalid registries (unknown status; `declined` without reason; `ported` without the
+    `Upstream-Commit` trailer, or citing a fork SHA or a `#n`; duplicate SHA; absent base) → code 2,
+    one case per rule R1 to R7 of the contract § 1;
   - the merge is never requested;
   - `--format issue` produces a Markdown table with a link
     `https://github.com/TheElectronWill/night-config/commit/<sha>`.
 
   **Expected red**: `scripts/upstream/test/run.sh` fails, because `check.sh` cannot be found.
-  **Precision (revision 2026-12-09)**: the R4 case is checked in both directions. A `ported` line is
-  valid when an `Upstream-Commit: <upstream sha>` trailer of the history proves it (the test sets it in
-  the body of a merge commit, as a squash merge does), and invalid when it only cites a fork SHA or a
-  free note.
+  **Clarification (revision 2026-12-09)**: the R4 case is checked in both directions. A `ported`
+  line is valid when an `Upstream-Commit: <upstream sha>` trailer of the history proves it (the test
+  sets it in the body of a merge commit, as a squash merge does), and invalid when it only cites a
+  fork SHA or a free note.
 - [X] T044 [US5] Create `scripts/upstream/check.sh` (executable, `set -euo pipefail`, messages in
   English), conforming to the contract § 3 and to rules R1 to R7 of § 1, which implement data-model § 7
   `Header.fork base` (a single base) and `Entry.upstream SHA` (at least 7 characters, unique), as well

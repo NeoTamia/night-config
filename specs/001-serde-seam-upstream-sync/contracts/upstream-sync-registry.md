@@ -25,7 +25,7 @@
 
 ### Rules read by `check.sh`
 
-- R1. The base line contains `Fork base: \<sha>`; the SHA has at least 7 characters.
+- R1. The base line contains `` Fork base: `<sha>` ``; the SHA has at least 7 characters.
 - R2. A commit line is a table line whose first cell is a SHA between backticks:
   `` ^\| `[0-9a-f]{7,40}` \| ``. It matches the upstream commit whose SHA starts with this value.
 - R3. Status (5th cell): `ported`, `pending` or `declined`.
@@ -51,7 +51,7 @@
 | `bd97c85` | 2026-05-02 | Fix helpful error message | records | ported | |
 | `6c02403` | 2026-06-06 | update the readme | docs | ported | TOML line of the README adapted by hand |
 | `9e61e56` | 2026-06-06 | upgrade foojay gradle plugin to fix IBM_SEMERU error | build | ported | applies cleanly (same Gradle 8.8 as upstream) |
-| `9d2c956` | 2026-06-06 | fix some javadoc issues | docs | ported | `toml/` hunks; `YamlFormat` hunk irrelevant (file rewritten for SnakeYAML Engine) |
+| `9d2c956` | 2026-06-06 | fix some javadoc issues | docs | ported | `toml/` hunks; `YamlFormat` hunk not applicable (file rewritten for SnakeYAML Engine) |
 | `9c3631b` | 2026-07-14 | yaml: Use a safe constructor by default | YAML | declined | targets SnakeYAML 1.x; the fork uses SnakeYAML Engine v2; proof: YAML test of both paths (contract `yaml-unknown-tags.md`) |
 | `7d4b04f` | 2026-11-20 | Fix parsing hex integers ending in E/e | TOML 1.1 | ported | added by clarification Q2 |
 

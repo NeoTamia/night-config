@@ -24,14 +24,14 @@ project costs a conflict on every sync.
 
 ### III. Public API compatibility
 
-- No existing public signature MUST be removed or changed incompatibly outside of a major version;
-  the binary compatibility check (japicmp) is authoritative.
+- An existing public signature MUST NOT be removed or changed incompatibly outside of a major
+  version; the binary compatibility check (japicmp) is authoritative.
 - Added extension points MUST be limited to the necessary contract and MUST NOT expose the internal
   workings of the default engine.
 
 ### IV. Safe reading of untrusted data
 
-- No format MUST be able to instantiate an arbitrary class from the content of a file.
+- A format MUST NOT be able to instantiate an arbitrary class from the content of a file.
 - Every read path of a format (with and without comments) MUST be covered by safety tests: type
   tags, mass aliasing, duplicate or recursive keys.
 - Safety is proven by a test, never by reading the code.
@@ -74,4 +74,4 @@ Amendment: a change to this file is made by a dedicated PR, with the version upd
 SemVer (MAJOR: a principle is removed or redefined incompatibly; MINOR: a principle or section is
 added, or a rule significantly extended; PATCH: a clarification).
 
-**Version**: 1.0.1 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-14
+**Version**: 1.1.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-14

@@ -43,9 +43,9 @@
   when the list has changed, in YAML as in TOML. FR-014 is rewritten, US5 and SC-001 follow, and
   FR-031 adds a requirement of **user documentation** (README of the fork), with its task in the
   plan.
-- The answer of Q2 comes with **assumed scope limits**, not open points: the
-  place per item is not kept in TOML; the upstream layout of the comments of
-  YAML items is not found back (`- # …` of the engine); the rejected solutions are listed in
+- The answer of Q2 comes with **deliberate scope limits**, not open points: the
+  place per item is not kept in TOML; the original layout of the comments of
+  YAML items is not restored (`- # …` of the engine); the rejected solutions are listed in
   the research and given with figures in the plan.
 - The format names (YAML, TOML, JSON, HOCON) and project names (NTConfig, BoostedYAML) are facts
   of the domain, not implementation choices. FR-031 names `README.md` as the location of the

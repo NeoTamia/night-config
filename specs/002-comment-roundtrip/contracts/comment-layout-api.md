@@ -170,7 +170,7 @@ Rules:
   Moving an entry (`ConfigComments.move`) also moves its comments per item.
 
 Known limit: the raw views `valueMap()` and the `entrySet()` iterator of `core` expose the
-upstream maps, and a removal made through these paths does not touch the layout: the one of
+underlying maps, and a removal made through these paths does not touch the layout: the one of
 the entry survives until the next `remove`, `clear` or `removeAll`. The methods of `Config`
 (`remove`, `clear`, `removeAll`) and of `CommentLayout` (`removeEntry`, `clearEntries`, `clear`) keep
 it up to date; in `core`, `removeAll` goes through `remove`.

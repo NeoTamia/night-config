@@ -137,7 +137,7 @@ expect_invalid "R3 unknown status" "$work/r3.md"
 	row "$commit3" 'pending' ''
 	row "$side" 'pending' ''
 } | write_registry "$work/r5.md"
-expect_invalid "R5 discarded without a reason" "$work/r5.md"
+expect_invalid "R5 declined without a reason" "$work/r5.md"
 
 # R4: 'ported' without the trailer of the origin commit nor a pull request.
 {

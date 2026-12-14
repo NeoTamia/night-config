@@ -110,7 +110,7 @@ Same path as User Stories 1 to 3, with Jackson: the developer builds the convers
 - **Naming strategy and engine rename**: when a naming strategy of the fork is applied to the engine instance, an explicit rename of the engine (`@SerializedName`, `@JsonProperty` with a name) wins. The naming policies built into the engine may differ from those of the fork (`maxHP` gives `max-h-p` with the Gson one, `max-hp` with the fork one): only the bridge guarantees the same keys as the default engine.
 - **Missing key** on read: without a declared default value, the default engine fails; Gson and Jackson keep the construction value of the field, according to their setting. With `@SerdeDefault`, the metadata layer applies the default value like the default engine. Without it, the behavior of the chosen engine is kept and documented; the equivalence suite covers complete configurations. A record read by the default engine receives neither default value nor assertion; the metadata layer does the same.
 - **Read into an existing object**: Gson cannot fill an already built object. The module MUST do it anyway (FR-018): it is the only loading path of NTConfig.
-- **Key order**: the key order of the file is the insertion order in the configuration, decided by the engine. It MUST be the declaration order, as with the default engine. The default engine never sorts: it follows the declaration order, and configurations keep the insertion order (setting `nightconfig.preserveInsertionOrder`, active by default). The modules follow the same rule: if the supplied instance sorts properties alphabetically, whatever the default setting of the engine version, the module neutralises this sort (FR-004). An order explicitly requested by an engine annotation stays respected.
+- **Key order**: the key order of the file is the insertion order in the configuration, decided by the engine. It MUST be the declaration order, as with the default engine. The default engine never sorts: it follows the declaration order, and configurations keep the insertion order (setting `nightconfig.preserveInsertionOrder`, active by default). The modules follow the same rule: if the supplied instance sorts properties alphabetically, whatever the default setting of the engine version, the module neutralizes this sort (FR-004). An order explicitly requested by an engine annotation stays respected.
 - **Engine output options** (indentation, HTML escaping): no effect, since the text of the file is written by the format of the fork, not by the engine.
 - **Dictionary with non-textual keys**: converted as by the default engine, or explicit error at the field path if the engine cannot write these keys as text.
 - **Combined engines**: writing with the default engine and reading with Gson (or the reverse) stays possible (rule C3 of spec 001); key access returns those of the engine queried.
@@ -124,7 +124,7 @@ Same path as User Stories 1 to 3, with Jackson: the developer builds the convers
 
 **Modules and dependencies**
 
-- **FR-001**: The fork MUST provide a Gson conversion engine and a Jackson conversion engine, distinct from each other and from the existing modules (`core`, formats, test modules). Each MUST implement the write and read contracts of spec 001, in both directions (object → configuration, configuration → new object, existing object, record).
+- **FR-001**: The fork MUST provide a Gson conversion module and a Jackson conversion module, distinct from each other and from the existing modules (`core`, formats, test modules). Each MUST implement the write and read contracts of spec 001, in both directions (object → configuration, configuration → new object, existing object, record).
 - **FR-002**: Gson and Jackson MUST NOT become dependencies, transitive or not, of `core`, of the format modules, nor of a project that does not depend on the matching module.
 - **FR-003**: The Gson module MUST NOT embed Gson nor impose it as a runtime dependency: it uses the version provided by the environment (Minecraft, server), within a documented supported range. A project outside such an environment adds Gson itself.
 - **FR-004**: Each module MUST allow building, from an engine instance already configured by the developer, a conversion context ready to be attached to a configuration. The module MUST NOT change the supplied settings, except what FR-011 to FR-017 require (nulls, numbers, enums, key order, object construction) and, on the request of the caller, the application of a naming strategy of the fork (FR-042).
@@ -178,12 +178,12 @@ Same path as User Stories 1 to 3, with Jackson: the developer builds the convers
 
 ### Measurable Outcomes
 
-- **SC-001**: 100 % of the cases of the equivalence suite pass with Gson in every format of the fork, key order included; then 100 % with Jackson.
+- **SC-001**: 100% of the cases of the equivalence suite pass with Gson in every format of the fork, key order included; then 100% with Jackson.
 - **SC-002**: A project that depends on `core` and on a format module, without an engine module, has exactly the same dependencies as before this feature.
-- **SC-003**: On all the tested error cases (non-constructible type, unknown constant, value of a wrong type, annotation of the default engine that changes a key, unsupported construct), 100 % raise an error of the fork that carries the field path; no Gson or Jackson exception surfaces alone.
-- **SC-004**: For 100 % of the fields, properties, components, adapted types and constants of the test models, the answers of key access match what each of the three engines writes and reads.
-- **SC-005**: On the test metadata model, 100 % of the comments, default values and assertion errors are identical with the three engines, and a file written by the default engine is read back then rewritten by Gson with the same naming strategy without any unrecognized key.
-- **SC-006**: 100 % of the existing test suite of the fork passes unmodified, and the API compatibility check reports no break.
+- **SC-003**: On all the tested error cases (non-constructible type, unknown constant, value of a wrong type, annotation of the default engine that changes a key, unsupported construct), 100% raise an error of the fork that carries the field path; no Gson or Jackson exception surfaces alone.
+- **SC-004**: For 100% of the fields, properties, components, adapted types and constants of the test models, the answers of key access match what each of the three engines writes and reads.
+- **SC-005**: On the test metadata model, 100% of the comments, default values and assertion errors are identical with the three engines, and a file written by the default engine is read back then rewritten by Gson with the same naming strategy without any unrecognized key.
+- **SC-006**: 100% of the existing test suite of the fork passes unmodified, and the API compatibility check reports no break.
 - **SC-007**: A developer who knows Gson plugs the Gson engine onto an existing configuration in less than 10 minutes from the documentation.
 
 ## Assumptions

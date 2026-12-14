@@ -370,13 +370,13 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
     `assertSameConfig`, then `assertNoClassesFrom(config, "com.google.gson.", "tools.jackson.")`
     (US1-1, FR-011, FR-016);
   - (b) same thing with `serialize(model, format::createConfig)`;
-  - (c) the configuration written by the engine, read back by `deserialize(config, class)`, is equal to
+  - (c) the configuration written by the engine, read back by `deserialize(config, type)`, is equal to
     the model (US1-2);
-  - (d) read back by `deserializeFields(config, Models.blank(class))`: equal to the model (US1-2,
+  - (d) read back by `deserializeFields(config, Models.blank(type))`: equal to the model (US1-2,
     FR-018);
   - (e) for `Point`: `deserializeToRecord(config, Point.class)` equal (FR-017);
   - (f) typed access: configuration of the format with `new SerdeContext(engine, engine)` attached;
-    `setTyped("m", model)` then `getTyped("m", class)` equal, and for a `List<Point>`,
+    `setTyped("m", model)` then `getTyped("m", type)` equal, and for a `List<Point>`,
     `getTyped("l", listPointType)` equal, with a local `ParameterizedType` (US1-6, FR-005);
   - (g) round trip through the text: the configuration written by the engine is written by the format
     (`format.createWriter().writeToString(config)`), read back by `format.createParser().parse(text)`,
@@ -508,10 +508,10 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
     their key by `@SerializedName` or `gson.fieldNamingStrategy().translateName`, their alternate
     names and their resolved generic type; reused by T033;
   - `GsonFieldProbe.java`: the probe of research R12, with a copy of the derived instance:
-    - write: fresh instance (`fromJson(new JsonObject(), class)`) written with a factory that
+    - write: fresh instance (`fromJson(new JsonObject(), type)`) written with a factory that
       replaces the field adapters by an adapter that writes `null` when it can; the
       keys of the object obtained, in order, are the keys written;
-    - read: for **each** candidate key, a call `gson.fromJson(reader, class)` on the
+    - read: for **each** candidate key, a call `gson.fromJson(reader, type)` on the
       text `{"<key>": null}` (written by a `JsonWriter`), where `reader` is a subclass of
       `JsonReader` whose `skipValue()` notes `getPath()` then calls `super.skipValue()`; an
       exception raised afterwards is ignored; the key is skipped on read if `$.<key>` was noted;

@@ -74,7 +74,7 @@ Lifecycle of an entry:
 (absent) ──check.sh──▶ reported in the upstream-sync issue
     │ manual addition to the registry
     ▼
-pending ──port.sh + review──▶ ported (proof: Upstream-Commit trailer, or PR)
+pending ──port.sh + review──▶ ported (proof: Upstream-Commit trailer only, R4)
     │
     └──justified decision──▶ declined (detail: reason [+ test])
 ```

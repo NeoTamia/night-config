@@ -34,12 +34,12 @@ part of the expected text of the writer.
 ## 2. Assertions on the corpus (SC-001 to SC-003)
 
 For each format and each file:
-1. `écrire(lire(X)) == X.expected`, compared character by character. The cases **set
+1. `write(read(X)) == X.expected`, compared character by character. The cases **set
    programmatically** are exceptions, because their input file is not enough to describe the layout
    to write: `*-changed.*`, whose test modifies the list, and `list-positions.*` and
    `section-positions.*`, whose test sets the positions on the read configuration. They are compared
    only to assertion 2, plus their dedicated test;
-2. `écrire(lire(X.expected)) == X.expected` (stability, FR-013), including for the cases set
+2. `write(read(X.expected)) == X.expected` (stability, FR-013), including for the cases set
    programmatically: the fold is written above the key, so it is read back as the comment before
    the key and the second write is identical;
 3. each comment of `X` is present in the result, with the same position: check through
@@ -47,7 +47,7 @@ For each format and each file:
    decision (Q2): in YAML they come back by index as long as the list has not changed, but in the
    layout of the engine (`- # …`), not in that of the file; when the list has changed
    (`lists-changed.*`), and always in TOML, they come back above the key of the entry. Only
-   their text is checked, never their upstream layout;
+   their text is checked, never their original layout;
 4. the header appears once only.
 
 ## 3. YAML: correspondence with SnakeYAML Engine
@@ -78,7 +78,7 @@ key, in file order, those at end of line becoming block lines: it is the fold, a
 nothing is lost (Q2, R3). Writing above the first item would not do: the engine
 attaches these lines to item 0, and the second write would differ (FR-013). The layout of the
 comments per item of an unchanged list is that of the engine (`- # …`, value on the next
-line); that of the upstream file is not found back, and that is accepted.
+line); that of the original file is not restored, and that is accepted.
 
 The engine writes a block comment only at the indentation of the entry: a comment
 line placed on the line of the value has no column of its own, and a second

@@ -178,7 +178,7 @@ Java `ArrayList` and loses all the item comments. night-config stores its lists 
 of the read list, and the association with the item is lost as soon as the list changes. It is an acceptable
 cost in YAML, where the engine already provides the comments per node and knows how to rewrite them in their
 place, and useless in TOML. Putting it back exactly where it was would require fixing the emitter of the
-engine in the fork: the `- # …` layout is therefore **accepted**, and the upstream place of the
+engine in the fork: the `- # …` layout is therefore **accepted**, and the original place of the
 item comments is out of scope.
 
 ### Decision (Q2, answered: YAML per item, TOML folded)
@@ -189,7 +189,7 @@ the read list (size and `hashCode` of each item). On write, `YamlWriter` emits a
 `CommentEvent(BLOCK)` before the item and a `CommentEvent(IN_LINE)` after it, **only if** the
 current list has the same fingerprint. The engine then writes `- # above 1` then the value on the next
 line (measured above), and a second write is identical to the first. The layout of the
-upstream file is not found back, and that is accepted: the engine emitter is not fixed in
+original file is not restored, and that is accepted: the engine emitter is not fixed in
 the fork.
 
 **YAML, modified list** (different fingerprint): the comments per item are not lost. They

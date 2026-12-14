@@ -75,7 +75,7 @@ Read: the `blockComments` and the `inLineComments` of the node of **each** item 
 are stored by index ([research.md](research.md) R4). Write: a `CommentEvent(BLOCK)` before
 the item and a `CommentEvent(IN_LINE)` after it, and only if the current list has the same
 fingerprint as the one noted on read. The engine then writes `- # au-dessus 1` then the value on the
-next line (R3, "SnakeYAML Engine alone"): the upstream layout is not found back, and
+next line (R3, "SnakeYAML Engine alone"): the original layout is not restored, and
 that is accepted, the engine emitter is not fixed in the fork. A second write is
 identical to the first.
 
@@ -102,7 +102,7 @@ comment before the key (SnakeYAML Engine would attach lines above the first `- `
 item 0, and the second write would differ).
 
 The folded form is stable: it is written above the line of the key, so read back as the
-comment before the key, and `écrire(lire(attendu)) == attendu` is checked on this folded form
+comment before the key, and `write(read(expected)) == expected` is checked on this folded form
 itself — it is there that the stability assertion (FR-013) applies for `lists-changed.*`, whose input
 file is the one of `lists`, with a list that the test modifies.
 

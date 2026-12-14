@@ -163,7 +163,7 @@ A user reads and writes TOML files using the TOML 1.1 novelties supported by the
 
 The maintainer consults a registry that lists each change of the upstream project after the fork base
 with its status: ported (and where), pending, or declined (with the reason). A periodic check
-notifies it when a new change appears in the upstream project.
+notifies them when a new change appears in the upstream project.
 
 **Why this priority**: Avoids discovering missed fixes after the fact; changes nothing for users in
 the short term.
@@ -174,8 +174,8 @@ single notification is created or updated; a second run does not create another 
 
 **Acceptance Scenarios**:
 
-1. **Given** the registry, **When** the maintainer consults it, **Then** it finds the fork base and each
-   later change of the upstream project with a status.
+1. **Given** the registry, **When** the maintainer consults it, **Then** they find the fork base
+   and each later change of the upstream project with a status.
 2. **Given** a new change in the upstream project not present in the registry, **When** the periodic
    check runs, **Then** a single tracking notification is created or updated to list this change,
    without duplicates on the following runs; once the change is recorded in the registry, the next run
@@ -218,7 +218,7 @@ single notification is created or updated; a second run does not create another 
 - **FR-005**: The conversion and assertion error types MUST be creatable by an external engine.
 - **FR-006**: The contracts MUST NOT expose the registration of converters, type adapters or naming
   strategies specific to the current engine.
-- **FR-007**: No existing public signature MUST be removed or modified in an incompatible way.
+- **FR-007**: An existing public signature MUST NOT be removed or modified in an incompatible way.
 - **FR-009**: API compatibility MUST be checked automatically against the latest published release of
   the fork (fetched without manual file copying), on every PR, and a break MUST make the PR fail.
 
@@ -229,7 +229,8 @@ single notification is created or updated; a second run does not create another 
 - **FR-011**: Faced with an unknown tag, both paths MUST, by default, reject the file with a read
   error that names the tag and its position. An explicit setting of the YAML format MUST allow,
   instead, ignoring the tag and keeping the raw data (string, list, table); this mode is also
-  identical on both paths. No internal object of the YAML library MUST be stored in a configuration.
+  identical on both paths. An internal object of the YAML library MUST NOT be stored in a
+  configuration.
 - **FR-012**: The existing limits (number of aliases, duplicate keys, recursive keys) MUST be covered
   by tests on both paths.
 
@@ -255,7 +256,7 @@ single notification is created or updated; a second run does not create another 
 - **FR-031**: A documented procedure MUST allow porting an upstream change by automatically adapting
   package names.
 - **FR-032**: An automated periodic check MUST report the upstream changes missing from the registry,
-  without creating duplicates: a single open tracking notification (tag `upstream-sync`) lists all
+  without creating duplicates: a single open tracking notification (label `upstream-sync`) lists all
   unlisted changes, is updated on every run, and is closed automatically when the registry covers all
   changes.
 

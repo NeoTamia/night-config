@@ -294,12 +294,13 @@ year).
   - reads the base in the registry;
   - lists `git rev-list --no-merges <base>..<ref>`;
   - reports the missing SHAs;
-  - validates the lines: status in the allowed set; reason mandatory for "declined"; reference mandatory
-    (commit or PR of the fork) for "ported".
+  - validates the lines: status in the allowed set; reason mandatory for "declined"; for
+    "ported", an `Upstream-Commit: <upstream sha>` trailer of the history whose value starts with
+    the SHA of the line (a fork SHA or a `#n` proves nothing, R4).
   - Exit codes: 0 up to date, 1 missing commits, 2 invalid registry.
   - `--format issue` produces the body of the issue.
 - `.github/workflows/upstream-sync.yml`:
-  - trigger: `schedule` (Monday 06:00 UTC, which keeps the 7-day delay of SC-006) and
+  - trigger: `schedule` (Monday 06:00 UTC, which meets the 7-day limit of SC-006) and
     `workflow_dispatch`;
   - permissions: `contents: read`, `issues: write`;
   - steps: full checkout, then `git fetch --no-tags` of upstream `master`, then `check.sh`, then `gh`:

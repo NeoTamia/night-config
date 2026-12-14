@@ -16,12 +16,12 @@
 | `8e767c2` | 2026-03-22 | Implement TOML v1.1 | TOML 1.1 | ported | `StringParser` and `TableParser` conflicts, fork code kept and `getTomlVersion()` branches added; `v1_0` default kept |
 | `d47ee2a` | 2026-03-22 | toml: update the test suite and fix bugs for TOML v1.1 | TOML 1.1 | ported | `toml-test` submodule pointer updated |
 | `4279e15` | 2026-03-22 | Bump version | — | declined | the fork version is managed by release-please; porting it would overwrite the computed version |
-| `77d6684` | 2026-05-02 | Check SerdeKey annotation when deserializing records | records | ported | component key resolved by `ctx.configKey` (`@SerdeKey` then naming strategy), not by the private method of the origin |
+| `77d6684` | 2026-05-02 | Check SerdeKey annotation when deserializing records | records | ported | component key resolved by `ctx.configKey` (`@SerdeKey` then naming strategy), not by the upstream private method |
 | `311c857` | 2026-05-02 | Deserialize config objects when deserializing records | records | ported | `deserializeToRecord(value, cls, ctx)` and `ctx.deserializeValue(value, typeConstraint)` |
 | `bd97c85` | 2026-05-02 | Fix helpful error message | records | ported | the keys are resolved before the values are read, so that every missing component is listed |
 | `6c02403` | 2026-06-06 | update the readme | docs | ported | TOML line of the README adapted (`v1.0 and v1.1`), YAML stays `v1.2` |
-| `9e61e56` | 2026-06-06 | upgrade foojay gradle plugin to fix IBM_SEMERU error | build | ported | applies cleanly (same Gradle 8.8 as the origin) |
-| `9d2c956` | 2026-06-06 | fix some javadoc issues | docs | ported | `toml/` hunks ported, `YamlFormat` hunk irrelevant (file rewritten for SnakeYAML Engine) |
+| `9e61e56` | 2026-06-06 | upgrade foojay gradle plugin to fix IBM_SEMERU error | build | ported | applies cleanly (same Gradle 8.8 as upstream) |
+| `9d2c956` | 2026-06-06 | fix some javadoc issues | docs | ported | `toml/` hunks ported, `YamlFormat` hunk not applicable (file rewritten for SnakeYAML Engine) |
 | `9c3631b` | 2026-07-14 | yaml: Use a safe constructor by default | YAML | declined | targets SnakeYAML 1.x; the fork uses SnakeYAML Engine v2. Proof that the fork is not concerned: `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlSafetyTest.java`, which covers both read paths, unknown tags, duplicate, non-scalar and recursive keys, self-referencing structures and the alias bomb |
 | `7d4b04f` | 2026-11-20 | Fix parsing hex integers ending in E/e | TOML 1.1 | ported | added by clarification Q2, applies cleanly |
 
@@ -29,15 +29,15 @@ The merges `afff983`, `d91d791`, `8f47687` and `a971a95` are not listed (format 
 
 ## Porting a change
 
-1. Fetch the origin: `git fetch upstream --no-tags`.
+1. Fetch upstream: `git fetch upstream --no-tags`.
 2. Port the commit, with its conventional type:
    `scripts/upstream/port.sh --type 'fix(toml)' <sha>`. The script adapts the packages and the
    paths (`scripts/upstream/rewrite.sed`), rewrites the subject as `<type>: <upstream subject>` and
    adds the `Upstream-Commit: <full sha>` trailer.
 3. On a conflict, the script stops (exit code 1) and lists the files. Resolve them by keeping the
-   code of the fork and adding the behaviour of the origin to it, then `git add` and
+   code of the fork and adding the upstream behaviour to it, then `git add` and
    `git am --continue`.
-4. Prove the red: put the file concerned back in its state before the port
+4. Prove the test fails first: put the file concerned back in its state before the port
    (`git checkout HEAD~1 -- <file>`), run the test concerned and check that it fails, then restore it
    (`git checkout HEAD -- <file>`). Record the command in the pull request.
 5. Update the registry line: status `ported`, and in the Detail column the port note (conflicts

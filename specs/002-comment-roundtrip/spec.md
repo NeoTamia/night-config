@@ -54,7 +54,7 @@ model, the contracts and the research.
     the one above and the one at end of line, located by their index. It is what the engine knows how to
     render: on write, a block comment is emitted before the item and an end of line comment after
     it, and the engine writes `- # au-dessus 1` then the value on the next line.
-    This layout is **that of the engine**, not that of the upstream file; it is accepted,
+    This layout is **that of the engine**, not that of the original file; it is accepted,
     the engine emitter is not fixed in the fork. A second write is identical to the
     first.
   - **YAML, modified list** (different fingerprint: size and hash of each item, noted at the
@@ -182,7 +182,7 @@ another, and to move the comments of a key with it during a migration.
 NTConfig rebuilds the tree (NTConfig branch `fix/unknown-keys-warn-backup`).
 
 **Independent Test**: read a commented file, copy all its comments into a configuration
-rebuilt with the same keys, rewrite the latter and compare to the upstream file.
+rebuilt with the same keys, rewrite the latter and compare to the original file.
 
 **Acceptance Scenarios**:
 
@@ -308,7 +308,7 @@ list and check the fold, without loss of text.
     then the rest);
   - at end of line of the value: what follows the value on the same line (`port: 80 # …`);
   - after the value: what the reader stores after the value node.
-  None of these positions MUST be merged with another on read.
+  These positions MUST NOT be merged with one another on read.
 - **FR-002**: The library MUST keep, for each section (root included), the comments
   placed **after its last entry** (section footer). The footer of the root is the **end of the
   file**. The footer keeps a place of its own, and not the single "after the value" position of the
@@ -360,7 +360,7 @@ list and check the fold, without loss of text.
     item: a block comment before the item, an end of line comment after it — or
     above it when the item is a collection or a scalar block, which have no line of
     their own for an end of line. The layout obtained is that of the engine (`- # …`, value on
-    the next line) and not that of the upstream file; it is stable from the first write
+    the next line) and not that of the original file; it is stable from the first write
     (FR-013).
   - **YAML, different fingerprint** (item added, removed or replaced): the comments per item
     MUST NOT be lost. They are folded into the comment **before the key** of the entry that
@@ -370,7 +370,7 @@ list and check the fold, without loss of text.
   - **TOML**: no position per item is read and none is written. The item
     comments are folded into the "before" comments of the entry, and the lists keep their
     in-line form (`x = [1, 2]`).
-  No comment text MUST be lost, in any of these cases. A list of sections is
+  Comment text MUST NOT be lost in any of these cases. A list of sections is
   not affected: its items are sections, with their own layout.
 - **FR-015**: The number of blank lines before each entry and before each section footer MUST be
   kept (Q3, answered), including when the entry carries comments; an entry added
@@ -387,7 +387,7 @@ list and check the fold, without loss of text.
 - **FR-022**: All the comments of a configuration tree MUST be copyable to another
   tree, list item comments and fingerprint included, and those of an entry movable
   to another path, in one operation each.
-- **FR-023**: No existing public signature MUST be removed or modified in an incompatible way;
+- **FR-023**: An existing public signature MUST NOT be removed or modified in an incompatible way;
   the API compatibility check (spec 001) is the authority. A third-party implementation of a commented
   configuration, written against the current version, MUST keep compiling.
 - **FR-024**: Configurations without comments, the JSON format and the HOCON format MUST keep
@@ -403,7 +403,7 @@ list and check the fold, without loss of text.
 - **FR-031**: The user documentation of the fork MUST describe the limits of comment
   keeping and the differences between YAML and TOML: comments per list item in **YAML
   only**; layout of the engine (`- # …`, value on the next line) instead of the layout
-  of the upstream file; fold above the key when the list has changed since the
+  of the original file; fold above the key when the list has changed since the
   read; TOML fold of the item comments with lists that stay in line; the
   twin positions of TOML and the five positions of YAML ([data-model.md](data-model.md) § 6);
   the footer of a TOML section that has sub-sections, written after its last simple entry then
@@ -419,8 +419,8 @@ list and check the fold, without loss of text.
 
 ### Key Entities
 
-- **Position**: pair (place, node) of the BoostedYAML model — place `avant` / `en fin de ligne` /
-  `après`, nœud `clé` / `valeur` (Q1). Six positions per entry.
+- **Position**: pair (place, node) of the BoostedYAML model — place `before` / `end of line` /
+  `after`, node `key` / `value` (Q1). Six positions per entry.
 - **Comment before the key**: comment lines placed just before an entry. It is the
   comment of the existing access (`getComment` / `setComment`).
 - **Comment at end of line of the key**: comment placed on the line of the key, after the
@@ -448,18 +448,18 @@ list and check the fold, without loss of text.
 ### Measurable Outcomes
 
 - **SC-001**: On a corpus of YAML and TOML reference files that contains each comment
-  position, 100 % of the comments are present after read then rewrite, with the same
+  position, 100% of the comments are present after read then rewrite, with the same
   text and the same position. Two exceptions, which never concern the text (Q2, answered):
   the comments of YAML list items keep their item as long as the list has not changed,
-  but in the layout of the engine (`- # …`), not in that of the upstream file; and when the
+  but in the layout of the engine (`- # …`), not in that of the original file; and when the
   list has changed, in YAML as in TOML, they are folded above the entry. Their text is
-  checked, their upstream layout never is.
+  checked, their original layout never is.
 - **SC-002**: On this corpus, the second rewrite is identical, character for character, to the
   first.
-- **SC-003**: The header appears exactly once in 100 % of the rewritten files of the corpus.
-- **SC-004**: 100 % of the existing test suite passes, and the API compatibility check
+- **SC-003**: The header appears exactly once in 100% of the rewritten files of the corpus.
+- **SC-004**: 100% of the existing test suite passes, and the API compatibility check
   reports no break.
-- **SC-005**: An integrator rebuilds and rewrites a file keeping 100 % of its
+- **SC-005**: An integrator rebuilds and rewrites a file keeping 100% of its
   comments without re-reading the file text itself.
 
 ## Assumptions
@@ -491,7 +491,7 @@ list and check the fold, without loss of text.
 - The per-item place of the list comments **in TOML**: it is neither read nor written, the
   comments are folded above the entry, and the writing of TOML lists on several lines
   stays out of scope (Q2, answered, FR-014).
-- The upstream layout of the comments of YAML list items: the form written by the engine
+- The original layout of the comments of YAML list items: the form written by the engine
   (`- # …`, value on the next line) is accepted, the engine emitter is not fixed in
   the fork (FR-014).
 - HOCON and JSON.

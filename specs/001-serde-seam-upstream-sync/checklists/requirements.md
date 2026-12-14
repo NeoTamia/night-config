@@ -31,7 +31,7 @@
 
 ## Notes
 
-- Spec D de `NTConfig/docs/roadmap.md`. La User Story 1 débloque la spec NTConfig 003.
+- Spec D de `NTConfig/docs/roadmap.md`. La User Story 1 débloque la spec 003-serde-engines (moteurs Gson et Jackson), puis, à travers elle, la spec NTConfig 003.
 - Le dépôt d'origine et le commit de base sont cités en hypothèse : ce sont des faits du domaine (ce qu'on synchronise), pas des choix d'implémentation.
 - Le changement de noms de paquets et de numérotation sont explicitement hors périmètre (décisions séparées).
 - Itération 1 : tous les items passent.

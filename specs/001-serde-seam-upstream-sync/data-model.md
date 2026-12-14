@@ -10,7 +10,7 @@ Cette feature ne stocke aucune donnée. Les entités sont des types d'API et un 
 |---|---|
 | Rôle | Convertit un objet Java en valeur de configuration (scalaire, `List` ou `Config`) |
 | Opérations | `serialize(value, configSupplier)` ; `serializeFields(source, destination)` ; par défaut : `serializeFields(source, configSupplier)` |
-| Implémentations | `ObjectSerializer` (défaut) ; moteurs externes (NTConfig 003 : Gson, Jackson) |
+| Implémentations | `ObjectSerializer` (défaut) ; moteurs externes (spec 003-serde-engines : Gson, Jackson) |
 | Invariants | sortie composée uniquement de types de configuration (S1) ; erreurs en `SerdeException` (S2) |
 
 ## 2. Contrat de lecture : `ConfigDeserializer`

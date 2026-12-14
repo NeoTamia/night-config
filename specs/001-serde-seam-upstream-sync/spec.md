@@ -10,7 +10,7 @@
 
 ## Rôle de cette spec dans l'ensemble
 
-La spec NTConfig `003-serialization-engines` (moteurs Gson et Jackson) dépend du point d'extension défini ici (User Story 1). Le reste de cette spec est indépendant de NTConfig mais en conditionne la fiabilité.
+La spec [`003-serde-engines`](../003-serde-engines/spec.md) (moteurs Gson et Jackson, dans le fork) dépend du point d'extension défini ici (User Story 1). La spec NTConfig `003-serialization-engines` (intégration de ces moteurs dans NTConfig) en dépend à son tour. Le reste de cette spec est indépendant de NTConfig mais en conditionne la fiabilité.
 
 ## Clarifications
 
@@ -193,6 +193,6 @@ Le mainteneur consulte un registre qui liste chaque modification du projet d'ori
 
 - Revenir aux noms de paquets du projet d'origine (décision séparée, même si elle simplifierait les synchronisations).
 - Changer le schéma de numérotation des versions du fork pour refléter la version d'origine (décision séparée).
-- Les moteurs Gson et Jackson eux-mêmes (spec NTConfig `003-serialization-engines`).
+- Les moteurs Gson et Jackson eux-mêmes (spec [`003-serde-engines`](../003-serde-engines/spec.md)) et leur intégration dans NTConfig (spec NTConfig `003-serialization-engines`).
 - Toute modification de la spécification de configuration (`ConfigSpec`) du projet d'origine.
 - Proposer le point d'extension au projet d'origine (souhaitable mais hors de ce périmètre).

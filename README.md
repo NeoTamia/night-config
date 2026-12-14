@@ -638,13 +638,47 @@ class Player {
 ```
 
 Available `@SerdeConfig` options:
-- `key` - Custom config key name; when omitted, the key comes from `@SerdeKey`, then from the naming strategy
+- `key` - Custom config key name; when omitted, the key comes from `@SerdeKey`, then from `@SerdeWords`, then from the naming strategy
 - `comments` - Array of `@SerdeComment`
 - `asserts` - Array of `@SerdeAssert`
 - `defaults` - Array of `@SerdeDefault`
 - `skip` - Array of `@SerdeSkip`
 - `skipDeserializingIf` - Array of `@SerdeSkipDeserializingIf`
 - `skipSerializingIf` - Array of `@SerdeSkipSerializingIf`
+
+#### `@SerdeWords` - Give the Words of the Key to the Naming Strategy
+
+`@SerdeKey("max-hp-value")` writes `max-hp-value` in every format, because the key is used as is.
+`@SerdeWords` gives the *words* of the key instead, and the naming strategy joins them in its own
+convention. Use it when the same class is serialized with different strategies, or when the words of
+a name cannot be split automatically (`IPv4Address`, `OAuth2`, `maxHPValue`):
+
+```java
+class Player {
+    @SerdeWords({"max", "hp", "value"})
+    private int maxHPValue;
+
+    @SerdeWords({"ipv4", "address"})
+    private String ipv4Address;
+}
+```
+
+| Naming strategy | `{"max", "hp", "value"}` | `{"ipv4", "address"}` |
+| --- | --- | --- |
+| `IDENTITY` | `maxHpValue` | `ipv4Address` |
+| `SNAKE_CASE` | `max_hp_value` | `ipv4_address` |
+| `KEBAB_CASE` | `max-hp-value` | `ipv4-address` |
+| `CAMEL_CASE` | `maxHpValue` | `ipv4Address` |
+| `PASCAL_CASE` | `MaxHpValue` | `Ipv4Address` |
+
+`IDENTITY`, and any strategy written as a lambda, join the words in camelCase and then apply the
+strategy; the built-in strategies join them exactly. Prefer `@SerdeKey` for a key that is fixed by an
+external format, and `@SerdeWords` for a key that must follow the strategy of the serializer.
+
+A field can have both: the key of a field is a non-blank `@SerdeConfig(key = ...)` first, then
+`@SerdeKey`, then `@SerdeWords`, then the naming strategy applied to the field name. The words are
+checked when the field is (de)serialized: at least one word, and every word non-empty and made of
+letters or digits only, otherwise a `SerdeException` names the class, the field and the bad word.
 
 ### Naming Strategies
 
@@ -663,6 +697,10 @@ ObjectDeserializer deserializer = ObjectDeserializer.builder()
 
 The strategy applies to every field without an explicit key, including fields annotated with
 `@SerdeConfig` without `key`. A key set with `@SerdeConfig(key = ...)` or `@SerdeKey` is used as is.
+A field annotated with `@SerdeWords` is a key whose words are already split: every strategy joins
+them in its own convention, so the same class gives `max-hp-value` with `KEBAB_CASE` and
+`max_hp_value` with `SNAKE_CASE`. See
+[`@SerdeWords`](#serdewords---give-the-words-of-the-key-to-the-naming-strategy) above.
 
 Available strategies:
 - `IDENTITY` - No transformation (default)

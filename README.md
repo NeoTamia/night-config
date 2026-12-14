@@ -621,7 +621,8 @@ Available `@SerdeConfig` options:
 
 ### Naming Strategies
 
-Transform field names automatically during serialization:
+Transform field names automatically during serialization. An acronym counts as a word of its own,
+so `maxHPValue` gives `max_hp_value` in snake_case and `max-hp-value` in kebab-case:
 
 ```java
 ObjectSerializer serializer = ObjectSerializer.builder()
@@ -639,6 +640,11 @@ Available strategies:
 - `KEBAB_CASE` - `userName` → `user-name`
 - `CAMEL_CASE` - `user_name` → `userName`
 - `PASCAL_CASE` - `userName` → `UserName`
+
+Only `SNAKE_CASE` and `KEBAB_CASE` split the words: `maxHPValue` gives `max_hp_value` and
+`max-hp-value`, and a lone plural `s` stays in the acronym, so `userIDs` gives `user_ids` and
+`allowedIPs` gives `allowed-ips`. A mixed-case token is not an acronym (`IPv4Address` gives
+`i_pv4_address`), name such a key explicitly with `@SerdeKey`.
 
 ---
 

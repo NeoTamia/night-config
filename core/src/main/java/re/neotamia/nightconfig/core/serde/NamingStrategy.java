@@ -26,13 +26,13 @@ public interface NamingStrategy {
 
     /**
      * Converts field names to snake_case.
-     * Example: "userName" -> "user_name"
+     * Example: "userName" -> "user_name", "maxHPValue" -> "max_hp_value"
      */
     NamingStrategy SNAKE_CASE = new SnakeCaseStrategy();
 
     /**
      * Converts field names to kebab-case.
-     * Example: "userName" -> "user-name"
+     * Example: "userName" -> "user-name", "maxHPValue" -> "max-hp-value"
      */
     NamingStrategy KEBAB_CASE = new KebabCaseStrategy();
 
@@ -56,27 +56,7 @@ public interface NamingStrategy {
         public String transformName(String fieldName) {
             if (fieldName == null || fieldName.isEmpty()) return fieldName;
 
-            StringBuilder result = new StringBuilder();
-            boolean lastWasUpper = false;
-
-            for (int i = 0; i < fieldName.length(); i++) {
-                char c = fieldName.charAt(i);
-
-                if (Character.isUpperCase(c)) {
-                    // Add underscore before uppercase letter if it's not the first character
-                    // and the previous character wasn't uppercase
-                    if (i > 0 && !lastWasUpper) {
-                        result.append('_');
-                    }
-                    result.append(Character.toLowerCase(c));
-                    lastWasUpper = true;
-                } else {
-                    result.append(c);
-                    lastWasUpper = false;
-                }
-            }
-
-            return result.toString();
+            return toDelimitedCase(fieldName, '_');
         }
     }
 
@@ -88,28 +68,116 @@ public interface NamingStrategy {
         public String transformName(String fieldName) {
             if (fieldName == null || fieldName.isEmpty()) return fieldName;
 
-            StringBuilder result = new StringBuilder();
-            boolean lastWasUpper = false;
+            return toDelimitedCase(fieldName, '-');
+        }
+    }
 
-            for (int i = 0; i < fieldName.length(); i++) {
-                char c = fieldName.charAt(i);
+    /**
+     * Splits a name into words and joins them with {@code separator}, in lower case.
+     * <p>
+     * An uppercase letter starts a new word when the previous character is a lowercase letter or a
+     * digit ({@code userName} -> {@code user_name}, {@code level2Boss} -> {@code level2_boss}), or
+     * when it ends an acronym, that is when it follows an uppercase letter and is followed by a
+     * lowercase letter ({@code HTTPServer} -> {@code http_server}, {@code maxHPValue} ->
+     * {@code max_hp_value}, {@code HTTPStatus} -> {@code http_status}). The exception is a lone
+     * plural {@code s}: an uppercase letter followed by nothing but an {@code s} stays in the
+     * acronym, so {@code userIDs} -> {@code user_ids} and {@code URLs} -> {@code urls}. A digit
+     * stays in the previous word ({@code level2} -> {@code level2}).
+     * <p>
+     * Any other character is a word separator: a run of separators between two words is written as
+     * one {@code separator} ({@code user_Name} -> {@code user_name}, {@code user-_Name} ->
+     * {@code user_name}), while the leading and trailing runs are kept verbatim, so {@code _value}
+     * and {@code value} stay distinct and a name made only of separators is returned unchanged. The
+     * name is read by code point, so letters outside the basic multilingual plane are kept too.
+     *
+     * @param fieldName the name to convert, not {@code null} and not empty
+     * @param separator the character to join the words with
+     * @return the words of {@code fieldName} in lower case, joined by {@code separator}
+     */
+    private static String toDelimitedCase(String fieldName, char separator) {
+        int length = fieldName.length();
 
-                if (Character.isUpperCase(c)) {
-                    // Add hyphen before uppercase letter if it's not the first character
-                    // and the previous character wasn't uppercase
-                    if (i > 0 && !lastWasUpper) {
-                        result.append('-');
-                    }
-                    result.append(Character.toLowerCase(c));
-                    lastWasUpper = true;
-                } else {
-                    result.append(c);
-                    lastWasUpper = false;
-                }
+        int first = 0;
+        while (first < length && !Character.isLetterOrDigit(fieldName.codePointAt(first))) {
+            first += Character.charCount(fieldName.codePointAt(first));
+        }
+        if (first == length) {
+            // Only separators: there is no word to join, keep the name as it is
+            return fieldName;
+        }
+
+        // `first` holds a letter or a digit, so this stops before reaching it
+        int end = length;
+        while (!Character.isLetterOrDigit(fieldName.codePointBefore(end))) {
+            end -= Character.charCount(fieldName.codePointBefore(end));
+        }
+
+        StringBuilder result = new StringBuilder(length);
+        // The leading separators are not a word boundary: they are kept as they are
+        result.append(fieldName, 0, first);
+
+        boolean firstWord = true;
+        boolean separatorPending = false;
+        for (int i = first; i < end; i += Character.charCount(fieldName.codePointAt(i))) {
+            int c = fieldName.codePointAt(i);
+
+            if (!Character.isLetterOrDigit(c)) {
+                // A separator between two words: written at most once
+                separatorPending = true;
+                continue;
             }
 
-            return result.toString();
+            if (separatorPending) {
+                result.appendCodePoint(separator);
+                separatorPending = false;
+            } else if (Character.isUpperCase(c) && startsNewWord(fieldName, i) && !firstWord) {
+                result.appendCodePoint(separator);
+            }
+
+            result.appendCodePoint(Character.toLowerCase(c));
+            firstWord = false;
         }
+
+        // So are the trailing ones
+        result.append(fieldName, end, length);
+        return result.toString();
+    }
+
+    /**
+     * Tells whether the uppercase character at {@code index} starts a word of the name it belongs
+     * to: it does when it follows a lowercase letter or a digit, or when it follows an uppercase
+     * letter and is followed by a lowercase letter, which makes it the last letter of an acronym.
+     * A lone plural {@code s} does not count as a word of its own, so the acronym keeps it.
+     *
+     * @param fieldName the name being split
+     * @param index     the index of the character to test
+     * @return {@code true} if a word starts at {@code index}
+     */
+    private static boolean startsNewWord(String fieldName, int index) {
+        if (index == 0) {
+            return true;
+        }
+
+        int previous = fieldName.codePointBefore(index);
+        if (Character.isLowerCase(previous) || Character.isDigit(previous)) {
+            return true;
+        }
+        if (!Character.isUpperCase(previous)) {
+            return false;
+        }
+
+        int next = index + Character.charCount(fieldName.codePointAt(index));
+        if (next == fieldName.length() || !Character.isLowerCase(fieldName.codePointAt(next))) {
+            return false;
+        }
+
+        // The lowercase run after this capital is a word unless it is a lone plural s:
+        // userIDs -> user_ids, URLs -> urls, but HTTPStatus -> http_status
+        if (fieldName.codePointAt(next) != 's') {
+            return true;
+        }
+        int afterS = next + 1;
+        return afterS < fieldName.length() && Character.isLowerCase(fieldName.codePointAt(afterS));
     }
 
     /**

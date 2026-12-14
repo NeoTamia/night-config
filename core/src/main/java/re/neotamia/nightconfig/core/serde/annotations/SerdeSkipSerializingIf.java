@@ -58,6 +58,30 @@ import java.lang.annotation.*;
  *     }
  * }
  * </code></pre>
+ *
+ * <h2>Reading a skipped key</h2>
+ * A key missing from the config means that the condition held when the config was written. With
+ * the default deserializer, the field is then read as the value its condition implies, so that a
+ * config is read back as it was written:
+ * <ul>
+ * <li>{@code IS_EMPTY}: an empty value of the declared type (an empty collection, map, array,
+ * config, string or {@code Optional}); for a type the deserializer cannot build empty
+ * ({@code EnumSet}, {@code EnumMap}, a plain object...), the field keeps its current value;</li>
+ * <li>{@code IS_NULL}: {@code null}; a primitive is never skipped as null, so its missing key still
+ * fails;</li>
+ * <li>{@code CUSTOM}: the field keeps its current value.</li>
+ * </ul>
+ * With several conditions, {@code IS_EMPTY} wins (an empty value, or the current value when none
+ * can be built), then {@code IS_NULL}, then keeping the current value. A record component has no
+ * current value: when the current value would be kept, its missing key fails with an explicit
+ * error. {@code ALWAYS} implies nothing: the missing key fails as for a field without any skip.
+ * <p>
+ * A {@link SerdeDefault} for {@code IS_MISSING} and a {@link SerdeSkipDeserializingIf} are applied
+ * first and keep their priority. A {@link SerdeDefault} for {@code IS_NULL} or {@code IS_EMPTY} is
+ * not applied to an implied value: the serializer skips the field before looking at its defaults,
+ * so the implied value is the one that was skipped. The same rules apply to {@link SerdeSkip} and
+ * to the skips of {@link SerdeConfig}; a {@code CUSTOM} {@link SerdeSkip} predicate is never
+ * called with a missing key.
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.FIELD)

@@ -98,6 +98,11 @@ public final class NamingStrategyTest {
             X2Y         | x2y
             # Known limit: the last capital of a leading acronym starts the next word
             URLs        | urLs
+            # A first word that is entirely capitals is an acronym, even when the name has a
+            # lowercase letter later on: it is lowercased as a whole, not as a word start
+            XML_Value   | xmlValue
+            URL_of      | urlOf
+            ID_lookup   | idLookup
             # Separated words are joined, the case inside a word is kept
             max_players | maxPlayers
             max-players | maxPlayers

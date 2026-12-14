@@ -1,67 +1,67 @@
-# Implementation Plan: Moteurs de conversion Gson et Jackson
+# Implementation Plan: Gson and Jackson conversion engines
 
-**Branch**: `spec/003-serde-engines` (depuis `dev`) | **Date**: 2026-12-14 | **Spec**: [spec.md](spec.md)
+**Branch**: `spec/003-serde-engines` (from `dev`) | **Date**: 2026-12-14 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/003-serde-engines/spec.md`
 
 ## Summary
 
-Deux modules publiés, `serde-gson` puis `serde-jackson`, implémentent les contrats
-`ConfigSerializer` et `ConfigDeserializer` de la spec 001 à partir d'une instance Gson ou Jackson
-configurée par le développeur. Ils convertissent par l'arbre du moteur (`JsonElement`, `JsonNode`)
-et le traduisent en `Config`, listes et scalaires du format, sans objet du moteur dans la
-configuration. Chaque module dérive sa propre instance du moteur avec quelques réglages imposés par
-la spec (nuls, nombres exacts, énumérations strictes, ordre des clés, construction), et sait lire
-dans un objet existant.
+Two published modules, `serde-gson` then `serde-jackson`, implement the contracts
+`ConfigSerializer` and `ConfigDeserializer` of spec 001 from a Gson or Jackson instance
+configured by the developer. They convert through the engine tree (`JsonElement`, `JsonNode`)
+and translate it into `Config`, lists and scalars of the format, without any engine object in the
+configuration. Each module derives its own engine instance with a few settings imposed by
+the spec (nulls, exact numbers, strict enums, key order, construction), and knows how to read
+into an existing object.
 
-`core` reçoit deux API publiques, dans des fichiers nouveaux :
-- un **accès aux clés** (`ConfigKeyDescriber`, `TypeKeys`, `KeyEntry`) : pour un type, les clés
-  écrites, les noms alternatifs, les champs ignorés et dans quel sens, section ou valeur opaque, noms
-  écrits des constantes. Il a la même forme pour le moteur par défaut, Gson et Jackson ;
-- une **couche de métadonnées** (`SerdeMetadata`) : elle applique `@SerdeComment`, `@SerdeDefault` et
-  `@SerdeAssert` à partir de cet accès, pour n'importe quel moteur, en réutilisant
-  `AnnotationProcessor` sans changer le moteur par défaut.
+`core` receives two public APIs, in new files:
+- a **key access** (`ConfigKeyDescriber`, `TypeKeys`, `KeyEntry`): for a type, the keys
+  written, the alternate names, the skipped fields and in which direction, section or opaque value,
+  written names of the constants. It has the same shape for the default engine, Gson and Jackson;
+- a **metadata layer** (`SerdeMetadata`): it applies `@SerdeComment`, `@SerdeDefault` and
+  `@SerdeAssert` from this access, for any engine, by reusing
+  `AnnotationProcessor` without changing the default engine.
 
-Les erreurs de conversion portent un chemin structuré (`SerdeException.getConfigPath()`). Des ponts
-appliquent une stratégie de nommage du fork à Gson et à Jackson. Gson est fourni par l'environnement
-(`compileOnly`) et testé à ses deux bornes, 2.10.1 et 2.15.0.
+Conversion errors carry a structured path (`SerdeException.getConfigPath()`). Bridges
+apply a naming strategy of the fork to Gson and to Jackson. Gson is provided by the environment
+(`compileOnly`) and tested at its two bounds, 2.10.1 and 2.15.0.
 
 ## Technical Context
 
-**Language/Version**: Java 21 (toolchain fixée par `me.champeau.mrjar`, `multiRelease { targetVersions(21) }`). Gradle 9.9.1 (wrapper), qui tourne aussi sous le JDK 27 de la machine.
+**Language/Version**: Java 21 (toolchain fixed by `me.champeau.mrjar`, `multiRelease { targetVersions(21) }`). Gradle 9.9.1 (wrapper), which also runs under the JDK 27 of the machine.
 
-**Primary Dependencies**: Gson 2.10.1 (`compileOnly`, borne basse) et 2.15.0 (tests, borne haute) ; `tools.jackson.core:jackson-databind` 3.3.0 (annotations `com.fasterxml.jackson.core:jackson-annotations` 2.23) ; JetBrains Annotations 26.0.2 (`compileOnly`). Aucune nouvelle dépendance dans `core` ni dans les formats.
+**Primary Dependencies**: Gson 2.10.1 (`compileOnly`, lower bound) and 2.15.0 (tests, upper bound); `tools.jackson.core:jackson-databind` 3.3.0 (annotations `com.fasterxml.jackson.core:jackson-annotations` 2.23); JetBrains Annotations 26.0.2 (`compileOnly`). No new dependency in `core` nor in the formats.
 
 **Storage**: N/A.
 
-**Testing**: JUnit Jupiter 5.10.2 (JUnit Platform). Suites communes dans le module non publié `test-serde` ; suite JVM `gsonUpperBound` pour la borne haute de Gson ; `./gradlew test-everything japicmp`.
+**Testing**: JUnit Jupiter 5.10.2 (JUnit Platform). Shared suites in the unpublished module `test-serde`; JVM suite `gsonUpperBound` for the upper bound of Gson; `./gradlew test-everything japicmp`.
 
-**Target Platform**: bibliothèque JVM (Java 21+), publiée sur Maven Central et `repo.neotamia.re` par le plugin `night-config-lib` ; consommateur principal : mods et plugins Minecraft 1.20.5+ (NTConfig).
+**Target Platform**: JVM library (Java 21+), published on Maven Central and `repo.neotamia.re` by the `night-config-lib` plugin; main consumer: Minecraft 1.20.5+ mods and plugins (NTConfig).
 
-**Project Type**: bibliothèque Gradle multi-module (ajout de `serde-gson`, `serde-jackson`, `test-serde`).
+**Project Type**: multi-module Gradle library (addition of `serde-gson`, `serde-jackson`, `test-serde`).
 
-**Performance Goals**: aucun objectif chiffré. Une conversion Gson ou Jackson construit un arbre intermédiaire puis la configuration (deux passes linéaires). Les descriptions de types sont en cache. Lire dans un objet existant avec Gson crée une instance Gson par appel (accepté : chargement de fichier, R8).
+**Performance Goals**: no quantified goal. A Gson or Jackson conversion builds an intermediate tree then the configuration (two linear passes). Type descriptions are cached. Reading into an existing object with Gson creates one Gson instance per call (accepted: file loading, R8).
 
-**Constraints**: aucune rupture d'API (japicmp, exclusions inchangées) ; Gson jamais transitif ; moteur par défaut inchangé (FR-041) ; divergence minimale (constitution I) ; tests d'abord (constitution V).
+**Constraints**: no API break (japicmp, exclusions unchanged); Gson never transitive; default engine unchanged (FR-041); minimal divergence (constitution I); tests first (constitution V).
 
-**Scale/Scope**: environ 14 classes nouvelles dans `core` (dont 5 publiques de l'accès aux clés, 3 de la couche de métadonnées), 3 fichiers d'origine modifiés par ajout (`SerdeException`, `SerdeAssertException`, `ObjectSerializer`), 2 fichiers du fork modifiés (`SerdeContext`, convention `night-config-lib`), environ 10 classes par module de moteur.
+**Scale/Scope**: about 14 new classes in `core` (including 5 public ones of key access, 3 of the metadata layer), 3 upstream files modified by addition (`SerdeException`, `SerdeAssertException`, `ObjectSerializer`), 2 fork files modified (`SerdeContext`, `night-config-lib` convention), about 10 classes per engine module.
 
-Aucun « NEEDS CLARIFICATION » ne reste : les inconnues techniques sont levées dans
-[research.md](research.md) (R1 à R17).
+No "NEEDS CLARIFICATION" remains: the technical unknowns are lifted in
+[research.md](research.md) (R1 to R17).
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-| Principe | Vérification | Avant Phase 0 | Après Phase 1 |
+| Principle | Verification | Before Phase 0 | After Phase 1 |
 |---|---|---|---|
-| I. Divergence minimale | Accès aux clés, couche de métadonnées, ponts, modules : fichiers nouveaux. `SerdeMetadata` réutilise `AnnotationProcessor` sans le modifier. Fichiers d'origine modifiés, par ajout seulement : `SerdeException` (constructeur, champ, accesseur) et `SerdeAssertException` (un constructeur package-private) pour le chemin d'erreur (FR-012) ; `ObjectSerializer` (une méthode package-private de recherche par classe) pour `DefaultKeyDescriber` ; justifiés en « Complexity Tracking ». | ✅ | ✅ ([R11](research.md), [R13](research.md)) |
-| II. Registre tenu à jour | Aucune reprise de l'origine ; le registre n'est pas touché. Les deux fichiers d'origine modifiés le sont par ajout, sans changer les lignes existantes. | ✅ | ✅ |
-| III. Compatibilité de l'API | Seulement des ajouts dans `core` (types, méthode `SerdeContext.keyDescriber()`, constructeur et méthode de `SerdeException`). japicmp vert sans nouvelle exclusion. L'accès aux clés et la couche n'exposent ni `ValueSerializer`, ni `SerializerContext`, ni `TypeConstraint`. | ✅ | ✅ ([R16](research.md)) |
-| IV. Lecture sûre | Les moteurs ne lisent pas de texte : le texte reste lu par les formats du fork, déjà couverts. Aucun nom de classe n'est lu depuis la configuration ; pas de polymorphisme (hors périmètre). `disableJdkUnsafe()` empêche Gson de créer un objet sans constructeur. | ✅ | ✅ |
-| V. Tests d'abord | Chaque comportement commence par un test rouge : suites communes de `test-serde`, tests de module, tests de `core` ; Gson testé aux deux bornes. | ✅ | ✅ |
-| Contraintes techniques | Java 21 inchangé ; nouvelles dépendances justifiées et jamais transitives hors du module qui les choisit (FR-002, FR-003) ; Javadoc et annotations JetBrains sur toute API publique. | ✅ | ✅ |
-| Flux | Branche depuis `dev`, commits conventionnels, versions par release-please (paquet unique : les nouveaux modules suivent sans configuration). | ✅ | ✅ |
+| I. Minimal divergence | Key access, metadata layer, bridges, modules: new files. `SerdeMetadata` reuses `AnnotationProcessor` without modifying it. Upstream files modified, by addition only: `SerdeException` (constructor, field, accessor) and `SerdeAssertException` (a package-private constructor) for the error path (FR-012); `ObjectSerializer` (a package-private lookup method by class) for `DefaultKeyDescriber`; justified in "Complexity Tracking". | ✅ | ✅ ([R11](research.md), [R13](research.md)) |
+| II. Registry kept up to date | No ported change from upstream; the registry is not touched. The two upstream files modified are so by addition, without changing the existing lines. | ✅ | ✅ |
+| III. API compatibility | Only additions in `core` (types, `SerdeContext.keyDescriber()` method, constructor and method of `SerdeException`). japicmp green without new exclusion. Key access and the layer expose neither `ValueSerializer`, nor `SerializerContext`, nor `TypeConstraint`. | ✅ | ✅ ([R16](research.md)) |
+| IV. Safe reading | The engines do not read text: the text is still read by the formats of the fork, already covered. No class name is read from the configuration; no polymorphism (out of scope). `disableJdkUnsafe()` prevents Gson from creating an object without constructor. | ✅ | ✅ |
+| V. Tests first | Each behavior starts with a red test: shared suites of `test-serde`, module tests, tests of `core`; Gson tested at both bounds. | ✅ | ✅ |
+| Technical constraints | Java 21 unchanged; new dependencies justified and never transitive outside the module that chooses them (FR-002, FR-003); Javadoc and JetBrains annotations on every public API. | ✅ | ✅ |
+| Flow | Branch from `dev`, conventional commits, versions by release-please (single package: the new modules follow without configuration). | ✅ | ✅ |
 
 ## Project Structure
 
@@ -70,14 +70,14 @@ Aucun « NEEDS CLARIFICATION » ne reste : les inconnues techniques sont levées
 ```text
 specs/003-serde-engines/
 ├── spec.md
-├── plan.md                       # ce fichier
-├── research.md                   # Phase 0 : décisions R1 à R17
-├── data-model.md                 # Phase 1 : entités et contraintes
-├── quickstart.md                 # Phase 1 : validation de bout en bout
+├── plan.md                       # this file
+├── research.md                   # Phase 0: decisions R1 to R17
+├── data-model.md                 # Phase 1: entities and constraints
+├── quickstart.md                 # Phase 1: end-to-end validation
 ├── contracts/
-│   ├── key-access-api.md         # ConfigKeyDescriber, TypeKeys, KeyEntry, chemin d'erreur
-│   ├── metadata-layer-api.md     # SerdeMetadata, WritePlan, ReadPlan, protocole d'un moteur
-│   └── engine-modules.md         # GsonSerdeEngine, JacksonSerdeEngine, ponts, FR-019
+│   ├── key-access-api.md         # ConfigKeyDescriber, TypeKeys, KeyEntry, error path
+│   ├── metadata-layer-api.md     # SerdeMetadata, WritePlan, ReadPlan, protocol of an engine
+│   └── engine-modules.md         # GsonSerdeEngine, JacksonSerdeEngine, bridges, FR-019
 ├── checklists/requirements.md
 └── tasks.md                      # Phase 2 (/speckit-tasks)
 ```
@@ -86,118 +86,118 @@ specs/003-serde-engines/
 
 ```text
 settings.gradle.kts                      # include serde-gson, serde-jackson, test-serde
-build.gradle.kts                         # jacocoAggregation : serde-gson, serde-jackson
+build.gradle.kts                         # jacocoAggregation: serde-gson, serde-jackson
 gradle/libs.versions.toml                # gson, gsonUpperBound, jackson, junitJupiterApi, junitJupiterParams
-buildSrc/src/main/kotlin/night-config-lib.gradle.kts   # nom de module : '-' → '.'
-.github/renovate.json5                   # pas de mise à jour automatique de Gson
-README.md, CONTRIBUTING.md               # sections Gson et Jackson ; relèvement de la borne Gson
+buildSrc/src/main/kotlin/night-config-lib.gradle.kts   # module name: '-' → '.'
+.github/renovate.json5                   # no automatic Gson update
+README.md, CONTRIBUTING.md               # Gson and Jackson sections; raising of the Gson bound
 
 core/src/main/java/re/neotamia/nightconfig/core/serde/
-├── ConfigKeyDescriber.java              # NOUVEAU (public)
-├── TypeKeys.java                        # NOUVEAU (public, scellé : Section, EnumConstants, Value)
-├── KeyEntry.java                        # NOUVEAU (public)
-├── DefaultKeyDescriber.java             # NOUVEAU (package-private)
-├── SerdeMetadata.java                   # NOUVEAU (public)
-├── WritePlan.java                       # NOUVEAU (public)
-├── ReadPlan.java                        # NOUVEAU (public)
-├── MetadataWalker.java                  # NOUVEAU (package-private : parcours commun)
-├── SerdeContext.java                    # fork : keyDescriber()
-├── SerdeException.java                  # origine : chemin (ajout)
-├── SerdeAssertException.java            # origine : constructeur avec chemin (ajout)
-└── ObjectSerializer.java                # origine : findValueSerializerForClass, package-private (ajout)
+├── ConfigKeyDescriber.java              # NEW (public)
+├── TypeKeys.java                        # NEW (public, sealed: Section, EnumConstants, Value)
+├── KeyEntry.java                        # NEW (public)
+├── DefaultKeyDescriber.java             # NEW (package-private)
+├── SerdeMetadata.java                   # NEW (public)
+├── WritePlan.java                       # NEW (public)
+├── ReadPlan.java                        # NEW (public)
+├── MetadataWalker.java                  # NEW (package-private: shared walk)
+├── SerdeContext.java                    # fork: keyDescriber()
+├── SerdeException.java                  # upstream: path (addition)
+├── SerdeAssertException.java            # upstream: constructor with path (addition)
+└── ObjectSerializer.java                # upstream: findValueSerializerForClass, package-private (addition)
 core/src/test/java/re/neotamia/nightconfig/core/serde/
-├── SerdeExceptionPathTest.java          # NOUVEAU
-├── DefaultKeyDescriberTest.java         # NOUVEAU
-└── metadata/                            # paquet à part : n'utilise que l'API publique
-    ├── SerdeMetadataTest.java           # NOUVEAU
-    └── NaiveEngine.java                 # NOUVEAU : moteur de test qui ignore les annotations
+├── SerdeExceptionPathTest.java          # NEW
+├── DefaultKeyDescriberTest.java         # NEW
+└── metadata/                            # separate package: uses only the public API
+    ├── SerdeMetadataTest.java           # NEW
+    └── NaiveEngine.java                 # NEW: test engine that ignores the annotations
 
-test-serde/                              # NOUVEAU, non publié
+test-serde/                              # NEW, unpublished
 ├── build.gradle.kts
 └── src/main/java/re/neotamia/nightconfig/serde/testkit/
     ├── Formats.java, ConfigAssertions.java
-    ├── model/…                          # modèles d'équivalence et de métadonnées
+    ├── model/…                          # equivalence and metadata models
     ├── AbstractEngineEquivalenceTest.java
     ├── AbstractKeyConformanceTest.java
     └── AbstractMetadataEquivalenceTest.java
 test-serde/src/test/java/…/ConfigAssertionsTest.java
 
-serde-gson/                              # NOUVEAU, publié
-├── build.gradle.kts                     # compileOnly gson ; suite gsonUpperBound, dont check dépend
+serde-gson/                              # NEW, published
+├── build.gradle.kts                     # compileOnly gson; gsonUpperBound suite, on which check depends
 └── src/main/java/re/neotamia/nightconfig/serde/gson/
     ├── GsonSerdeEngine.java             # public
     ├── GsonNamingBridge.java            # public
     ├── package-info.java
-    ├── JsonTreeConverter.java           # arbre ↔ configuration (S1)
+    ├── JsonTreeConverter.java           # tree ↔ configuration (S1)
     ├── ExactNumberStrategy.java, IntegralNumbers.java, StrictEnums.java
-    ├── ExistingInstanceReader.java      # lecture dans un objet existant
-    ├── GsonFields.java, GsonFieldProbe.java   # champs, clés ; exclusions observées par sonde (R12)
-    ├── GsonKeyDescriber.java            # accès aux clés et FR-019
-    └── GsonErrorLocator.java            # passe de diagnostic (chemin d'erreur)
+    ├── ExistingInstanceReader.java      # read into an existing object
+    ├── GsonFields.java, GsonFieldProbe.java   # fields, keys; exclusions observed by probe (R12)
+    ├── GsonKeyDescriber.java            # key access and FR-019
+    └── GsonErrorLocator.java            # diagnostic pass (error path)
 serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/
     ├── GsonEquivalenceTest.java, GsonConversionTest.java, GsonExistingObjectTest.java,
     ├── GsonErrorTest.java, GsonKeyAccessTest.java, GsonKeyConformanceTest.java,
     └── GsonMetadataTest.java, GsonNamingBridgeTest.java, GsonForbiddenAnnotationsTest.java
 
-serde-jackson/                           # NOUVEAU, publié (structure parallèle)
+serde-jackson/                           # NEW, published (parallel structure)
 └── src/main/java/re/neotamia/nightconfig/serde/jackson/
     ├── JacksonSerdeEngine.java, JacksonNamingBridge.java, package-info.java
     ├── JsonNodeConverter.java, DeclarationOrder.java, ExactNumbers.java
     └── JacksonKeyDescriber.java
 ```
 
-**Structure Decision**: la structure multi-module est conservée. Les nouveaux types de `core` vont
-dans `core.serde`, dans des fichiers nouveaux. Chaque moteur a son module publié, nommé `serde-…`,
-et les suites communes sont dans un module de test non publié, comme `test-shared`.
+**Structure Decision**: the multi-module structure is kept. The new types of `core` go
+into `core.serde`, in new files. Each engine has its published module, named `serde-…`,
+and the shared suites are in an unpublished test module, like `test-shared`.
 
-## Ordre de réalisation (indicatif pour `/speckit-tasks`)
+## Implementation order (indicative for `/speckit-tasks`)
 
-1. **Build et fondations** : catalogue de versions, nom de module dans la convention, modules
-   `test-serde` et `serde-gson` vides (dépendances vérifiées), chemin d'erreur dans `SerdeException`.
-2. **US1, Gson** (P1) : suite d'équivalence rouge → convertisseur d'arbre → nombres → moteur →
-   objet existant → énumérations et erreurs → deux bornes.
-3. **US3, accès aux clés** (P2, avancée parce que US2 en dépend) : API et descripteur du moteur par
-   défaut dans `core` → conformité commune → descripteur Gson.
-4. **US2, métadonnées et nommage** (P1) : couche dans `core` (prouvée contre le moteur par défaut)
-   → pont de nommage Gson → intégration dans le moteur Gson → FR-019 → documentation Gson. Le module
-   Gson est alors livrable (FR-030).
-5. **US4, Jackson** (P3) : module, conversion, ordre, accès aux clés, métadonnées, documentation.
-   Livrable dans une version ultérieure (FR-030).
+1. **Build and foundations**: version catalog, module name in the convention, empty
+   `test-serde` and `serde-gson` modules (dependencies checked), error path in `SerdeException`.
+2. **US1, Gson** (P1): red equivalence suite → tree converter → numbers → engine →
+   existing object → enums and errors → two bounds.
+3. **US3, key access** (P2, moved forward because US2 depends on it): API and describer of the
+   default engine in `core` → shared conformance → Gson describer.
+4. **US2, metadata and naming** (P1): layer in `core` (proven against the default engine)
+   → Gson naming bridge → integration in the Gson engine → FR-019 → Gson documentation. The Gson
+   module is then shippable (FR-030).
+5. **US4, Jackson** (P3): module, conversion, order, key access, metadata, documentation.
+   Shippable in a later version (FR-030).
 
-US1 ne dépend que des fondations. US3 a besoin du moteur Gson (US1) pour son descripteur Gson. US2
-a besoin de US3. US4 réutilise tout.
+US1 depends only on the foundations. US3 needs the Gson engine (US1) for its Gson describer. US2
+needs US3. US4 reuses everything.
 
-## Décisions prises (2026-12-14)
+## Decisions taken (2026-12-14)
 
-- Noms : `serde-gson` et `serde-jackson`, paquets `re.neotamia.nightconfig.serde.gson` et
+- Names: `serde-gson` and `serde-jackson`, packages `re.neotamia.nightconfig.serde.gson` and
   `.serde.jackson` (R2).
-- Gson 2.10.1 à 2.15.0 (spec) ; procédure de relèvement de la borne haute dans R3 et le README.
-- Jackson 3.3.0, version courante au 2026-12-14 (R1).
-- Les écarts relevés entre spec, code et moteurs sont listés dans [tasks.md](tasks.md) (E1 à
-  E13), tous tranchés.
-- **E1 (utilisateur)** : le moteur Gson désactive la construction par `Unsafe`
-  (`disableJdkUnsafe()`) ; une classe sans constructeur sans argument utilisable demande un
+- Gson 2.10.1 to 2.15.0 (spec); procedure for raising the upper bound in R3 and the README.
+- Jackson 3.3.0, current version on 2026-12-14 (R1).
+- The gaps found between spec, code and engines are listed in [tasks.md](tasks.md) (E1 to
+  E13), all settled.
+- **E1 (user)**: the Gson engine disables construction by `Unsafe`
+  (`disableJdkUnsafe()`); a class without a usable no-argument constructor requires an
   `InstanceCreator`.
-- **E4 (utilisateur)** : le moteur par défaut est corrigé, pas recopié : un `@SerdeConfig` à `key`
-  vide suit la stratégie de nommage. Le correctif est une PR de night-config à part (branche
-  `fix/serde-config-key-naming`), fusionnée avant l'implémentation de cette spec (prérequis, T001) ;
-  les ponts et l'accès aux clés n'ont donc aucun cas particulier.
-- Aucune référence à `com.google.gson.internal` : Gson est un module nommé sous NeoForge et Forge
+- **E4 (user)**: the default engine is fixed, not copied: a `@SerdeConfig` with an empty `key`
+  follows the naming strategy. The fix is a separate night-config PR (branch
+  `fix/serde-config-key-naming`), merged before the implementation of this spec (prerequisite, T001);
+  the bridges and the key access therefore have no special case.
+- No reference to `com.google.gson.internal`: Gson is a named module under NeoForge and Forge
   (R18).
 
-## Points ouverts
+## Open questions
 
-- **Records en lecture** : le moteur par défaut n'applique ni `@SerdeDefault` ni `@SerdeAssert` à la
-  lecture d'un record (E3) ; la couche de métadonnées fait de même. Un correctif du moteur par défaut
-  changerait les deux ensemble.
-- **japicmp pour les nouveaux modules** : à ajouter à la liste de `build.gradle.kts` après la
-  première release qui les publie (R16).
-- **Proposer les modules à l'origine** : hors périmètre (spec).
+- **Records on read**: the default engine applies neither `@SerdeDefault` nor `@SerdeAssert` when
+  reading a record (E3); the metadata layer does the same. A fix of the default engine
+  would change both together.
+- **japicmp for the new modules**: to add to the list of `build.gradle.kts` after the
+  first release that publishes them (R16).
+- **Proposing the modules upstream**: out of scope (spec).
 
 ## Complexity Tracking
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Ajouts dans deux fichiers d'origine (`SerdeException`, `SerdeAssertException`), alors que les hypothèses de la spec prévoyaient des fichiers propres au fork (écart E7, hypothèse corrigée dans la spec) | FR-012 exige un chemin exploitable sans analyser le message, y compris pour une erreur d'assertion | Une sous-classe propre au fork ne couvre pas `SerdeAssertException`, qui est `final` ; un chemin seulement dans le message ne satisfait pas FR-012. Les ajouts ne changent aucune ligne existante (conflit de synchronisation improbable). |
-| Ajout d'une méthode package-private `findValueSerializerForClass(Class<?>, SerializerContext)` dans `ObjectSerializer` (fichier d'origine, écart E7) | `DefaultKeyDescriber` doit savoir si un type est une section sans avoir de valeur : les fournisseurs sont privés et `findValueSerializer` prend une valeur | Une copie des fournisseurs par réflexion dans un fichier du fork serait plus fragile qu'une méthode de quelques lignes ; les lignes existantes ne changent pas (R12). |
-| Sonde des champs Gson (`GsonFieldProbe`) au lieu de lire les règles d'exclusion | `Gson.excluder()` rend une classe de `com.google.gson.internal`, non exportée : `IllegalAccessError` quand Gson est un module nommé (NeoForge, Forge) (R18) | Réimplémenter les exclusions ignorerait les stratégies de l'utilisateur ; la sonde les observe toutes, y compris les champs `Object`, `JsonElement` et `@JsonAdapter` (elle observe les sauts à la lecture), avec deux limites documentées : classe non constructible, constructeur qui refuse les valeurs par défaut (R12). |
+| Additions in two upstream files (`SerdeException`, `SerdeAssertException`), whereas the assumptions of the spec planned fork-specific files (gap E7, assumption fixed in the spec) | FR-012 requires a path usable without parsing the message, including for an assertion error | A fork-specific subclass does not cover `SerdeAssertException`, which is `final`; a path only in the message does not satisfy FR-012. The additions change no existing line (sync conflict unlikely). |
+| Addition of a package-private method `findValueSerializerForClass(Class<?>, SerializerContext)` in `ObjectSerializer` (upstream file, gap E7) | `DefaultKeyDescriber` must know whether a type is a section without having a value: the providers are private and `findValueSerializer` takes a value | A copy of the providers by reflection in a fork file would be more fragile than a method of a few lines; the existing lines do not change (R12). |
+| Probe of the Gson fields (`GsonFieldProbe`) instead of reading the exclusion rules | `Gson.excluder()` returns a class of `com.google.gson.internal`, not exported: `IllegalAccessError` when Gson is a named module (NeoForge, Forge) (R18) | Reimplementing the exclusions would ignore the strategies of the user; the probe observes all of them, including `Object`, `JsonElement` and `@JsonAdapter` fields (it observes the skips on read), with two documented limits: non-constructible class, constructor that refuses the default values (R12). |

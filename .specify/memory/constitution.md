@@ -2,75 +2,76 @@
 
 ## Core Principles
 
-### I. Divergence minimale avec le projet d'origine
+### I. Minimal divergence from the upstream project
 
-Le fork suit `TheElectronWill/night-config`. Chaque modification de code issu du projet d'origine
-coûte un conflit à chaque synchronisation.
+The fork tracks `TheElectronWill/night-config`. Every change to code that comes from the upstream
+project costs a conflict on every sync.
 
-- Une fonctionnalité propre au fork DOIT, autant que possible, être ajoutée dans de nouveaux
-  fichiers plutôt qu'en modifiant des fichiers d'origine.
-- Une modification d'un fichier d'origine DOIT être limitée au strict nécessaire et justifiée dans
-  la spec ou la PR.
-- Les fichiers propres au fork (contexte de conversion, adaptateurs de types, stratégie de nommage,
-  configuration serde) peuvent évoluer librement.
+- A fork-specific feature MUST, as far as possible, be added in new files rather than by modifying
+  upstream files.
+- A change to an upstream file MUST be limited to what is strictly necessary and justified in the
+  spec or the PR.
+- Fork-specific files (conversion context, type adapters, naming strategy, serde configuration) may
+  evolve freely.
 
-### II. Registre de synchronisation tenu à jour
+### II. A sync registry kept up to date
 
-- Le dépôt DOIT contenir un registre indiquant la base du fork et, pour chaque modification du
-  projet d'origine postérieure, son statut : reprise, à reprendre ou écartée (avec la raison).
-- Une modification du projet d'origine écartée parce que le fork n'est pas concerné DOIT, lorsque
-  c'est vérifiable, être accompagnée d'un test qui le prouve.
-- La reprise d'une modification d'origine DOIT suivre la procédure documentée d'adaptation des noms
-  de paquets.
+- The repository MUST contain a registry stating the fork base and, for every later upstream change,
+  its status: reprise, à reprendre or écartée (with the reason).
+- An upstream change dropped because the fork is not concerned MUST, where this is verifiable, come
+  with a test that proves it.
+- Porting an upstream change MUST follow the documented procedure for adapting package names.
 
-### III. Compatibilité de l'API publique
+### III. Public API compatibility
 
-- Aucune signature publique existante NE DOIT être supprimée ou modifiée de façon incompatible hors
-  d'une version majeure ; la vérification de compatibilité binaire (japicmp) fait foi.
-- Les points d'extension ajoutés DOIVENT se limiter au contrat nécessaire et ne pas exposer les
-  mécanismes internes du moteur par défaut.
+- No existing public signature MUST be removed or changed incompatibly outside of a major version;
+  the binary compatibility check (japicmp) is authoritative.
+- Added extension points MUST be limited to the necessary contract and MUST NOT expose the internal
+  workings of the default engine.
 
-### IV. Lecture sûre des données non fiables
+### IV. Safe reading of untrusted data
 
-- Aucun format NE DOIT pouvoir instancier une classe arbitraire à partir du contenu d'un fichier.
-- Chaque chemin de lecture d'un format (avec et sans commentaires) DOIT être couvert par des tests
-  de sûreté : étiquettes de type, alias en masse, clés dupliquées ou récursives.
-- La sûreté se prouve par un test, jamais par une lecture du code.
+- No format MUST be able to instantiate an arbitrary class from the content of a file.
+- Every read path of a format (with and without comments) MUST be covered by safety tests: type
+  tags, mass aliasing, duplicate or recursive keys.
+- Safety is proven by a test, never by reading the code.
 
-### V. Tests d'abord (NON NÉGOCIABLE)
+### V. Tests first (NON-NEGOTIABLE)
 
-- Un comportement nouveau commence par un test qui échoue (JUnit Platform).
-- Chaque bug corrigé DOIT avoir un test de régression.
-- Les tests repris du projet d'origine DOIVENT être conservés et passer.
+- A new behavior starts with a failing test (JUnit Platform).
+- Every fixed bug MUST have a regression test.
+- Tests ported from the upstream project MUST be kept and MUST pass.
 
-## Contraintes techniques
+## Technical constraints
 
-- Version Java fixée par le plugin de convention `night-config-lib` ; tout changement de version
-  cible est une décision explicite (impact sur les consommateurs). Projet Gradle multi-module (`core`, `json`, `toml`, `yaml`,
-  `hocon`, modules de test).
-- Style de code : `Coding Style.md` (UTF-8, LF, tabulations, lignes de 100 caractères) ; le style du
-  code existant fait référence.
-- Annotations de nullabilité JetBrains sur l'API publique ; Javadoc sur toute API publique ajoutée.
-- Toute dépendance nouvelle DOIT être justifiée et ne pas imposer de dépendance transitive aux
-  consommateurs qui n'en ont pas besoin.
+- The Java version is fixed by the `night-config-lib` convention plugin; any change of target version
+  is an explicit decision (impact on consumers). Multi-module Gradle project (`core`, `json`, `toml`,
+  `yaml`, `hocon`, test modules).
+- Code style: `Coding Style.md` (UTF-8, LF, tabs, 100-character lines); the style of the existing code
+  is authoritative.
+- JetBrains nullability annotations on the public API; Javadoc on any added public API.
+- Any new dependency MUST be justified and MUST NOT impose a transitive dependency on consumers that
+  do not need it.
 
-## Flux de développement
+## Development flow
 
-- Les branches partent de `dev` ; une branche par spec ou par correctif ; commits conventionnels ;
-  versions et changelog produits par release-please.
-- Les specs vivent dans `specs/`. La feuille de route qui relie night-config, NTSchema et NTConfig
-  est `NTConfig/docs/roadmap.md`.
-- Un changement utile au projet d'origine (ex. point d'extension) DEVRAIT lui être proposé, pour
-  réduire durablement la divergence.
+- Branches start from `dev`; one branch per spec or per fix; conventional commits; versions and
+  changelog produced by release-please.
+- Specs live in `specs/`. The roadmap that links night-config, NTSchema and NTConfig is
+  `NTConfig/docs/roadmap.md`.
+- A change that is useful to the upstream project (e.g. an extension point) SHOULD be proposed
+  upstream, to reduce the divergence in the long term.
 
 ## Governance
 
-Cette constitution prime sur les autres pratiques du dépôt. Toute spec, tout plan et toute revue
-DOIVENT vérifier leur conformité ; un écart DOIT être justifié dans la section « Complexity
-Tracking » du plan.
+This constitution takes precedence over the other practices of the repository. Every spec, every plan
+and every review MUST check its compliance; a gap MUST be justified in the "Complexity Tracking"
+section of the plan.
 
-Amendement : modification de ce fichier par une PR dédiée, avec mise à jour de la version selon
-SemVer (MAJOR : principe retiré ou redéfini de façon incompatible ; MINOR : principe ou section
-ajouté, ou règle notablement étendue ; PATCH : clarification).
+Specifications, plans, task lists and the constitution are written in English.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-01
+Amendment: a change to this file is made by a dedicated PR, with the version updated according to
+SemVer (MAJOR: a principle is removed or redefined incompatibly; MINOR: a principle or section is
+added, or a rule significantly extended; PATCH: a clarification).
+
+**Version**: 1.0.1 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-14

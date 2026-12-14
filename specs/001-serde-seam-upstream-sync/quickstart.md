@@ -1,63 +1,63 @@
-# Quickstart : valider la feature
+# Quickstart: validating the feature
 
-**Spec** : [spec.md](spec.md) · **Plan** : [plan.md](plan.md)
+**Spec**: [spec.md](spec.md) · **Plan**: [plan.md](plan.md)
 
-Ce guide liste les vérifications de bout en bout. Le détail des comportements est dans
-[contracts/](contracts/), et le code des tests est produit à l'implémentation.
+This guide lists the end-to-end checks. The detail of the behaviors is in [contracts/](contracts/),
+and the test code is produced at implementation time.
 
-## Prérequis
+## Prerequisites
 
-- JDK 21 : Gradle 8.8 ne démarre pas avec un JDK plus récent. Par exemple :
+- JDK 21: Gradle 8.8 does not start with a more recent JDK. For example:
   `export JAVA_HOME=~/.gradle/jdks/amazon_com_inc_-21-amd64-linux.2`.
-- Sous-module `toml-test` initialisé en HTTPS (`.gitmodules` pointe vers
-  `https://github.com/toml-lang/toml-test.git` depuis le correctif `fix/toml-test-https`) :
+- `toml-test` submodule initialized over HTTPS (`.gitmodules` points to
+  `https://github.com/toml-lang/toml-test.git` since the `fix/toml-test-https` fix):
   `git submodule sync && git submodule update --init`.
-- Remote `upstream` présent : `git remote -v` affiche
-  `upstream https://github.com/TheElectronWill/night-config.git (fetch)`. Sinon :
+- `upstream` remote present: `git remote -v` shows
+  `upstream https://github.com/TheElectronWill/night-config.git (fetch)`. Otherwise:
   `git remote add upstream https://github.com/TheElectronWill/night-config.git && git remote set-url --push upstream DISABLED && git config remote.upstream.tagOpt --no-tags && git fetch upstream`.
-- Accès réseau à `https://repo.neotamia.re/snapshots` (référence japicmp).
+- Network access to `https://repo.neotamia.re/snapshots` (japicmp reference).
 
-## 1. Non-régression complète (SC-001, SC-004)
+## 1. Full non-regression (SC-001, SC-004)
 
 ```sh
 ./gradlew test-everything
 ```
 
-Résultat attendu : succès. Les tests existants ne sont pas modifiés, à part ceux repris de l'origine
-et adaptés par le script.
+Expected result: success. The existing tests are not modified, apart from those ported from upstream
+and adapted by the script.
 
-## 2. Compatibilité de l'API (FR-007, FR-009, SC-007)
+## 2. API compatibility (FR-007, FR-009, SC-007)
 
 ```sh
-./gradlew japicmp                                   # référence : latest.release
-./gradlew japicmp -PjapicmpBaselineVersion=3.10.5   # référence explicite
+./gradlew japicmp                                   # reference: latest.release
+./gradlew japicmp -PjapicmpBaselineVersion=3.10.5   # explicit reference
 ```
 
-Résultat attendu : succès, rapport dans `build/reports/japicmp.html`. Contre-épreuve à faire une
-fois, en local, sans la commiter : rendre `SerdeContext.getSerializer()` package-private ; la tâche
-doit alors échouer avec « Detected binary changes ».
+Expected result: success, report in `build/reports/japicmp.html`. Counter-check to do once, locally,
+without committing it: make `SerdeContext.getSerializer()` package-private; the task must then fail
+with "Detected binary changes".
 
-En CI : le job Test de la PR exécute `./gradlew test japicmp`.
+In CI: the Test job of the PR runs `./gradlew test japicmp`.
 
-## 3. Moteur externe (US1)
+## 3. External engine (US1)
 
 ```sh
 ./gradlew :core:test --tests '*SerdeEngineContractTest*'
 ```
 
-Ce test vérifie que le moteur minimal du test est appelé par `setTyped`, `getTyped(Class)` et
-`getTyped(Type)` (liste d'objets), qu'un `SerdeException` créé par lui remonte tel quel, et que
-`getSerializer()` et `registerTypeAdapter` lèvent `IllegalStateException`. Voir
+This test checks that the minimal test engine is called by `setTyped`, `getTyped(Class)` and
+`getTyped(Type)` (list of objects), that a `SerdeException` created by it comes back unchanged, and
+that `getSerializer()` and `registerTypeAdapter` throw `IllegalStateException`. See
 [contracts/serde-engine-api.md](contracts/serde-engine-api.md) § 8.
 
-## 4. Sûreté YAML (US2, SC-003)
+## 4. YAML safety (US2, SC-003)
 
 ```sh
 ./gradlew :yaml:test --tests '*YamlSafetyTest*'
 ```
 
-La matrice du [contrat YAML](contracts/yaml-unknown-tags.md) § 2 doit passer sur les deux chemins et
-pour les deux politiques, avec 0 instanciation de la classe sentinelle. Vérification à la main :
+The matrix of the [YAML contract](contracts/yaml-unknown-tags.md) § 2 must pass on both paths and for
+both policies, with 0 instantiation of the sentinel class. Manual check:
 
 ```sh
 printf 'a: !foo bar\n' > /tmp/t.yml
@@ -65,32 +65,32 @@ printf 'a: !foo bar\n' > /tmp/t.yml
 # CommentedConfig.inMemory(): both must throw ParsingException mentioning "!foo".
 ```
 
-## 5. Records et TOML (US3, US4)
+## 5. Records and TOML (US3, US4)
 
 ```sh
 ./gradlew :core:test --tests '*SerdeWithRecordTest*'
 ./gradlew :toml:test :test-multiple:test
 ```
 
-Les tests repris de l'origine passent : records avec `@SerdeKey`, sous-configurations dans les
-records, message d'erreur qui nomme le record et le composant, TOML 1.1 avec
-`TomlParser#setTomlVersion(TomlVersion.v1_1)`, `0xBEE` lu comme entier. Un fichier TOML 1.0 relu puis
-réécrit reste identique.
+The tests ported from upstream pass: records with `@SerdeKey`, sub-configurations in records, an error
+message that names the record and the component, TOML 1.1 with
+`TomlParser#setTomlVersion(TomlVersion.v1_1)`, `0xBEE` read as an integer. A TOML 1.0 file read then
+rewritten stays identical.
 
-## 6. Registre et reprise (US5, SC-005)
+## 6. Registry and porting (US5, SC-005)
 
 ```sh
 git fetch upstream
 scripts/upstream/check.sh --ref upstream/master; echo "exit=$?"
 ```
 
-Résultat attendu : `exit=0`, ce qui veut dire que les 12 commits hors merges sont répertoriés avec
-un statut valide. Les lignes `reprise` sont prouvées par leurs pieds `Upstream-Commit:` dans
-l'historique, pas par un SHA du fork (règle R4). Un pied perdu par une fusion squash se rétablit
-sans toucher au code : `git commit --allow-empty --trailer "Upstream-Commit: <sha d'origine>"` ; un
-numéro de PR dans la colonne Détail ne remplace pas ce pied.
+Expected result: `exit=0`, which means the 12 commits outside merges are listed with a valid status.
+The `reprise` lines are proven by their `Upstream-Commit:` trailers in the history, not by a fork SHA
+(rule R4). A trailer lost by a squash merge is restored without touching the code:
+`git commit --allow-empty --trailer "Upstream-Commit: <upstream sha>"`; a PR number in the Detail
+column does not replace that trailer.
 
-Essai du script de reprise dans un worktree jetable (déjà repris : il doit refuser, par idempotence) :
+Trying the port script in a throwaway worktree (already ported: it must refuse, by idempotence):
 
 ```sh
 git worktree add --detach /tmp/port-try HEAD
@@ -98,16 +98,15 @@ git worktree add --detach /tmp/port-try HEAD
 git worktree remove --force /tmp/port-try
 ```
 
-## 7. Vérification périodique (FR-032, SC-006)
+## 7. Periodic check (FR-032, SC-006)
 
-Elle n'est possible qu'une fois `upstream-sync.yml` sur `main`, c'est-à-dire après la prochaine
-release, ou sur une copie de test du dépôt.
+It is only possible once `upstream-sync.yml` is on `main`, that is after the next release, or on a test
+copy of the repository.
 
-1. Retirer une ligne du registre sur une branche de test, puis lancer le workflow
-   (`gh workflow run upstream-sync.yml --ref <branche>`, si le fichier existe sur `main`).
-   Attendu : une issue `upstream-sync` est ouverte et liste ce commit.
-2. Relancer le workflow. Attendu : la même issue est mise à jour, sans nouvelle issue.
-3. Remettre la ligne et relancer. Attendu : l'issue est commentée, puis fermée.
+1. Remove a line from the registry on a test branch, then run the workflow
+   (`gh workflow run upstream-sync.yml --ref <branch>`, if the file exists on `main`).
+   Expected: an `upstream-sync` issue is open and lists this commit.
+2. Run the workflow again. Expected: the same issue is updated, without a new issue.
+3. Put the line back and run again. Expected: the issue is commented, then closed.
 
-Sans `main` : `scripts/upstream/check.sh --format issue` permet de vérifier le corps produit en
-local.
+Without `main`: `scripts/upstream/check.sh --format issue` allows checking the produced body locally.

@@ -1,17 +1,17 @@
-# Contrat : couche de métadonnées
+# Contract: metadata layer
 
-**Module** : `core` · **Paquet** : `re.neotamia.nightconfig.core.serde`
-**Consommateurs** : modules `serde-gson` et `serde-jackson` ; tout moteur externe qui veut appliquer
-les annotations de métadonnées du fork
-**Exigences** : FR-040, FR-041, FR-012 (assertions) · **Décisions** : [research.md](../research.md) R13
+**Module**: `core` · **Package**: `re.neotamia.nightconfig.core.serde`
+**Consumers**: modules `serde-gson` and `serde-jackson`; any external engine that wants to apply
+the metadata annotations of the fork
+**Requirements**: FR-040, FR-041, FR-012 (assertions) · **Decisions**: [research.md](../research.md) R13
 
-Ce document fait foi pour les signatures publiques (mêmes réserves que
-[key-access-api.md](key-access-api.md)). Les trois classes sont dans des fichiers nouveaux. Le
-moteur par défaut ne les utilise pas et ne change pas (FR-041).
+This document is authoritative for the public signatures (same reservations as
+[key-access-api.md](key-access-api.md)). The three classes are in new files. The
+default engine does not use them and does not change (FR-041).
 
-Chemins : `List<Object>` de clés (`String`) et d'index de liste (`Integer`), de la racine de la
-conversion vers l'entrée ; les clés sont celles de `KeyEntry.key` (ou d'un nom alternatif présent,
-M8), donc celles que le moteur écrit et lit.
+Paths: `List<Object>` of keys (`String`) and of list indexes (`Integer`), from the root of the
+conversion to the entry; the keys are those of `KeyEntry.key` (or of an alternate name present,
+M8), therefore those that the engine writes and reads.
 
 ---
 
@@ -83,65 +83,65 @@ public final class ReadPlan {
 }
 ```
 
-## 4. Protocole d'un moteur
+## 4. Protocol of an engine
 
-Écriture (`serialize`, `serializeFields`) :
-1. `plan = metadata.planWrite(source)` ;
-2. conversion par le moteur ; à chaque entrée d'une section, dans l'ordre, si
-   `plan.replaces(path)`, le moteur convertit `plan.replacement(path)` (avec le type déclaré du
-   champ, par son propre chemin d'écriture, métadonnées comprises) **à la place** de la valeur du
-   champ ;
-3. `plan.applyComments(configuration écrite)`.
+Write (`serialize`, `serializeFields`):
+1. `plan = metadata.planWrite(source)`;
+2. conversion by the engine; at each entry of a section, in order, if
+   `plan.replaces(path)`, the engine converts `plan.replacement(path)` (with the declared type of the
+   field, through its own write path, metadata included) **in place of** the value of the
+   field;
+3. `plan.applyComments(written configuration)`.
 
-Lecture (`deserialize`, `deserializeFields`, `deserializeToRecord`) :
-1. `plan = metadata.planRead(valeur, type)` ou `planReadInto(config, destination)` ;
-2. conversion par le moteur, sans les entrées pour lesquelles `plan.omits(path)` ;
-3. `plan.complete(résultat)`.
+Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
+1. `plan = metadata.planRead(value, type)` or `planReadInto(config, destination)`;
+2. conversion by the engine, without the entries for which `plan.omits(path)`;
+3. `plan.complete(result)`.
 
-## 5. Règles
+## 5. Rules
 
-- M1. **Commentaires** : pour un champ, les commentaires de `@SerdeConfig.comments` s'il y en a,
-  sinon les `@SerdeComment` du champ ; plusieurs commentaires sont joints par `\n` dans l'ordre de
-  déclaration (`AnnotationProcessor.getSerdeComment`). Un commentaire n'est posé que si la clé a été
-  écrite et que la configuration est une `CommentedConfig`.
-- M2. **Valeurs par défaut** : annotations `@SerdeDefault` du champ, remplacées condition par
-  condition par celles de `@SerdeConfig.defaults` ; phase `BOTH` vaut pour les deux sens ; deux
-  annotations applicables à la même situation → `SerdeException` (règle existante).
-  - écriture (`SERIALIZING`) : valeur Java `null` → `IS_NULL` ; valeur vide (`Util.isEmpty`) →
-    `IS_EMPTY` ;
-  - lecture (`DESERIALIZING`) : valeur brute absente → `IS_MISSING` ; `NullObject.NULL_OBJECT` →
-    `IS_NULL` ; valeur vide → `IS_EMPTY` ;
-  - fournisseur : champ ou méthode de l'instance (écriture : l'objet écrit ; lecture : l'objet
-    construit par le moteur), ou membre statique de `cls` ; mêmes contrôles et messages que
+- M1. **Comments**: for a field, the comments of `@SerdeConfig.comments` if there are any,
+  otherwise the `@SerdeComment` of the field; several comments are joined by `\n` in the order of
+  declaration (`AnnotationProcessor.getSerdeComment`). A comment is set only if the key was
+  written and the configuration is a `CommentedConfig`.
+- M2. **Default values**: `@SerdeDefault` annotations of the field, replaced condition by
+  condition by those of `@SerdeConfig.defaults`; phase `BOTH` counts for both directions; two
+  annotations applicable to the same situation → `SerdeException` (existing rule).
+  - write (`SERIALIZING`): Java value `null` → `IS_NULL`; empty value (`Util.isEmpty`) →
+    `IS_EMPTY`;
+  - read (`DESERIALIZING`): raw value missing → `IS_MISSING`; `NullObject.NULL_OBJECT` →
+    `IS_NULL`; empty value → `IS_EMPTY`;
+  - supplier: field or method of the instance (write: the object written; read: the object
+    built by the engine), or static member of `cls`; same checks and messages as
     `AnnotationProcessor.resolveConfigDefaultProvider`.
-- M3. **Assertions** : `@SerdeAssert` du champ et `@SerdeConfig.asserts`, phase courante ou `BOTH`,
-  sur la valeur effective (après valeur par défaut). Échec → `SerdeAssertException`, levée
-  directement à toute profondeur, dont le message est celui du moteur par défaut
-  (``Field `…` has an invalid value: …``) et dont `getConfigPath()` est le chemin de l'entrée. Le
-  moteur par défaut, lui, enveloppe l'assertion d'un champ de section imbriquée dans une
-  `SerdeException` (research R13) ; seule une assertion d'un champ de premier niveau sort chez lui
-  comme `SerdeAssertException`.
-- M4. **Ordre** : à l'écriture, une valeur par défaut est écrite à la place de la valeur du champ
-  (M2), donc à la même position ; une assertion qui échoue est levée avant toute conversion.
-- M5. **Records** : à l'écriture, comme une classe (M1 à M3). À la lecture, rien n'est appliqué,
-  comme le moteur par défaut (écart E3) : `omits` rend toujours `false` sous un record.
-- M6. **Parcours** : sections (`TypeKeys.Section`), et leurs occurrences dans des listes, tableaux et
-  valeurs de dictionnaires, à toute profondeur ; à l'écriture d'après la classe de chaque valeur, à
-  la lecture d'après le type déclaré et la forme des valeurs brutes. Une valeur `Value` ou
-  `EnumConstants` arrête la descente.
-- M7. **Équivalence** : pour un même objet ou une même configuration, un moteur qui suit § 4 produit
-  les mêmes commentaires et les mêmes valeurs par défaut dans les mêmes conditions que le moteur par
-  défaut ; pour une assertion qui échoue, les deux lèvent une exception dont la chaîne des causes
-  contient une `SerdeAssertException`, et la première de chaque chaîne a le même message (SC-005).
-  Le chemin n'est comparé que pour le moteur testé, le moteur par défaut n'en donnant pas (P1).
-- M8. **Noms alternatifs** : à la lecture, la valeur brute d'une entrée est celle de sa clé, sinon
-  celle du premier nom alternatif présent ; `omits` vaut pour la clé effectivement présente.
-- M9. **Erreurs du parcours** : une `SerdeException` de `describe` (K5) est relevée comme une
-  nouvelle `SerdeException`, même message, l'erreur d'origine en cause, dont le chemin est celui de
-  la section suivi du chemin relatif de l'erreur d'origine (SC-003).
+- M3. **Assertions**: `@SerdeAssert` of the field and `@SerdeConfig.asserts`, current phase or `BOTH`,
+  on the effective value (after default value). Failure → `SerdeAssertException`, raised
+  directly at any depth, whose message is that of the default engine
+  (``Field `…` has an invalid value: …``) and whose `getConfigPath()` is the path of the entry. The
+  default engine, for its part, wraps the assertion of a field of a nested section in a
+  `SerdeException` (research R13); only an assertion of a top-level field surfaces on its side
+  as `SerdeAssertException`.
+- M4. **Order**: on write, a default value is written in place of the value of the field
+  (M2), therefore at the same position; an assertion that fails is raised before any conversion.
+- M5. **Records**: on write, like a class (M1 to M3). On read, nothing is applied,
+  like the default engine (gap E3): `omits` always returns `false` under a record.
+- M6. **Walk**: sections (`TypeKeys.Section`), and their occurrences in lists, arrays and
+  dictionary values, at any depth; on write according to the class of each value, on
+  read according to the declared type and the shape of the raw values. A `Value` or
+  `EnumConstants` value stops the descent.
+- M7. **Equivalence**: for the same object or the same configuration, an engine that follows § 4 produces
+  the same comments and the same default values under the same conditions as the default
+  engine; for an assertion that fails, both raise an exception whose cause chain
+  contains a `SerdeAssertException`, and the first of each chain has the same message (SC-005).
+  The path is compared only for the tested engine, the default engine not giving one (P1).
+- M8. **Alternate names**: on read, the raw value of an entry is that of its key, otherwise
+  that of the first alternate name present; `omits` applies to the key actually present.
+- M9. **Errors of the walk**: a `SerdeException` of `describe` (K5) is surfaced as a
+  new `SerdeException`, same message, the original error as cause, whose path is that of
+  the section followed by the relative path of the original error (SC-003).
 
-## 6. Vérification
+## 6. Verification
 
-- `SerdeMetadataTest` (core) : un moteur de test naïf (champs publics, aucune annotation lue)
-  combiné à la couche, comparé au moteur par défaut sur le modèle de métadonnées : M1 à M5, M8.
-- Suite commune d'équivalence des métadonnées (`test-serde`), étendue par Gson et Jackson (SC-005).
+- `SerdeMetadataTest` (core): a naive test engine (public fields, no annotation read)
+  combined with the layer, compared with the default engine on the metadata model: M1 to M5, M8.
+- Shared metadata equivalence suite (`test-serde`), extended by Gson and Jackson (SC-005).

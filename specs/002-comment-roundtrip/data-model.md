@@ -1,464 +1,464 @@
-# Modèle de données : commentaires conservés
+# Data model: comments kept
 
-**Spec** : [spec.md](spec.md) · **Contrat** : [contracts/comment-layout-api.md](contracts/comment-layout-api.md)
+**Spec**: [spec.md](spec.md) · **Contract**: [contracts/comment-layout-api.md](contracts/comment-layout-api.md)
 
-Rien n'est persisté hors des fichiers de configuration. Les entités sont des types en mémoire.
+Nothing is persisted outside the configuration files. The entities are in-memory types.
 
-## 1. Positions de commentaire
+## 1. Comment positions
 
-Le modèle est celui de BoostedYAML (Q1, répondue) : une place — **avant**, **en fin de ligne**,
-**après** — croisée avec un nœud — **clé** ou **valeur**. Six positions par entrée, plus les lignes
-vides, le pied de section et l'en-tête.
+The model is that of BoostedYAML (Q1, answered): a place — **before**, **at end of line**,
+**after** — crossed with a node — **key** or **value**. Six positions per entry, plus the blank
+lines, the section footer and the header.
 
-| Position | Porteur | Stockage | Existant ? |
+| Position | Carrier | Storage | Existing? |
 |---|---|---|---|
-| En-tête | configuration racine | `getHeaderComment` / `setHeaderComment` | oui (fork) |
-| Avant la clé | section parente, clé de l'entrée | `commentMap` via `getComment` / `setComment` | oui (origine) |
-| En fin de ligne de la clé | section parente, clé de l'entrée | `CommentLayout.inlineKey` | nouveau |
-| Après la clé | section parente, clé de l'entrée | `CommentLayout.afterKey` | nouveau |
-| Avant la valeur | section parente, clé de l'entrée | `CommentLayout.beforeValue` | nouveau |
-| En fin de ligne de la valeur | section parente, clé de l'entrée | `CommentLayout.inlineValue` | nouveau |
-| Après la valeur | section parente, clé de l'entrée | `CommentLayout.afterValue` | nouveau |
-| Lignes vides avant une entrée (Q3) | section parente, clé de l'entrée | `CommentLayout.blankLinesBefore` | nouveau |
-| Pied de section | la section elle-même | `CommentLayout.footer` | nouveau |
-| Lignes vides avant le pied (Q3) | la section elle-même | `CommentLayout.blankLinesBeforeFooter` | nouveau |
-| Commentaires d'éléments de liste, YAML (Q2) | section parente, clé de l'entrée | `CommentLayout.listComments` | nouveau |
+| Header | root configuration | `getHeaderComment` / `setHeaderComment` | yes (fork) |
+| Before the key | parent section, key of the entry | `commentMap` via `getComment` / `setComment` | yes (upstream) |
+| At end of line of the key | parent section, key of the entry | `CommentLayout.inlineKey` | new |
+| After the key | parent section, key of the entry | `CommentLayout.afterKey` | new |
+| Before the value | parent section, key of the entry | `CommentLayout.beforeValue` | new |
+| At end of line of the value | parent section, key of the entry | `CommentLayout.inlineValue` | new |
+| After the value | parent section, key of the entry | `CommentLayout.afterValue` | new |
+| Blank lines before an entry (Q3) | parent section, key of the entry | `CommentLayout.blankLinesBefore` | new |
+| Section footer | the section itself | `CommentLayout.footer` | new |
+| Blank lines before the footer (Q3) | the section itself | `CommentLayout.blankLinesBeforeFooter` | new |
+| List item comments, YAML (Q2) | parent section, key of the entry | `CommentLayout.listComments` | new |
 
-Le pied de la configuration racine est la **fin du fichier**. Les commentaires des éléments de liste
-ont, en YAML, un stockage **par élément** (§ 3) ; en TOML, et en YAML quand la liste a changé depuis
-la lecture, ils tombent dans « avant la valeur ».
+The footer of the root configuration is the **end of the file**. The comments of the list items
+have, in YAML, a storage **per item** (§ 3); in TOML, and in YAML when the list has changed since
+the read, they fall into "before the value".
 
-## 2. `CommentLayout` (une par section)
+## 2. `CommentLayout` (one per section)
 
-| Champ | Type | Règles |
+| Field | Type | Rules |
 |---|---|---|
-| `inlineKey` | clé directe → texte | une seule ligne ; `null` ou vide revient à supprimer |
-| `afterKey` | clé directe → texte | multi-ligne, lignes séparées par `\n` |
-| `beforeValue` | clé directe → texte | multi-ligne ; c'est là que se replient les commentaires d'éléments de liste quand leur place par élément ne s'applique pas (Q2) |
-| `inlineValue` | clé directe → texte | une seule ligne |
-| `afterValue` | clé directe → texte | multi-ligne |
-| `listComments` | clé directe → `ListComments` | YAML seulement ; commentaires par index d'élément, plus l'empreinte de la liste lue (§ 3) |
-| `blankLinesBefore` | clé directe → entier | ≥ 0 ; 0 n'est pas stocké |
-| `footer` | texte | multi-ligne ; `null` ou vide revient à supprimer |
-| `blankLinesBeforeFooter` | entier | ≥ 0 |
+| `inlineKey` | direct key → text | a single line; `null` or empty removes |
+| `afterKey` | direct key → text | multi-line, lines separated by `\n` |
+| `beforeValue` | direct key → text | multi-line; it is there that the list item comments fold when their place per item does not apply (Q2) |
+| `inlineValue` | direct key → text | a single line |
+| `afterValue` | direct key → text | multi-line |
+| `listComments` | direct key → `ListComments` | YAML only; comments by item index, plus the fingerprint of the read list (§ 3) |
+| `blankLinesBefore` | direct key → integer | ≥ 0; 0 is not stored |
+| `footer` | text | multi-line; `null` or empty removes |
+| `blankLinesBeforeFooter` | integer | ≥ 0 |
 
-Cycle de vie :
-- une entrée supprimée (`remove`, `clear`) perd ses données de mise en page, commentaires d'éléments
-  de liste compris ;
-- `clearComments()` vide aussi la mise en page ;
-- remplacer la valeur d'une entrée (`set`) garde la mise en page, y compris `beforeValue` : les
-  commentaires appartiennent à l'entrée, pas à la valeur (c'est le comportement mesuré de
-  BoostedYAML, [research.md](research.md) R3). Les `listComments` sont gardés aussi, mais l'empreinte
-  ne correspond plus dès que la liste change : ils se replient alors dans `beforeValue` (§ 3) ;
-- le pied survit à `clear()` : il appartient à la section, pas à ses entrées. Un analyseur le pose donc
-  **une fois**, à la fin de la lecture, par `ParsingMode.putFooterComment`, comme l'en-tête par
-  `putHeaderComment` : `REPLACE` remplace le pied et ses lignes vides, `MERGE` ne le pose que si le
-  fichier en a un, `ADD` seulement si la destination n'en a pas encore. `REPLACE` repart aussi d'une
-  mise en page vide, si bien qu'une relecture n'ajoute jamais le pied du contenu précédent ;
-- une sous-section créée par `createSubConfig()` a sa propre `CommentLayout`, vide ;
-- les positions de valeur ne sont écrites que si la valeur est un scalaire ou une collection (FR-005).
+Lifecycle:
+- a removed entry (`remove`, `clear`) loses its layout data, list item comments
+  included;
+- `clearComments()` also empties the layout;
+- replacing the value of an entry (`set`) keeps the layout, `beforeValue` included: the
+  comments belong to the entry, not to the value (it is the measured behavior of
+  BoostedYAML, [research.md](research.md) R3). The `listComments` are kept too, but the fingerprint
+  no longer matches as soon as the list changes: they then fold into `beforeValue` (§ 3);
+- the footer survives `clear()`: it belongs to the section, not to its entries. A parser therefore sets it
+  **once**, at the end of the read, through `ParsingMode.putFooterComment`, as the header through
+  `putHeaderComment`: `REPLACE` replaces the footer and its blank lines, `MERGE` sets it only if the
+  file has one, `ADD` only if the destination does not have one yet. `REPLACE` also starts from an
+  empty layout, so that a read back never adds the footer of the previous content;
+- a sub-section created by `createSubConfig()` has its own `CommentLayout`, empty;
+- the value positions are written only if the value is a scalar or a collection (FR-005).
 
-## 3. Éléments de liste (Q2, répondue : YAML par élément, TOML replié)
+## 3. List items (Q2, answered: YAML per item, TOML folded)
 
-**Décision** : un stockage par élément en YAML, rien par élément en TOML.
+**Decision**: a storage per item in YAML, nothing per item in TOML.
 
-**YAML, liste inchangée depuis la lecture.** `CommentLayout` gagne `listComments`, de clé directe →
-`UnmodifiableListComments` / `ListComments` :
+**YAML, list unchanged since the read.** `CommentLayout` gains `listComments`, from direct key →
+`UnmodifiableListComments` / `ListComments`:
 
-| Champ | Type | Règles |
+| Field | Type | Rules |
 |---|---|---|
-| `above` | index → texte | commentaire de bloc au-dessus de l'élément ; une ou plusieurs lignes (`\n`) |
-| `inline` | index → texte | commentaire de fin de ligne de l'élément ; une seule ligne |
-| `fingerprint` | taille + hachage de chaque élément | notée à la lecture, recopiée telle quelle, jamais recalculée par la bibliothèque |
+| `above` | index → text | block comment above the item; one or more lines (`\n`) |
+| `inline` | index → text | end of line comment of the item; a single line |
+| `fingerprint` | size + hash of each item | noted on read, copied as is, never recomputed by the library |
 
-Lecture : les `blockComments` et les `inLineComments` du nœud de **chaque** élément d'une séquence
-sont rangés par index ([research.md](research.md) R4). Écriture : un `CommentEvent(BLOCK)` avant
-l'élément et un `CommentEvent(IN_LINE)` après lui, et seulement si la liste courante a la même
-empreinte que celle notée à la lecture. Le moteur écrit alors `- # au-dessus 1` puis la valeur sur la
-ligne suivante (R3, « SnakeYAML Engine seul ») : la mise en page d'origine n'est pas retrouvée, et
-c'est accepté, l'émetteur du moteur n'est pas corrigé dans le fork. Une seconde écriture est
-identique à la première.
+Read: the `blockComments` and the `inLineComments` of the node of **each** item of a sequence
+are stored by index ([research.md](research.md) R4). Write: a `CommentEvent(BLOCK)` before
+the item and a `CommentEvent(IN_LINE)` after it, and only if the current list has the same
+fingerprint as the one noted on read. The engine then writes `- # au-dessus 1` then the value on the
+next line (R3, "SnakeYAML Engine alone"): the upstream layout is not found back, and
+that is accepted, the engine emitter is not fixed in the fork. A second write is
+identical to the first.
 
-**YAML, élément qui est lui-même une collection** (`- [1, 2] # …`, `- - 3 # …`) : il n'a pas de ligne à
-lui pour un commentaire de fin de ligne, et les commentaires de ses propres éléments n'ont pas de place
-par élément — le modèle n'a qu'un `above` et un `inline` par index. Leurs textes sont donc repliés dans
-le `above` de l'élément, dans l'ordre du fichier ; l'écrivain les écrit devant le `- ` de l'élément, le
-moteur les relit sur cet élément, et la seconde écriture est identique (FR-014, FR-013). Le cas
-`matrix` de `lists.*` le montre. Quand l'élément est une liste dont le premier élément, à n'importe
-quelle profondeur (`- - {x: 1} # c`, `- - - {x: 1}`), est une section non vide, le moteur relit une
-ligne écrite après le `- ` comme le commentaire de la première clé de cette section : l'écrivain y
-écrit donc ces lignes, au-dessus de cette clé, et la relecture les lui donne. La place change une
-fois (de l'élément à la clé), la première écriture est déjà stable. Le pied d'une section qui est
-un élément d'une telle liste, suivie d'un élément scalaire, est écrit au-dessus de cet élément,
-après son `- `, et relu comme ce pied (§ 4, règle 3).
+**YAML, item that is itself a collection** (`- [1, 2] # …`, `- - 3 # …`): it has no line of
+its own for an end of line comment, and the comments of its own items have no place
+per item — the model has only one `above` and one `inline` per index. Their texts are therefore folded into
+the `above` of the item, in file order; the writer writes them before the `- ` of the item, the
+engine reads them back on that item, and the second write is identical (FR-014, FR-013). The
+`matrix` case of `lists.*` shows it. When the item is a list whose first item, at any
+depth (`- - {x: 1} # c`, `- - - {x: 1}`), is a non-empty section, the engine reads back a
+line written after the `- ` as the comment of the first key of that section: the writer therefore writes these lines there,
+above that key, and the read back returns them to it. The place changes once
+(from the item to the key), the first write is already stable. The footer of a section that is
+an item of such a list, followed by a scalar item, is written above that item,
+after its `- `, and read back as that footer (§ 4, rule 3).
 
-**YAML, liste modifiée** (empreinte différente : taille, ou hachage d'un élément) : les commentaires
-par élément ne sont pas perdus. Ils sont écrits dans le commentaire **avant la clé** de l'entrée, à
-la suite de celui qu'elle porte déjà, dans l'ordre du fichier — index croissant, `above` puis
-`inline` — et les `inline` deviennent des lignes de bloc. Le texte est conservé, la place par élément
-ne l'est pas : c'est le comportement de BoostedYAML (R3). Écrire au-dessus de la clé, et non
-au-dessus du premier élément, est ce qui rend le repli stable : les lignes y sont relues comme le
-commentaire avant la clé (SnakeYAML Engine rattacherait des lignes au-dessus du premier `- ` à
-l'élément 0, et la seconde écriture différerait).
+**YAML, modified list** (different fingerprint: size, or hash of an item): the comments
+per item are not lost. They are written into the comment **before the key** of the entry, after
+the one it already carries, in file order — ascending index, `above` then
+`inline` — and the `inline` become block lines. The text is kept, the place per item
+is not: it is the behavior of BoostedYAML (R3). Writing above the key, and not
+above the first item, is what makes the fold stable: the lines are read back there as the
+comment before the key (SnakeYAML Engine would attach lines above the first `- ` to
+item 0, and the second write would differ).
 
-La forme repliée est stable : elle est écrite au-dessus de la ligne de la clé, donc relue comme le
-commentaire avant la clé, et `écrire(lire(attendu)) == attendu` se vérifie sur cette forme repliée
-elle-même — c'est là que porte l'assertion de stabilité (FR-013) pour `lists-changed.*`, dont le
-fichier d'entrée est celui de `lists`, avec une liste que le test modifie.
+The folded form is stable: it is written above the line of the key, so read back as the
+comment before the key, and `écrire(lire(attendu)) == attendu` is checked on this folded form
+itself — it is there that the stability assertion (FR-013) applies for `lists-changed.*`, whose input
+file is the one of `lists`, with a list that the test modifies.
 
-**TOML** : rien n'est lu par élément. Les commentaires des éléments sont repliés dans les
-commentaires « avant » de l'entrée, et la liste garde sa forme en ligne (`x = [1, 2]`, jamais sur
-plusieurs lignes). Les commentaires à l'intérieur d'un tableau entre crochets sont rares en TOML,
-surtout dans des configurations de mod, et night-config d'origine (utilisé par NeoForge) ne les a
-jamais pris en charge.
+**TOML**: nothing is read per item. The comments of the items are folded into the
+"before" comments of the entry, and the list keeps its in-line form (`x = [1, 2]`, never on
+several lines). The comments inside a bracketed array are rare in TOML,
+especially in mod configurations, and upstream night-config (used by NeoForge) never
+supported them.
 
-Ce point ne concerne pas les entrées des listes de sections (liste de tables en YAML, `[[array]]` en
-TOML) : leurs éléments sont des sections, qui ont leur propre mise en page. En YAML, les commentaires
-des **autres** éléments d'une liste qui contient une section restent lus par index, et ceux que porte
-l'élément-section lui-même (fin de ligne d'un `{…}`) sont repliés dans son `above`.
+This point does not concern the entries of lists of sections (list of tables in YAML, `[[array]]` in
+TOML): their items are sections, which have their own layout. In YAML, the comments
+of the **other** items of a list that contains a section stay read by index, and those that the
+section item itself carries (end of line of a `{…}`) are folded into its `above`.
 
-**YAML, élément commenté qui est une collection vide** (`- {} # …`, `- []`) : le moteur l'écrit `{}` ou
-`[]` sans place pour un commentaire autour (une ligne de bloc émise avant lui casse l'indentation).
-Tous les commentaires d'éléments de la liste sont alors repliés au-dessus de la clé, comme pour une
-liste modifiée ; le cas `mixed-list-empty.*` du corpus le montre. Un commentaire de fin de ligne posé
-par programme sur un élément qui est une collection est écrit au-dessus de l'élément.
+**YAML, commented item that is an empty collection** (`- {} # …`, `- []`): the engine writes it `{}` or
+`[]` with no place for a comment around it (a block line emitted before it breaks the indentation).
+All the item comments of the list are then folded above the key, as for a
+modified list; the `mixed-list-empty.*` case of the corpus shows it. An end of line comment set
+programmatically on an item that is a collection is written above the item.
 
-**TOML, lecture d'un YAML** : les `listComments` lus en YAML sont écrits par l'écrivain TOML dans les
-lignes « avant la valeur » de l'entrée, `above` puis `inline` par index, que la liste soit écrite en
-ligne (`x = [1, 2]`) ou en `[[array]]` (au-dessus du premier en-tête).
+**TOML, read of a YAML**: the `listComments` read in YAML are written by the TOML writer into the
+"before the value" lines of the entry, `above` then `inline` by index, whether the list is written
+in line (`x = [1, 2]`) or as `[[array]]` (above the first header).
 
-**TOML, `[[array]]` : une limite du modèle.** Le modèle n'a **qu'un commentaire par clé** de la
-section parente, et une liste de tables est une seule clé. Les commentaires écrits au-dessus de
-l'en-tête de chaque élément, et ceux de fin de ligne de ces en-têtes, se **replient donc dans le
-commentaire avant la clé**, dans l'ordre du fichier ; l'écrivain les écrit au-dessus du **premier**
-élément, et une ligne vide sépare les éléments — sans elle, l'en-tête d'un élément prendrait le pied
-de celui du dessus pour son propre commentaire. Aucun texte n'est perdu ni écrit deux fois, mais tous
-les en-têtes partagent la place du premier (`toml-array-of-tables` n'est pas au corpus : c'est un
-test du module `toml`).
+**TOML, `[[array]]`: a limit of the model.** The model has **only one comment per key** of the
+parent section, and a list of tables is a single key. The comments written above the
+header of each item, and those at end of line of these headers, therefore **fold into the
+comment before the key**, in file order; the writer writes them above the **first**
+item, and a blank line separates the items — without it, the header of an item would take the footer
+of the one above for its own comment. No text is lost or written twice, but all
+the headers share the place of the first (`toml-array-of-tables` is not in the corpus: it is a
+test of the `toml` module).
 
-## 4. Règles d'attribution à la lecture (communes aux deux formats)
+## 4. Assignment rules on read (common to both formats)
 
-1. Un bloc en tête de fichier suivi d'une ligne vide est l'**en-tête** ; sinon il appartient à la
-   première entrée (Q4, répondue). La ligne vide qui le sépare de la suite est celle que l'écrivain
-   écrit après lui ; les lignes vides **suivantes** sont celles de la première entrée
-   (`blankLinesBefore`), écrites sous l'en-tête. L'écrivain TOML compte la ligne vide de l'en-tête
-   parmi celles d'une table : quand une table suit l'en-tête, le lecteur TOML la compte aussi.
-2. Un commentaire sur la même ligne qu'une valeur ou qu'un en-tête de section est « en fin de ligne » :
-   de la **valeur** pour `key = value # …` et `port: 80 # …`, de la **clé** pour `[table] # …` et
-   `server: # …` (c'est là que les deux formats le rangent, research R4 et R6).
-3. Les lignes de commentaire placées après la dernière entrée d'une section forment son **pied**.
-   Elles ne remplissent donc pas « après la valeur » de cette dernière entrée : c'est la même place
-   dans le fichier, et le pied l'emporte, pour rester réécrivable quand la section est vidée. En
-   YAML, l'indentation désigne la section, et une section se referme dès qu'une clé de sa section
-   parente est lue : une ligne indentée comme ses clés qui vient après n'est plus son pied, mais le
-   commentaire avant la clé qui la suit. Le moteur donne les lignes placées sous la dernière clé
-   d'un élément de liste à l'élément suivant : quand c'est un scalaire, celles qui sont indentées
-   comme les clés d'une section ouverte par l'élément du dessus en sont le pied, comme au-dessus
-   d'une clé ; le pied de l'élément lui-même n'a pas d'indentation qui le distingue, il est relu
-   au-dessus de l'élément suivant. Une ligne **seule sur sa ligne** au-dessus du `- ` d'un élément,
-   indentée comme les clés de la section de l'élément du dessus (qui sont aussi celles de
-   l'élément), ferme cette section ; une ligne écrite après le `- ` est le commentaire de l'élément,
-   ainsi que toutes celles qui la suivent. Quand l'élément est lui-même une liste, le moteur donne
-   ces lignes à son premier scalaire, lu de la même façon. Dans une liste qui est elle-même un
-   élément de liste, dont les éléments n'ont pas de commentaire à eux, une ligne écrite après le
-   `- ` de l'élément suivant (le moteur y écrit le pied) est aussi ce pied : à la colonne de
-   l'élément scalaire, à n'importe quelle colonne quand l'élément est une liste. Les pieds d'un
-   bloc de lignes sont ses premières lignes : dès qu'une ligne ne ferme rien, les suivantes non
-   plus, et les pieds restent au-dessus du commentaire de ce qui suit. Une ligne ne ferme qu'une
-   section que le document n'a pas dépassée : sous le début de son dernier nœud et au-dessus du
-   nœud qui la suit ; la section d'un élément d'avant le précédent, ou d'une liste déjà finie, ne
-   prend pas de pied, quelle que soit sa colonne. Une valeur laissée vide (`clé:`), que le moteur
-   place sur le jeton qui la suit, sous les lignes de commentaire, compte pour la ligne de sa clé.
-   Un pied qui commence par une ligne `#` vide la garde. En TOML,
-   seule la partie séparée de l'en-tête de table suivant par une ligne vide est un pied ; la partie
-   collée est au-dessus de la table suivante (research R6). À la fin du fichier, les blocs se
-   départagent : les lignes **indentées**, et celles en **colonne 0 collées** à la dernière entrée
-   de la dernière table (aucune ligne vide devant elles), sont le pied de cette table (les fichiers
-   écrits à la main n'indentent pas leurs tables, comme `footers.toml`) ; une ligne en **colonne 0
-   précédée d'une ligne vide** ouvre le pied de la racine, qui va jusqu'à la fin du fichier (§ 6).
-4. Tout autre commentaire est le commentaire **avant la clé** de l'entrée qui le suit (FR-004).
-   Un fichier qui ne contient **que des commentaires**, ou rien, est une configuration vide : le
-   premier bloc, suivi d'une ligne vide, est l'en-tête, et le reste est le pied de la racine ; sans
-   ligne vide, tout le bloc est ce pied, comme en TOML. Comme en règle 1, la ligne vide sous
-   l'en-tête est celle que l'écrivain écrit avec lui : `blankLinesBeforeFooter` compte celles qui la
-   suivent, dans les deux formats. L'écrivain réécrit alors ces lignes seules, sans `{}`.
-4 bis. YAML : SnakeYAML Engine lit une ligne de commentaire **alignée** sur le `#` d'un commentaire de
-   fin de ligne comme la suite de celui-ci (`a: 1 # x` puis `     # y`). Une fin de ligne n'a qu'une
-   ligne : la première reste en fin de ligne, les suivantes vont à la place de bloc qui suit la ligne
-   dans le fichier — « après la valeur » d'un scalaire (« après la clé » si la valeur est sur la ligne
-   suivante), le commentaire avant la première clé d'une section (« après la clé » si elle est vide),
-   « avant la valeur » d'une liste (écrite au-dessus de la clé), et, pour la fin de ligne d'un élément
-   de liste, l'`above` de ce même élément, à la suite de celui qu'il porte déjà.
-4 ter. YAML : un **bloc scalaire** (`|` ou `>`) se termine là où commence une ligne moins indentée.
-   SnakeYAML Engine donne les lignes de commentaire placées sous lui au scalaire, comme commentaires de
-   fin de ligne, mais elles sont sur des lignes à elles : le lecteur les rend à ce qui suit, comme
-   toute autre ligne de commentaire — le commentaire avant la clé suivante, l'`above` de l'élément
-   suivant, ou le pied de la section, que l'indentation de chaque ligne départage (règle 3). Un
-   commentaire sur la ligne de l'indicateur (`a: | # …`) reste en fin de ligne de la clé.
-5. Les commentaires des éléments d'une liste YAML sont mémorisés **par élément** (§ 3) ; en TOML, et
-   en YAML quand l'empreinte de la liste ne correspond plus, ils sont repliés dans **avant la
-   valeur** de l'entrée.
-6. Les lignes vides avant un bloc (commentaire et entrée) sont comptées dans `blankLinesBefore`
-   (Q3, répondue). TOML : une ligne vide **à l'intérieur** du bloc au-dessus d'une entrée le coupe,
-   comme au-dessus d'une table : la partie au-dessus de la dernière ligne vide ferme l'entrée du
-   dessus (« après la valeur »), le reste est le commentaire avant la clé. YAML : après un scalaire
-   simple (sans guillemets), le scanner de SnakeYAML Engine 2.10 ne s'arrête avant les lignes vides,
-   qu'il rend alors, que si la ligne suivante est moins indentée, est un commentaire ou commence par
-   un mot qui finit par `:`. Au-dessus de `max players: 2`, ou du `- ` d'un élément, il les prend
-   pour des fins de ligne du scalaire et n'en rend aucune. Le lecteur les compte entre la fin du
-   scalaire et la clé suivante quand toutes ces lignes ne contiennent, dans le texte lu, que des
-   espaces ou des tabulations, et que le moteur n'y rend ni commentaire ni ligne vide ; il les met
-   au-dessus de la clé comme celles que le moteur rend. Une ligne qui porte un indicateur (`-` ou
-   `?` seul, `- !!map`, `- &ancre`) n'est pas vide : l'écart est laissé tel quel. Entre un élément
-   scalaire et un élément section (`- word`, ligne vide, `- b: 1`), la ligne vide est lue sur la
-   première clé de la section, mais l'écrivain n'écrit de lignes vides entre deux éléments qu'à la
-   fin d'un élément section : elle n'est pas écrite (la première écriture est stable).
-6 bis. Un pied fait **seulement** de lignes `#` vides est abandonné avec ses lignes vides, comme un tel
-   en-tête (YAML, et pied d'une table TOML) : sinon ses lignes vides seraient écrites une fois, puis
-   perdues à la relecture.
-7. Une fin de ligne CRLF est **une** fin de ligne : le `\n` qui suit le `\r` ne compte pas comme une
-   ligne vide, et il n'ajoute donc pas de `blankLinesBefore` (TOML, les deux formats l'acceptant déjà
-   en lecture). À l'écriture, chaque format écrit ses fins de ligne : LF par défaut, ou le style qu'on
-   lui demande (`TomlWriter.setNewline`).
+1. A block at the head of the file followed by a blank line is the **header**; otherwise it belongs to the
+   first entry (Q4, answered). The blank line that separates it from the rest is the one that the writer
+   writes after it; the **following** blank lines are those of the first entry
+   (`blankLinesBefore`), written under the header. The TOML writer counts the blank line of the header
+   among those of a table: when a table follows the header, the TOML reader counts it too.
+2. A comment on the same line as a value or as a section header is "at end of line":
+   of the **value** for `key = value # …` and `port: 80 # …`, of the **key** for `[table] # …` and
+   `server: # …` (it is there that the two formats store it, research R4 and R6).
+3. The comment lines placed after the last entry of a section form its **footer**.
+   They therefore do not fill "after the value" of that last entry: it is the same place
+   in the file, and the footer wins, to stay rewritable when the section is emptied. In
+   YAML, the indentation designates the section, and a section closes as soon as a key of its parent
+   section is read: a line indented like its keys that comes after is no longer its footer, but the
+   comment before the key that follows it. The engine gives the lines placed under the last key
+   of a list item to the next item: when it is a scalar, those indented
+   like the keys of a section opened by the item above are its footer, as above
+   a key; the footer of the item itself has no indentation that distinguishes it, it is read back
+   above the next item. A line **alone on its line** above the `- ` of an item,
+   indented like the keys of the section of the item above (which are also those of
+   the item), closes that section; a line written after the `- ` is the comment of the item,
+   as well as all those that follow it. When the item is itself a list, the engine gives
+   these lines to its first scalar, read in the same way. In a list that is itself an
+   item of a list, whose items have no comment of their own, a line written after the
+   `- ` of the next item (the engine writes the footer there) is also that footer: at the column of
+   the scalar item, at any column when the item is a list. The footers of a
+   block of lines are its first lines: as soon as a line closes nothing, the following ones
+   neither, and the footers stay above the comment of what follows. A line only closes a
+   section that the document has not gone past: under the start of its last node and above the
+   node that follows it; the section of an item before the previous one, or of a list already finished, takes
+   no footer, whatever its column. A value left empty (`clé:`), which the engine
+   places on the token that follows it, under the comment lines, counts for the line of its key.
+   A footer that starts with an empty `#` line keeps it. In TOML,
+   only the part separated from the next table header by a blank line is a footer; the part
+   stuck to it is above the next table (research R6). At the end of the file, the blocks
+   separate: the **indented** lines, and those in **column 0 stuck** to the last entry
+   of the last table (no blank line before them), are the footer of that table (files
+   written by hand do not indent their tables, like `footers.toml`); a line in **column 0
+   preceded by a blank line** opens the footer of the root, which goes to the end of the file (§ 6).
+4. Any other comment is the comment **before the key** of the entry that follows it (FR-004).
+   A file that contains **only comments**, or nothing, is an empty configuration: the
+   first block, followed by a blank line, is the header, and the rest is the footer of the root; without
+   a blank line, the whole block is that footer, as in TOML. As in rule 1, the blank line under
+   the header is the one the writer writes with it: `blankLinesBeforeFooter` counts those that
+   follow it, in both formats. The writer then rewrites these lines alone, without `{}`.
+4 bis. YAML: SnakeYAML Engine reads a comment line **aligned** on the `#` of an end of line comment as
+   the continuation of it (`a: 1 # x` then `     # y`). An end of line has only one
+   line: the first stays at end of line, the following ones go to the block place that follows the line
+   in the file — "after the value" of a scalar ("after the key" if the value is on the next
+   line), the comment before the first key of a section ("after the key" if it is empty),
+   "before the value" of a list (written above the key), and, for the end of line of a list
+   item, the `above` of that same item, after the one it already carries.
+4 ter. YAML: a **scalar block** (`|` or `>`) ends where a less indented line begins.
+   SnakeYAML Engine gives the comment lines placed under it to the scalar, as end of line
+   comments, but they are on lines of their own: the reader returns them to what follows, as
+   any other comment line — the comment before the next key, the `above` of the next item, or the
+   footer of the section, which the indentation of each line separates (rule 3). A
+   comment on the line of the indicator (`a: | # …`) stays at end of line of the key.
+5. The comments of the items of a YAML list are stored **per item** (§ 3); in TOML, and
+   in YAML when the fingerprint of the list no longer matches, they are folded into **before the
+   value** of the entry.
+6. The blank lines before a block (comment and entry) are counted in `blankLinesBefore`
+   (Q3, answered). TOML: a blank line **inside** the block above an entry cuts it,
+   as above a table: the part above the last blank line closes the entry above
+   ("after the value"), the rest is the comment before the key. YAML: after a simple scalar
+   (without quotes), the scanner of SnakeYAML Engine 2.10 only stops before the blank lines,
+   which it then returns, if the next line is less indented, is a comment or starts with
+   a word that ends with `:`. Above `max players: 2`, or the `- ` of an item, it takes them
+   for end of lines of the scalar and returns none. The reader counts them between the end of the
+   scalar and the next key when all these lines contain, in the read text, only
+   spaces or tabs, and the engine returns neither comment nor blank line there; it puts them
+   above the key like those the engine returns. A line that carries an indicator (`-` or
+   `?` alone, `- !!map`, `- &ancre`) is not empty: the gap is left as is. Between a scalar item
+   and a section item (`- word`, blank line, `- b: 1`), the blank line is read on the
+   first key of the section, but the writer writes blank lines between two items only at the
+   end of a section item: it is not written (the first write is stable).
+6 bis. A footer made **only** of empty `#` lines is dropped with its blank lines, like such a
+   header (YAML, and footer of a TOML table): otherwise its blank lines would be written once, then
+   lost on read back.
+7. A CRLF end of line is **one** end of line: the `\n` that follows the `\r` does not count as a
+   blank line, and it therefore adds no `blankLinesBefore` (TOML, the two formats already accepting it
+   on read). On write, each format writes its end of lines: LF by default, or the style one
+   asks of it (`TomlWriter.setNewline`).
 
-## 5. Texte d'un commentaire
+## 5. Text of a comment
 
-- Le marqueur (`#`) et **une** espace qui le suit sont retirés ; le reste est conservé tel quel, y
-  compris les espaces intérieures (FR-012). Les espaces en fin de ligne sont retirées.
-- À l'écriture : `#`, une espace, puis le texte. Une ligne vide du texte s'écrit `#`.
-- Une ligne vide **entre deux blocs de commentaires** n'est pas représentée : les lignes d'un
-  commentaire se suivent sans ligne vide. Les lignes vides *avant* un commentaire, elles, sont
-  gardées (`blankLinesBefore`, `blankLinesBeforeFooter`). Exception, le pied de la racine : une
-  ligne vide entre deux de ses blocs y est gardée comme une ligne vide du texte, donc réécrite `#`
-  (`# eof 1`, ligne vide, `# eof 2` revient en `# eof 1`, `#`, `# eof 2`) ; aucun texte n'est
-  perdu et la seconde écriture est identique à la première.
-- TOML : les caractères de contrôle restent refusés (règle actuelle de `TomlParser.setComment`).
+- The marker (`#`) and **one** space that follows it are removed; the rest is kept as is, inner
+  spaces included (FR-012). The spaces at end of line are removed.
+- On write: `#`, a space, then the text. A blank line of the text is written `#`.
+- A blank line **between two blocks of comments** is not represented: the lines of a
+  comment follow one another without a blank line. The blank lines *before* a comment, for their part, are
+  kept (`blankLinesBefore`, `blankLinesBeforeFooter`). Exception, the footer of the root: a
+  blank line between two of its blocks is kept there as a blank line of the text, therefore rewritten `#`
+  (`# eof 1`, blank line, `# eof 2` comes back as `# eof 1`, `#`, `# eof 2`); no text is
+  lost and the second write is identical to the first.
+- TOML: control characters stay refused (current rule of `TomlParser.setComment`).
 
-## 6. Correspondance TOML : trois places physiques pour six positions
+## 6. TOML correspondence: three physical places for six positions
 
-TOML n'a **pas** de nœud de clé distinct du nœud de valeur : `key = value` est une seule ligne, et
-`[table]` n'a pas de valeur. Les deux positions jumelles d'une même place physique sont donc
-**écrites l'une après l'autre, sans perte de texte**, et **relues fusionnées**.
+TOML has **no** key node distinct from the value node: `key = value` is a single line, and
+`[table]` has no value. The two twin positions of one same physical place are therefore
+**written one after the other, without loss of text**, and **read back merged**.
 
-| Place physique | Positions du modèle | Écriture | Relecture |
+| Physical place | Positions of the model | Write | Read back |
 |---|---|---|---|
-| lignes au-dessus de `key =` ou `[table]` | avant la clé + avant la valeur | lignes de la clé, puis lignes de la valeur | avant la clé (la séparation est perdue) |
-| ` # …` en fin de ligne | en fin de ligne de la clé + en fin de ligne de la valeur | clé puis valeur sur la même ligne, séparées par une espace | en fin de ligne de la valeur (entrée simple), en fin de ligne de la clé (`[table] # …`) |
-| lignes après l'entrée | après la clé + après la valeur + pied de section | clé puis valeur, suivies d'une ligne vide si une entrée suit | pied de section, ou avant la clé de l'entrée suivante si la ligne vide manque |
+| lines above `key =` or `[table]` | before the key + before the value | lines of the key, then lines of the value | before the key (the separation is lost) |
+| ` # …` at end of line | at end of line of the key + at end of line of the value | key then value on the same line, separated by a space | at end of line of the value (simple entry), at end of line of the key (`[table] # …`) |
+| lines after the entry | after the key + after the value + section footer | key then value, followed by a blank line if an entry follows | section footer, or before the key of the next entry if the blank line is missing |
 
-Le pied d'une table qui a des sous-tables suit sa **dernière entrée simple**, puis une ligne vide le
-sépare du premier en-tête de sous-table : c'est ainsi qu'il est relu comme le pied de la table.
-« Après la clé » et « après la valeur » de cette dernière entrée sont écrits **sous les lignes vides
-du pied**, juste au-dessus de lui — de même au-dessus du pied de la racine quand aucune table ne suit :
-écrits au-dessus de ces lignes vides, le lecteur couperait les deux blocs à la ligne vide, et la
-seconde écriture la déplacerait. Ils sont relus comme le début du pied. Une
-table qui n'a **aucune** entrée simple n'a pas de ligne à lui : son pied est écrit collé au-dessus du
-premier en-tête de sous-table, et relu comme le commentaire avant la clé de cette sous-table (limite du
+The footer of a table that has sub-tables follows its **last simple entry**, then a blank line
+separates it from the first sub-table header: it is thus read back as the footer of the table.
+"After the key" and "after the value" of that last entry are written **under the blank lines
+of the footer**, just above it — likewise above the footer of the root when no table follows:
+written above these blank lines, the reader would cut the two blocks at the blank line, and the
+second write would move it. They are read back as the start of the footer. A
+table that has **no** simple entry has no line of its own: its footer is written stuck above the
+first sub-table header, and read back as the comment before the key of that sub-table (limit of the
 format).
 
-Une entrée écrite comme une `[table]` ou un `[[array]]` n'a qu'une ligne, son en-tête : « après la clé »,
-« avant la valeur », les commentaires d'éléments (§ 3) et « après la valeur » sont écrits au-dessus de
-l'en-tête, après le commentaire avant la clé, et relus comme ce commentaire ; les deux fins de ligne
-sont écrites sur l'en-tête, `[t] # clé # valeur`, comme sur la ligne d'une entrée simple. Une table qui
-ne contient que des sous-tables garde son en-tête quand il porte un commentaire de fin de ligne,
-qui n'a pas d'autre ligne.
+An entry written as a `[table]` or a `[[array]]` has only one line, its header: "after the key",
+"before the value", the item comments (§ 3) and "after the value" are written above the
+header, after the comment before the key, and read back as that comment; the two ends of line
+are written on the header, `[t] # clé # valeur`, as on the line of a simple entry. A table that
+contains only sub-tables keeps its header when it carries an end of line comment,
+which has no other line.
 
-Les lignes vides de part et d'autre d'un commentaire sont toutes comptées (FR-015) : celles au-dessus
-d'un commentaire qui ferme l'entrée du dessus (« après la valeur ») sont écrites sous lui, avant
-l'entrée suivante ; celles sous un commentaire collé à la clé suivante sont écrites au-dessus de lui.
-Le nombre est gardé, la place change une fois. Un `[[array]]` n'a qu'un nombre de lignes vides, celui
-de sa clé : c'est celui de son **premier** élément, les lignes vides avant les éléments suivants ne
-sont pas gardées. Avant un `[[array]]`, l'écrivain écrit exactement les
-lignes vides lues, sans en compter une pour le séparateur qu'il n'écrit pas.
+The blank lines on either side of a comment are all counted (FR-015): those above
+a comment that closes the entry above ("after the value") are written under it, before
+the next entry; those under a comment stuck to the next key are written above it.
+The number is kept, the place changes once. A `[[array]]` has only one number of blank lines, that
+of its key: it is the one of its **first** item, the blank lines before the following items are not
+kept. Before an `[[array]]`, the writer writes exactly the
+read blank lines, without counting one for the separator that it does not write.
 
-Un commentaire de fin de ligne posé sur une valeur qui n'est **pas** un scalaire reste sur la ligne de
-la valeur quand l'écrivain y écrit la valeur — les listes TOML restent en ligne, `x = [1, 2] # …` — et
-passe sur la ligne de l'**en-tête** quand la valeur devient une `[table]` (`[t] # …`, FR-005, E2). Il
-est donc toujours relu en fin de ligne, de la valeur ou de la clé ; rien n'est replié au-dessus de la
-ligne, sauf les commentaires d'éléments de liste, qui n'ont pas de place à eux, et ceux des sections
-qu'une valeur écrite sur une ligne contient — une liste YAML qui mêle des sections et des scalaires
-devient un tableau de tables en ligne : les commentaires de ces sections sont repliés au-dessus de
-l'entrée, dans l'ordre du fichier.
+An end of line comment put on a value that is **not** a scalar stays on the line of
+the value when the writer writes the value there — TOML lists stay in line, `x = [1, 2] # …` — and
+moves to the line of the **header** when the value becomes a `[table]` (`[t] # …`, FR-005, E2). It
+is therefore always read back at end of line, of the value or of the key; nothing is folded above the
+line, except the list item comments, which have no place of their own, and those of the sections
+that a value written on one line contains — a YAML list that mixes sections and scalars
+becomes an in-line array of tables: the comments of these sections are folded above
+the entry, in file order.
 
-Les blocs des éléments d'un `[[array]]` se replient dans un seul commentaire de la clé (§ 3) : le
-lecteur rassemble leurs lignes pendant la lecture et pose le commentaire une fois, à la fin, si bien
-que lire n éléments commentés prend un temps proportionnel à n.
+The blocks of the items of an `[[array]]` fold into a single comment of the key (§ 3): the
+reader gathers their lines during the read and sets the comment once, at the end, so
+that reading n commented items takes a time proportional to n.
 
-## 6 bis. Correspondance YAML : cinq places physiques pour six positions
+## 6 bis. YAML correspondence: five physical places for six positions
 
-YAML distingue la clé de la valeur, mais **pas** « après la clé » de « avant la valeur » : les deux
-sont les lignes de commentaire comprises entre la ligne de la clé et la valeur (`server:` puis
-`# …`, puis les clés de la section). Un lecteur les range dans l'une des deux, jamais dans les deux,
-et un écrivain les écrit à la suite l'une de l'autre dans cet ordre. Les quatre autres positions ont
-chacune leur place (avant la clé, en fin de ligne de la clé, en fin de ligne de la valeur, après la
-valeur), plus le pied, l'en-tête et les lignes vides.
+YAML distinguishes the key from the value, but **not** "after the key" from "before the value": the two
+are the comment lines between the line of the key and the value (`server:` then
+`# …`, then the keys of the section). A reader stores them in one of the two, never in the two,
+and a writer writes them one after the other in this order. The four other positions each have
+their place (before the key, at end of line of the key, at end of line of the value, after the
+value), plus the footer, the header and the blank lines.
 
-Conséquence pour une configuration lue puis écrite : rien ne se perd en texte, une position se
-simplifie, et la seconde écriture est identique à la première (FR-013).
+Consequence for a configuration read then written: nothing is lost in text, one position is
+simplified, and the second write is identical to the first (FR-013).
 
-Une limite commune aux deux formats : **une ligne vide entre un commentaire et la clé qu'il précède**
-(`port: 1` / `port = 1` après le commentaire et une ligne vide) n'a pas de place dans le modèle, qui ne
-retient que `blankLinesBefore`, donc avant le bloc. L'écrivain l'écrit **au-dessus du commentaire**
-(YAML `server:` puis ligne vide puis le commentaire ; TOML `[server]` puis ligne vide puis le
-commentaire), et la relecture la garde là : le nombre de lignes vides est conservé, sa place change une
-fois, puis le fichier est stable (FR-013, FR-015).
+A limit common to both formats: **a blank line between a comment and the key it precedes**
+(`port: 1` / `port = 1` after the comment and a blank line) has no place in the model, which only
+keeps `blankLinesBefore`, therefore before the block. The writer writes it **above the comment**
+(YAML `server:` then blank line then the comment; TOML `[server]` then blank line then the
+comment), and the read back keeps it there: the number of blank lines is kept, its place changes once,
+then the file is stable (FR-013, FR-015).
 
-Autres limites, propres à YAML :
+Other limits, specific to YAML:
 
-- **une seule fin de ligne par ligne** : deux commentaires de fin de ligne écrits l'un sous l'autre
-  seraient relus comme un seul sur deux lignes (§ 4, règle 4 bis). Pour une section ou une liste qui
-  porte à la fois « fin de ligne de la clé » et « fin de ligne de la valeur », la seconde est écrite
-  au-dessus de la clé ;
-- **collection vide** (`{}`, `[]`) : le moteur n'a pas de place pour un commentaire sur sa ligne ; ses
-  deux fins de ligne sont écrites au-dessus de la clé, avant les lignes qui suivent la clé, dans
-  l'ordre du fichier (de même pour une collection sous une clé qui n'est pas une clé simple) ;
-- **clé qui n'est pas une clé simple** (vide, plus longue que la limite des réglages, sur plusieurs
-  lignes) : le moteur l'écrit `? clé` puis `: valeur`, sans place entre les deux ni sur leurs lignes ;
-  toutes les positions de l'entrée, sauf « après la valeur », sont écrites au-dessus de la clé. Le
-  moteur écrit la première clé d'une section valeur sur la ligne du `:` : quand cette clé a un
-  commentaire ou des lignes vides au-dessus d'elle, l'écrivain passe d'abord à la ligne, et ils sont
-  relus comme ceux de cette clé, et non comme la fin de ligne de la section ;
-- **lignes vides entre les éléments-sections d'une liste** : le moteur écrit une ligne émise avant un
-  élément après son `- ` ; elles sont écrites à la fin de l'élément du dessus. Les lignes vides entre
-  la clé et le premier `- `, ou avant un élément qui suit un scalaire, n'ont pas de place et sont
-  perdues ;
+- **a single end of line per line**: two end of line comments written one under the other
+  would be read back as a single one on two lines (§ 4, rule 4 bis). For a section or a list that
+  carries both "end of line of the key" and "end of line of the value", the second is written
+  above the key;
+- **empty collection** (`{}`, `[]`): the engine has no place for a comment on its line; its
+  two ends of line are written above the key, before the lines that follow the key, in
+  file order (likewise for a collection under a key that is not a simple key);
+- **key that is not a simple key** (empty, longer than the limit of the settings, on several
+  lines): the engine writes it `? clé` then `: valeur`, with no place between the two nor on their lines;
+  all the positions of the entry, except "after the value", are written above the key. The
+  engine writes the first key of a value section on the line of the `:`: when that key has a
+  comment or blank lines above it, the writer first moves to the next line, and they are
+  read back as those of that key, and not as the end of line of the section;
+- **blank lines between the section items of a list**: the engine writes a line emitted before an
+  item after its `- `; they are written at the end of the item above. The blank lines between
+  the key and the first `- `, or before an item that follows a scalar, have no place and are
+  lost;
 
-- **ligne vide après un bloc scalaire** (`|` ou `>`) : le moteur lit cette ligne vide comme la fin du
-  bloc, pas comme une ligne vide du document, et elle n'arrive donc pas dans les `blockComments` de la
-  clé suivante ; un bloc qui garde ses dernières fins de ligne (`|+`) la prendrait même pour une ligne
-  de plus de sa valeur. L'écrivain n'écrit donc **aucune** ligne vide sous une valeur qu'il écrit en
-  bloc — celles de l'entrée suivante, du pied ou de l'élément suivant —, et la première écriture est
-  déjà stable (cas `multiline-values.*` du corpus) ;
-- **fin de ligne d'une valeur écrite en bloc** (une chaîne sur plusieurs lignes, écrite `|`) : le bloc
-  finit avec sa dernière ligne, et le moteur écrit un commentaire émis après lui sur une ligne à lui,
-  relu comme le commentaire de ce qui suit. Ce commentaire est écrit **au-dessus de la clé** (ou de
-  l'élément de liste), comme celui d'une collection vide ; « en fin de ligne de la clé » reste sur la
-  ligne de l'indicateur (`a: | # …`). C'est l'analyse de l'émetteur qui permet le bloc : elle le
-  refuse pour une chaîne qui a une espace avant une fin de ligne ou à la fin, ou un caractère autre
-  que `\n` et l'ASCII imprimable (une tabulation, un retour chariot), sauf un caractère unicode
-  imprimable quand les réglages permettent l'unicode (`Emitter.analyzeScalar`, SnakeYAML Engine
-  2.10). L'écrivain applique la même règle et écrit une telle chaîne entre guillemets doubles,
-  comme une valeur simple : la fin de ligne de la clé reste sur la ligne de la clé, la valeur
-  passe dessous, la fin de ligne de la valeur reste sur sa ligne, et les lignes vides sous elle
-  sont gardées ;
-- **après la valeur** : le moteur n'écrit un commentaire de bloc qu'à l'indentation de l'entrée, pas sur la
-  ligne de la valeur. L'écrivain l'écrit **sous les lignes vides de ce qui suit** — l'entrée suivante,
-  le pied de la section — ou au-dessus de l'élément de liste suivant ; écrit au-dessus de ces lignes
-  vides, il serait relu comme le commentaire de ce qui suit avec une ligne vide sous lui, et la
-  seconde écriture déplacerait la ligne vide. La relecture le rend comme le commentaire avant la clé
-  suivante, le début du pied, ou l'`above` de l'élément suivant : la position change une fois, et la
-  première écriture est déjà stable (FR-013). Sans rien qui le suive dans sa section, il la termine,
-  et il est relu comme son pied ;
-- **pied d'un élément de liste suivi d'un autre** : le moteur donne les lignes placées sous la
-  dernière clé d'un élément à l'élément suivant, à n'importe quelle indentation ; le pied d'une
-  section qui est un élément, et pas le dernier, est donc écrit au-dessus de l'élément suivant, où il
-  est relu. Un élément qui est une collection vide (`{}`, `[]`) n'a pas de place pour une ligne
-  au-dessus de lui : ces lignes attendent l'élément d'après ;
-- **pied d'une section vide** : une section vide s'écrit `{}`, sans ligne pour un pied ; le pied est
-  écrit après elle, comme « après la valeur », et relu comme le commentaire de ce qui suit (une
-  section vidée par programme, ou une table vide lue en TOML) ;
-- **« avant la valeur » et « après la valeur » d'une section** : le lecteur n'en donne pas à une
-  section (FR-005), mais celles posées par programme, ou lues en TOML, sont gardées : la première
-  au-dessus de la clé, la seconde après la section, comme après toute valeur ;
-- **commentaire aligné sur une fin de ligne, sous une ligne vide** : le moteur lit une ligne de
-  commentaire alignée sur le `#` d'une fin de ligne comme sa suite, et échoue quand une ligne vide les
-  sépare. Le commentaire de la première clé d'une section peut être aligné sur la fin de ligne de la
-  clé de la section quand cette clé a au plus l'indentation moins deux points de code (`k0: # x` avec
-  une indentation de 4) : les lignes vides entre les deux ne sont alors pas écrites. Une clé plus
-  longue garde ces lignes vides ;
-- **valeur écrite comme une section** : l'entrée ne reçoit aucune position de valeur (FR-005) ; le
-  commentaire placé entre `section:` et sa première clé est le commentaire avant la clé de cette
-  première clé — le moteur le range sur le nœud de cette clé (mesuré sur SnakeYAML Engine 2.10). Son
-  « après la clé » n'a donc pas de place après le nœud de la clé : l'écrivain le replie **au-dessus
-  de la ligne de la clé**, après le commentaire avant la clé de l'entrée, et la relecture le rend avec
-  lui — la position change une fois, puis le fichier est stable (FR-013). C'est le même repli que
-  pour une séquence de bloc ; le cas `section-positions.*` du corpus le montre, posé par programme ;
-- **valeur écrite comme une séquence de bloc** : « après la clé » et « avant la valeur » n'ont pas de
-  place à eux, parce que le moteur attache toute ligne comprise entre la clé et le premier `- ` à
-  l'**élément 0**. L'écrivain les replie **au-dessus de la ligne de la clé**, après le commentaire
-  avant la clé de l'entrée, dans l'ordre : avant la clé, après la clé, avant la valeur, puis les
-  commentaires d'éléments repliés quand la liste a changé (§ 3). La relecture rend tout le bloc comme
-  commentaire avant la clé : la position change une fois, puis le fichier est stable (FR-013). Un
-  commentaire écrit à la main entre la clé et le premier `- ` reste celui de l'élément 0 ; le cas
-  `list-positions.*` du corpus montre la forme repliée, posée par programme.
+- **blank line after a scalar block** (`|` or `>`): the engine reads this blank line as the end of the
+  block, not as a blank line of the document, and it therefore does not arrive in the `blockComments` of the
+  next key; a block that keeps its last end of lines (`|+`) would even take it for one more line
+  of its value. The writer therefore writes **no** blank line under a value that it writes as a
+  block — be it those of the next entry, of the footer or of the next item —, and the first write is
+  already stable (`multiline-values.*` case of the corpus);
+- **end of line of a value written as a block** (a string on several lines, written `|`): the block
+  ends with its last line, and the engine writes a comment emitted after it on a line of its own,
+  read back as the comment of what follows. This comment is written **above the key** (or of
+  the list item), like the one of an empty collection; "at end of line of the key" stays on the
+  line of the indicator (`a: | # …`). It is the analysis of the emitter that allows the block: it
+  refuses it for a string that has a space before an end of line or at the end, or a character other
+  than `\n` and printable ASCII (a tab, a carriage return), except a printable unicode character
+  when the settings allow unicode (`Emitter.analyzeScalar`, SnakeYAML Engine
+  2.10). The writer applies the same rule and writes such a string between double quotes,
+  like a simple value: the end of line of the key stays on the line of the key, the value
+  moves below, the end of line of the value stays on its line, and the blank lines under it
+  are kept;
+- **after the value**: the engine writes a block comment only at the indentation of the entry, not on the
+  line of the value. The writer writes it **under the blank lines of what follows** — the next entry,
+  the footer of the section — or above the next list item; written above these blank
+  lines, it would be read back as the comment of what follows with a blank line under it, and the
+  second write would move the blank line. The read back returns it as the comment before the next key,
+  the start of the footer, or the `above` of the next item: the position changes once, and the
+  first write is already stable (FR-013). With nothing following it in its section, it ends it,
+  and it is read back as its footer;
+- **footer of a list item followed by another**: the engine gives the lines placed under the
+  last key of an item to the next item, at any indentation; the footer of a
+  section that is an item, and not the last one, is therefore written above the next item, where it
+  is read back. An item that is an empty collection (`{}`, `[]`) has no place for a line
+  above it: these lines wait for the item after;
+- **footer of an empty section**: an empty section is written `{}`, without a line for a footer; the footer is
+  written after it, as "after the value", and read back as the comment of what follows (a
+  section emptied programmatically, or an empty table read in TOML);
+- **"before the value" and "after the value" of a section**: the reader gives none to a
+  section (FR-005), but those set programmatically, or read in TOML, are kept: the first
+  above the key, the second after the section, as after any value;
+- **comment aligned on an end of line, under a blank line**: the engine reads a comment line
+  aligned on the `#` of an end of line as its continuation, and fails when a blank line separates them.
+  The comment of the first key of a section can be aligned on the end of line of the
+  key of the section when that key has at most the indentation minus two code points (`k0: # x` with
+  an indentation of 4): the blank lines between the two are then not written. A longer key
+  keeps these blank lines;
+- **value written as a section**: the entry receives no value position (FR-005); the
+  comment placed between `section:` and its first key is the comment before the key of that
+  first key — the engine stores it on the node of that key (measured on SnakeYAML Engine 2.10). Its
+  "after the key" therefore has no place after the node of the key: the writer folds it **above
+  the line of the key**, after the comment before the key of the entry, and the read back returns it with
+  it — the position changes once, then the file is stable (FR-013). It is the same fold as
+  for a block sequence; the `section-positions.*` case of the corpus shows it, set programmatically;
+- **value written as a block sequence**: "after the key" and "before the value" have no
+  place of their own, because the engine attaches every line between the key and the first `- ` to
+  **item 0**. The writer folds them **above the line of the key**, after the comment
+  before the key of the entry, in this order: before the key, after the key, before the value, then the
+  folded item comments when the list has changed (§ 3). The read back returns the whole block as
+  comment before the key: the position changes once, then the file is stable (FR-013). A
+  comment written by hand between the key and the first `- ` stays the one of item 0; the case
+  `list-positions.*` of the corpus shows the folded form, set programmatically.
 
-Ce que TOML **ne peut pas** porter, et que seul YAML distingue :
+What TOML **cannot** carry, and that only YAML distinguishes:
 
-- **avant la valeur** séparé de **avant la clé** : les deux sont au-dessus de la ligne ;
-- **en fin de ligne de la clé** séparé de **en fin de ligne de la valeur** : une seule ligne, un seul
-  `#` ; `key = value # …` ne permet pas de commentaire entre la clé et la valeur ;
-- **après la clé** séparé de **après la valeur** : mêmes lignes, après l'entrée.
+- **before the value** separated from **before the key**: the two are above the line;
+- **at end of line of the key** separated from **at end of line of the value**: a single line, a single
+  `#`; `key = value # …` does not allow a comment between the key and the value;
+- **after the key** separated from **after the value**: same lines, after the entry.
 
-Conséquences pour une configuration lue en YAML puis écrite en TOML : les positions jumelles sont
-conservées en texte, écrites dans l'ordre clé puis valeur, et la relecture du TOML les rend en une
-seule position. Une seconde écriture TOML est identique à la première (FR-013) ; c'est la position,
-pas le texte, qui se simplifie. Une configuration lue en TOML puis écrite en YAML ne gagne pas de
-position : les positions vides restent vides.
+Consequences for a configuration read in YAML then written in TOML: the twin positions are
+kept in text, written in the order key then value, and the TOML read back returns them in a single
+position. A second TOML write is identical to the first (FR-013); it is the position,
+not the text, that is simplified. A configuration read in TOML then written in YAML gains no
+position: the empty positions stay empty.
 
-## 7. Valeurs d'une configuration YAML commentée
+## 7. Values of a commented YAML configuration
 
-Une configuration qui **n'est pas** une `CommentedConfig` est écrite par le `Dump` du moteur, octet
-pour octet comme `origin/dev` (y compris `!!set`, `!!binary` ou une étiquette Java, que le lecteur
-refuse), à une exception près : les réglages du format n'écrivent plus une collection en ligne sur
-plusieurs lignes (`setMultiLineFlow(false)`), et une collection vide s'écrit `{}` ou `[]` sur la
-ligne de sa clé, et non plus `{` puis `}` sur la ligne suivante, dans les deux écrivains. Une
-`CommentedConfig`, même sans aucun commentaire (c'est le type par défaut du format YAML), est écrite
-événement par événement, et chaque valeur doit être relue par le lecteur du format :
+A configuration that is **not** a `CommentedConfig` is written by the `Dump` of the engine, byte
+for byte like `origin/dev` (including `!!set`, `!!binary` or a Java tag, which the reader
+refuses), with one exception: the settings of the format no longer write a collection in line on
+several lines (`setMultiLineFlow(false)`), and an empty collection is written `{}` or `[]` on the
+line of its key, and no longer `{` then `}` on the next line, in both writers. A
+`CommentedConfig`, even without any comment (it is the default type of the YAML format), is written
+event by event, and each value must be read back by the reader of the format:
 
-- un nombre entier, un booléen, une énumération (son nom), une chaîne, une liste, une section : comme
-  avant ;
-- un tableau Java est une liste de ses éléments, chacun écrit comme toute valeur, et il est relu
-  comme une `List` (un `byte[]` revient en `List<Integer>`) ; `origin/dev` écrivait `'[B@…'`, qui
-  perdait la donnée ;
-- toute autre valeur passe par le représentant du moteur, mais son résultat n'est gardé que si c'est
-  un scalaire à étiquette standard (`str`, `int`, `float`, `bool`, `null`) **et** qu'il se relit
-  comme la valeur elle-même, ou comme un nombre du même genre et de même valeur (un flottant relu en
-  `Double`, un `BigInteger` relu dans le plus petit type qui le contient : `5` et non plus `'5'`,
-  quelle que soit sa taille ; `NaN` et les infinis sont écrits `.nan`, `.inf`, `-.inf`, et non plus
-  `!!float 'NaN'`) ;
-- sinon la valeur est écrite comme son texte, comme `origin/dev` l'écrivait : un ensemble (`'[1, 2]'`),
-  un `BigDecimal` (`'1.50'`, un `Double` perdrait son échelle), un nombre atomique (`'5'`), un
-  `Optional`, un `UUID`, un type `java.time`.
+- an integer, a boolean, an enumeration (its name), a string, a list, a section: as
+  before;
+- a Java array is a list of its items, each written like any value, and it is read back
+  as a `List` (a `byte[]` comes back as a `List<Integer>`); `origin/dev` wrote `'[B@…'`, which
+  lost the data;
+- any other value goes through the representative of the engine, but its result is kept only if it is
+  a scalar with a standard tag (`str`, `int`, `float`, `bool`, `null`) **and** it is read back
+  as the value itself, or as a number of the same kind and of the same value (a float read back as
+  `Double`, a `BigInteger` read back in the smallest type that contains it: `5` and no longer `'5'`,
+  whatever its size; `NaN` and the infinities are written `.nan`, `.inf`, `-.inf`, and no longer
+  `!!float 'NaN'`);
+- otherwise the value is written as its text, as `origin/dev` wrote it: a set (`'[1, 2]'`),
+  a `BigDecimal` (`'1.50'`, a `Double` would lose its scale), an atomic number (`'5'`), an
+  `Optional`, a `UUID`, a `java.time` type.
 
-Un document `canonical` n'a pas de place pour une fin de ligne, un pied ou une ligne vide : il est
-écrit comme le graphe de nœuds, comme `origin/dev` l'écrivait.
+A `canonical` document has no place for an end of line, a footer or a blank line: it is
+written as the node graph, as `origin/dev` wrote it.
 
-## 8. Limites connues
+## 8. Known limits
 
-- TOML, rare : une table qui n'a **aucune** entrée simple et porte un pied ou un commentaire, quand
-  elle est suivie de sous-tables ou d'un `[[array]]` à plusieurs niveaux, peut voir ce commentaire
-  relu comme le pied d'une autre table (son indentation change une fois) ; de même pour les lignes
-  vides entre un « après la valeur », un pied et un en-tête de sous-table écrit depuis une table en
-  ligne. Le texte est gardé, la seconde écriture est stable. Ces formes viennent surtout d'un YAML
-  écrit en TOML ; un fichier TOML relu puis réécrit les rencontre rarement.
-- YAML, fins de ligne en CR seul (`setBestLineBreak("\r")`) : le moteur ne lit aucune ligne vide
-  avant le `- ` d'un élément ; l'écrivain n'en écrit donc pas là, et ces lignes vides sont perdues.
-- TOML : une chaîne de `[[a.b]]` imbriqués sans entrée simple peut demander une troisième écriture
-  avant d'être stable.
-- YAML : SnakeYAML Engine échoue (`ClassCastException`) sur certaines suites de commentaires qu'un
-  fichier écrit à la main peut contenir, par exemple `--- # commentaire`, ou sous un bloc scalaire
-  une ligne de commentaire indentée, une ligne vide puis une autre ligne indentée, ou un commentaire
-  sur la ligne de l'indicateur d'un bloc scalaire qui est directement un élément de liste
-  (`- | # c`) ; `a: | # c` et `- k: | # c` sont lus. `origin/dev` échoue de la même façon. Le
-  lecteur rend alors une `ParsingException` ; l'écrivain n'écrit jamais ces formes.
-- YAML : un document qui n'a que des commentaires et un marqueur `---` (ou `{}` à la racine) perd ses
-  commentaires ; `origin/dev` les perdait aussi. Pour la même raison, une configuration sans entrée
-  est écrite sans les directives des réglages (`setYamlDirective`, `setTagDirective`), qui
-  demandent un marqueur `---` ; une configuration qui a des entrées les écrit, comme `origin/dev`.
-- YAML, alias : la fin de ligne d'une ligne d'alias (`b: *x # c`) est perdue, et le commentaire du
-  nœud ancré est répété sur chaque alias. C'est le moteur qui les rend ainsi.
-- YAML : une ligne vide au-dessus d'un élément de liste scalaire, ou entre une clé et son premier
-  élément, est perdue : un élément n'a pas de `blankLinesBefore`, seule la première clé d'un élément
-  section en porte un (§ 4, règle 6). `origin/dev` les perdait aussi ; la première écriture est
+- TOML, rare: a table that has **no** simple entry and carries a footer or a comment, when
+  it is followed by sub-tables or by a multi-level `[[array]]`, can see that comment
+  read back as the footer of another table (its indentation changes once); likewise for the blank
+  lines between an "after the value", a footer and a sub-table header written from an in-line
+  table. The text is kept, the second write is stable. These forms mostly come from a YAML
+  written in TOML; a TOML file read back then rewritten rarely meets them.
+- YAML, end of lines in CR alone (`setBestLineBreak("\r")`): the engine reads no blank line
+  before the `- ` of an item; the writer therefore writes none there, and these blank lines are lost.
+- TOML: a string of nested `[[a.b]]` without a simple entry can require a third write
+  before being stable.
+- YAML: SnakeYAML Engine fails (`ClassCastException`) on some comment sequences that a
+  hand-written file can contain, for example `--- # commentaire`, or under a scalar block
+  a comment line indented, a blank line then another indented line, or a comment
+  on the line of the indicator of a scalar block that is directly a list item
+  (`- | # c`); `a: | # c` and `- k: | # c` are read. `origin/dev` fails in the same way. The
+  reader then returns a `ParsingException`; the writer never writes these forms.
+- YAML: a document that has only comments and a `---` marker (or `{}` at the root) loses its
+  comments; `origin/dev` lost them too. For the same reason, a configuration without an entry
+  is written without the directives of the settings (`setYamlDirective`, `setTagDirective`), which
+  require a `---` marker; a configuration that has entries writes them, like `origin/dev`.
+- YAML, alias: the end of line of an alias line (`b: *x # c`) is lost, and the comment of the
+  anchored node is repeated on each alias. It is the engine that returns them so.
+- YAML: a blank line above a scalar list item, or between a key and its first
+  item, is lost: an item has no `blankLinesBefore`, only the first key of a section item
+  carries one (§ 4, rule 6). `origin/dev` lost them too; the first write is
   stable.
-- YAML : une ligne qui ne tient qu'un `?`, dans le texte d'un bloc scalaire ou la suite d'un scalaire
-  simple, juste au-dessus de la première clé d'un élément section (`- |`, ` ?`, `- k: 1`), est prise
-  pour l'indicateur de cette clé : la colonne des clés de la section est mal lue, et son pied la
-  quitte (il est relu plus haut, par exemple comme pied de la racine). Le texte est gardé, la
-  première écriture est stable.
-- YAML, `LoadSettings.setUseMarks(false)` : sans position, le lecteur ne départage plus un pied par sa
-  colonne et ne recompte pas les lignes vides que le scanner avale. Le pied d'une section est relu
-  au-dessus de la clé qui la suit (ou rejoint le pied de la section la plus profonde), et ces lignes
-  vides sont perdues. Les lignes de commentaire sous un bloc scalaire imbriqué sont relues au-dessus
-  de sa clé, une ligne par écriture ; une ligne vide ou un tel commentaire peut encore bouger aux
-  écritures suivantes. Aucun texte n'est perdu.
+- YAML: a line that holds only a `?`, in the text of a scalar block or the continuation of a simple
+  scalar, just above the first key of a section item (`- |`, ` ?`, `- k: 1`), is taken
+  for the indicator of that key: the column of the keys of the section is badly read, and its footer
+  leaves it (it is read back higher, for example as footer of the root). The text is kept, the
+  first write is stable.
+- YAML, `LoadSettings.setUseMarks(false)`: without position, the reader no longer separates a footer by its
+  column and no longer recounts the blank lines that the scanner swallows. The footer of a section is read back
+  above the key that follows it (or joins the footer of the deepest section), and these blank
+  lines are lost. The comment lines under a nested scalar block are read back above
+  its key, one line per write; a blank line or such a comment can still move on the following
+  writes. No text is lost.

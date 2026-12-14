@@ -1,15 +1,15 @@
-# Contrat : accès aux clés et chemin des erreurs
+# Contract: key access and error path
 
-**Module** : `core` · **Paquet** : `re.neotamia.nightconfig.core.serde`
-**Consommateurs** : [metadata-layer-api.md](metadata-layer-api.md) (couche de métadonnées), modules
-`serde-gson` et `serde-jackson`, NTConfig (`003-serialization-engines` : schéma, clés inconnues, clé
-de version, migrations)
-**Exigences** : FR-012, FR-020 à FR-025 · **Décisions** : [research.md](../research.md) R11, R12, R16
+**Module**: `core` · **Package**: `re.neotamia.nightconfig.core.serde`
+**Consumers**: [metadata-layer-api.md](metadata-layer-api.md) (metadata layer), modules
+`serde-gson` and `serde-jackson`, NTConfig (`003-serialization-engines`: schema, unknown keys, version
+key, migrations)
+**Requirements**: FR-012, FR-020 to FR-025 · **Decisions**: [research.md](../research.md) R11, R12, R16
 
-Ce document fait foi pour les signatures publiques. Les noms de paramètres et la Javadoc peuvent être
-précisés à l'implémentation ; les types, les noms de méthodes et les comportements décrits ne peuvent
-pas l'être sans revenir sur ce contrat. Tous les types sont dans des fichiers nouveaux, propres au
-fork, sauf § 6. Les annotations `@NotNull` / `@Nullable` sont celles de `org.jetbrains.annotations`.
+This document is authoritative for the public signatures. The parameter names and the Javadoc may be
+refined at implementation; the types, the method names and the behaviors described may not
+be, without going back on this contract. All the types are in new files, specific to the
+fork, except § 6. The annotations `@NotNull` / `@Nullable` are those of `org.jetbrains.annotations`.
 
 ---
 
@@ -76,8 +76,8 @@ public sealed interface TypeKeys permits TypeKeys.Section, TypeKeys.EnumConstant
 }
 ```
 
-Les records copient leurs listes et dictionnaires (`List.copyOf`, dictionnaire non modifiable qui
-garde l'ordre) et refusent `null`.
+The records copy their lists and dictionaries (`List.copyOf`, unmodifiable dictionary that
+keeps the order) and refuse `null`.
 
 ## 3. `KeyEntry`
 
@@ -105,7 +105,7 @@ public record KeyEntry(
 }
 ```
 
-## 4. `SerdeContext.keyDescriber()` (fichier propre au fork, ajout)
+## 4. `SerdeContext.keyDescriber()` (fork-specific file, addition)
 
 ```java
 /**
@@ -115,76 +115,76 @@ public record KeyEntry(
 public @NotNull Optional<ConfigKeyDescriber> keyDescriber();
 ```
 
-## 5. Règles
+## 5. Rules
 
-- K1. **Ordre** : `Section.entries` suit l'ordre dans lequel le moteur écrit les clés (FR-016,
-  FR-023). Une entrée `writeSkip = ALWAYS` est à la place qu'elle aurait si elle était écrite.
-- K2. **Présence** : une entrée `writeSkip = ALWAYS` et `readSkip = ALWAYS` n'est pas une clé du
-  fichier ; elle reste listée pour qu'un intégrateur sache que le champ est ignoré. Une entrée
-  `CONDITIONAL` est une clé déclarée (FR-020).
-- K3. **Exactitude** : pour chaque moteur, un test confronte chaque réponse à ce que le moteur écrit
-  et lit réellement (FR-023, SC-004) : clés et ordre, noms alternatifs acceptés, champs ignorés, types
-  opaques écrits comme une seule valeur, noms écrits des constantes.
-- K4. **Moteur par défaut** (`DefaultKeyDescriber`, package-private) :
-  - champs de la classe puis de ses superclasses, dans l'ordre de `getDeclaredFields()` ; sans les
-    champs statiques et synthétiques ; sans les champs `transient` si `applyTransientModifier` ;
-  - clé : `@SerdeConfig.key` non vide, sinon `@SerdeKey`, sinon la stratégie de nommage ; un
-    `@SerdeConfig` à `key` vide n'est pas un cas particulier (règle du moteur par défaut après le
-    correctif prérequis, écart E4) ;
-  - `alternateKeys` vide ;
-  - `@SerdeSkip(ALWAYS)` → `ALWAYS` dans les deux sens ; autre condition → `CONDITIONAL` ;
-    `@SerdeSkipSerializingIf` / `@SerdeSkipDeserializingIf` (et les membres `skip…` de
-    `@SerdeConfig`) → `ALWAYS` ou `CONDITIONAL` dans leur sens ;
-  - `Section` si aucun fournisseur enregistré, aucun sérialiseur de classe ni aucun adaptateur de
-    type ne prend le type (recherche par la méthode package-private
-    `ObjectSerializer.findValueSerializerForClass(Class<?>, SerializerContext)`, seul ajout à
-    `ObjectSerializer.java`, research R12), et que le fournisseur par défaut choisirait `FieldsToConfigSerializer`
-    pour le format `InMemoryFormat.defaultInstance()` ; énumération sans sérialiseur dédié →
-    `EnumConstants` avec `name()` ; `Collection`, tableau, `Iterable` → `COLLECTION` ; `Map` → `MAP` ;
-    type pris par un fournisseur ou un adaptateur enregistré par l'utilisateur → `ADAPTER` ; autre →
-    `SCALAR` ;
-  - records : un `KeyEntry` par composant, `kind = RECORD_COMPONENT`, clé résolue comme un champ.
-- K5. **Erreurs** : `describe` lève `SerdeException` (jamais `null`, jamais une description
-  partielle) pour `@JsonUnwrapped`, un any-getter ou un any-setter (FR-024), pour une classe que le
-  descripteur Gson ne peut pas instancier pour sa sonde (research R12 : pas de constructeur
-  utilisable, ou constructeur qui refuse les valeurs par défaut), et, avec Gson ou
-  Jackson, pour une annotation du moteur par défaut qui change une clé ou la présence d'un champ
-  (FR-019, table de [engine-modules.md § 4](engine-modules.md)). Le message nomme la classe, le
-  membre et l'équivalent du moteur, ou dit qu'il n'y en a pas. `getConfigPath()` vaut `[clé]`, la
-  clé que le moteur donne au membre en cause (relative au type décrit) ; la couche de métadonnées
-  la préfixe par le chemin de la section (M9), ce qui donne le chemin complet exigé par SC-003.
-- K6. **Non disponible** : `ConfigKeyDescriber.of` et `SerdeContext.keyDescriber()` rendent
-  `Optional.empty()` pour un moteur externe qui n'implémente pas l'interface ; une classe sans champ
-  donne `Section` avec une liste vide (FR-025).
-- K7. **Cache** : les descripteurs de Gson et de Jackson calculent une description par `Type` une
-  seule fois (leur instance dérivée est immuable). Le descripteur du moteur par défaut ne met
-  **rien** en cache, ni d'un appel de `describe` à l'autre, ni d'un appel de
-  `SerdeContext.keyDescriber()` à l'autre : `ObjectSerializer` reste modifiable
-  (`setNamingStrategy`, `registerTypeAdapter`) et chaque réponse reflète son état courant. Tous les
-  descripteurs sont sûrs en accès concurrent.
+- K1. **Order**: `Section.entries` follows the order in which the engine writes the keys (FR-016,
+  FR-023). A `writeSkip = ALWAYS` entry is at the place it would have if it were written.
+- K2. **Presence**: a `writeSkip = ALWAYS` and `readSkip = ALWAYS` entry is not a key of the
+  file; it stays listed so that an integrator knows that the field is skipped. A `CONDITIONAL`
+  entry is a declared key (FR-020).
+- K3. **Exactness**: for each engine, a test confronts each answer with what the engine actually
+  writes and reads (FR-023, SC-004): keys and order, alternate names accepted, skipped fields, opaque
+  types written as a single value, written names of the constants.
+- K4. **Default engine** (`DefaultKeyDescriber`, package-private):
+  - fields of the class then of its superclasses, in the order of `getDeclaredFields()`; without the
+    static and synthetic fields; without the `transient` fields if `applyTransientModifier`;
+  - key: non-empty `@SerdeConfig.key`, otherwise `@SerdeKey`, otherwise the naming strategy; a
+    `@SerdeConfig` with an empty `key` is not a special case (rule of the default engine after the
+    prerequisite fix, gap E4);
+  - `alternateKeys` empty;
+  - `@SerdeSkip(ALWAYS)` → `ALWAYS` in both directions; another condition → `CONDITIONAL`;
+    `@SerdeSkipSerializingIf` / `@SerdeSkipDeserializingIf` (and the `skip…` members of
+    `@SerdeConfig`) → `ALWAYS` or `CONDITIONAL` in their direction;
+  - `Section` if no registered provider, no class serializer and no type adapter handles the type
+    (lookup by the package-private method
+    `ObjectSerializer.findValueSerializerForClass(Class<?>, SerializerContext)`, the only addition to
+    `ObjectSerializer.java`, research R12), and the default provider would choose `FieldsToConfigSerializer`
+    for the `InMemoryFormat.defaultInstance()` format; enum without a dedicated serializer →
+    `EnumConstants` with `name()`; `Collection`, array, `Iterable` → `COLLECTION`; `Map` → `MAP`;
+    type handled by a provider or an adapter registered by the user → `ADAPTER`; other →
+    `SCALAR`;
+  - records: one `KeyEntry` per component, `kind = RECORD_COMPONENT`, key resolved like a field.
+- K5. **Errors**: `describe` raises `SerdeException` (never `null`, never a partial
+  description) for `@JsonUnwrapped`, an any-getter or an any-setter (FR-024), for a class that the
+  Gson describer cannot instantiate for its probe (research R12: no usable constructor, or a
+  constructor that refuses the default values), and, with Gson or
+  Jackson, for an annotation of the default engine that changes a key or the presence of a field
+  (FR-019, table of [engine-modules.md § 4](engine-modules.md)). The message names the class, the
+  member and the equivalent of the engine, or says that there is none. `getConfigPath()` is `[key]`, the
+  key the engine gives to the member in question (relative to the described type); the metadata layer
+  prefixes it with the path of the section (M9), which gives the complete path required by SC-003.
+- K6. **Not available**: `ConfigKeyDescriber.of` and `SerdeContext.keyDescriber()` return
+  `Optional.empty()` for an external engine that does not implement the interface; a class without field
+  gives `Section` with an empty list (FR-025).
+- K7. **Cache**: the describers of Gson and of Jackson compute one description per `Type` a
+  single time (their derived instance is immutable). The describer of the default engine caches
+  **nothing**, neither from one `describe` call to the next, nor from one
+  `SerdeContext.keyDescriber()` call to the next: `ObjectSerializer` stays modifiable
+  (`setNamingStrategy`, `registerTypeAdapter`) and each answer reflects its current state. All the
+  describers are safe under concurrent access.
 
-## 6. Chemin des erreurs (fichiers d'origine, modification minimale)
+## 6. Error path (upstream files, minimal change)
 
-| Classe | Ajout | Visibilité |
+| Class | Addition | Visibility |
 |---|---|---|
-| `SerdeException` | constructeur `SerdeException(String message, Throwable cause, List<?> configPath)` | `public` |
+| `SerdeException` | constructor `SerdeException(String message, Throwable cause, List<?> configPath)` | `public` |
 | `SerdeException` | `@NotNull List<Object> getConfigPath()` | `public` |
-| `SerdeAssertException` | constructeur `SerdeAssertException(String message, List<?> configPath)` | package-private |
+| `SerdeAssertException` | constructor `SerdeAssertException(String message, List<?> configPath)` | package-private |
 
-- P1. `getConfigPath()` rend une liste non modifiable de `String` (clé de configuration) et
-  d'`Integer` (index de liste), de la racine vers la valeur en cause ; vide si le chemin est inconnu,
-  ce qui reste le cas de toutes les erreurs du moteur par défaut.
-- P2. Le constructeur refuse un élément qui n'est ni `String` ni `Integer`
-  (`IllegalArgumentException`) et copie la liste.
-- P3. Les constructeurs existants ne changent pas ; `SerdeAssertException` reste `final`.
-- P4. Les modules Gson et Jackson renseignent le chemin pour toute erreur de conversion (FR-012) ; la
-  couche de métadonnées le renseigne pour les erreurs d'assertion qu'elle lève.
+- P1. `getConfigPath()` returns an unmodifiable list of `String` (configuration key) and
+  `Integer` (list index), from the root to the value in question; empty if the path is unknown,
+  which remains the case of all the errors of the default engine.
+- P2. The constructor refuses an element that is neither `String` nor `Integer`
+  (`IllegalArgumentException`) and copies the list.
+- P3. The existing constructors do not change; `SerdeAssertException` stays `final`.
+- P4. The Gson and Jackson modules fill the path for every conversion error (FR-012); the
+  metadata layer fills it for the assertion errors that it raises.
 
-## 7. Vérification
+## 7. Verification
 
-- japicmp contre la dernière release : aucune rupture (R16).
-- `DefaultKeyDescriberTest` (core) : K1, K2, K4, K6, K7 sur des modèles du moteur par défaut (dont
-  un contexte qui mélange moteur par défaut et moteur externe), et K3 contre la sortie réelle de
+- japicmp against the last release: no break (R16).
+- `DefaultKeyDescriberTest` (core): K1, K2, K4, K6, K7 on models of the default engine (including
+  a context that mixes default engine and external engine), and K3 against the real output of
   `ObjectSerializer`.
-- Conformité commune (`test-serde`) étendue par Gson et Jackson : K1 à K3, K5.
-- `SerdeExceptionPathTest` (core) : P1 à P3.
+- Shared conformance (`test-serde`) extended by Gson and Jackson: K1 to K3, K5.
+- `SerdeExceptionPathTest` (core): P1 to P3.

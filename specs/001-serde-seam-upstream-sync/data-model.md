@@ -1,93 +1,91 @@
-# Modèle de données : moteur de conversion remplaçable et synchronisation
+# Data model: replaceable conversion engine and synchronization
 
-**Spec** : [spec.md](spec.md) · **Contrats** : [contracts/](contracts/)
+**Spec**: [spec.md](spec.md) · **Contracts**: [contracts/](contracts/)
 
-Cette feature ne stocke aucune donnée. Les entités sont des types d'API et un document versionné.
+This feature stores no data. The entities are API types and one versioned document.
 
-## 1. Contrat d'écriture : `ConfigSerializer`
+## 1. Write contract: `ConfigSerializer`
 
-| Élément | Description |
+| Element | Description |
 |---|---|
-| Rôle | Convertit un objet Java en valeur de configuration (scalaire, `List` ou `Config`) |
-| Opérations | `serialize(value, configSupplier)` ; `serializeFields(source, destination)` ; par défaut : `serializeFields(source, configSupplier)` |
-| Implémentations | `ObjectSerializer` (défaut) ; moteurs externes (spec 003-serde-engines : Gson, Jackson) |
-| Invariants | sortie composée uniquement de types de configuration (S1) ; erreurs en `SerdeException` (S2) |
+| Role | Converts a Java object into a configuration value (scalar, `List` or `Config`) |
+| Operations | `serialize(value, configSupplier)`; `serializeFields(source, destination)`; by default: `serializeFields(source, configSupplier)` |
+| Implementations | `ObjectSerializer` (default); external engines (spec 003-serde-engines: Gson, Jackson) |
+| Invariants | output made only of configuration types (S1); errors as `SerdeException` (S2) |
 
-## 2. Contrat de lecture : `ConfigDeserializer`
+## 2. Read contract: `ConfigDeserializer`
 
-| Élément | Description |
+| Element | Description |
 |---|---|
-| Rôle | Convertit une valeur de configuration en objet Java |
-| Opérations | `deserialize(configValue, Type)` → nouvel objet ; `deserializeFields(source, destination)` → objet existant ; par défaut : `deserializeFields(source, supplier)` → nouvel objet, `deserializeToRecord(source, recordClass)` → record |
-| Implémentations | `ObjectDeserializer` (défaut) ; moteurs externes |
-| Invariants | entrée jamais `null` (D2) ; résultat assignable au type demandé (D3) ; erreurs en `SerdeException` / `SerdeAssertException` (D1) |
+| Role | Converts a configuration value into a Java object |
+| Operations | `deserialize(configValue, Type)` → new object; `deserializeFields(source, destination)` → existing object; by default: `deserializeFields(source, supplier)` → new object, `deserializeToRecord(source, recordClass)` → record |
+| Implementations | `ObjectDeserializer` (default); external engines |
+| Invariants | input never `null` (D2); result assignable to the requested type (D3); errors as `SerdeException` / `SerdeAssertException` (D1) |
 
-## 3. Contexte de conversion : `SerdeContext`
+## 3. Conversion context: `SerdeContext`
 
-| Champ | Type | Règle |
+| Field | Type | Rule |
 |---|---|---|
-| `serializer` | `ConfigSerializer` | non null |
-| `deserializer` | `ConfigDeserializer` | non null |
+| `serializer` | `ConfigSerializer` | not null |
+| `deserializer` | `ConfigDeserializer` | not null |
 
-- Il est attaché à une configuration par `Config.setSerdeContext` (existant) et lu par
+- It is attached to a configuration by `Config.setSerdeContext` (existing) and read by
   `getSerdeContext`.
-- « Moteur par défaut » veut dire `serializer instanceof ObjectSerializer` (et de même pour la
-  lecture). Les opérations propres au moteur par défaut (`getSerializer`, `getDeserializer`,
-  `registerTypeAdapter`) n'existent que dans ce cas ; sinon elles lèvent `IllegalStateException`.
-- Immuable quant au choix du moteur : aucun setter. Pour changer de moteur, on crée un nouveau
-  contexte.
+- "Default engine" means `serializer instanceof ObjectSerializer` (and likewise for reading). The
+  operations specific to the default engine (`getSerializer`, `getDeserializer`, `registerTypeAdapter`)
+  only exist in that case; otherwise they throw `IllegalStateException`.
+- Immutable as to the choice of engine: no setter. To change engine, a new context is created.
 
-## 4. Erreurs de conversion
+## 4. Conversion errors
 
-| Type | Parent | Création externe |
+| Type | Parent | External creation |
 |---|---|---|
-| `SerdeException` | `RuntimeException` | `new SerdeException(message)` et `new SerdeException(message, cause)` |
-| `SerdeAssertException` (final) | `SerdeException` | `new SerdeAssertException(message)` et `new SerdeAssertException(message, cause)` |
+| `SerdeException` | `RuntimeException` | `new SerdeException(message)` and `new SerdeException(message, cause)` |
+| `SerdeAssertException` (final) | `SerdeException` | `new SerdeAssertException(message)` and `new SerdeAssertException(message, cause)` |
 
-## 5. Politique d'étiquettes YAML : `UnknownTagPolicy`
+## 5. YAML tag policy: `UnknownTagPolicy`
 
-| Valeur | Effet |
+| Value | Effect |
 |---|---|
-| `REJECT` (défaut) | étiquette inconnue → `ParsingException` (étiquette et position) |
-| `KEEP_RAW` | étiquette ignorée ; scalaire → `String`, séquence → `List`, table → `Config` |
+| `REJECT` (default) | unknown tag → `ParsingException` (tag and position) |
+| `KEEP_RAW` | tag ignored; scalar → `String`, sequence → `List`, table → `Config` |
 
-Elle est portée par `YamlFormat` (immuable) et appliquée de la même façon par les deux chemins de
-`YamlParser`.
+It is carried by `YamlFormat` (immutable) and applied in the same way by both `YamlParser` paths.
 
-## 6. Version TOML acceptée : `TomlVersion` (repris de l'origine)
+## 6. Accepted TOML version: `TomlVersion` (ported from upstream)
 
-| Valeur | Effet |
+| Value | Effect |
 |---|---|
-| `v1_0` (défaut) | grammaire TOML 1.0, comportement actuel |
-| `v1_1` | ajoute les nouveautés de TOML 1.1 reprises de l'origine |
+| `v1_0` (default) | TOML 1.0 grammar, current behavior |
+| `v1_1` | adds the TOML 1.1 novelties ported from upstream |
 
-Elle est portée par `TomlParser` (`getTomlVersion` / `setTomlVersion`).
+It is carried by `TomlParser` (`getTomlVersion` / `setTomlVersion`).
 
-## 7. Registre de synchronisation (`UPSTREAM-SYNC.md`)
+## 7. Sync registry (`UPSTREAM-SYNC.md`)
 
-| Élément | Champs | Règles |
+| Element | Fields | Rules |
 |---|---|---|
-| En-tête | origine (URL, branche), base du fork (SHA complet, date) | une seule base |
-| Entrée | SHA d'origine (≥ 7 car.), date, sujet, lot, statut, détail | une entrée par commit d'origine hors merges postérieur à la base ; SHA unique ; le détail ne cite pas de SHA du fork, qu'une fusion squash réécrit |
+| Header | upstream (URL, branch), fork base (full SHA, date) | a single base |
+| Entry | upstream SHA (≥ 7 chars), date, subject, batch, status, detail | one entry per upstream commit outside merges after the base; unique SHA; the detail cites no fork SHA, which a squash merge rewrites |
 
-Cycle de vie d'une entrée :
+Lifecycle of an entry:
 
 ```text
-(absente) ──check.sh──▶ signalée dans l'issue upstream-sync
-    │ ajout manuel au registre
+(absent) ──check.sh──▶ reported in the upstream-sync issue
+    │ manual addition to the registry
     ▼
-à reprendre ──port.sh + revue──▶ reprise (preuve : pied Upstream-Commit, ou PR)
+à reprendre ──port.sh + review──▶ reprise (proof: Upstream-Commit trailer, or PR)
     │
-    └──décision motivée──▶ écartée (détail : raison [+ test])
+    └──justified decision──▶ écartée (detail: reason [+ test])
 ```
 
-`reprise` et `écartée` sont des états finaux. Revenir sur une décision se fait en modifiant la ligne,
-avec une explication dans la PR.
+`reprise` and `écartée` are final states. Reverting a decision is done by modifying the line, with an
+explanation in the PR.
 
-## 8. Notification de suivi (issue GitHub)
+## 8. Tracking notification (GitHub issue)
 
-| Élément | Valeur |
+| Element | Value |
 |---|---|
-| Clé | label `upstream-sync`, état ouvert ; au plus une issue |
-| Contenu | liste complète des commits d'origine absents du registre, réécrite à chaque exécution |
-| Fermeture | automatique, à la première exécution où `check.sh` rend 0 |
+| Key | label `upstream-sync`, open state; at most one issue |
+| Content | complete list of the upstream commits missing from the registry, rewritten on every run |
+| Closing | automatic, on the first run where `check.sh` returns 0 |

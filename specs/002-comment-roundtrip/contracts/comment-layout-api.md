@@ -1,20 +1,20 @@
-# Contrat : API des commentaires conservés
+# Contract: API of the comments kept
 
-**Module** : `core` · **Paquet** : `re.neotamia.nightconfig.core`
-**Consommateur principal** : NTConfig (réécriture et migrations)
-**Exigences** : FR-014, FR-020 à FR-024 · **Décisions** : [research.md](../research.md) R1 à R3
+**Module**: `core` · **Package**: `re.neotamia.nightconfig.core`
+**Main consumer**: NTConfig (rewrite and migrations)
+**Requirements**: FR-014, FR-020 to FR-024 · **Decisions**: [research.md](../research.md) R1 to R3
 
-Les annotations sont celles de `org.jetbrains.annotations`. Les signatures font foi ; les noms de
-paramètres et la Javadoc peuvent être précisés à l'implémentation.
+The annotations are those of `org.jetbrains.annotations`. The signatures are the authority; the
+parameter names and the Javadoc can be refined at implementation.
 
-## 1. Inchangé (FR-020)
+## 1. Unchanged (FR-020)
 
 `getComment`, `setComment`, `removeComment`, `containsComment`, `commentMap`, `getComments`,
-`putAllComments`, `clearComments` (sauf pour la mise en page, voir § 3), `getHeaderComment`,
-`setHeaderComment` et `removeHeaderComment` gardent leur signature et leur sens. Le commentaire d'une
-entrée est son commentaire **avant la clé**.
+`putAllComments`, `clearComments` (except for the layout, see § 3), `getHeaderComment`,
+`setHeaderComment` and `removeHeaderComment` keep their signature and their meaning. The comment of an
+entry is its comment **before the key**.
 
-## 2. Accès à la mise en page (méthodes par défaut nouvelles)
+## 2. Access to the layout (new default methods)
 
 ```java
 // UnmodifiableCommentedConfig
@@ -26,12 +26,12 @@ default @Nullable UnmodifiableCommentLayout getCommentLayout() { return null; }
 default @Nullable CommentLayout getCommentLayout() { return null; }
 ```
 
-Les implémentations du fork rendent un objet non nul. Les enveloppes et les vues délèguent à la
-configuration qu'elles enveloppent ; une vue non modifiable rend une vue non modifiable.
+The implementations of the fork return a non-null object. The wrappers and the views delegate to the
+configuration they wrap; an unmodifiable view returns an unmodifiable view.
 
-## 3. `UnmodifiableCommentLayout` / `CommentLayout` (fichiers nouveaux)
+## 3. `UnmodifiableCommentLayout` / `CommentLayout` (new files)
 
-Deux énumérations nouvelles, calquées sur celles de BoostedYAML (`Comments.Position`, `NodeRole`) :
+Two new enumerations, modelled on those of BoostedYAML (`Comments.Position`, `NodeRole`):
 
 ```java
 /** Place of the comment relative to the node. */
@@ -41,16 +41,16 @@ public enum CommentPosition { BEFORE, INLINE, AFTER }
 public enum CommentTarget { KEY, VALUE }
 ```
 
-L'énumération s'appelle `CommentTarget` et non `CommentNode` : le record imbriqué
-`UnmodifiableCommentedConfig.CommentNode` existe déjà, il masque un type du même paquet dans toute
-classe qui implémente `UnmodifiableCommentedConfig`, et `import re.neotamia.nightconfig.core.*`
-combiné à l'import du record imbriqué rendrait le nom ambigu.
+The enumeration is called `CommentTarget` and not `CommentNode`: the nested record
+`UnmodifiableCommentedConfig.CommentNode` already exists, it shadows a type of the same package in any
+class that implements `UnmodifiableCommentedConfig`, and `import re.neotamia.nightconfig.core.*`
+combined with the import of the nested record would make the name ambiguous.
 
-Les six positions de FR-001 sont donc les six couples `(CommentTarget, CommentPosition)`. « Avant la
-clé » n'est pas dans la mise en page : c'est le commentaire de `getComment` (§ 1). Les méthodes de
-`UnmodifiableCommentLayout` et `CommentLayout` qui prennent un couple refusent donc `(KEY, BEFORE)`
-avec `IllegalArgumentException` ; `ConfigComments` (§ 4), qui a accès à la configuration, le traduit
-en `getComment` / `setComment` de la configuration.
+The six positions of FR-001 are therefore the six pairs `(CommentTarget, CommentPosition)`. "Before
+the key" is not in the layout: it is the comment of `getComment` (§ 1). The methods of
+`UnmodifiableCommentLayout` and `CommentLayout` that take a pair therefore refuse `(KEY, BEFORE)`
+with `IllegalArgumentException`; `ConfigComments` (§ 4), which has access to the configuration, translates it
+into `getComment` / `setComment` of the configuration.
 
 ```java
 public interface UnmodifiableCommentLayout {
@@ -91,8 +91,8 @@ public interface CommentLayout extends UnmodifiableCommentLayout {
 }
 ```
 
-Les commentaires **par élément de liste** sont un stockage à part, par index (Q2, répondue : YAML
-d'abord, TOML inchangé) :
+The comments **per list item** are a separate storage, by index (Q2, answered: YAML
+first, TOML unchanged):
 
 ```java
 /** Comments of the items of one list, by index. YAML only. */
@@ -127,64 +127,64 @@ public interface ListComments extends UnmodifiableListComments {
 }
 ```
 
-`getListComments` ne crée jamais rien, ni sur l'interface modifiable ni sur la vue non modifiable :
-une lecture ne doit pas changer `isEmpty()`. La création passe par `getOrCreateListComments`, sur
-`CommentLayout` seulement. `ListFingerprint` refuse une taille négative ou différente du nombre de
-hachages ; deux éléments de même `hashCode` comptent comme inchangés.
+`getListComments` never creates anything, neither on the modifiable interface nor on the unmodifiable
+view: a read must not change `isEmpty()`. Creation goes through `getOrCreateListComments`, on
+`CommentLayout` only. `ListFingerprint` refuses a negative size or one different from the number of
+hashes; two items with the same `hashCode` count as unchanged.
 
-Les types `UnmodifiableListComments` / `ListComments` ne servent qu'en **YAML** : en TOML, les
-commentaires des éléments d'une liste sont repliés dans les commentaires « avant » de l'entrée, et en
-YAML la même chose se produit quand la liste a changé depuis la lecture ([data-model.md](../data-model.md)
+The `UnmodifiableListComments` / `ListComments` types are used only in **YAML**: in TOML, the
+comments of the items of a list are folded into the "before" comments of the entry, and in
+YAML the same thing happens when the list has changed since the read ([data-model.md](../data-model.md)
 § 3, [research.md](../research.md) R3).
 
-Règles :
-- L1. Les clés sont celles des entrées **directes** de la section. Le chemin complet passe par
+Rules:
+- L1. The keys are those of the **direct** entries of the section. The full path goes through
   `ConfigComments` (§ 4).
-- L2. `CommentedConfig.remove(path)` retire la mise en page de l'entrée supprimée. `clear()` retire
-  la mise en page des entrées qu'il supprime, mais **garde** le pied de la section et ses lignes
-  vides (US3 scénario 3 : une section vidée par programme garde son pied). `clearComments()` vide
-  toute la mise en page, pied compris, récursivement, comme pour les commentaires avant la clé. Le
-  commentaire avant la clé suit le comportement existant de `commentMap` (D6).
-- L3. Un commentaire de fin de ligne (`INLINE`, clé ou valeur) contenant un saut de ligne est refusé
-  avec `IllegalArgumentException`. Les positions `BEFORE` et `AFTER` acceptent plusieurs lignes.
-- L4. Les positions `(VALUE, *)` ne sont écrites par les écrivains que si la valeur de l'entrée est un
-  scalaire ou une collection (FR-005) ; les stocker reste permis.
-- L5. Dans un format qui ne distingue pas la clé de la valeur (TOML), deux positions jumelles de la
-  même place physique sont écrites l'une après l'autre, dans l'ordre clé puis valeur, et relues
-  fusionnées ([data-model.md](../data-model.md) § 6).
-- L6. Les commentaires par élément ne s'appliquent qu'à une entrée dont la valeur est une collection
-  de scalaires. Une liste de sections n'en a pas : ses éléments sont des sections, avec leur propre
-  mise en page.
-- L7. Les index sont ceux de la liste lue, à partir de 0. La création passe par
-  `getOrCreateListComments`, jamais par une lecture. Un commentaire rangé au-delà de la taille de
-  l'empreinte n'est jamais écrit par élément, mais il est conservé et recopié : seul l'index borne
-  l'écriture.
-- L8. À l'écriture YAML, les commentaires par élément ne sont écrits pour leur index que si
-  `getFingerprint()` n'est pas `null` et `matches(liste courante)` est vrai ; sinon `above` puis
-  `inline` (en lignes de bloc) sont repliés au-dessus de la clé de l'entrée, à la suite de son
-  commentaire avant la clé, par index croissant, sans
-  perte de texte. L'écrivain TOML replie toujours, et ne lit jamais `listComments`.
-- L9. La copie d'une mise en page recopie `listComments` **tel quel** — empreinte et **tous** les
-  index rangés (`indices()`, y compris au-delà de la taille de l'empreinte) — (`ConfigComments.copyAll`,
-  C1), de sorte qu'une configuration reconstruite avec la même liste écrit toujours par élément.
-  Déplacer une entrée (`ConfigComments.move`) déplace aussi ses commentaires par élément.
+- L2. `CommentedConfig.remove(path)` removes the layout of the removed entry. `clear()` removes
+  the layout of the entries it removes, but **keeps** the footer of the section and its blank
+  lines (US3 scenario 3: a section emptied programmatically keeps its footer). `clearComments()` empties
+  the whole layout, footer included, recursively, as for the comments before the key. The
+  comment before the key follows the existing behavior of `commentMap` (D6).
+- L3. An end of line comment (`INLINE`, key or value) containing a line break is refused
+  with `IllegalArgumentException`. The `BEFORE` and `AFTER` positions accept several lines.
+- L4. The `(VALUE, *)` positions are written by the writers only if the value of the entry is a
+  scalar or a collection (FR-005); storing them stays allowed.
+- L5. In a format that does not distinguish the key from the value (TOML), two twin positions of the
+  same physical place are written one after the other, in the order key then value, and read back
+  merged ([data-model.md](../data-model.md) § 6).
+- L6. The comments per item apply only to an entry whose value is a collection
+  of scalars. A list of sections has none: its items are sections, with their own
+  layout.
+- L7. The indices are those of the read list, from 0. Creation goes through
+  `getOrCreateListComments`, never through a read. A comment stored beyond the size of
+  the fingerprint is never written per item, but it is kept and copied: only the index bounds
+  the write.
+- L8. On YAML write, the comments per item are written for their index only if
+  `getFingerprint()` is not `null` and `matches(liste courante)` is true; otherwise `above` then
+  `inline` (as block lines) are folded above the key of the entry, after its
+  comment before the key, by ascending index, without
+  loss of text. The TOML writer always folds, and never reads `listComments`.
+- L9. The copy of a layout copies `listComments` **as is** — fingerprint and **all** the
+  stored indices (`indices()`, including beyond the size of the fingerprint) — (`ConfigComments.copyAll`,
+  C1), so that a configuration rebuilt with the same list always writes per item.
+  Moving an entry (`ConfigComments.move`) also moves its comments per item.
 
-Limite connue : les vues brutes `valueMap()` et l'itérateur de `entrySet()` de `core` exposent les
-maps d'origine, et une suppression faite par ces chemins ne touche pas la mise en page : celle de
-l'entrée survit jusqu'au prochain `remove`, `clear` ou `removeAll`. Les méthodes de `Config`
-(`remove`, `clear`, `removeAll`) et de `CommentLayout` (`removeEntry`, `clearEntries`, `clear`) la
-tiennent à jour ; dans `core`, `removeAll` passe par `remove`.
+Known limit: the raw views `valueMap()` and the `entrySet()` iterator of `core` expose the
+upstream maps, and a removal made through these paths does not touch the layout: the one of
+the entry survives until the next `remove`, `clear` or `removeAll`. The methods of `Config`
+(`remove`, `clear`, `removeAll`) and of `CommentLayout` (`removeEntry`, `clearEntries`, `clear`) keep
+it up to date; in `core`, `removeAll` goes through `remove`.
 
-`clear()` d'une configuration adossée à des maps garde le pied et ses lignes vides en les sauvant
-puis en les remettant : ce n'est pas atomique, et un `setFooterComment` concurrent peut y être perdu.
-`StampedConfig` et `SynchronizedConfig` vident leur mise en page sous leur propre verrou.
+`clear()` of a configuration backed by maps keeps the footer and its blank lines by saving them
+then putting them back: it is not atomic, and a concurrent `setFooterComment` can be lost there.
+`StampedConfig` and `SynchronizedConfig` empty their layout under their own lock.
 
-Autre limite : `unmodifiable()` et les vues rendues par les opérations bulk d'une
-`SynchronizedConfig` exposent une mise en page en lecture seule (`UnmodifiableCommentLayout.view`),
-mais sans tenir son moniteur racine : elle n'est pas modifiable par ces vues, et une lecture
-concurrente peut être périmée. `getCommentLayout()` de la configuration, lui, tient le moniteur.
+Other limit: `unmodifiable()` and the views returned by the bulk operations of a
+`SynchronizedConfig` expose a read-only layout (`UnmodifiableCommentLayout.view`),
+but without holding its root monitor: it is not modifiable through these views, and a concurrent
+read can be stale. The `getCommentLayout()` of the configuration, for its part, holds the monitor.
 
-## 4. `ConfigComments` (fichier nouveau, classe utilitaire)
+## 4. `ConfigComments` (new file, utility class)
 
 ```java
 public final class ConfigComments {
@@ -198,45 +198,45 @@ public final class ConfigComments {
 }
 ```
 
-- C1. `copyAll` copie l'en-tête, les commentaires avant la clé et les six positions de la mise en
-  page de chaque section, avec les lignes vides et les pieds, ainsi que les commentaires par élément
-  de liste et leur empreinte (L9). Une liste de sections (liste de tables en YAML, `[[array]]` en
-  TOML) est parcourue élément par élément quand les deux listes ont la même taille.
-- C2. `copyAll` ne crée aucune entrée et ne remplace aucune valeur dans la cible.
-- C3. Si la source ou la cible n'a pas de mise en page (`getCommentLayout() == null`), seuls les
-  commentaires avant la clé et l'en-tête sont copiés, sans erreur.
-- C4. `copyAll` et `move` **fusionnent** : un commentaire absent de la source (ou `null`) laisse
-  celui de la cible intact, pour toutes les sortes — en-tête, avant la clé, les six positions, pied,
-  lignes vides et commentaires par élément. C'est l'usage de NTConfig, qui reconstruit une
-  configuration portant déjà les commentaires d'un schéma puis dépose ceux du fichier de
-  l'utilisateur. `copyAll(c, c)` et `copyAll(c.unmodifiable(), c)` sont sans effet de bord : la
-  source et la cible égales ne font rien.
-- C5. `move` exige que les deux entrées existent, sinon `IllegalArgumentException`. `setComment`
-  ne crée jamais les sections intermédiaires du chemin, et un commentaire vide sur `(KEY, BEFORE)`
-  supprime le commentaire avant la clé comme les autres positions.
+- C1. `copyAll` copies the header, the comments before the key and the six positions of the layout
+  of each section, with the blank lines and the footers, as well as the comments per list
+  item and their fingerprint (L9). A list of sections (list of tables in YAML, `[[array]]` in
+  TOML) is walked item by item when the two lists have the same size.
+- C2. `copyAll` creates no entry and replaces no value in the target.
+- C3. If the source or the target has no layout (`getCommentLayout() == null`), only the
+  comments before the key and the header are copied, without error.
+- C4. `copyAll` and `move` **merge**: a comment absent from the source (or `null`) leaves
+  the one of the target intact, for all the kinds — header, before the key, the six positions, footer,
+  blank lines and comments per item. It is the usage of NTConfig, which rebuilds a
+  configuration already carrying the comments of a schema then lays down those of the
+  user file. `copyAll(c, c)` and `copyAll(c.unmodifiable(), c)` have no side effect: the
+  equal source and target do nothing.
+- C5. `move` requires both entries to exist, otherwise `IllegalArgumentException`. `setComment`
+  never creates the intermediate sections of the path, and an empty comment on `(KEY, BEFORE)`
+  removes the comment before the key like the other positions.
 
-## 5. Compatibilité (FR-023)
+## 5. Compatibility (FR-023)
 
-Seulement des ajouts : interfaces, énumérations et classe nouvelles, et méthodes par défaut dans
-`UnmodifiableCommentedConfig` et `CommentedConfig`. japicmp, contre la dernière release publiée,
-doit passer sans exclusion nouvelle. Une implémentation tierce compile sans changement et rend
-`null` pour la mise en page.
+Additions only: new interfaces, enumerations and class, and default methods in
+`UnmodifiableCommentedConfig` and `CommentedConfig`. japicmp, against the last published release,
+must pass without a new exclusion. A third-party implementation compiles without change and returns
+`null` for the layout.
 
-## 6. Tests de contrat
+## 6. Contract tests
 
-- Une implémentation tierce minimale de `CommentedConfig`, écrite pour le test et sans
-  `getCommentLayout`, compile ; `ConfigComments.copyAll` vers elle copie les commentaires avant la
-  clé.
-- Chaque implémentation et enveloppe de `core` (liste dans [plan.md](../plan.md)) rend une mise en
-  page qui reflète les écritures faites par une autre vue sur la même configuration.
-- La mise en page est publiée une seule fois, et ses écritures sont sûres quand la configuration
-  l'est : `SynchronizedConfig` rend un délégué qui tient son moniteur racine, `StampedConfig`
-  publie la sienne par `AtomicReference`, et la mise en page d'un accumulateur est copiée dans des
-  maps concurrentes au `replaceContentBy` (`CommentLayoutConcurrencyTest`).
-- Les six positions sont indépendantes deux à deux : écrire l'une ne change pas les cinq autres.
-- Une position écrite en TOML puis relue revient dans la position jumelle documentée (§ 3, L5).
-- `remove`, `clear` et `clearComments` suivent L2.
-- Commentaires par élément : rangés puis relus avec la même liste, ils reviennent par index (L8) ;
-  une fois la liste modifiée (taille ou élément), l'écriture les replie au-dessus de la clé sans en
-  perdre aucun ; `copyAll` les copie avec leur empreinte et la cible écrit toujours par élément
+- A minimal third-party implementation of `CommentedConfig`, written for the test and without
+  `getCommentLayout`, compiles; `ConfigComments.copyAll` towards it copies the comments before the
+  key.
+- Each implementation and wrapper of `core` (list in [plan.md](../plan.md)) returns a layout
+  that reflects the writes made by another view on the same configuration.
+- The layout is published once only, and its writes are safe when the configuration
+  is: `SynchronizedConfig` returns a delegate that holds its root monitor, `StampedConfig`
+  publishes its own through `AtomicReference`, and the layout of an accumulator is copied into
+  concurrent maps at `replaceContentBy` (`CommentLayoutConcurrencyTest`).
+- The six positions are independent two by two: writing one does not change the five others.
+- A position written in TOML then read back comes back in the documented twin position (§ 3, L5).
+- `remove`, `clear` and `clearComments` follow L2.
+- Comments per item: stored then read back with the same list, they come back by index (L8);
+  once the list is modified (size or item), the write folds them above the key without
+  losing any; `copyAll` copies them with their fingerprint and the target still writes per item
   (L9).

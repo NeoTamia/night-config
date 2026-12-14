@@ -37,8 +37,8 @@ public interface NamingStrategy {
     NamingStrategy KEBAB_CASE = new KebabCaseStrategy();
 
     /**
-     * Converts field names to camelCase.
-     * Example: "UserName" -> "userName"
+     * Converts field names to camelCase, keeping a name that is already camelCase unchanged.
+     * Example: "UserName" -> "userName", "max_players" -> "maxPlayers", "serverURL" -> "serverURL"
      */
     NamingStrategy CAMEL_CASE = new CamelCaseStrategy();
 
@@ -113,51 +113,98 @@ public interface NamingStrategy {
     }
 
     /**
-     * Camel case implementation
+     * Camel case implementation.
+     * <p>
+     * A name that is already camelCase, as a Java field name is, is kept as it is: {@code posX},
+     * {@code serverURL} and {@code maxHPValue} are unchanged. Otherwise:
+     * <ul>
+     *     <li>words separated by any character that is neither a letter nor a digit are joined,
+     *     and each word after the first starts with an uppercase letter:
+     *     {@code max_players}, {@code max-players} and {@code Max Players} become
+     *     {@code maxPlayers}; the case inside a word is kept, {@code user_URL} becomes
+     *     {@code userURL};</li>
+     *     <li>a leading capital is lowercased, {@code ServerName} becomes {@code serverName}; a
+     *     leading acronym is lowercased as a whole, {@code URLPath} becomes {@code urlPath} and
+     *     {@code URL} becomes {@code url}; an acronym followed by a lowercase suffix is a known
+     *     limit, its last capital is taken as the start of the next word, so {@code URLs} becomes
+     *     {@code urLs};</li>
+     *     <li>a name without any lowercase letter is a constant whose words are lowercased,
+     *     {@code MAX_PLAYERS} becomes {@code maxPlayers}.</li>
+     * </ul>
      */
     final class CamelCaseStrategy implements NamingStrategy {
+        /**
+         * Converts a name to camelCase, as described by {@link CamelCaseStrategy}.
+         *
+         * @param input the name to convert, may be {@code null}
+         * @return the name in camelCase, or {@code input} if it is {@code null} or empty
+         */
         public static String toCamelCase(String input) {
             if (input == null || input.isEmpty()) {
                 return input;
             }
 
-            StringBuilder out = new StringBuilder(input.length());
-            boolean firstWord = true;
-            boolean upperNext = false;
-
-            for (int i = 0; i < input.length(); i++) {
-                char c = input.charAt(i);
-
-                if (!Character.isLetterOrDigit(c)) {
-                    upperNext = true;
-                    continue;
+            final boolean constant = input.chars().noneMatch(Character::isLowerCase);
+            final StringBuilder out = new StringBuilder(input.length());
+            final int length = input.length();
+            int i = 0;
+            while (i < length) {
+                while (i < length && !Character.isLetterOrDigit(input.charAt(i))) {
+                    i++;
+                }
+                final int start = i;
+                while (i < length && Character.isLetterOrDigit(input.charAt(i))) {
+                    i++;
+                }
+                if (start == i) {
+                    break;
                 }
 
-                if (firstWord) {
-                    out.append(Character.toLowerCase(c));
-                    firstWord = false;
-                } else if (upperNext) {
-                    out.append(Character.toUpperCase(c));
-                    upperNext = false;
+                final String word = constant ? lowercase(input, start, i) : input.substring(start, i);
+                if (out.isEmpty()) {
+                    out.append(lowercaseLeadingCapitals(word));
                 } else {
-                    if (Character.isUpperCase(c)) {
-                        boolean nextIsLower = (i + 1 < input.length()) && Character.isLowerCase(input.charAt(i + 1));
-                        if (nextIsLower)
-                            out.append(Character.toUpperCase(c));
-                        else
-                            out.append(Character.toLowerCase(c));
-                    } else
-                        out.append(c);
+                    out.append(Character.toUpperCase(word.charAt(0))).append(word, 1, word.length());
                 }
             }
 
             return out.toString();
         }
 
+        /**
+         * Lowercases the leading capitals of a word: all of them, except the last one when it starts
+         * the next word ({@code URLPath} becomes {@code urlPath}).
+         */
+        private static String lowercaseLeadingCapitals(final String word) {
+            int capitals = 0;
+            while (capitals < word.length() && Character.isUpperCase(word.charAt(capitals))) {
+                capitals++;
+            }
+            if (capitals == 0) {
+                return word;
+            }
+
+            final boolean nextWordStarts = capitals > 1
+                    && capitals < word.length()
+                    && Character.isLowerCase(word.charAt(capitals));
+            final int lowered = nextWordStarts ? capitals - 1 : capitals;
+            return lowercase(word, 0, lowered) + word.substring(lowered);
+        }
+
+        /**
+         * Lowercases {@code text} from {@code start} to {@code end} char by char, so the length is
+         * kept ({@link String#toLowerCase} turns {@code İ} into two chars).
+         */
+        private static String lowercase(final String text, final int start, final int end) {
+            final StringBuilder out = new StringBuilder(end - start);
+            for (int i = start; i < end; i++) {
+                out.append(Character.toLowerCase(text.charAt(i)));
+            }
+            return out.toString();
+        }
+
         @Override
         public String transformName(String fieldName) {
-            if (fieldName == null || fieldName.isEmpty()) return fieldName;
-
             return toCamelCase(fieldName);
         }
     }

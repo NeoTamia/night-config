@@ -1,6 +1,8 @@
 package re.neotamia.nightconfig.core.serde;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeKey;
 
@@ -67,6 +69,60 @@ public final class NamingStrategyTest {
         assertEquals("simple", strategy.transformName("Simple"));
         assertEquals("", strategy.transformName(""));
         assertNull(strategy.transformName(null));
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+            # A Java field name is already camelCase: it is kept as it is
+            userName    | userName
+            posX        | posX
+            serverURL   | serverURL
+            useSSL      | useSSL
+            playerUUID  | playerUUID
+            maxHPValue  | maxHPValue
+            item2D      | item2D
+            ioError     | ioError
+            x           | x
+            x2Y         | x2Y
+            2fa         | 2fa
+            # A leading capital is lowercased, a leading acronym entirely
+            ServerName  | serverName
+            X           | x
+            URL         | url
+            URLPath     | urlPath
+            HTTPServer  | httpServer
+            UTF8Value   | utf8Value
+            XMLHttpRequest | xmlHttpRequest
+            IOError     | ioError
+            ABc         | aBc
+            X2Y         | x2y
+            # Known limit: the last capital of a leading acronym starts the next word
+            URLs        | urLs
+            # A first word that is entirely capitals is an acronym, even when the name has a
+            # lowercase letter later on: it is lowercased as a whole, not as a word start
+            XML_Value   | xmlValue
+            URL_of      | urlOf
+            ID_lookup   | idLookup
+            # Separated words are joined, the case inside a word is kept
+            max_players | maxPlayers
+            max-players | maxPlayers
+            'Max Players' | maxPlayers
+            snake_case_ | snakeCase
+            __x         | x
+            user_URL    | userURL
+            my_URLValue | myURLValue
+            Max_URL     | maxURL
+            max_PLAYERS | maxPLAYERS
+            a__b        | aB
+            # An input without any lowercase letter is a constant: its words are lowercased
+            MAX_PLAYERS | maxPlayers
+            HTTP_SERVER_URL | httpServerUrl
+            # Lowercasing keeps one char per char (String.toLowerCase gives two for İ)
+            İD          | id
+            """)
+    public void testCamelCaseStrategyTable(final String input, final String expected) {
+        assertEquals(expected, NamingStrategy.CAMEL_CASE.transformName(input));
+        assertEquals(expected, NamingStrategy.CamelCaseStrategy.toCamelCase(input));
     }
 
     @Test

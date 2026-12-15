@@ -36,7 +36,9 @@ public @interface SerdeConfig {
 
     /**
      * Key to use in the config for the annotated field. <br/>
-     * Only one {@link SerdeKey}
+     * When blank (the default), the key comes from {@link SerdeKey} if the field has one, otherwise
+     * from the words of {@link SerdeWords} joined by the naming strategy, otherwise from the naming
+     * strategy applied to the field name.
      *
      * @return the key to use
      */
@@ -60,7 +62,9 @@ public @interface SerdeConfig {
 
     /**
      * Skip rules to apply during serialization only. <br/>
-     * Only one {@link SerdeSkipSerializingIf}
+     * Only one {@link SerdeSkipSerializingIf}. A key it left out of the config is read as the value
+     * its condition implies, see {@link SerdeSkipSerializingIf}; so is a key left out by
+     * {@link #skip()}.
      *
      * @return the skip rules to apply during serialization
      */

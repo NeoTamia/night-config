@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Moteur de conversion remplaçable et synchronisation avec night-config d'origine
+# Specification Quality Checklist: Replaceable conversion engine and synchronization with upstream night-config
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-01
@@ -31,7 +31,7 @@
 
 ## Notes
 
-- Spec D de `NTConfig/docs/roadmap.md`. La User Story 1 débloque la spec NTConfig 003.
-- Le dépôt d'origine et le commit de base sont cités en hypothèse : ce sont des faits du domaine (ce qu'on synchronise), pas des choix d'implémentation.
-- Le changement de noms de paquets et de numérotation sont explicitement hors périmètre (décisions séparées).
-- Itération 1 : tous les items passent.
+- Spec D of `NTConfig/docs/roadmap.md`. User Story 1 unblocks the 003-serde-engines spec (Gson and Jackson engines), then, through it, spec NTConfig 003.
+- The upstream repository and the base commit are cited as an assumption: they are domain facts (what is synchronized), not implementation choices.
+- The package name change and the version numbering change are explicitly out of scope (separate decisions).
+- Iteration 1: all items pass.

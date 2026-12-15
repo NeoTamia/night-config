@@ -1,71 +1,70 @@
-# Implementation Plan: Moteur de conversion remplaçable et synchronisation avec night-config d'origine
+# Implementation Plan: Replaceable conversion engine and synchronization with upstream night-config
 
-**Branch**: `spec/001-serde-seam-upstream-sync` (depuis `dev`) | **Date**: 2026-12-01 | **Spec**: [spec.md](spec.md)
+**Branch**: `spec/001-serde-seam-upstream-sync` (from `dev`) | **Date**: 2026-12-01 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/001-serde-seam-upstream-sync/spec.md` (clarifiée, session 2026-12-01)
+**Input**: Feature specification from `specs/001-serde-seam-upstream-sync/spec.md` (clarified, session 2026-12-01)
 
 ## Summary
 
-On ajoute au fork deux contrats publics, `ConfigSerializer` et `ConfigDeserializer`, implémentés par
-`ObjectSerializer` et `ObjectDeserializer`. `SerdeContext` les accepte, et l'accès typé
-(`getTyped` / `setTyped`, plus de nouvelles variantes qui prennent un `java.lang.reflect.Type`) passe
-par eux. NTConfig 003 peut ainsi brancher Gson puis Jackson. Les types d'erreur deviennent créables
-de l'extérieur.
+We add to the fork two public contracts, `ConfigSerializer` and `ConfigDeserializer`, implemented by
+`ObjectSerializer` and `ObjectDeserializer`. `SerdeContext` accepts them, and typed access
+(`getTyped` / `setTyped`, plus new variants that take a `java.lang.reflect.Type`) goes through them.
+NTConfig 003 can thus plug Gson then Jackson. The error types become creatable from the outside.
 
-En parallèle :
-- le chargement YAML est rendu identique et sûr sur ses deux chemins : rejet des étiquettes inconnues
-  par défaut, mode tolérant optionnel, clés dupliquées et structures récursives rejetées ;
-- les lots records, TOML 1.1 et la correction des entiers hexadécimaux sont repris de l'origine, avec
-  un script qui adapte les noms de paquets ;
-- le suivi de l'origine passe par un registre `UPSTREAM-SYNC.md` et un workflow hebdomadaire qui tient
-  à jour une seule issue ;
-- japicmp est réparé (il ne fonctionnait pas) et devient bloquant sur chaque PR, contre la dernière
-  release publiée.
+In parallel:
+- YAML loading is made identical and safe on its two paths: unknown tags rejected by default, optional
+  tolerant mode, duplicate keys and recursive structures rejected;
+- the records and TOML 1.1 batches and the hexadecimal integer fix are ported from upstream, with a
+  script that adapts package names;
+- upstream tracking goes through a registry `UPSTREAM-SYNC.md` and a weekly workflow that keeps a
+  single issue up to date;
+- japicmp is repaired (it was not working) and becomes blocking on every PR, against the latest
+  published release.
 
 ## Technical Context
 
-**Language/Version**: Java 21 (`multiRelease { targetVersions(21) }`, un seul source set par module). Build : Gradle 8.8 (wrapper), qui doit tourner sous JDK 21.
+**Language/Version**: Java 21 (`multiRelease { targetVersions(21) }`, one source set per module). Build: Gradle 8.8 (wrapper), which must run under JDK 21.
 
-**Primary Dependencies**: SnakeYAML Engine 2.10 (`yaml`), JetBrains Annotations 26.0.2 (`compileOnly`). Build : plugin `me.champeau.gradle.japicmp` 0.4.2, `me.champeau.mrjar` 0.1.1. Outils : Bash, git, `gh` (workflow). Aucune dépendance d'exécution nouvelle.
+**Primary Dependencies**: SnakeYAML Engine 2.10 (`yaml`), JetBrains Annotations 26.0.2 (`compileOnly`). Build: `me.champeau.gradle.japicmp` plugin 0.4.2, `me.champeau.mrjar` 0.1.1. Tools: Bash, git, `gh` (workflow). No new runtime dependency.
 
-**Storage**: N/A. Seul le registre `UPSTREAM-SYNC.md` est versionné dans le dépôt.
+**Storage**: N/A. Only the `UPSTREAM-SYNC.md` registry is versioned in the repository.
 
-**Testing**: JUnit Jupiter 5.10.2 (JUnit Platform), `./gradlew test-everything` ; suite `toml-test` (sous-module) dans `test-multiple` ; japicmp (`./gradlew japicmp`).
+**Testing**: JUnit Jupiter 5.10.2 (JUnit Platform), `./gradlew test-everything`; `toml-test` suite (submodule) in `test-multiple`; japicmp (`./gradlew japicmp`).
 
-**Prérequis de build** : le sous-module `toml-test` est récupéré en HTTPS
-(`https://github.com/toml-lang/toml-test.git`, PR #19, branche `fix/toml-test-https`, à fusionner
-dans `dev` avant l'implémentation). Sans lui, `StandardTomlTests` échoue
-(`NoSuchFileException …/files-toml-1.0.0`) : c'était la seule erreur de `./gradlew test-everything`
-sur la branche de la spec, alors basée sur `dev` au commit `ab68f27`.
+**Build prerequisites**: the `toml-test` submodule is fetched over HTTPS
+(`https://github.com/toml-lang/toml-test.git`, PR #19, branch `fix/toml-test-https`, to be merged into
+`dev` before implementation). Without it, `StandardTomlTests` fails
+(`NoSuchFileException …/files-toml-1.0.0`): it was the only error of `./gradlew test-everything` on the
+spec branch, then based on `dev` at commit `ab68f27`.
 
-**Target Platform**: bibliothèque JVM (Java 21+), publiée sur `https://repo.neotamia.re/snapshots` (dépôt `snapshots`, qui contient aussi les releases). CI GitHub Actions (workflows réutilisables `NeoTamia/actions`).
+**Target Platform**: JVM library (Java 21+), published on `https://repo.neotamia.re/snapshots` (`snapshots` repository, which also contains the releases). GitHub Actions CI (reusable workflows `NeoTamia/actions`).
 
-**Project Type**: bibliothèque Gradle multi-module (`core`, `json`, `toml`, `yaml`, `hocon`, `test-shared`, `test-multiple`).
+**Project Type**: multi-module Gradle library (`core`, `json`, `toml`, `yaml`, `hocon`, `test-shared`, `test-multiple`).
 
-**Performance Goals**: aucun objectif nouveau. Le chemin par défaut de `getTyped` / `setTyped` ne gagne qu'un appel d'interface. Une bombe d'alias YAML échoue avant expansion (limite de 50 alias, déjà en place).
+**Performance Goals**: no new objective. The default path of `getTyped` / `setTyped` only gains one interface call. A YAML alias bomb fails before expansion (limit of 50 aliases, already in place).
 
-**Constraints**: aucune rupture d'API binaire ni source (japicmp, exclusions inchangées). Divergence minimale avec l'origine (constitution I) : les nouveaux types vont dans de nouveaux fichiers. Lecture YAML sûre prouvée par des tests sur les deux chemins (constitution IV). Tests d'abord (constitution V).
+**Constraints**: no binary or source API break (japicmp, exclusions unchanged). Minimal divergence from upstream (constitution I): the new types go into new files. Safe YAML reading proven by tests on both paths (constitution IV). Tests first (constitution V).
 
-**Scale/Scope**: 12 commits d'origine hors merges à répertorier, dont 10 repris et 2 écartés. Environ 4 fichiers d'origine modifiés pour le point d'extension (`ObjectSerializer`, `ObjectDeserializer`, `SerdeException`, `SerdeAssertException`). 3 fichiers du fork modifiés pour le point d'extension (`SerdeContext`, bloc d'accès typé de `UnmodifiableConfig`) et pour YAML (`YamlParser`, `YamlFormat`). Le reste est en fichiers nouveaux.
+**Scale/Scope**: 12 upstream commits outside merges to list, 10 of them ported and 2 dropped. About 4 upstream files modified for the extension point (`ObjectSerializer`, `ObjectDeserializer`, `SerdeException`, `SerdeAssertException`). 3 fork files modified for the extension point (`SerdeContext`, typed access block of `UnmodifiableConfig`) and for YAML (`YamlParser`, `YamlFormat`). The rest is in new files.
 
-Aucun « NEEDS CLARIFICATION » ne reste : les cinq points ouverts ont été tranchés en clarification,
-et les inconnues techniques sont levées dans [research.md](research.md).
+No "NEEDS CLARIFICATION" remains: the five open questions were settled in clarification, and the
+technical unknowns are lifted in [research.md](research.md).
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-| Principe | Vérification | Avant Phase 0 | Après Phase 1 |
+| Principle | Verification | Before Phase 0 | After Phase 1 |
 |---|---|---|---|
-| I. Divergence minimale | Les contrats, `UnknownTagPolicy`, le constructeur YAML tolérant, les scripts, le registre et le workflow sont dans des fichiers nouveaux. Fichiers d'origine modifiés : `implements` et une méthode dans `ObjectSerializer` / `ObjectDeserializer`, visibilité des constructeurs dans `SerdeException` / `SerdeAssertException` ; chaque modification est justifiée dans [research.md](research.md) (R1, R2, R5). `YamlFormat` / `YamlParser` sont déjà réécrits par le fork (SnakeYAML Engine). | ✅ | ✅ |
-| II. Registre tenu à jour | `UPSTREAM-SYNC.md` : base et 12 commits avec statut ; `9c3631b` écarté avec un test de preuve ; reprises avec `port.sh` (adaptation des paquets) ; vérification hebdomadaire. | ✅ | ✅ (format : [contrat](contracts/upstream-sync-registry.md)) |
-| III. Compatibilité de l'API | Seulement des ajouts : interfaces, constructeur, méthodes, méthodes par défaut, élargissement de visibilité. japicmp réparé et bloquant en CI ; sans rupture sur `dev` contre 3.10.5 (vérifié). Les contrats n'exposent aucun mécanisme interne (FR-006, contrat § 7). | ✅ | ✅ |
-| IV. Lecture sûre | Matrice de tests (étiquettes, alias, clés dupliquées ou récursives, structure auto-référente) sur les deux chemins. Trois défauts du chemin commenté et un `StackOverflowError` sur les deux chemins ont été constatés ; ils seront corrigés après des tests qui échouent d'abord. | ✅ | ✅ ([contrat YAML](contracts/yaml-unknown-tags.md)) |
-| V. Tests d'abord | Chaque lot commence par ses tests : contrat moteur, matrice YAML, tests d'origine (records, TOML) repris avant le code ; test de régression pour les trois défauts YAML. Les tests repris de l'origine sont conservés. | ✅ | ✅ |
-| Contraintes techniques | Java 21 inchangé ; style du code existant (tabulations dans les fichiers d'origine) ; annotations JetBrains et Javadoc sur toute API ajoutée ; aucune dépendance d'exécution nouvelle. | ✅ | ✅ |
-| Flux | Branche depuis `dev`, commits conventionnels (le script de reprise force un type conventionnel), spec dans `specs/`. | ✅ | ✅ |
+| I. Minimal divergence | The contracts, `UnknownTagPolicy`, the tolerant YAML constructor, the scripts, the registry and the workflow are in new files. Upstream files modified: `implements` and one method in `ObjectSerializer` / `ObjectDeserializer`, constructor visibility in `SerdeException` / `SerdeAssertException`; each modification is justified in [research.md](research.md) (R1, R2, R5). `YamlFormat` / `YamlParser` are already rewritten by the fork (SnakeYAML Engine). | ✅ | ✅ |
+| II. Registry kept up to date | `UPSTREAM-SYNC.md`: base and 12 commits with status; `9c3631b` dropped with a proof test; ports with `port.sh` (package adaptation); weekly check. | ✅ | ✅ (format: [contract](contracts/upstream-sync-registry.md)) |
+| III. API compatibility | Additions only: interfaces, constructor, methods, default methods, visibility widening. japicmp repaired and blocking in CI; no break on `dev` against 3.10.5 (verified). The contracts expose no internal mechanism (FR-006, contract § 7). | ✅ | ✅ |
+| IV. Safe reading | Test matrix (tags, aliases, duplicate or recursive keys, self-referencing structure) on both paths. Three defects of the commented path and one `StackOverflowError` on both paths were found; they will be fixed after tests that fail first. | ✅ | ✅ ([YAML contract](contracts/yaml-unknown-tags.md)) |
+| V. Tests first | Each batch starts with its tests: engine contract, YAML matrix, upstream tests (records, TOML) ported before the code; regression test for the three YAML defects. The tests ported from upstream are kept. | ✅ | ✅ |
+| Technical constraints | Java 21 unchanged; style of the existing code (tabs in the upstream files); JetBrains annotations and Javadoc on every added API; no new runtime dependency. | ✅ | ✅ |
+| Flow | Branch from `dev`, conventional commits (the port script forces a conventional type), spec in `specs/`. | ✅ | ✅ |
 
-Aucun écart : « Complexity Tracking » est vide.
+No deviation: "Complexity Tracking" is empty.
 
 ## Project Structure
 
@@ -74,120 +73,118 @@ Aucun écart : « Complexity Tracking » est vide.
 ```text
 specs/001-serde-seam-upstream-sync/
 ├── spec.md
-├── plan.md                         # ce fichier
-├── research.md                     # Phase 0 : décisions R1 à R10
-├── data-model.md                   # Phase 1 : entités (contrats, contexte, politiques, registre)
-├── quickstart.md                   # Phase 1 : validation de bout en bout
+├── plan.md                         # this file
+├── research.md                     # Phase 0: decisions R1 to R10
+├── data-model.md                   # Phase 1: entities (contracts, context, policies, registry)
+├── quickstart.md                   # Phase 1: end-to-end validation
 ├── contracts/
-│   ├── serde-engine-api.md         # contrats d'écriture et de lecture, SerdeContext, accès typé, erreurs
-│   ├── yaml-unknown-tags.md        # UnknownTagPolicy, matrice de comportement des deux chemins
-│   └── upstream-sync-registry.md   # format du registre, port.sh, check.sh, workflow
+│   ├── serde-engine-api.md         # write and read contracts, SerdeContext, typed access, errors
+│   ├── yaml-unknown-tags.md        # UnknownTagPolicy, behavior matrix of both paths
+│   └── upstream-sync-registry.md   # registry format, port.sh, check.sh, workflow
 ├── checklists/requirements.md
-└── tasks.md                        # Phase 2 (/speckit-tasks, pas encore créé)
+└── tasks.md                        # Phase 2 (/speckit-tasks, not created yet)
 ```
 
 ### Source Code (repository root)
 
 ```text
-build.gradle.kts                                   # japicmp : référence publiée, archives et classpaths séparés
-CONTRIBUTING.md                                    # nouvelle procédure japicmp, lien vers UPSTREAM-SYNC.md
-UPSTREAM-SYNC.md                                   # NOUVEAU : registre
-japicmp-previous-version/                          # SUPPRIMÉ (remplacé par la configuration Gradle)
-settings.gradle.kts                                # foojay 1.0.0 (reprise 9e61e56)
-README.md                                          # ligne TOML (reprise 6c02403)
+build.gradle.kts                                   # japicmp: published reference, separate archives and classpaths
+CONTRIBUTING.md                                    # new japicmp procedure, link to UPSTREAM-SYNC.md
+UPSTREAM-SYNC.md                                   # NEW: registry
+japicmp-previous-version/                          # REMOVED (replaced by the Gradle configuration)
+settings.gradle.kts                                # foojay 1.0.0 (port 9e61e56)
+README.md                                          # TOML line (port 6c02403)
 scripts/upstream/
-├── port.sh                                        # NOUVEAU : reprise d'un commit d'origine
-├── check.sh                                       # NOUVEAU : registre contre origine
-├── sync-issue.sh                                  # NOUVEAU : création / mise à jour / fermeture de l'issue (gh remplaçable)
-├── rewrite.sed                                    # NOUVEAU : règles d'adaptation des paquets et chemins
-└── test/                                          # NOUVEAU : run.sh, *_test.sh, fixtures/
+├── port.sh                                        # NEW: porting an upstream commit
+├── check.sh                                       # NEW: registry against upstream
+├── sync-issue.sh                                  # NEW: creating / updating / closing the issue (gh replaceable)
+├── rewrite.sed                                    # NEW: package and path adaptation rules
+└── test/                                          # NEW: run.sh, *_test.sh, fixtures/
 .github/workflows/
 ├── test.yml                                       # test-command: ./gradlew test japicmp
-└── upstream-sync.yml                              # NOUVEAU : vérification hebdomadaire, issue unique
+└── upstream-sync.yml                              # NEW: weekly check, single issue
 
 core/src/main/java/re/neotamia/nightconfig/core/
-├── UnmodifiableConfig.java                        # bloc fork : getTyped/getTypedOrElse(…, Type)
+├── UnmodifiableConfig.java                        # fork block: getTyped/getTypedOrElse(…, Type)
 └── serde/
-    ├── ConfigSerializer.java                      # NOUVEAU : contrat d'écriture
-    ├── ConfigDeserializer.java                    # NOUVEAU : contrat de lecture
-    ├── SerdeContext.java                          # fork : accepte les contrats
-    ├── ObjectSerializer.java                      # origine : implements ConfigSerializer
-    ├── ObjectDeserializer.java                    # origine : implements ConfigDeserializer + deserialize(Object, Type)
-    ├── SerdeException.java                        # origine : constructeurs publics
-    ├── SerdeAssertException.java                  # origine : constructeurs publics
-    └── ConfigToPojoDeserializer.java              # origine : reprise 77d6684, 311c857, bd97c85
+    ├── ConfigSerializer.java                      # NEW: write contract
+    ├── ConfigDeserializer.java                    # NEW: read contract
+    ├── SerdeContext.java                          # fork: accepts the contracts
+    ├── ObjectSerializer.java                      # upstream: implements ConfigSerializer
+    ├── ObjectDeserializer.java                    # upstream: implements ConfigDeserializer + deserialize(Object, Type)
+    ├── SerdeException.java                        # upstream: public constructors
+    ├── SerdeAssertException.java                  # upstream: public constructors
+    └── ConfigToPojoDeserializer.java              # upstream: port 77d6684, 311c857, bd97c85
 core/src/test/java/re/neotamia/nightconfig/core/serde/
-├── external/SerdeEngineContractTest.java          # NOUVEAU : moteur minimal de test, hors paquet serde (US1)
-├── DefaultEngineContractTest.java                 # NOUVEAU : moteur par défaut contre les contrats
-├── SerdeRecordKeyTest.java                        # NOUVEAU : clés des composants de record (fork)
-└── SerdeWithRecordTest.java                       # tests d'origine repris
+├── external/SerdeEngineContractTest.java          # NEW: minimal test engine, outside the serde package (US1)
+├── DefaultEngineContractTest.java                 # NEW: default engine against the contracts
+├── SerdeRecordKeyTest.java                        # NEW: record component keys (fork)
+└── SerdeWithRecordTest.java                       # upstream tests ported
 
 yaml/src/main/java/re/neotamia/nightconfig/yaml/
-├── UnknownTagPolicy.java                          # NOUVEAU
-├── KeepRawTagConstructor.java                     # NOUVEAU : constructeur SnakeYAML Engine du mode KEEP_RAW
-├── YamlFormat.java                                # fabrique + accesseur de politique
-└── YamlParser.java                                # contrôles du chemin Compose, récursion ; chemin sans commentaires : Compose + construction
+├── UnknownTagPolicy.java                          # NEW
+├── KeepRawTagConstructor.java                     # NEW: SnakeYAML Engine constructor of the KEEP_RAW mode
+├── YamlFormat.java                                # factory + policy accessor
+└── YamlParser.java                                # Compose path checks, recursion; path without comments: Compose + construction
 yaml/src/test/java/re/neotamia/nightconfig/yaml/
-├── YamlSafetyTest.java                            # NOUVEAU : matrice des deux chemins
-├── SafetySentinel.java                            # NOUVEAU : classe sentinelle (jamais référencée directement)
-└── SafetyCounters.java                            # NOUVEAU : compteurs de chargement et d'instanciation
+├── YamlSafetyTest.java                            # NEW: matrix of both paths
+├── SafetySentinel.java                            # NEW: sentinel class (never referenced directly)
+└── SafetyCounters.java                            # NEW: load and instantiation counters
 
-toml/src/main/java/re/neotamia/nightconfig/toml/   # reprises 71da4cc, 8e767c2, d47ee2a, 7d4b04f, 9d2c956
-├── TomlVersion.java                               # NOUVEAU (repris de l'origine)
+toml/src/main/java/re/neotamia/nightconfig/toml/   # ports 71da4cc, 8e767c2, d47ee2a, 7d4b04f, 9d2c956
+├── TomlVersion.java                               # NEW (ported from upstream)
 └── StringParser, TableParser, TemporalParser, TomlParser, ValueParser, StringWriter, TomlFormat, TomlWriter
-toml/src/test/java/…/TomlParserTest.java, TomlWriterTest.java (repris), TomlRoundTripTest.java, TomlVersionDefaultTest.java (NOUVEAUX)
-toml/src/test/resources/roundtrip-v1.0.toml, roundtrip-v1.0.expected.toml (NOUVEAUX)
-test-multiple/src/test/java/StandardTomlTests.java # reprise d47ee2a
-test-multiple/src/test/resources/toml-test         # sous-module : pointeur de d47ee2a
+toml/src/test/java/…/TomlParserTest.java, TomlWriterTest.java (ported), TomlRoundTripTest.java, TomlVersionDefaultTest.java (NEW)
+toml/src/test/resources/roundtrip-v1.0.toml, roundtrip-v1.0.expected.toml (NEW)
+test-multiple/src/test/java/StandardTomlTests.java # port d47ee2a
+test-multiple/src/test/resources/toml-test         # submodule: pointer of d47ee2a
 ```
 
-**Structure Decision**: la structure multi-module existante est conservée. Les nouveaux types vont
-dans le paquet de leur module (`core.serde`, `yaml`) et dans des fichiers nouveaux. L'outillage de
-synchronisation est à la racine (`UPSTREAM-SYNC.md`, `scripts/upstream/`, `.github/workflows/`).
+**Structure Decision**: the existing multi-module structure is kept. The new types go into the package
+of their module (`core.serde`, `yaml`) and into new files. The synchronization tooling is at the root
+(`UPSTREAM-SYNC.md`, `scripts/upstream/`, `.github/workflows/`).
 
-## Ordre de réalisation (indicatif pour `/speckit-tasks`)
+## Implementation order (indicative for `/speckit-tasks`)
 
-1. **japicmp d'abord** (R6) : il protège tout le reste. Il doit être vert sur `dev` avant toute
-   modification d'API.
-2. **US1, point d'extension** (P1) : test de contrat rouge → interfaces → `implements` →
-   `SerdeContext` → accès typé `Type` → constructeurs publics des erreurs → japicmp vert.
-3. **US2, YAML** (P1) : matrice de tests rouge → `UnknownTagPolicy` → chemin `Compose` → constructeur
-   tolérant → récursion.
-4. **US5, outillage de synchro** (P3, avancé parce que US3 et US4 en dépendent) : `rewrite.sed`,
-   `port.sh`, `check.sh`, registre initial (tout « à reprendre », sauf les deux « écartée »).
-5. **US4, TOML** (P2) avec `port.sh` : `71da4cc` → `8e767c2` → `d47ee2a` → `7d4b04f`, puis
-   `9d2c956` (hunks `toml/`) et `6c02403`.
-6. **US3, records** (P2) avec `port.sh` : `77d6684` → `311c857` → `bd97c85`.
-7. `9e61e56`, puis registre final (`check.sh` → 0), puis workflow `upstream-sync.yml`.
+1. **japicmp first** (R6): it protects all the rest. It must be green on `dev` before any API
+   modification.
+2. **US1, extension point** (P1): red contract test → interfaces → `implements` → `SerdeContext` →
+   `Type` typed access → public error constructors → japicmp green.
+3. **US2, YAML** (P1): red test matrix → `UnknownTagPolicy` → `Compose` path → tolerant constructor →
+   recursion.
+4. **US5, sync tooling** (P3, moved forward because US3 and US4 depend on it): `rewrite.sed`,
+   `port.sh`, `check.sh`, initial registry (all "pending", except the two "declined").
+5. **US4, TOML** (P2) with `port.sh`: `71da4cc` → `8e767c2` → `d47ee2a` → `7d4b04f`, then `9d2c956`
+   (`toml/` hunks) and `6c02403`.
+6. **US3, records** (P2) with `port.sh`: `77d6684` → `311c857` → `bd97c85`.
+7. `9e61e56`, then final registry (`check.sh` → 0), then the `upstream-sync.yml` workflow.
 
-US1 et US2 sont indépendantes et peuvent avancer en parallèle. US3 et US4 dépendent de `port.sh`, pas
-l'une de l'autre.
+US1 and US2 are independent and can move forward in parallel. US3 and US4 depend on `port.sh`, not on
+each other.
 
-## Décisions prises (2026-12-03)
+## Decisions taken (2026-12-03)
 
-- **Records et stratégie de nommage** : accepté. La lecture d'un record résout la clé d'un composant
-  par `@SerdeKey`, puis par la stratégie de nommage, comme l'écriture (FR-024). Le changement est
-  annoncé dans le changelog par un commit `fix(core)` dédié (tâche US3). Il sera publié avec la
-  prochaine version, qui apportera aussi la spec 002.
-- **Vérification périodique** : pas de fusion anticipée de `dev` dans `main`. Le workflow
-  `upstream-sync.yml` arrivera sur `main` avec la prochaine release (job `gitflow-release` de
-  `release-please.yml`) et s'exécutera à partir de là. SC-006 est mesuré à partir de cette release.
-- **Sous-module `toml-test` en HTTPS** : PR #19 (`fix/toml-test-https`, vers `dev`). Les tâches
-  supposent qu'elle est fusionnée.
+- **Records and naming strategy**: accepted. Reading a record resolves the key of a component by
+  `@SerdeKey`, then by the naming strategy, like writing (FR-024). The change is announced in the
+  changelog by a dedicated `fix(core)` commit (US3 task). It will be published with the next version,
+  which will also bring spec 002.
+- **Periodic check**: no early merge of `dev` into `main`. The `upstream-sync.yml` workflow will arrive
+  on `main` with the next release (`gitflow-release` job of `release-please.yml`) and will run from
+  there. SC-006 is measured from that release.
+- **`toml-test` submodule over HTTPS**: PR #19 (`fix/toml-test-https`, to `dev`). The tasks assume it is
+  merged.
 
-## Points ouverts
+## Open questions
 
-- **Dépôt des releases** : les releases sont publiées dans le dépôt Maven `snapshots`. La référence
-  japicmp suit ce fait. Si les releases passent un jour dans un dépôt `releases`, il faudra changer
-  l'URL dans `build.gradle.kts`.
-- **Version TOML par défaut** : `v1_0` comme à l'origine. Si NTConfig veut TOML 1.1 par défaut, il
-  l'active sur son parseur, ou une décision séparée change le défaut du fork (divergence).
-- **Proposer les contrats à l'origine** : hors périmètre ; la constitution le recommande pour plus
-  tard.
-- **Environnement de build local** : le JDK par défaut de la machine (27) ne fait pas tourner Gradle
-  8.8. Mettre à jour Gradle relève d'une autre décision ; en attendant, `JAVA_HOME` pointe vers un
-  JDK 21.
+- **Releases repository**: the releases are published in the `snapshots` Maven repository. The japicmp
+  reference follows this fact. If the releases ever move to a `releases` repository, the URL in
+  `build.gradle.kts` will have to change.
+- **Default TOML version**: `v1_0` as upstream. If NTConfig wants TOML 1.1 by default, it enables it on
+  its parser, or a separate decision changes the fork default (divergence).
+- **Proposing the contracts upstream**: out of scope; the constitution recommends it for later.
+- **Local build environment**: the machine default JDK (27) does not run Gradle 8.8. Updating Gradle is
+  another decision; meanwhile, `JAVA_HOME` points to a JDK 21.
 
 ## Complexity Tracking
 
-Aucun écart à la constitution.
+No deviation from the constitution.

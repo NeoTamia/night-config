@@ -37,18 +37,18 @@ chmod +x "$work/gh"
 
 missing_body="$work/missing.md"
 cat > "$missing_body" <<'BODY'
-- Base du fork : `a3f403b26eb8cfd8a87ab4d49418798b6e8efe3b`
-- Commits d'origine non répertoriés : **1**
+- Fork base: `a3f403b26eb8cfd8a87ab4d49418798b6e8efe3b`
+- Unlisted upstream commits: **1**
 
-| SHA | Date | Auteur | Sujet | Lien |
+| SHA | Date | Author | Subject | Link |
 |---|---|---|---|---|
 | `1234567` | 2026-12-09 | Test | Commit | https://github.com/TheElectronWill/night-config/commit/1234567 |
 BODY
 
 current_body="$work/current.md"
 cat > "$current_body" <<'BODY'
-- Base du fork : `a3f403b26eb8cfd8a87ab4d49418798b6e8efe3b`
-- Commits d'origine non répertoriés : **0**
+- Fork base: `a3f403b26eb8cfd8a87ab4d49418798b6e8efe3b`
+- Unlisted upstream commits: **0**
 BODY
 
 log="$work/gh.log"

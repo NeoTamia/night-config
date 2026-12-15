@@ -4,7 +4,7 @@
 # synchronization registry, with a valid status. Rules R1 to R7 come from
 # specs/001-serde-seam-upstream-sync/contracts/upstream-sync-registry.md section 1.
 #
-# A 'reprise' row is proven by the Upstream-Commit trailer that port.sh wrote and that a squash merge
+# A 'ported' row is proven by the Upstream-Commit trailer that port.sh wrote and that a squash merge
 # keeps in the squashed body: the SHAs of the fork are not stable enough to be cited, and nothing in
 # the registry itself is a proof (R4).
 #
@@ -65,7 +65,7 @@ esac
 git rev-parse --verify "$ref" >/dev/null 2>&1 || die_invalid "unknown ref: $ref (run: git fetch upstream)"
 
 # The Upstream-Commit trailers of the current history: the proof that an origin commit was ported.
-# They survive a squash merge, which rewrites the SHAs of the fork, so they are what a 'reprise'
+# They survive a squash merge, which rewrites the SHAs of the fork, so they are what a 'ported'
 # row is checked against (R4).
 trailers="$(git log --format=%B | sed -n 's/^Upstream-Commit: *\([0-9a-f]\{7,40\}\)$/\1/p' | sort -u)"
 
@@ -81,8 +81,8 @@ is_ported() {
 }
 
 # R1: one base line, with a SHA of at least 7 characters.
-base="$(sed -n 's/.*Base du fork *: *`\([0-9a-fA-F]\{7,40\}\)`.*/\1/p' "$registry" | head -n 1)"
-[ -n "$base" ] || die_invalid "R1: no line 'Base du fork : \`<sha>\`'"
+base="$(sed -n 's/.*Fork base *: *`\([0-9a-fA-F]\{7,40\}\)`.*/\1/p' "$registry" | head -n 1)"
+[ -n "$base" ] || die_invalid "R1: no line 'Fork base: \`<sha>\`'"
 
 cell() {
 	printf '%s\n' "$2" | awk -F'|' -v i="$1" '{ v = $(i); gsub(/^[ \t]+|[ \t]+$/, "", v); print v }'
@@ -111,15 +111,15 @@ while IFS= read -r line; do
 		|| die_invalid "R2: the SHA must have 7 to 40 characters: $line"
 
 	case "$status" in
-		'reprise'|'à reprendre'|'écartée') ;;
-		*) die_invalid "R3: unknown status '$status' (expected reprise, à reprendre or écartée)" ;;
+		'ported'|'pending'|'declined') ;;
+		*) die_invalid "R3: unknown status '$status' (expected ported, pending or declined)" ;;
 	esac
 
-	if [ "$status" = 'reprise' ] && ! is_ported "$sha"; then
-		die_invalid "R4: a 'reprise' row needs an 'Upstream-Commit: $sha' trailer in the history: $line"
+	if [ "$status" = 'ported' ] && ! is_ported "$sha"; then
+		die_invalid "R4: a 'ported' row needs an 'Upstream-Commit: $sha' trailer in the history: $line"
 	fi
-	if [ "$status" = 'écartée' ] && [ -z "$detail" ]; then
-		die_invalid "R5: an 'écartée' row needs a reason in its detail: $line"
+	if [ "$status" = 'declined' ] && [ -z "$detail" ]; then
+		die_invalid "R5: a 'declined' row needs a reason in its detail: $line"
 	fi
 
 	case "$seen" in
@@ -162,14 +162,14 @@ if [ "$format" = 'text' ]; then
 fi
 
 # --format issue: the body of the upstream-sync issue.
-echo "Les modifications de \`${ORIGIN_URL}\` publiées après la base du fork ne sont pas toutes"
-echo "répertoriées dans \`UPSTREAM-SYNC.md\`."
+echo "The changes of \`${ORIGIN_URL}\` published after the fork base are not all"
+echo "listed in \`UPSTREAM-SYNC.md\`."
 echo ""
-echo "- Base du fork : \`${base}\`"
-echo "- Commits d'origine non répertoriés : **${missing_count}**"
+echo "- Fork base: \`${base}\`"
+echo "- Unlisted upstream commits: **${missing_count}**"
 echo ""
 if [ "$missing_count" -gt 0 ]; then
-	echo "| SHA | Date | Auteur | Sujet | Lien |"
+	echo "| SHA | Date | Author | Subject | Link |"
 	echo "|---|---|---|---|---|"
 	for commit in "${missing[@]}"; do
 		date="$(git log -1 --format='%ad' --date=short "$commit")"
@@ -179,8 +179,8 @@ if [ "$missing_count" -gt 0 ]; then
 			"${ORIGIN_URL}/commit/${commit}"
 	done
 	echo ""
-	echo "Ajouter une ligne par commit dans \`UPSTREAM-SYNC.md\` (voir « Reprendre une modification »),"
-	echo "puis relancer \`scripts/upstream/check.sh\`."
+	echo "Add one line per commit to \`UPSTREAM-SYNC.md\` (see \"Porting a change\"), then run"
+	echo "\`scripts/upstream/check.sh\` again."
 fi
 
 [ "$missing_count" -eq 0 ] && exit 0

@@ -1,5 +1,7 @@
 plugins {
     `java-library`
+    // Measured for the aggregated coverage report of the root project
+    jacoco
 }
 
 repositories {

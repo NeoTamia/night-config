@@ -1,313 +1,313 @@
-# Tasks: Conservation des commentaires YAML et TOML à l'aller-retour
+# Tasks: Keeping YAML and TOML comments on round trip
 
-**Input** : documents de conception de `/specs/002-comment-roundtrip/`
+**Input**: design documents of `/specs/002-comment-roundtrip/`
 
-**Prerequisites** : [plan.md](plan.md) (obligatoire), [spec.md](spec.md) (obligatoire, histoires
-utilisateur), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/),
+**Prerequisites**: [plan.md](plan.md) (mandatory), [spec.md](spec.md) (mandatory, user
+stories), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/),
 [quickstart.md](quickstart.md), `.specify/memory/constitution.md`
 
-**Tests** : obligatoires. La constitution (principe V) et le plan (§ « Ordre de réalisation »,
-étape 1) imposent les tests d'abord, et SC-001 à SC-005 portent sur le corpus. Chaque tâche de test
-est écrite et échoue avant la tâche d'implémentation qu'elle couvre.
+**Tests**: mandatory. The constitution (principle V) and the plan (§ "Implementation order",
+step 1) impose tests first, and SC-001 to SC-005 bear on the corpus. Each test task
+is written and fails before the implementation task it covers.
 
-**Organization** : les tâches sont groupées par histoire utilisateur, dans l'ordre de priorité de
-[spec.md](spec.md), pour que chaque histoire reste implémentable et testable seule.
+**Organization**: the tasks are grouped by user story, in the priority order of
+[spec.md](spec.md), so that each story stays implementable and testable alone.
 
-## Format : `[ID] [P?] [Story] Description`
+## Format: `[ID] [P?] [Story] Description`
 
-- **[P]** : peut tourner en parallèle (fichiers différents, aucune dépendance sur une tâche non finie)
-- **[Story]** : histoire utilisateur de [spec.md](spec.md) (US1 à US5). Les phases Setup, Foundational
-  et Polish n'en portent pas.
-- Chaque description donne le chemin de fichier exact, à la racine du dépôt.
+- **[P]**: can run in parallel (different files, no dependency on an unfinished task)
+- **[Story]**: user story of [spec.md](spec.md) (US1 to US5). The Setup, Foundational
+  and Polish phases carry none.
+- Each description gives the exact file path, at the repository root.
 
 ## Path Conventions
 
-Dépôt Gradle multi-module (`settings.gradle.kts`) : `core/`, `yaml/`, `toml/`, `hocon/`, `json/`,
-`test-shared/`, `test-multiple/`. Un source set par module, paquet
-`re.neotamia.nightconfig.<module>`. Le corpus de référence partagé va dans
-`test-shared/src/main/resources/comments/` ([contracts/format-rules.md](contracts/format-rules.md) § 1) ;
-`yaml`, `toml`, `core` et `test-multiple` ont déjà `testImplementation(project(":test-shared"))`.
+Multi-module Gradle repository (`settings.gradle.kts`): `core/`, `yaml/`, `toml/`, `hocon/`, `json/`,
+`test-shared/`, `test-multiple/`. One source set per module, package
+`re.neotamia.nightconfig.<module>`. The shared reference corpus goes into
+`test-shared/src/main/resources/comments/` ([contracts/format-rules.md](contracts/format-rules.md) § 1);
+`yaml`, `toml`, `core` and `test-multiple` already have `testImplementation(project(":test-shared"))`.
 
 ---
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-**Purpose** : base verte et échafaudage du corpus, communs à tous les formats.
+**Purpose**: green base and corpus scaffolding, common to all the formats.
 
-- [X] T001 Vérifier la base de travail avant toute modification : JDK 21 actif, `./gradlew test-everything` et `./gradlew japicmp` verts sur la branche courante, tâche `japicmp` présente dans `build.gradle.kts` (prérequis de [quickstart.md](quickstart.md) et de SC-004)
-  - _Note : la base n'est pas verte avant modification, et ce n'est pas dû à cette spec : `TomlWriterTest.writeCategoryAndValueComments` échoue (espacement des en-têtes, PR amont #20 / US1), `:test-multiple:test` a 12 échecs `StandardTomlTests` (`invalid/…`) et `japicmp` ne peut pas tourner sans le correctif de la spec 001. Mesuré avant toute modification ; voir T048._
-  - _Vérifié sur `feat/002-comment-roundtrip-formats` (depuis `origin/dev`, spec 001 et PR #20 fusionnées) : JDK 21 (Corretto 21.0.11), `./gradlew test-everything japicmp --continue` BUILD SUCCESSFUL. Comptes : `core` 382 tests, `yaml` 109 (15 ignorés), `toml` 82 (18 ignorés), `json` 25, `hocon` 11, `test-multiple` 1797, 0 échec ; `japicmp` passe. La base est donc verte ici._
-- [X] T002 Créer l'échafaudage du corpus : répertoire `test-shared/src/main/resources/comments/` et chargeur `test-shared/src/main/java/re/neotamia/sharedtests/CommentCorpus.java` rendant, pour un nom de cas et une extension, le texte d'entrée et le texte attendu (convention `X.<ext>` / `X.expected.<ext>` de [contracts/format-rules.md](contracts/format-rules.md) § 1) ; aucune dépendance JUnit dans ce module
+- [X] T001 Check the working base before any modification: JDK 21 active, `./gradlew test-everything` and `./gradlew japicmp` green on the current branch, `japicmp` task present in `build.gradle.kts` (prerequisite of [quickstart.md](quickstart.md) and of SC-004)
+  - _Note: the base is not green before modification, and it is not due to this spec: `TomlWriterTest.writeCategoryAndValueComments` fails (header spacing, upstream PR #20 / US1), `:test-multiple:test` has 12 `StandardTomlTests` failures (`invalid/…`) and `japicmp` cannot run without the fix of spec 001. Measured before any modification; see T048._
+  - _Verified on `feat/002-comment-roundtrip-formats` (from `origin/dev`, spec 001 and PR #20 merged): JDK 21 (Corretto 21.0.11), `./gradlew test-everything japicmp --continue` BUILD SUCCESSFUL. Counts: `core` 382 tests, `yaml` 109 (15 ignored), `toml` 82 (18 ignored), `json` 25, `hocon` 11, `test-multiple` 1797, 0 failure; `japicmp` passes. The base is therefore green here._
+- [X] T002 Create the corpus scaffolding: directory `test-shared/src/main/resources/comments/` and loader `test-shared/src/main/java/re/neotamia/sharedtests/CommentCorpus.java` returning, for a case name and an extension, the input text and the expected text (convention `X.<ext>` / `X.expected.<ext>` of [contracts/format-rules.md](contracts/format-rules.md) § 1); no JUnit dependency in this module
 
 ---
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
-**Purpose** : types de mise en page et plomberie de `core`, sans lesquels aucune histoire ne démarre.
+**Purpose**: layout types and plumbing of `core`, without which no story starts.
 
-**⚠️ CRITICAL** : aucune histoire utilisateur ne commence avant la fin de cette phase.
+**⚠️ CRITICAL**: no user story starts before the end of this phase.
 
-- [X] T003 [P] Créer l'énumération `CommentPosition` (`BEFORE`, `INLINE`, `AFTER`) dans `core/src/main/java/re/neotamia/nightconfig/core/CommentPosition.java`
-- [X] T004 [P] Créer l'énumération `CommentTarget` (`KEY`, `VALUE`) dans `core/src/main/java/re/neotamia/nightconfig/core/CommentTarget.java`
-- [X] T005 Créer `UnmodifiableListComments` avec son record imbriqué `ListFingerprint` (`of(List<?>)`, `matches(List<?>)`) dans `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableListComments.java`, en implémentant les champs contraints `data-model.md` § 3 `UnmodifiableListComments.above` (multi-ligne), `data-model.md` § 3 `UnmodifiableListComments.inline` (une ligne) et `data-model.md` § 3 `UnmodifiableListComments.fingerprint` (notée à la lecture, recopiée telle quelle, jamais recalculée par la bibliothèque)
-- [X] T006 Créer `ListComments` dans `core/src/main/java/re/neotamia/nightconfig/core/ListComments.java` (`setAbove`, `setInline`, `setFingerprint`, `clear` ; `null` ou vide supprime et rend l'ancienne valeur, contrat [comment-layout-api](contracts/comment-layout-api.md) § 3)
-- [X] T007 Créer `UnmodifiableCommentLayout` dans `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableCommentLayout.java`, en respectant `data-model.md` § 1 (l'en-tête et le commentaire avant la clé ne sont **pas** dans la mise en page : ils restent `getHeaderComment` et `commentMap`), `data-model.md` § 2 `CommentLayout.footer` (lu par `getFooterComment`) et `data-model.md` § 2 `CommentLayout.blankLinesBeforeFooter`
-- [X] T008 Créer `CommentLayout` dans `core/src/main/java/re/neotamia/nightconfig/core/CommentLayout.java`, en implémentant les champs contraints `data-model.md` § 2 `CommentLayout.inlineKey` (une seule ligne), `data-model.md` § 2 `CommentLayout.afterKey` (multi-ligne), `data-model.md` § 2 `CommentLayout.beforeValue` (multi-ligne, cible du repli des commentaires d'éléments), `data-model.md` § 2 `CommentLayout.inlineValue` (une seule ligne), `data-model.md` § 2 `CommentLayout.afterValue` (multi-ligne), `data-model.md` § 2 `CommentLayout.listComments` (clé directe → `ListComments`), `data-model.md` § 2 `CommentLayout.blankLinesBefore` (≥ 0, 0 n'est pas stocké), ainsi que `removeEntry`, `removeListComments` et `clear`
-- [X] T009 [P] Écrire `CommentLayoutTest` (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/CommentLayoutTest.java` : L3 (un `INLINE` multi-ligne est refusé par `IllegalArgumentException`, `BEFORE` et `AFTER` l'acceptent), les six positions sont indépendantes deux à deux, `blankLinesBefore` à 0 n'est pas stocké et `isEmpty` le reflète ; le couple `(KEY, BEFORE)` est refusé par `IllegalArgumentException` ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
-- [X] T010 Implémenter `SimpleCommentLayout` dans `core/src/main/java/re/neotamia/nightconfig/core/SimpleCommentLayout.java` (cartes concurrentes quand la configuration l'est, `data-model.md` § 2) ; refuser `(KEY, BEFORE)`, qui reste le commentaire de `getComment` de la configuration ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
-- [X] T011 [P] Ajouter la méthode par défaut `getCommentLayout()` à `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableCommentedConfig.java` (rend `null`) et la surcharge covariante dans `core/src/main/java/re/neotamia/nightconfig/core/CommentedConfig.java`, y compris la vue `unmodifiable()` déléguée ([comment-layout-api](contracts/comment-layout-api.md) § 2)
-- [X] T012 Porter la mise en page dans `core/src/main/java/re/neotamia/nightconfig/core/AbstractCommentedConfig.java` : `remove(path)` et `clear()` retirent la mise en page des entrées supprimées, `clearComments()` la vide récursivement, `set` la conserve (L2 et cycle de vie de `data-model.md` § 2 ; `core/src/main/java/re/neotamia/nightconfig/core/SimpleCommentedConfig.java` en hérite)
-- [X] T013 Écrire le test de délégation (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/CommentLayoutDelegationTest.java` : chaque implémentation et enveloppe de `core` rend une mise en page qui reflète les écritures faites par une autre vue sur la même configuration, et une vue non modifiable rend une vue non modifiable ([comment-layout-api](contracts/comment-layout-api.md) § 6)
-- [X] T014 [P] Déléguer `getCommentLayout()` dans `core/src/main/java/re/neotamia/nightconfig/core/concurrent/StampedConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/concurrent/SynchronizedConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/conversion/AbstractConvertedCommentedConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/conversion/ConvertedCommentedConfig.java` et `core/src/main/java/re/neotamia/nightconfig/core/conversion/ConvertedCommentedFileConfig.java`
-- [X] T015 [P] Déléguer `getCommentLayout()` dans `core/src/main/java/re/neotamia/nightconfig/core/file/AsyncFileConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/file/AutoreloadFileConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/file/AutosaveCommentedFileConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/file/CheckedCommentedFileConfig.java` et `core/src/main/java/re/neotamia/nightconfig/core/file/SyncFileConfig.java`
-- [X] T016 [P] Déléguer `getCommentLayout()` dans `core/src/main/java/re/neotamia/nightconfig/core/utils/CommentedConfigWrapper.java`, `core/src/main/java/re/neotamia/nightconfig/core/utils/ConcurrentCommentedConfigWrapper.java`, `core/src/main/java/re/neotamia/nightconfig/core/utils/FakeCommentedConfig.java` et `core/src/main/java/re/neotamia/nightconfig/core/utils/FakeUnmodifiableCommentedConfig.java`
+- [X] T003 [P] Create the `CommentPosition` enumeration (`BEFORE`, `INLINE`, `AFTER`) in `core/src/main/java/re/neotamia/nightconfig/core/CommentPosition.java`
+- [X] T004 [P] Create the `CommentTarget` enumeration (`KEY`, `VALUE`) in `core/src/main/java/re/neotamia/nightconfig/core/CommentTarget.java`
+- [X] T005 Create `UnmodifiableListComments` with its nested record `ListFingerprint` (`of(List<?>)`, `matches(List<?>)`) in `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableListComments.java`, implementing the fields constrained by `data-model.md` § 3 `UnmodifiableListComments.above` (multi-line), `data-model.md` § 3 `UnmodifiableListComments.inline` (one line) and `data-model.md` § 3 `UnmodifiableListComments.fingerprint` (noted on read, copied as is, never recomputed by the library)
+- [X] T006 Create `ListComments` in `core/src/main/java/re/neotamia/nightconfig/core/ListComments.java` (`setAbove`, `setInline`, `setFingerprint`, `clear`; `null` or empty removes and returns the previous value, contract [comment-layout-api](contracts/comment-layout-api.md) § 3)
+- [X] T007 Create `UnmodifiableCommentLayout` in `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableCommentLayout.java`, respecting `data-model.md` § 1 (the header and the comment before the key are **not** in the layout: they stay `getHeaderComment` and `commentMap`), `data-model.md` § 2 `CommentLayout.footer` (read by `getFooterComment`) and `data-model.md` § 2 `CommentLayout.blankLinesBeforeFooter`
+- [X] T008 Create `CommentLayout` in `core/src/main/java/re/neotamia/nightconfig/core/CommentLayout.java`, implementing the fields constrained by `data-model.md` § 2 `CommentLayout.inlineKey` (a single line), `data-model.md` § 2 `CommentLayout.afterKey` (multi-line), `data-model.md` § 2 `CommentLayout.beforeValue` (multi-line, target of the fold of the item comments), `data-model.md` § 2 `CommentLayout.inlineValue` (a single line), `data-model.md` § 2 `CommentLayout.afterValue` (multi-line), `data-model.md` § 2 `CommentLayout.listComments` (direct key → `ListComments`), `data-model.md` § 2 `CommentLayout.blankLinesBefore` (≥ 0, 0 is not stored), as well as `removeEntry`, `removeListComments` and `clear`
+- [X] T009 [P] Write `CommentLayoutTest` (red) in `core/src/test/java/re/neotamia/nightconfig/core/CommentLayoutTest.java`: L3 (a multi-line `INLINE` is refused by `IllegalArgumentException`, `BEFORE` and `AFTER` accept it), the six positions are independent two by two, `blankLinesBefore` at 0 is not stored and `isEmpty` reflects it; the pair `(KEY, BEFORE)` is refused by `IllegalArgumentException` ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
+- [X] T010 Implement `SimpleCommentLayout` in `core/src/main/java/re/neotamia/nightconfig/core/SimpleCommentLayout.java` (concurrent maps when the configuration is, `data-model.md` § 2); refuse `(KEY, BEFORE)`, which stays the comment of `getComment` of the configuration ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
+- [X] T011 [P] Add the default method `getCommentLayout()` to `core/src/main/java/re/neotamia/nightconfig/core/UnmodifiableCommentedConfig.java` (returns `null`) and the covariant override in `core/src/main/java/re/neotamia/nightconfig/core/CommentedConfig.java`, including the delegated `unmodifiable()` view ([comment-layout-api](contracts/comment-layout-api.md) § 2)
+- [X] T012 Carry the layout in `core/src/main/java/re/neotamia/nightconfig/core/AbstractCommentedConfig.java`: `remove(path)` and `clear()` remove the layout of the removed entries, `clearComments()` empties it recursively, `set` keeps it (L2 and lifecycle of `data-model.md` § 2; `core/src/main/java/re/neotamia/nightconfig/core/SimpleCommentedConfig.java` inherits it)
+- [X] T013 Write the delegation test (red) in `core/src/test/java/re/neotamia/nightconfig/core/CommentLayoutDelegationTest.java`: each implementation and wrapper of `core` returns a layout that reflects the writes made by another view on the same configuration, and an unmodifiable view returns an unmodifiable view ([comment-layout-api](contracts/comment-layout-api.md) § 6)
+- [X] T014 [P] Delegate `getCommentLayout()` in `core/src/main/java/re/neotamia/nightconfig/core/concurrent/StampedConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/concurrent/SynchronizedConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/conversion/AbstractConvertedCommentedConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/conversion/ConvertedCommentedConfig.java` and `core/src/main/java/re/neotamia/nightconfig/core/conversion/ConvertedCommentedFileConfig.java`
+- [X] T015 [P] Delegate `getCommentLayout()` in `core/src/main/java/re/neotamia/nightconfig/core/file/AsyncFileConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/file/AutoreloadFileConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/file/AutosaveCommentedFileConfig.java`, `core/src/main/java/re/neotamia/nightconfig/core/file/CheckedCommentedFileConfig.java` and `core/src/main/java/re/neotamia/nightconfig/core/file/SyncFileConfig.java`
+- [X] T016 [P] Delegate `getCommentLayout()` in `core/src/main/java/re/neotamia/nightconfig/core/utils/CommentedConfigWrapper.java`, `core/src/main/java/re/neotamia/nightconfig/core/utils/ConcurrentCommentedConfigWrapper.java`, `core/src/main/java/re/neotamia/nightconfig/core/utils/FakeCommentedConfig.java` and `core/src/main/java/re/neotamia/nightconfig/core/utils/FakeUnmodifiableCommentedConfig.java`
 
-**Checkpoint** : les types de mise en page existent, toutes les vues les délèguent, le test de
-délégation passe. Les histoires peuvent démarrer.
+**Checkpoint**: the layout types exist, all the views delegate them, the delegation
+test passes. The stories can start.
 
 ---
 
-## Phase 3: User Story 1 - Commentaires au-dessus et en fin de ligne conservés (Priority: P1) 🎯 MVP
+## Phase 3: User Story 1 - Comments above and at end of line kept (Priority: P1) 🎯 MVP
 
-**Goal** : chaque commentaire au-dessus d'une clé et en fin de ligne (de la clé comme de la valeur)
-revient à sa place, avec le même texte, en YAML et en TOML ; les positions jumelles de TOML sont
-écrites l'une après l'autre et relues fusionnées.
+**Goal**: each comment above a key and at end of line (of the key as of the value)
+comes back to its place, with the same text, in YAML and in TOML; the twin positions of TOML are
+written one after the other and read back merged.
 
-**Independent Test** : `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` et
-`./gradlew :toml:test --tests '*CommentRoundTripTest*'` sur les cas `above-inline`,
-`key-value-positions`, `multiline-values` et `inline-collections` : écriture de la lecture identique
-au fichier attendu, seconde écriture identique à la première, chaque position relue séparément par
-l'API.
+**Independent Test**: `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` and
+`./gradlew :toml:test --tests '*CommentRoundTripTest*'` on the cases `above-inline`,
+`key-value-positions`, `multiline-values` and `inline-collections`: write of the read identical
+to the expected file, second write identical to the first, each position read back separately by
+the API.
 
 ### Tests for User Story 1 ⚠️
 
-> **NOTE: écrire ces tests d'abord, les vérifier rouges avant toute implémentation**
+> **NOTE: write these tests first, check them red before any implementation**
 
-- [X] T017 [P] [US1] Ajouter les entrées et fichiers attendus YAML du corpus pour `above-inline`, `key-value-positions`, `multiline-values` et `inline-collections` dans `test-shared/src/main/resources/comments/` (`above-inline.yaml`, `above-inline.expected.yaml`, idem pour les trois autres) ; `above-inline` commence par un bloc collé à la première clé, sans ligne vide (Q4, ce n'est pas un en-tête) ; multi-lignes, `#` et espaces intérieures inclus ([contracts/format-rules.md](contracts/format-rules.md) § 1)
-  - _Note : les quatre cas sont activés et verts dans `CommentRoundTripTest` YAML (`écrire(lire(X)) == X.expected` et stabilité). `multiline-values.yaml` a perdu la ligne vide placée juste après le bloc `folded:` : le moteur la compte dans le scalaire de bloc, elle ne peut donc pas revenir, et R4/Q3 ne la voit pas._
-- [X] T018 [P] [US1] Ajouter les entrées et fichiers attendus TOML des quatre mêmes cas dans `test-shared/src/main/resources/comments/` (`*.toml`, `*.expected.toml`), le fichier attendu de `key-value-positions` montrant la fusion des positions jumelles ([contracts/format-rules.md](contracts/format-rules.md) § 1 et § 4)
-  - _Note : les quatre cas TOML sont activés et verts dans `CommentRoundTripTest` (`écrire(lire(X)) == X.expected` et stabilité) ; `key-value-positions.expected.toml` montre les positions jumelles écrites l'une après l'autre puis relues fusionnées._
-- [X] T019 [US1] Écrire `CommentRoundTripTest` YAML (rouge) dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/CommentRoundTripTest.java` : `écrire(lire(X)) == X.expected` caractère par caractère, `écrire(lire(X.expected)) == X.expected` (FR-013), présence de chaque position vérifiée par l'API de la mise en page, en-tête compté une seule fois (SC-001 à SC-003)
-  - _Note : `@Disabled` retiré, les neuf tests sont verts. L'assertion sur le commentaire de `first` du cas `above-inline` attend les deux lignes du bloc collé à la clé (« before the first key\non two lines ») : le fichier attendu les écrit toutes les deux, une seule ligne était une erreur du test._
-- [X] T020 [US1] Écrire `CommentRoundTripTest` TOML (rouge) dans `toml/src/test/java/re/neotamia/nightconfig/toml/CommentRoundTripTest.java` avec les mêmes assertions, plus celle de la relecture fusionnée des positions jumelles
-  - _Note : `@Disabled` retiré, les neuf cas et `lists-changed` sont verts._
-- [X] T021 [P] [US1] Ajouter les tests de régression TOML dans `toml/src/test/java/re/neotamia/nightconfig/toml/TomlParserTest.java` et `toml/src/test/java/re/neotamia/nightconfig/toml/TomlWriterTest.java` : le commentaire de fin de ligne n'est plus fusionné avec celui du dessus, l'espace parasite `#  above a` disparaît (FR-012), les caractères de contrôle restent refusés par `TomlParser.setComment` (`data-model.md` § 5)
-  - _Note : les quatre tests sont activés et verts : `testTheEndOfLineCommentIsNotMergedWithTheOneAbove` passe avec la fin de ligne de T026 et l'écriture de T027, les trois autres passaient déjà._
-- [X] T022 [P] [US1] Ajouter le test de régression YAML du commentaire de fin de ligne perdu dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlWriterCommentsTest.java`
-  - _Note : `@Disabled` retiré, vert : `a: 1 # inline a` revient depuis la position « en fin de ligne de la valeur »._
+- [X] T017 [P] [US1] Add the YAML entries and expected files of the corpus for `above-inline`, `key-value-positions`, `multiline-values` and `inline-collections` in `test-shared/src/main/resources/comments/` (`above-inline.yaml`, `above-inline.expected.yaml`, likewise for the three others); `above-inline` starts with a block stuck to the first key, without a blank line (Q4, it is not a header); multi-line, `#` and inner spaces included ([contracts/format-rules.md](contracts/format-rules.md) § 1)
+  - _Note: the four cases are enabled and green in `CommentRoundTripTest` YAML (`write(read(X)) == X.expected` and stability). `multiline-values.yaml` has lost the blank line placed just after the `folded:` block: the engine counts it in the scalar block, so it cannot come back, and R4/Q3 does not see it._
+- [X] T018 [P] [US1] Add the TOML entries and expected files of the four same cases in `test-shared/src/main/resources/comments/` (`*.toml`, `*.expected.toml`), the expected file of `key-value-positions` showing the merge of the twin positions ([contracts/format-rules.md](contracts/format-rules.md) § 1 and § 4)
+  - _Note: the four TOML cases are enabled and green in `CommentRoundTripTest` (`write(read(X)) == X.expected` and stability); `key-value-positions.expected.toml` shows the twin positions written one after the other then read back merged._
+- [X] T019 [US1] Write `CommentRoundTripTest` YAML (red) in `yaml/src/test/java/re/neotamia/nightconfig/yaml/CommentRoundTripTest.java`: `write(read(X)) == X.expected` character by character, `write(read(X.expected)) == X.expected` (FR-013), presence of each position checked by the layout API, header counted once only (SC-001 to SC-003)
+  - _Note: `@Disabled` removed, the nine tests are green. The assertion on the comment of `first` of the `above-inline` case expects the two lines of the block stuck to the key ("before the first key\non two lines"): the expected file writes both of them, a single line was an error of the test._
+- [X] T020 [US1] Write `CommentRoundTripTest` TOML (red) in `toml/src/test/java/re/neotamia/nightconfig/toml/CommentRoundTripTest.java` with the same assertions, plus that of the merged read back of the twin positions
+  - _Note: `@Disabled` removed, the nine cases and `lists-changed` are green._
+- [X] T021 [P] [US1] Add the TOML regression tests in `toml/src/test/java/re/neotamia/nightconfig/toml/TomlParserTest.java` and `toml/src/test/java/re/neotamia/nightconfig/toml/TomlWriterTest.java`: the end of line comment is no longer merged with the one above, the stray space `#  above a` disappears (FR-012), control characters stay refused by `TomlParser.setComment` (`data-model.md` § 5)
+  - _Note: the four tests are enabled and green: `testTheEndOfLineCommentIsNotMergedWithTheOneAbove` passes with the end of line of T026 and the write of T027, the three others already passed._
+- [X] T022 [P] [US1] Add the YAML regression test of the lost end of line comment in `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlWriterCommentsTest.java`
+  - _Note: `@Disabled` removed, green: `a: 1 # inline a` comes back from the "at end of line of the value" position._
 
 ### Implementation for User Story 1
 
-- [X] T023 [US1] Créer `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlCommentEvents.java` : traduction de chaque position de la mise en page en `CommentEvent(BLOCK)` ou `CommentEvent(IN_LINE)`, avec repli en bloc au-dessus quand un `IN_LINE` ne peut pas être écrit à sa place (research R5)
-  - _Note : `YamlCommentEvents` écrit un `CommentEvent(BLOCK)` par ligne, un `CommentEvent(IN_LINE)` pour une ligne, et replie en lignes de bloc un `IN_LINE` de plusieurs lignes._
-- [X] T024 [US1] Attribuer les positions à la lecture YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` (research R4) : `data-model.md` § 2 `CommentLayout.inlineKey` depuis `inLineComments` du nœud de la clé, `data-model.md` § 2 `CommentLayout.afterKey` depuis `endComments` de la clé, `data-model.md` § 2 `CommentLayout.beforeValue` depuis `blockComments` de la valeur, `data-model.md` § 2 `CommentLayout.inlineValue` depuis `inLineComments` de la valeur, `data-model.md` § 2 `CommentLayout.afterValue` depuis `endComments` de la valeur ; aucune position fusionnée (FR-001, FR-010) et texte gardé après `#` et une espace facultative (FR-012, le découpage `trim()` actuel disparaît)
-  - _Note : fait dans `YamlParser` ; les positions de valeur ne sont pas lues pour une entrée dont la valeur est une section (FR-005), et le commentaire de fin de ligne d'une collection reste lu sur le nœud de la valeur (cas `inline-collections`)._
-- [X] T025 [US1] Écrire les six positions dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java` via `YamlCommentEvents` (FR-011) ; ne rien écrire aux positions `(VALUE, *)` quand la valeur est une section (FR-005)
-  - _Note : `YamlWriter` produit les événements lui-même (`Emitter`), avec le repli au-dessus de la clé décrit en § 3 ; le texte est gardé après `#` et une espace facultative, et les espaces de fin de ligne sont retirées._
-- [X] T026 [US1] Attribuer les positions à la lecture TOML dans `toml/src/main/java/re/neotamia/nightconfig/toml/TableParser.java` et `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java` (research R6) : le commentaire qui suit la valeur sur la même ligne va en fin de ligne de la valeur et non dans les commentaires du dessus, `[table] # …` va en fin de ligne de la clé, le texte est conservé après `#` et une espace facultative (FR-012)
-  - _Note : fait ; la fin de ligne d'une entrée simple va en fin de ligne de la valeur, celle d'un `[table] # …` en fin de ligne de la clé, le texte est gardé après `#` et une espace facultative._
-- [X] T027 [US1] Écrire les positions en fin de ligne et les positions jumelles dans `toml/src/main/java/re/neotamia/nightconfig/toml/TableWriter.java` et `toml/src/main/java/re/neotamia/nightconfig/toml/TomlWriter.java` : clé puis valeur sur la même ligne, dans cet ordre, sans perte de texte (L5 et `data-model.md` § 6)
-  - _Note : fait ; les positions jumelles sont écrites clé puis valeur sur la même ligne, et le commentaire d'une valeur qui devient un `[table]` passe sur la ligne de l'en-tête._
+- [X] T023 [US1] Create `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlCommentEvents.java`: translation of each position of the layout into `CommentEvent(BLOCK)` or `CommentEvent(IN_LINE)`, with fold into block above when an `IN_LINE` cannot be written in its place (research R5)
+  - _Note: `YamlCommentEvents` writes a `CommentEvent(BLOCK)` per line, a `CommentEvent(IN_LINE)` for one line, and folds a multi-line `IN_LINE` into block lines._
+- [X] T024 [US1] Assign the positions on YAML read in `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` (research R4): `data-model.md` § 2 `CommentLayout.inlineKey` from `inLineComments` of the node of the key, `data-model.md` § 2 `CommentLayout.afterKey` from `endComments` of the key, `data-model.md` § 2 `CommentLayout.beforeValue` from `blockComments` of the value, `data-model.md` § 2 `CommentLayout.inlineValue` from `inLineComments` of the value, `data-model.md` § 2 `CommentLayout.afterValue` from `endComments` of the value; no merged position (FR-001, FR-010) and text kept after `#` and one optional space (FR-012, the current `trim()` trimming disappears)
+  - _Note: done in `YamlParser`; the value positions are not read for an entry whose value is a section (FR-005), and the end of line comment of a collection stays read on the node of the value (`inline-collections` case)._
+- [X] T025 [US1] Write the six positions in `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java` via `YamlCommentEvents` (FR-011); write nothing at the `(VALUE, *)` positions when the value is a section (FR-005)
+  - _Note: `YamlWriter` produces the events itself (`Emitter`), with the fold above the key described in § 3; the text is kept after `#` and one optional space, and the end of line spaces are removed._
+- [X] T026 [US1] Assign the positions on TOML read in `toml/src/main/java/re/neotamia/nightconfig/toml/TableParser.java` and `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java` (research R6): the comment that follows the value on the same line goes to end of line of the value and not into the comments above, `[table] # …` goes to end of line of the key, the text is kept after `#` and one optional space (FR-012)
+  - _Note: done; the end of line of a simple entry goes to end of line of the value, the one of a `[table] # …` to end of line of the key, the text is kept after `#` and one optional space._
+- [X] T027 [US1] Write the end of line positions and the twin positions in `toml/src/main/java/re/neotamia/nightconfig/toml/TableWriter.java` and `toml/src/main/java/re/neotamia/nightconfig/toml/TomlWriter.java`: key then value on the same line, in this order, without loss of text (L5 and `data-model.md` § 6)
+  - _Note: done; the twin positions are written key then value on the same line, and the comment of a value that becomes a `[table]` moves to the line of the header._
 
-**Checkpoint** : US1 est fonctionnelle et testable seule ; c'est le MVP.
+**Checkpoint**: US1 is functional and testable alone; it is the MVP.
 
 ---
 
-## Phase 4: User Story 2 - En-tête du fichier distinct du premier commentaire (Priority: P1)
+## Phase 4: User Story 2 - File header distinct from the first comment (Priority: P1)
 
-**Goal** : un bloc de commentaires en tête suivi d'une ligne vide est l'en-tête, écrit une seule fois,
-et n'est plus attribué à la première entrée ; sans ligne vide, il appartient à la première clé.
+**Goal**: a block of comments at the head followed by a blank line is the header, written once only,
+and is no longer assigned to the first entry; without a blank line, it belongs to the first key.
 
-**Independent Test** : `./gradlew :yaml:test --tests '*YamlHeaderCommentTest*'` et
-`./gradlew :toml:test --tests '*TomlHeaderCommentTest*'`, plus le cas `header` du corpus : l'en-tête
-apparaît exactement une fois et le commentaire de la première clé reste le sien.
+**Independent Test**: `./gradlew :yaml:test --tests '*YamlHeaderCommentTest*'` and
+`./gradlew :toml:test --tests '*TomlHeaderCommentTest*'`, plus the `header` case of the corpus: the header
+appears exactly once and the comment of the first key stays its own.
 
 ### Tests for User Story 2 ⚠️
 
-- [X] T028 [P] [US2] Ajouter les entrées et fichiers attendus YAML du cas `header` dans `test-shared/src/main/resources/comments/` (`header.yaml`, `header.expected.yaml` : en-tête, ligne vide, clé commentée ; le bloc collé sans ligne vide est dans `above-inline`, T017, [contracts/format-rules.md](contracts/format-rules.md) § 1)
-  - _Note : les deux fichiers existent et le cas passe dans `CommentRoundTripTest` YAML (en-tête écrit une fois, commentaire de la première clé séparé)._
-- [X] T029 [P] [US2] Ajouter les entrées et fichiers attendus TOML du cas `header` dans `test-shared/src/main/resources/comments/` (`header.toml`, `header.expected.toml`)
-  - _Note : les deux fichiers existent et le cas passe dans `CommentRoundTripTest` TOML._
-- [X] T030 [US2] Étendre `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlHeaderCommentTest.java` (rouge) : en-tête et commentaire de la première clé distincts à la lecture, en-tête écrit une seule fois suivi d'une ligne vide, bloc sans ligne vide = commentaire de la première clé et pas d'en-tête
-  - _Note : la PR amont #20 les avait déjà écrits et implémentés ; les trois tests sont activés (l'`@Disabled` est retiré) et verts : en-tête et commentaire de la première clé distincts, en-tête écrit une fois suivi d'une ligne vide, bloc sans ligne vide attribué à la première clé. Rien à réimplémenter._
-- [X] T031 [US2] Étendre `toml/src/test/java/re/neotamia/nightconfig/toml/TomlHeaderCommentTest.java` (rouge) avec les mêmes trois cas
-  - _Note : la PR amont #20 les avait déjà écrits et implémentés ; les trois tests sont activés (l'`@Disabled` est retiré) et verts, avec les mêmes trois cas qu'en YAML._
+- [X] T028 [P] [US2] Add the YAML entries and expected files of the `header` case in `test-shared/src/main/resources/comments/` (`header.yaml`, `header.expected.yaml`: header, blank line, commented key; the block stuck without a blank line is in `above-inline`, T017, [contracts/format-rules.md](contracts/format-rules.md) § 1)
+  - _Note: the two files exist and the case passes in `CommentRoundTripTest` YAML (header written once, comment of the first key separated)._
+- [X] T029 [P] [US2] Add the TOML entries and expected files of the `header` case in `test-shared/src/main/resources/comments/` (`header.toml`, `header.expected.toml`)
+  - _Note: the two files exist and the case passes in `CommentRoundTripTest` TOML._
+- [X] T030 [US2] Extend `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlHeaderCommentTest.java` (red): header and comment of the first key distinct on read, header written once only followed by a blank line, block without a blank line = comment of the first key and no header
+  - _Note: upstream PR #20 had already written and implemented them; the three tests are enabled (the `@Disabled` is removed) and green: header and comment of the first key distinct, header written once followed by a blank line, block without a blank line assigned to the first key. Nothing to reimplement._
+- [X] T031 [US2] Extend `toml/src/test/java/re/neotamia/nightconfig/toml/TomlHeaderCommentTest.java` (red) with the same three cases
+  - _Note: upstream PR #20 had already written and implemented them; the three tests are enabled (the `@Disabled` is removed) and green, with the same three cases as in YAML._
 
 ### Implementation for User Story 2
 
-- [X] T032 [US2] Appliquer la règle de l'en-tête en YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` (les lignes `BLOCK` avant le premier `BLANK_LINE` de la première clé, qui ne sont donc plus aussi le commentaire de cette clé) et l'écrire une seule fois dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java`, suivi d'un `CommentEvent(BLANK_LINE)` (`data-model.md` § 1 ligne « En-tête », FR-003, Q4)
-  - _Note : déjà fait par la PR amont #20 (`parseFileHeader` retire le bloc et la ligne vide du commentaire de la première clé, l'écrivain écrit l'en-tête une fois puis une ligne vide) ; `YamlHeaderCommentTest` est activé et vert (T030). La production d'événements de T025 devra conserver ce comportement._
-- [X] T033 [US2] Corriger l'en-tête TOML : dans `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java`, `parseHeaderComment` n'attribue plus le bloc à la première entrée, et `toml/src/main/java/re/neotamia/nightconfig/toml/TomlWriter.java` l'écrit une fois suivi d'une ligne vide (FR-003, Q4)
-  - _Note : déjà fait par la PR amont #20 ; `TomlHeaderCommentTest` est activé et vert (T031). L'écrivain écrit l'en-tête une fois puis une ligne vide, et `parseFileHeader` ne l'attribue plus à la première entrée._
+- [X] T032 [US2] Apply the header rule in YAML in `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` (the `BLOCK` lines before the first `BLANK_LINE` of the first key, which are therefore no longer also the comment of that key) and write it once only in `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java`, followed by a `CommentEvent(BLANK_LINE)` (`data-model.md` § 1 line "Header", FR-003, Q4)
+  - _Note: already done by upstream PR #20 (`parseFileHeader` removes the block and the blank line from the comment of the first key, the writer writes the header once then a blank line); `YamlHeaderCommentTest` is enabled and green (T030). The event production of T025 will have to keep this behavior._
+- [X] T033 [US2] Fix the TOML header: in `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java`, `parseHeaderComment` no longer assigns the block to the first entry, and `toml/src/main/java/re/neotamia/nightconfig/toml/TomlWriter.java` writes it once followed by a blank line (FR-003, Q4)
+  - _Note: already done by upstream PR #20; `TomlHeaderCommentTest` is enabled and green (T031). The writer writes the header once then a blank line, and `parseFileHeader` no longer assigns it to the first entry._
 
-**Checkpoint** : US1 et US2 fonctionnent indépendamment, chacune testable seule.
+**Checkpoint**: US1 and US2 work independently, each testable alone.
 
 ---
 
-## Phase 5: User Story 3 - Commentaires de fin de section et de fin de fichier (Priority: P2)
+## Phase 5: User Story 3 - End of section and end of file comments (Priority: P2)
 
-**Goal** : les commentaires après la dernière entrée d'une section et à la fin du fichier survivent à
-la réécriture, à leur place, y compris quand toutes les entrées de la section ont été supprimées ; le
-nombre de lignes vides avant chaque entrée et chaque pied est conservé ; en TOML, la règle de la ligne
-vide départage un pied de table de l'en-tête suivant.
+**Goal**: the comments after the last entry of a section and at the end of the file survive the
+rewrite, in their place, including when all the entries of the section have been removed; the
+number of blank lines before each entry and each footer is kept; in TOML, the blank line
+rule tells a table footer apart from the next header.
 
-**Independent Test** : `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` et
-`./gradlew :toml:test --tests '*CommentRoundTripTest*'` sur les cas `footers`, `blank-lines` et
-`toml-merge` ; plus le test de la section vidée par programme dont le pied est toujours écrit.
+**Independent Test**: `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` and
+`./gradlew :toml:test --tests '*CommentRoundTripTest*'` on the cases `footers`, `blank-lines` and
+`toml-merge`; plus the test of the section emptied programmatically whose footer is still written.
 
 ### Tests for User Story 3 ⚠️
 
-- [X] T034 [P] [US3] Ajouter les entrées et fichiers attendus YAML du cas `footers` dans `test-shared/src/main/resources/comments/` (`footers.yaml`, `footers.expected.yaml`) : pieds de sections imbriquées sur deux niveaux, pied de racine, section dont le pied suit des sous-sections
-  - _Note : activé et vert dans `CommentRoundTripTest` YAML (pieds de sections imbriquées sur deux niveaux, pied de racine)._
-- [X] T035 [P] [US3] Ajouter les entrées et fichiers attendus YAML du cas `blank-lines` dans `test-shared/src/main/resources/comments/` (`blank-lines.yaml`, `blank-lines.expected.yaml`, Q3)
-  - _Note : activé et vert dans `CommentRoundTripTest` YAML, y compris `getBlankLinesBefore` et `getBlankLinesBeforeFooter`._
-- [X] T036 [P] [US3] Ajouter les entrées et fichiers attendus TOML des cas `footers` et `blank-lines` dans `test-shared/src/main/resources/comments/` (`footers.toml`, `footers.expected.toml`, `blank-lines.toml`, `blank-lines.expected.toml`)
-  - _Note : les deux cas sont verts : le pied d'une table qui a des sous-tables suit sa dernière entrée simple, puis une ligne vide le sépare du premier en-tête de sous-table, et le pied de la racine vient après toutes les tables en colonne 0._
-- [X] T037 [P] [US3] Ajouter les entrées et fichiers attendus TOML du cas `toml-merge` dans `test-shared/src/main/resources/comments/` (`toml-merge.toml`, `toml-merge.expected.toml`) : `key = value # …`, `[table] # …`, commentaires après une entrée séparés ou non de l'en-tête suivant par une ligne vide (`data-model.md` § 6)
-  - _Note : le cas est vert : les positions jumelles de la fin de ligne et des lignes après l'entrée, et le partage pied de table / pied de racine à la fin du fichier._
-- [X] T038 [US3] Étendre les tests de pied et de lignes vides (rouge) dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/CommentRoundTripTest.java` et `toml/src/test/java/re/neotamia/nightconfig/toml/CommentRoundTripTest.java`, et ajouter dans `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlParserTest.java` le cas d'une section dont toutes les entrées ont été supprimées par programme et dont le pied est toujours écrit (US3 scénario 3)
-  - _Note : étendu et vert des deux côtés ; le cas YAML de la section vidée par programme est dans `YamlParserTest.testTheFooterOfAnEmptiedSectionIsKeptButNotWritten`._
+- [X] T034 [P] [US3] Add the YAML entries and expected files of the `footers` case in `test-shared/src/main/resources/comments/` (`footers.yaml`, `footers.expected.yaml`): footers of nested sections on two levels, footer of the root, section whose footer follows sub-sections
+  - _Note: enabled and green in `CommentRoundTripTest` YAML (footers of nested sections on two levels, footer of the root)._
+- [X] T035 [P] [US3] Add the YAML entries and expected files of the `blank-lines` case in `test-shared/src/main/resources/comments/` (`blank-lines.yaml`, `blank-lines.expected.yaml`, Q3)
+  - _Note: enabled and green in `CommentRoundTripTest` YAML, including `getBlankLinesBefore` and `getBlankLinesBeforeFooter`._
+- [X] T036 [P] [US3] Add the TOML entries and expected files of the `footers` and `blank-lines` cases in `test-shared/src/main/resources/comments/` (`footers.toml`, `footers.expected.toml`, `blank-lines.toml`, `blank-lines.expected.toml`)
+  - _Note: the two cases are green: the footer of a table that has sub-tables follows its last simple entry, then a blank line separates it from the first sub-table header, and the footer of the root comes after all the tables in column 0._
+- [X] T037 [P] [US3] Add the TOML entries and expected files of the `toml-merge` case in `test-shared/src/main/resources/comments/` (`toml-merge.toml`, `toml-merge.expected.toml`): `key = value # …`, `[table] # …`, comments after an entry separated or not from the next header by a blank line (`data-model.md` § 6)
+  - _Note: the case is green: the twin positions of the end of line and of the lines after the entry, and the sharing table footer / root footer at the end of the file._
+- [X] T038 [US3] Extend the footer and blank line tests (red) in `yaml/src/test/java/re/neotamia/nightconfig/yaml/CommentRoundTripTest.java` and `toml/src/test/java/re/neotamia/nightconfig/toml/CommentRoundTripTest.java`, and add to `yaml/src/test/java/re/neotamia/nightconfig/yaml/YamlParserTest.java` the case of a section whose entries have all been removed programmatically and whose footer is still written (US3 scenario 3)
+  - _Note: extended and green on both sides; the YAML case of the section emptied programmatically is in `YamlParserTest.testTheFooterOfAnEmptiedSectionIsKeptButNotWritten`._
 
 ### Implementation for User Story 3
 
-- [X] T039 [US3] Attribuer le pied et les lignes vides à la lecture YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` : lignes `BLOCK` de colonne supérieure à la clé qui les porte (section déduite de l'indentation), `endComments` de la racine répartis de même, comptage des `BLANK_LINE` de tête (research R4) — `data-model.md` § 2 `CommentLayout.footer`, `data-model.md` § 2 `CommentLayout.blankLinesBeforeFooter`, `data-model.md` § 2 `CommentLayout.blankLinesBefore`
-  - _Note : fait ; une ligne de commentaire dont la colonne est celle des clés d'une section est le pied de cette section, les `endComments` de la racine sont répartis de la même manière, et les `BLANK_LINE` de tête sont comptées._
-- [X] T040 [US3] Écrire le pied et les lignes vides en YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java` : `CommentEvent(BLOCK)` juste avant le `MappingEndEvent` de la section, à chaque niveau, et autant de `CommentEvent(BLANK_LINE)` que mémorisé (research R5, FR-002, FR-015)
-  - _Note : fait ; le pied est écrit juste avant le `MappingEndEvent` de sa section, et une section vide n'a pas de ligne à lui._
-- [X] T041 [US3] Attribuer le pied à la lecture TOML dans `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java` et `toml/src/main/java/re/neotamia/nightconfig/toml/TableParser.java` : la partie séparée de l'en-tête de table suivant par une ligne vide est le pied de la table qui se termine, la partie collée est le commentaire au-dessus de cette table, le reste à la fin du fichier est le pied de la racine (research R6)
-  - _Note : fait ; le partage entre le pied de la table qui se termine et le commentaire au-dessus de l'en-tête suivant suit la ligne vide, et à la fin du fichier les lignes indentées ou collées à la dernière entrée sont le pied de la dernière table, une ligne en colonne 0 après une ligne vide ouvrant le pied de la racine (voir la précision de `contracts/format-rules.md` § 4)._
-- [X] T042 [US3] Écrire le pied et les lignes vides en TOML dans `toml/src/main/java/re/neotamia/nightconfig/toml/TableWriter.java` et `toml/src/main/java/re/neotamia/nightconfig/toml/TomlWriter.java` : après les entrées (clé puis valeur), ligne vide obligatoire avant l'en-tête de table suivant, pied de la racine après toutes les tables (research R7)
-  - _Note : fait ; ligne vide obligatoire avant l'en-tête suivant, pied d'une table à son indentation, pied de la racine après toutes les tables en colonne 0 avec au moins une ligne vide devant lui quand une table le précède._
-- [X] T043 [P] [US3] Ajouter dans `toml/src/test/java/re/neotamia/nightconfig/toml/TomlWriterTest.java` le test de régression de la ligne vide obligatoire entre un pied de table et l'en-tête suivant, et de la stabilité à la seconde écriture (FR-013)
-  - _Note : `testABlankLineSeparatesTheFooterOfATableFromTheNextHeader` est activé et vert (ligne vide obligatoire, stabilité à la seconde écriture)._
+- [X] T039 [US3] Assign the footer and the blank lines on YAML read in `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java`: `BLOCK` lines of column greater than the key that carries them (section deduced from the indentation), `endComments` of the root distributed in the same way, counting of the leading `BLANK_LINE` (research R4) — `data-model.md` § 2 `CommentLayout.footer`, `data-model.md` § 2 `CommentLayout.blankLinesBeforeFooter`, `data-model.md` § 2 `CommentLayout.blankLinesBefore`
+  - _Note: done; a comment line whose column is the one of the keys of a section is the footer of that section, the `endComments` of the root are distributed in the same way, and the leading `BLANK_LINE` are counted._
+- [X] T040 [US3] Write the footer and the blank lines in YAML in `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java`: `CommentEvent(BLOCK)` just before the `MappingEndEvent` of the section, at each level, and as many `CommentEvent(BLANK_LINE)` as stored (research R5, FR-002, FR-015)
+  - _Note: done; the footer is written just before the `MappingEndEvent` of its section, and an empty section has no line of its own._
+- [X] T041 [US3] Assign the footer on TOML read in `toml/src/main/java/re/neotamia/nightconfig/toml/TomlParser.java` and `toml/src/main/java/re/neotamia/nightconfig/toml/TableParser.java`: the part separated from the next table header by a blank line is the footer of the table that ends, the stuck part is the comment above that table, the rest at the end of the file is the footer of the root (research R6)
+  - _Note: done; the sharing between the footer of the table that ends and the comment above the next header follows the blank line, and at the end of the file the indented lines or those stuck to the last entry are the footer of the last table, a line in column 0 after a blank line opening the footer of the root (see the clarification of `contracts/format-rules.md` § 4)._
+- [X] T042 [US3] Write the footer and the blank lines in TOML in `toml/src/main/java/re/neotamia/nightconfig/toml/TableWriter.java` and `toml/src/main/java/re/neotamia/nightconfig/toml/TomlWriter.java`: after the entries (key then value), mandatory blank line before the next table header, footer of the root after all the tables (research R7)
+  - _Note: done; mandatory blank line before the next header, footer of a table at its indentation, footer of the root after all the tables in column 0 with at least one blank line before it when a table precedes it._
+- [X] T043 [P] [US3] Add to `toml/src/test/java/re/neotamia/nightconfig/toml/TomlWriterTest.java` the regression test of the mandatory blank line between a table footer and the next header, and of the stability on the second write (FR-013)
+  - _Note: `testABlankLineSeparatesTheFooterOfATableFromTheNextHeader` is enabled and green (mandatory blank line, stability on the second write)._
 
-**Checkpoint** : US1, US2 et US3 fonctionnent indépendamment.
+**Checkpoint**: US1, US2 and US3 work independently.
 
 ---
 
-## Phase 6: User Story 4 - Accès programmatique pour l'intégrateur (Priority: P2)
+## Phase 6: User Story 4 - Programmatic access for the integrator (Priority: P2)
 
-**Goal** : NTConfig peut recopier tous les commentaires (six positions, pied, en-tête, fin de fichier,
-commentaires par élément et empreinte) d'un arbre vers un autre, et déplacer ceux d'une entrée avec
-elle ; une implémentation tierce existante compile toujours.
+**Goal**: NTConfig can copy all the comments (six positions, footer, header, end of file,
+comments per item and fingerprint) from one tree to another, and move those of an entry with
+it; an existing third-party implementation still compiles.
 
-**Independent Test** : `./gradlew :core:test --tests '*ConfigCommentsTest*' --tests '*ThirdPartyCommentedConfigTest*'`
-et `./gradlew :test-multiple:test --tests '*CommentCopyTest*'` ; `./gradlew japicmp` sans exclusion
-nouvelle.
+**Independent Test**: `./gradlew :core:test --tests '*ConfigCommentsTest*' --tests '*ThirdPartyCommentedConfigTest*'`
+and `./gradlew :test-multiple:test --tests '*CommentCopyTest*'`; `./gradlew japicmp` without a new
+exclusion.
 
 ### Tests for User Story 4 ⚠️
 
-- [X] T044 [P] [US4] Écrire `ConfigCommentsTest` (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/ConfigCommentsTest.java` : `copyAll` recopie en-tête, avant la clé, six positions, lignes vides, pieds et commentaires par élément avec leur empreinte (C1, L9), ne crée aucune entrée et ne remplace aucune valeur (C2), se rabat sur avant la clé et l'en-tête quand la mise en page manque (C3) ; `move` déplace toutes les positions ; les raccourcis par chemin descendent dans les sous-sections ; `getComment` / `setComment` avec `(KEY, BEFORE)` lisent et écrivent le commentaire de `getComment` / `setComment` de la configuration
-- [X] T045 [P] [US4] Écrire `ThirdPartyCommentedConfigTest` (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/ThirdPartyCommentedConfigTest.java` : une implémentation tierce minimale de `CommentedConfig` sans `getCommentLayout` compile et rend `null`, et `ConfigComments.copyAll` vers elle copie les commentaires avant la clé ([comment-layout-api](contracts/comment-layout-api.md) § 6)
+- [X] T044 [P] [US4] Write `ConfigCommentsTest` (red) in `core/src/test/java/re/neotamia/nightconfig/core/ConfigCommentsTest.java`: `copyAll` copies header, before the key, six positions, blank lines, footers and comments per item with their fingerprint (C1, L9), creates no entry and replaces no value (C2), falls back on before the key and the header when the layout is missing (C3); `move` moves all the positions; the shortcuts by path descend into the sub-sections; `getComment` / `setComment` with `(KEY, BEFORE)` read and write the comment of `getComment` / `setComment` of the configuration
+- [X] T045 [P] [US4] Write `ThirdPartyCommentedConfigTest` (red) in `core/src/test/java/re/neotamia/nightconfig/core/ThirdPartyCommentedConfigTest.java`: a minimal third-party implementation of `CommentedConfig` without `getCommentLayout` compiles and returns `null`, and `ConfigComments.copyAll` towards it copies the comments before the key ([comment-layout-api](contracts/comment-layout-api.md) § 6)
 
 ### Implementation for User Story 4
 
-- [X] T046 [US4] Implémenter `core/src/main/java/re/neotamia/nightconfig/core/ConfigComments.java` : `copyAll`, `move`, `getComment` / `setComment` par chemin (`List<String>` et `"a.b.c"`), récursifs, avec les surcharges `(CommentTarget, CommentPosition)` du contrat § 4 (FR-021, FR-022, R2) ; `(KEY, BEFORE)` est traduit en `getComment` / `setComment` de la configuration ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
-- [X] T047 [US4] Écrire `test-multiple/src/test/java/CommentCopyTest.java` : lire un fichier du corpus, reconstruire une configuration vide de même forme, `ConfigComments.copyAll`, réécrire, comparer au fichier attendu, sans jamais relire le texte du fichier (SC-005, [quickstart.md](quickstart.md) § 2)
-  - _Note : le test lit chaque cas du corpus, reconstruit une configuration de même forme sans aucun commentaire, copie avec `ConfigComments.copyAll` et compare le texte écrit au fichier attendu ; les cas posés par programme (`list-positions`, `section-positions`) en sont exclus, leur mise en page n'étant pas celle du fichier lu (elle est couverte par `ConfigCommentsTest`, T044)._
-- [X] T048 [US4] Lancer `./gradlew japicmp` et n'ajouter aucune exclusion dans `build.gradle.kts` : uniquement des ajouts (méthodes par défaut, types nouveaux) et le cas `METHOD_NEW_DEFAULT` déjà exclu (FR-023, [comment-layout-api](contracts/comment-layout-api.md) § 5)
-  - _Note : `./gradlew japicmp` passe sans exclusion ajoutée : la spec n'ajoute que des types et des méthodes par défaut._
+- [X] T046 [US4] Implement `core/src/main/java/re/neotamia/nightconfig/core/ConfigComments.java`: `copyAll`, `move`, `getComment` / `setComment` by path (`List<String>` and `"a.b.c"`), recursive, with the `(CommentTarget, CommentPosition)` overloads of the contract § 4 (FR-021, FR-022, R2); `(KEY, BEFORE)` is translated into `getComment` / `setComment` of the configuration ([contracts/comment-layout-api.md](contracts/comment-layout-api.md) § 3)
+- [X] T047 [US4] Write `test-multiple/src/test/java/CommentCopyTest.java`: read a file of the corpus, rebuild an empty configuration of the same shape, `ConfigComments.copyAll`, rewrite, compare to the expected file, never re-reading the file text (SC-005, [quickstart.md](quickstart.md) § 2)
+  - _Note: the test reads each case of the corpus, rebuilds a configuration of the same shape without any comment, copies with `ConfigComments.copyAll` and compares the text written to the expected file; the cases set programmatically (`list-positions`, `section-positions`) are excluded, their layout not being the one of the read file (it is covered by `ConfigCommentsTest`, T044)._
+- [X] T048 [US4] Run `./gradlew japicmp` and add no exclusion in `build.gradle.kts`: additions only (default methods, new types) and the `METHOD_NEW_DEFAULT` case already excluded (FR-023, [comment-layout-api](contracts/comment-layout-api.md) § 5)
+  - _Note: `./gradlew japicmp` passes without an added exclusion: the spec adds only types and default methods._
 
-**Checkpoint** : l'intégrateur dispose des opérations de copie et de déplacement, la compatibilité est
-vérifiée.
+**Checkpoint**: the integrator has the copy and move operations, the compatibility is
+checked.
 
 ---
 
-## Phase 7: User Story 5 - Commentaires des éléments de liste (Priority: P3)
+## Phase 7: User Story 5 - Comments of list items (Priority: P3)
 
-**Goal** : en YAML, chaque élément d'une liste inchangée garde son commentaire au-dessus et en fin de
-ligne, par index, dans la mise en page du moteur ; si la liste a changé, les commentaires sont repliés
-au-dessus de la clé de l'entrée, sans perte de texte ; en TOML, ils sont toujours repliés et les listes
-restent en ligne.
+**Goal**: in YAML, each item of an unchanged list keeps its comment above and at end of
+line, by index, in the layout of the engine; if the list has changed, the comments are folded
+above the key of the entry, without loss of text; in TOML, they are always folded and the lists
+stay in line.
 
-**Independent Test** : `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` et
-`./gradlew :toml:test --tests '*CommentRoundTripTest*'` sur les cas `lists`, `lists-changed`,
-`list-positions` et `section-positions`, plus `core` sur `ListCommentsTest` : commentaires par index
-retrouvés quand la liste n'a pas changé, repli sans perte de texte sinon, seconde écriture identique.
+**Independent Test**: `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` and
+`./gradlew :toml:test --tests '*CommentRoundTripTest*'` on the cases `lists`, `lists-changed`,
+`list-positions` and `section-positions`, plus `core` on `ListCommentsTest`: comments by index
+found back when the list has not changed, fold without loss of text otherwise, second write identical.
 
 ### Tests for User Story 5 ⚠️
 
-- [X] T049 [P] [US5] Ajouter les entrées et fichiers attendus YAML du cas `lists` dans `test-shared/src/main/resources/comments/` (`lists.yaml`, `lists.expected.yaml`) : le fichier attendu garde les commentaires **par élément** dans la mise en page du moteur (`- # …`, valeur sur la ligne suivante, [contracts/format-rules.md](contracts/format-rules.md) § 1)
-  - _Note : activé et vert ; le fichier attendu garde les commentaires par élément dans la mise en page du moteur (`- # …`, valeur sur la ligne suivante)._
-- [X] T050 [P] [US5] Ajouter les entrées et fichiers attendus TOML du cas `lists` dans `test-shared/src/main/resources/comments/` (`lists.toml`, `lists.expected.toml`) : commentaires repliés au-dessus de la ligne de la clé, liste en ligne (`x = [1, 2]`)
-  - _Note : le cas est vert : les commentaires d'éléments sont repliés au-dessus de la ligne de la clé et la liste reste en ligne._
-- [X] T051 [P] [US5] Ajouter les entrées et fichiers attendus YAML du cas `lists-changed` dans `test-shared/src/main/resources/comments/` (`lists-changed.yaml`, `lists-changed.expected.yaml`) : tous les commentaires d'éléments repliés au-dessus de la **ligne de la clé** de l'entrée, dans l'ordre du fichier, ceux de fin de ligne en lignes de bloc (FR-014)
-  - _Note : activé et vert ; les commentaires d'éléments sont repliés au-dessus de la ligne de la clé dès que l'empreinte ne correspond plus, ceux de fin de ligne en lignes de bloc._
-- [X] T052 [P] [US5] Ajouter les entrées et fichiers attendus TOML du cas `lists-changed` dans `test-shared/src/main/resources/comments/` (`lists-changed.toml`, `lists-changed.expected.toml`), identique à celui de `lists` par décision Q2
-  - _Note : le fichier attendu TOML de `lists-changed` est identique à celui de `lists`, et les deux cas sont verts._
-- [X] T052a [P] [US5] Ajouter l'entrée et le fichier attendu YAML du cas `list-positions` dans `test-shared/src/main/resources/comments/` (`list-positions.yaml`, `list-positions.expected.yaml`) : une entrée dont la valeur est une séquence de bloc, portant « après la clé » et « avant la valeur », que l'écrivain replie **au-dessus de la ligne de la clé**, après le commentaire avant la clé ; aucun fichier YAML ne porte ces deux positions, donc le test les pose par programme sur la configuration lue, comme `lists-changed` modifie la liste ([contracts/format-rules.md](contracts/format-rules.md) § 1 et § 3)
-  - _Note : activé et vert, positions posées par programme puis stables à la seconde écriture._
-- [X] T052b [P] [US5] Ajouter l'entrée et le fichier attendu YAML du cas `section-positions` dans `test-shared/src/main/resources/comments/` (`section-positions.yaml`, `section-positions.expected.yaml`) : une entrée dont la valeur est une **section**, dont le « après la clé » est posé par programme et replié **au-dessus de la ligne de la clé**, après le commentaire avant la clé ; le commentaire écrit à la main entre `section:` et sa première clé reste celui de cette clé ([contracts/format-rules.md](contracts/format-rules.md) § 1 et § 3, même repli que T052a)
-  - _Note : activé et vert ; le commentaire écrit à la main au-dessus de la première clé de la section reste le sien._
-- [X] T053 [US5] Écrire `ListCommentsTest` (rouge) dans `core/src/test/java/re/neotamia/nightconfig/core/ListCommentsTest.java` : `ListFingerprint.of` / `matches` sur une liste de même taille et de même contenu, sur un élément remplacé et sur une taille différente ; `setAbove` / `setInline` par index ; un index au-delà de la taille de l'empreinte n'est jamais écrit par élément (L7)
-  - _Note : `ListCommentsTest` est vert ; l'écriture par élément (L7/L8) est vérifiée par le YAML depuis T055._
+- [X] T049 [P] [US5] Add the YAML entries and expected files of the `lists` case in `test-shared/src/main/resources/comments/` (`lists.yaml`, `lists.expected.yaml`): the expected file keeps the comments **per item** in the layout of the engine (`- # …`, value on the next line, [contracts/format-rules.md](contracts/format-rules.md) § 1)
+  - _Note: enabled and green; the expected file keeps the comments per item in the layout of the engine (`- # …`, value on the next line)._
+- [X] T050 [P] [US5] Add the TOML entries and expected files of the `lists` case in `test-shared/src/main/resources/comments/` (`lists.toml`, `lists.expected.toml`): comments folded above the line of the key, list in line (`x = [1, 2]`)
+  - _Note: the case is green: the item comments are folded above the line of the key and the list stays in line._
+- [X] T051 [P] [US5] Add the YAML entries and expected files of the `lists-changed` case in `test-shared/src/main/resources/comments/` (`lists-changed.yaml`, `lists-changed.expected.yaml`): all the item comments folded above the **line of the key** of the entry, in file order, those at end of line as block lines (FR-014)
+  - _Note: enabled and green; the item comments are folded above the line of the key as soon as the fingerprint no longer matches, those at end of line as block lines._
+- [X] T052 [P] [US5] Add the TOML entries and expected files of the `lists-changed` case in `test-shared/src/main/resources/comments/` (`lists-changed.toml`, `lists-changed.expected.toml`), identical to the one of `lists` by decision Q2
+  - _Note: the TOML expected file of `lists-changed` is identical to the one of `lists`, and the two cases are green._
+- [X] T052a [P] [US5] Add the YAML entry and expected file of the `list-positions` case in `test-shared/src/main/resources/comments/` (`list-positions.yaml`, `list-positions.expected.yaml`): an entry whose value is a block sequence, carrying "after the key" and "before the value", which the writer folds **above the line of the key**, after the comment before the key; no YAML file carries these two positions, so the test sets them programmatically on the read configuration, as `lists-changed` modifies the list ([contracts/format-rules.md](contracts/format-rules.md) § 1 and § 3)
+  - _Note: enabled and green, positions set programmatically then stable on the second write._
+- [X] T052b [P] [US5] Add the YAML entry and expected file of the `section-positions` case in `test-shared/src/main/resources/comments/` (`section-positions.yaml`, `section-positions.expected.yaml`): an entry whose value is a **section**, whose "after the key" is set programmatically and folded **above the line of the key**, after the comment before the key; the comment written by hand between `section:` and its first key stays the one of that key ([contracts/format-rules.md](contracts/format-rules.md) § 1 and § 3, same fold as T052a)
+  - _Note: enabled and green; the comment written by hand above the first key of the section stays its own._
+- [X] T053 [US5] Write `ListCommentsTest` (red) in `core/src/test/java/re/neotamia/nightconfig/core/ListCommentsTest.java`: `ListFingerprint.of` / `matches` on a list of the same size and the same content, on a replaced item and on a different size; `setAbove` / `setInline` by index; an index beyond the size of the fingerprint is never written per item (L7)
+  - _Note: `ListCommentsTest` is green; the write per item (L7/L8) is checked by the YAML since T055._
 
 ### Implementation for User Story 5
 
-- [X] T054 [US5] Lire les commentaires d'éléments YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java` : `blockComments` et `inLineComments` du nœud de chaque élément rangés par index dans `data-model.md` § 3 `UnmodifiableListComments.above` et `data-model.md` § 3 `UnmodifiableListComments.inline`, avec `data-model.md` § 3 `UnmodifiableListComments.fingerprint` prise sur la liste lue (R4, L6, L7)
-  - _Note : fait ; `blockComments` et `inLineComments` du nœud de chaque élément sont rangés par index, avec `ListFingerprint.of` sur la liste lue, et une liste de sections n'en reçoit aucun (L6)._
-- [X] T055 [US5] Écrire les commentaires d'éléments YAML dans `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java` et `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlCommentEvents.java` : `CommentEvent(BLOCK)` avant l'élément et `CommentEvent(IN_LINE)` après lui tant que l'empreinte correspond ; sinon repli en `CommentEvent(BLOCK)` au-dessus de la **ligne de la clé**, par index croissant, `above` puis `inline` en lignes de bloc (L8, FR-014, research R3). Dans le même passage, quand la valeur est écrite en séquence de bloc, « après la clé » et « avant la valeur » sont repliés au-dessus de la ligne de la clé, juste après le commentaire avant la clé, dans cet ordre : avant la clé, « après la clé », « avant la valeur », puis les commentaires d'éléments repliés — le moteur rattacherait la ligne à l'élément 0. Le même repli s'applique au « après la clé » d'une entrée dont la valeur est une **section** : au-dessus de la ligne de la clé, après le commentaire avant la clé, puisque le moteur relit la ligne placée entre `section:` et sa première clé comme le commentaire avant la clé de celle-ci ([contracts/format-rules.md](contracts/format-rules.md) § 3, research R5)
-  - _Note : fait ; par élément (`- # …`, valeur sur la ligne suivante) tant que l'empreinte correspond, repli au-dessus de la clé sinon, plus le repli de « après la clé »/« avant la valeur » d'une séquence de bloc et de « après la clé » d'une section._
-- [X] T056 [US5] Replier les commentaires d'éléments en TOML dans `toml/src/main/java/re/neotamia/nightconfig/toml/ArrayParser.java` (lecture du texte, replié dans « avant la valeur », aucune lecture par index) et laisser la forme des listes inchangée dans `toml/src/main/java/re/neotamia/nightconfig/toml/ArrayWriter.java` (`x = [1, 2]`, R7, FR-014)
-  - _Note : fait ; `ArrayParser` remet le texte des commentaires d'éléments au-dessus de la clé (avant la valeur) et `ArrayWriter` n'a pas changé de forme._
+- [X] T054 [US5] Read the YAML item comments in `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlParser.java`: `blockComments` and `inLineComments` of the node of each item stored by index in `data-model.md` § 3 `UnmodifiableListComments.above` and `data-model.md` § 3 `UnmodifiableListComments.inline`, with `data-model.md` § 3 `UnmodifiableListComments.fingerprint` taken on the read list (R4, L6, L7)
+  - _Note: done; `blockComments` and `inLineComments` of the node of each item are stored by index, with `ListFingerprint.of` on the read list, and a list of sections receives none (L6)._
+- [X] T055 [US5] Write the YAML item comments in `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlWriter.java` and `yaml/src/main/java/re/neotamia/nightconfig/yaml/YamlCommentEvents.java`: `CommentEvent(BLOCK)` before the item and `CommentEvent(IN_LINE)` after it as long as the fingerprint matches; otherwise fold into `CommentEvent(BLOCK)` above the **line of the key**, by ascending index, `above` then `inline` as block lines (L8, FR-014, research R3). In the same pass, when the value is written as a block sequence, "after the key" and "before the value" are folded above the line of the key, just after the comment before the key, in this order: before the key, "after the key", "before the value", then the folded item comments — the engine would attach the line to item 0. The same fold applies to the "after the key" of an entry whose value is a **section**: above the line of the key, after the comment before the key, since the engine reads back the line placed between `section:` and its first key as the comment before the key of that one ([contracts/format-rules.md](contracts/format-rules.md) § 3, research R5)
+  - _Note: done; per item (`- # …`, value on the next line) as long as the fingerprint matches, fold above the key otherwise, plus the fold of "after the key"/"before the value" of a block sequence and of "after the key" of a section._
+- [X] T056 [US5] Fold the TOML item comments in `toml/src/main/java/re/neotamia/nightconfig/toml/ArrayParser.java` (read of the text, folded into "before the value", no read by index) and leave the form of the lists unchanged in `toml/src/main/java/re/neotamia/nightconfig/toml/ArrayWriter.java` (`x = [1, 2]`, R7, FR-014)
+  - _Note: done; `ArrayParser` puts the text of the item comments back above the key (before the value) and `ArrayWriter` has not changed form._
 
-**Checkpoint** : toutes les histoires sont fonctionnelles et testables indépendamment.
+**Checkpoint**: all the stories are functional and testable independently.
 
 ---
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-**Purpose** : documentation utilisateur, non-régression des autres formats, vérification finale.
+**Purpose**: user documentation, non-regression of the other formats, final verification.
 
-- [X] T057 [P] Documenter les limites et les différences YAML / TOML dans la section « CommentedConfig: Configuration with Comments » de `README.md` (FR-031) : commentaires par élément en YAML seulement, mise en page du moteur (`- # …`, valeur sur la ligne suivante), repli au-dessus de la clé quand la liste a changé, « après la clé » et « avant la valeur » d'une entrée à valeur de séquence repliées au-dessus de la clé, repli TOML avec listes en ligne, positions jumelles de `data-model.md` § 6 ; aucun nouveau document
-  - _Note : section « Where Each Format Can Keep a Comment » ajoutée à `README.md` : le tableau des places de chaque format, les replis (éléments de liste, « après la clé » et « avant la valeur » d'une séquence ou d'une section, positions jumelles TOML), et les collections en ligne non conservées._
-- [X] T058 [P] Ajouter le test de non-régression des formats sans commentaires et HOCON (FR-024) dans `json/src/test/java/re/neotamia/nightconfig/json/JsonConfigTest.java` et `hocon/src/test/java/re/neotamia/nightconfig/hocon/HoconParserTest.java` : comportement inchangé, mise en page ignorée à l'écriture (research R9)
-  - _Note : `JsonConfigTest.testTheCommentLayoutIsIgnoredByBothWriters` (les deux écrivains rendent le même texte avec et sans mise en page, et `supportsComments()` est faux) et `HoconParserTest.theLayoutIsNotWritten` (l'en-tête et le commentaire au-dessus de la clé restent, positions, lignes vides et pieds ne sont pas écrits)._
-- [X] T059 Vérifier la divergence avec l'origine (FR-030, constitution I) : `git diff --name-only` ne contient aucun fichier d'origine absent de la liste de [plan.md](plan.md) « Source Code », et chaque fichier d'origine modifié est justifié ; sinon corriger le plan, pas le code
-  - _Note : `git diff --name-only origin/dev...HEAD` ne montre que des fichiers du plan, une fois le plan complété : `YamlFormat.java` (origine, `createWriter()` transmet les `DumpSettings`), les tests réactivés des deux formats, `roundtrip-v1.0.expected.toml`, `yaml/test-comments-output.yml`, et les tests de non-régression JSON et HOCON. Aucun fichier d'origine hors de cette liste._
-- [X] T060 Vérifier le style et l'API publique : `Coding Style.md` respecté (UTF-8, LF, tabulations, 100 caractères), annotations JetBrains de nullabilité et Javadoc sur chaque type et méthode publique ajoutés (constitution, « Contraintes techniques »)
-  - _Note : les lignes ajoutées sont ramenées à 100 caractères (Javadoc et code), UTF-8, LF, tabulations pour TOML, indentation à 4 espaces du fork YAML, aucune espace de fin de ligne. Les lignes d'origine plus longues que 100 caractères restent telles quelles (constitution I) : 8 dans `YamlParser`, 3 dans `YamlWriter`. `YamlCommentEvents` est package-private et documenté ; aucune API publique nouvelle dans ce lot._
-- [X] T061 Exécuter la validation de [quickstart.md](quickstart.md) : les quatre groupes de commandes, y compris la vérification à la main du fichier `/tmp/c.yml`, et consigner les résultats
-  - _Note : les quatre groupes passent. § 1 : `:yaml:test --tests '*CommentRoundTripTest*'` et `:toml:test --tests '*CommentRoundTripTest*'` verts. § 2 : `:core:test --tests '*CommentLayoutTest*' --tests '*ConfigCommentsTest*'` et `:test-multiple:test --tests '*CommentCopyTest*'` verts. § 3 : `./gradlew test-everything japicmp` — BUILD SUCCESSFUL. § 4 : le fichier `/tmp/c.yml` du quickstart relu puis réécrit avec `YamlFormat.defaultInstance()` rend exactement son texte (en-tête, ligne vide, fin de ligne, section, commentaire indenté et pied de racine)._
-- [X] T062 Lancer la porte complète `./gradlew test-everything japicmp` et la faire passer : 100 % de la suite existante verte, aucune rupture signalée (SC-004)
-  - _Note : `./gradlew test-everything japicmp` — BUILD SUCCESSFUL. core 382, hocon 12, json 26, test-multiple 1799, toml 82, yaml 109 : 2410 tests, 0 échec, 0 ignoré ; `japicmp` sans rupture et sans exclusion nouvelle. Les `config-night.*` réécrits par la suite ont été restaurés (`git checkout -- test-multiple`)._
-
----
-
-## Phase 9: Revue de la PR #26
-
-**Purpose** : corriger les régressions et les pertes relevées par la revue, chacune avec son test d'abord.
-
-- [X] T063 [P] YAML : lire un commentaire de fin de ligne continué sur la ligne suivante (première ligne en fin de ligne, la suite repliée, `data-model.md` § 4, règle 4 bis) et ne jamais écrire deux fins de ligne l'une sous l'autre — `YamlEndOfLineCommentTest`
-- [X] T064 [P] YAML : écrire la fin de ligne d'une collection vide et celle d'une clé qui n'est pas une clé simple au-dessus de la clé, au lieu d'échouer — `YamlEndOfLineCommentTest`
-- [X] T065 YAML : garder les lignes vides entre les éléments-sections d'une liste (corpus `list-of-sections.*`) et les commentaires des éléments d'une liste qui contient une section (corpus `mixed-list.*`, `mixed-list-empty.*`), FR-014, FR-015
-- [X] T066 YAML : écrire une configuration sans commentaires avec le `Dump` du moteur, comme `origin/dev`, et les valeurs d'une configuration commentée (grands nombres, tableaux, ensembles, `NaN`, infinis) par le représentant du moteur ; relire `.nan`, `.inf` et les grands entiers (FR-024) — `YamlWriterValueTest`
-- [X] T067 [P] TOML : garder la ligne `#` vide en tête d'un bloc, les lignes vides des deux côtés d'un commentaire et avant un `[[array]]` (FR-012, FR-015) — `TomlCommentTextTest`, `TomlBlankLinesTest`
-- [X] T068 [P] TOML : écrire toutes les positions d'une entrée écrite comme une table, garder l'en-tête d'une table de sous-tables qui a une fin de ligne, replier les commentaires d'éléments lus en YAML (`data-model.md` § 3, § 6) — `TomlTableCommentTest`, `YamlToTomlCommentTest`
-- [X] T069 TOML : relire un fichier dans un `StampedConfig` en `REPLACE` sans doubler les commentaires des tables — `TomlCommentReloadTest`
+- [X] T057 [P] Document the YAML / TOML limits and differences in the section "CommentedConfig: Configuration with Comments" of `README.md` (FR-031): comments per item in YAML only, layout of the engine (`- # …`, value on the next line), fold above the key when the list has changed, "after the key" and "before the value" of an entry with a sequence value folded above the key, TOML fold with lists in line, twin positions of `data-model.md` § 6; no new document
+  - _Note: section "Where Each Format Can Keep a Comment" added to `README.md`: the table of the places of each format, the folds (list items, "after the key" and "before the value" of a sequence or of a section, TOML twin positions), and the in-line collections not kept._
+- [X] T058 [P] Add the non-regression test of the formats without comments and HOCON (FR-024) in `json/src/test/java/re/neotamia/nightconfig/json/JsonConfigTest.java` and `hocon/src/test/java/re/neotamia/nightconfig/hocon/HoconParserTest.java`: behavior unchanged, layout ignored on write (research R9)
+  - _Note: `JsonConfigTest.testTheCommentLayoutIsIgnoredByBothWriters` (both writers return the same text with and without layout, and `supportsComments()` is false) and `HoconParserTest.theLayoutIsNotWritten` (the header and the comment above the key stay, positions, blank lines and footers are not written)._
+- [X] T059 Check the divergence from upstream (FR-030, constitution I): `git diff --name-only` contains no upstream file absent from the list of [plan.md](plan.md) "Source Code", and each modified upstream file is justified; otherwise fix the plan, not the code
+  - _Note: `git diff --name-only origin/dev...HEAD` shows only files of the plan, once the plan is completed: `YamlFormat.java` (upstream, `createWriter()` passes the `DumpSettings`), the re-enabled tests of both formats, `roundtrip-v1.0.expected.toml`, `yaml/test-comments-output.yml`, and the JSON and HOCON non-regression tests. No upstream file outside this list._
+- [X] T060 Check the style and the public API: `Coding Style.md` respected (UTF-8, LF, tabs, 100 characters), JetBrains nullability annotations and Javadoc on each added public type and method (constitution, "Technical constraints")
+  - _Note: the added lines are brought back to 100 characters (Javadoc and code), UTF-8, LF, tabs for TOML, 4-space indentation of the YAML fork, no trailing space. The upstream lines longer than 100 characters stay as is (constitution I): 8 in `YamlParser`, 3 in `YamlWriter`. `YamlCommentEvents` is package-private and documented; no new public API in this batch._
+- [X] T061 Run the validation of [quickstart.md](quickstart.md): the four groups of commands, including the manual check of the `/tmp/c.yml` file, and record the results
+  - _Note: the four groups pass. § 1: `:yaml:test --tests '*CommentRoundTripTest*'` and `:toml:test --tests '*CommentRoundTripTest*'` green. § 2: `:core:test --tests '*CommentLayoutTest*' --tests '*ConfigCommentsTest*'` and `:test-multiple:test --tests '*CommentCopyTest*'` green. § 3: `./gradlew test-everything japicmp` — BUILD SUCCESSFUL. § 4: the `/tmp/c.yml` file of the quickstart, read back then rewritten with `YamlFormat.defaultInstance()`, returns exactly its text (header, blank line, end of line, section, indented comment and footer of the root)._
+- [X] T062 Run the full gate `./gradlew test-everything japicmp` and make it pass: 100% of the existing suite green, no break reported (SC-004)
+  - _Note: `./gradlew test-everything japicmp` — BUILD SUCCESSFUL. core 382, hocon 12, json 26, test-multiple 1799, toml 82, yaml 109: 2410 tests, 0 failure, 0 ignored; `japicmp` without break and without a new exclusion. The `config-night.*` rewritten by the suite have been restored (`git checkout -- test-multiple`)._
 
 ---
 
-## Phase 10: Seconde revue de la PR #26
+## Phase 9: Review of PR #26
 
-**Purpose** : la première écriture est le point fixe (FR-013), sur ce qu'a trouvé une revue par fuzzing (environ 600 000 documents, 21 variantes de `DumpSettings`) ; chaque correction a son test d'abord.
+**Purpose**: fix the regressions and the losses raised by the review, each with its test first.
 
-- [X] T070 YAML : rendre les lignes placées sous un bloc scalaire (`|`, `>`) à ce qui suit, et écrire au-dessus de la clé, ou de l'élément, la fin de ligne d'une valeur écrite en bloc (`data-model.md` § 4, règle 4 ter) — `YamlBlockScalarCommentTest`
-- [X] T071 YAML : écrire « après la valeur » sous les lignes vides de l'entrée suivante ou du pied, ou au-dessus de l'élément suivant ; idem pour un commentaire TOML qui ferme une entrée — `YamlEndOfLineCommentTest`, `TomlToYamlCommentTest`
-- [X] T072 YAML : n'écrire aucune ligne vide sous un bloc scalaire — `YamlBlockScalarCommentTest`
-- [X] T073 YAML et TOML : garder les lignes vides sous la ligne vide de l'en-tête comme celles de la première entrée ; TOML : compter celle de l'en-tête avant une table — `YamlHeaderCommentTest`, `TomlHeaderCommentTest`, `TomlBlankLinesTest`
-- [X] T074 TOML : compter les lignes vides d'un `[[array]]` à son premier élément — `TomlBlankLinesTest`
-- [X] T075 TOML : replier les commentaires des éléments d'un `[[array]]` en temps linéaire, avec un seul utilitaire pour les quatre replis — `TomlParsingTimeTest` (100 000 éléments sous 10 s ; 10 000 et 40 000 éléments : 17 et 51 ms, contre 15 et 38 ms sur `origin/dev` et 183 et 3 588 ms avant)
-- [X] T076 YAML : écrire chaque valeur d'une configuration commentée de façon que le lecteur la relise (`data-model.md` § 7) ; un `Dump` sans commentaires reste celui d'`origin/dev` — `YamlWriterValueTest`
-- [X] T077 YAML : écrire un document `canonical` comme un graphe de nœuds — `YamlDumpSettingsTest`
-- [X] T078 YAML et TOML : abandonner un pied fait seulement de `#` vides avec ses lignes vides ; garder un `#` vide en tête du pied d'une section YAML — `YamlRootFooterTest`, `TomlBlankLinesTest`
-- [X] T079 YAML : écrire le pied d'une section vide après `{}`, garder « avant » et « après la valeur » d'une section ; TOML : replier les commentaires des sections d'une valeur en ligne — `YamlParserTest`, `TomlToYamlCommentTest`, `YamlToTomlCommentTest`
-- [X] T080 YAML : relire le pied d'une section d'un élément au-dessus d'un élément scalaire, écrire le pied d'un élément suivi d'un autre au-dessus de lui, et rien au-dessus d'un élément vide — `YamlNestedListCommentTest`
-- [X] T081 YAML : n'écrire aucune ligne vide entre deux commentaires que le moteur aligne (indentation de plus de deux colonnes) — `YamlDumpSettingsTest`
-- [X] T082 TOML : couper à sa dernière ligne vide le bloc au-dessus d'une entrée, et écrire « après la valeur » de la dernière entrée simple sous les lignes vides du pied — `TomlBlankLinesTest`, `YamlToTomlCommentTest`
-- [X] T082 bis YAML : avec des fins de ligne en CR seul, n'écrire aucune ligne vide avant un élément de liste, que le moteur ne relit pas ; abandonner le pied fait seulement de `#` d'un document de commentaires — `YamlLineEndingTest`, `TomlToYamlCommentTest`
-- [X] T083 Qualité : `writeEntry` découpé (replis, valeur), le représentant et le constructeur créés une fois par écriture, `comment()` remplacé par l'appel direct, la place d'une section dans une liste en un `record`. La sentinelle `\u0000` du flux reste : la remplacer par un compteur de lignes vides en attente demanderait de savoir où l'émetteur écrit le `- ` de l'élément suivant, ce que le flux seul ne dit pas
-  - _Note : limites restantes dans `data-model.md` § 8 (formes TOML rares, défaut de SnakeYAML Engine sur certains commentaires écrits à la main)._
+- [X] T063 [P] YAML: read an end of line comment continued on the next line (first line at end of line, the rest folded, `data-model.md` § 4, rule 4 bis) and never write two ends of line one under the other — `YamlEndOfLineCommentTest`
+- [X] T064 [P] YAML: write the end of line of an empty collection and the one of a key that is not a simple key above the key, instead of failing — `YamlEndOfLineCommentTest`
+- [X] T065 YAML: keep the blank lines between the section items of a list (corpus `list-of-sections.*`) and the comments of the items of a list that contains a section (corpus `mixed-list.*`, `mixed-list-empty.*`), FR-014, FR-015
+- [X] T066 YAML: write a configuration without comments with the `Dump` of the engine, like `origin/dev`, and the values of a commented configuration (large numbers, arrays, sets, `NaN`, infinities) through the representative of the engine; read `.nan`, `.inf` and the large integers back (FR-024) — `YamlWriterValueTest`
+- [X] T067 [P] TOML: keep the empty `#` line at the head of a block, the blank lines on both sides of a comment and before an `[[array]]` (FR-012, FR-015) — `TomlCommentTextTest`, `TomlBlankLinesTest`
+- [X] T068 [P] TOML: write all the positions of an entry written as a table, keep the header of a table of sub-tables that has an end of line, fold the item comments read in YAML (`data-model.md` § 3, § 6) — `TomlTableCommentTest`, `YamlToTomlCommentTest`
+- [X] T069 TOML: read a file back into a `StampedConfig` in `REPLACE` without doubling the comments of the tables — `TomlCommentReloadTest`
+
+---
+
+## Phase 10: Second review of PR #26
+
+**Purpose**: the first write is the fixed point (FR-013), on what a fuzzing review found (about 600 000 documents, 21 `DumpSettings` variants); each fix has its test first.
+
+- [X] T070 YAML: give the lines placed under a scalar block (`|`, `>`) back to what follows, and write above the key, or the item, the end of line of a value written as a block (`data-model.md` § 4, rule 4 ter) — `YamlBlockScalarCommentTest`
+- [X] T071 YAML: write "after the value" under the blank lines of the next entry or of the footer, or above the next item; same for a TOML comment that closes an entry — `YamlEndOfLineCommentTest`, `TomlToYamlCommentTest`
+- [X] T072 YAML: write no blank line under a scalar block — `YamlBlockScalarCommentTest`
+- [X] T073 YAML and TOML: keep the blank lines under the blank line of the header as those of the first entry; TOML: count the one of the header before a table — `YamlHeaderCommentTest`, `TomlHeaderCommentTest`, `TomlBlankLinesTest`
+- [X] T074 TOML: count the blank lines of an `[[array]]` up to its first item — `TomlBlankLinesTest`
+- [X] T075 TOML: fold the comments of the items of an `[[array]]` in linear time, with a single utility for the four folds — `TomlParsingTimeTest` (100 000 items under 10 s; 10 000 and 40 000 items: 17 and 51 ms, against 15 and 38 ms on `origin/dev` and 183 and 3 588 ms before)
+- [X] T076 YAML: write each value of a commented configuration in a way that the reader reads it back (`data-model.md` § 7); a `Dump` without comments stays the one of `origin/dev` — `YamlWriterValueTest`
+- [X] T077 YAML: write a `canonical` document as a node graph — `YamlDumpSettingsTest`
+- [X] T078 YAML and TOML: drop a footer made only of empty `#` with its blank lines; keep an empty `#` at the head of the footer of a YAML section — `YamlRootFooterTest`, `TomlBlankLinesTest`
+- [X] T079 YAML: write the footer of an empty section after `{}`, keep "before" and "after the value" of a section; TOML: fold the comments of the sections of an in-line value — `YamlParserTest`, `TomlToYamlCommentTest`, `YamlToTomlCommentTest`
+- [X] T080 YAML: read the footer of a section of an item back above a scalar item, write the footer of an item followed by another above it, and nothing above an empty item — `YamlNestedListCommentTest`
+- [X] T081 YAML: write no blank line between two comments that the engine aligns (indentation of more than two columns) — `YamlDumpSettingsTest`
+- [X] T082 TOML: cut at its last blank line the block above an entry, and write "after the value" of the last simple entry under the blank lines of the footer — `TomlBlankLinesTest`, `YamlToTomlCommentTest`
+- [X] T082 bis YAML: with end of lines in CR alone, write no blank line before a list item, which the engine does not read back; drop the footer made only of `#` of a document of comments — `YamlLineEndingTest`, `TomlToYamlCommentTest`
+- [X] T083 Quality: `writeEntry` split (folds, value), the representative and the constructor created once per write, `comment()` replaced by the direct call, the place of a section in a list in a `record`. The `\u0000` sentinel of the stream stays: replacing it by a counter of pending blank lines would require knowing where the emitter writes the `- ` of the next item, which the stream alone does not say
+  - _Note: remaining limits in `data-model.md` § 8 (rare TOML forms, defect of SnakeYAML Engine on some hand-written comments)._
 
 ---
 
@@ -315,70 +315,70 @@ retrouvés quand la liste n'a pas changé, repli sans perte de texte sinon, seco
 
 ### Phase Dependencies
 
-- **Setup (Phase 1)** : aucune dépendance, démarre immédiatement.
-- **Foundational (Phase 2)** : dépend de Setup ; **bloque** toutes les histoires.
-- **User Stories (Phase 3 à 7)** : dépendent de Foundational.
-- **Polish (Phase 8)** : dépend des histoires retenues.
+- **Setup (Phase 1)**: no dependency, starts immediately.
+- **Foundational (Phase 2)**: depends on Setup; **blocks** all the stories.
+- **User Stories (Phase 3 to 7)**: depend on Foundational.
+- **Polish (Phase 8)**: depends on the retained stories.
 
 ### User Story Dependencies
 
-- **US1 (P1)** : après Foundational, aucune dépendance sur une autre histoire. **MVP.**
-- **US2 (P1)** : après Foundational, mais elle modifie `YamlParser`, `YamlWriter`, `TomlParser` et
-  `TomlWriter`, que US1 touche aussi : la jouer **après US1**, même priorité.
-- **US3 (P2)** : après US1 et US2 (mêmes fichiers d'écriture ; la règle de la ligne vide du pied TOML
-  réutilise celle de l'en-tête posée en US2).
-- **US4 (P2)** : après Foundational et après le corpus de US1 (dont `CommentCopyTest` se sert) ; ne
-  dépend d'aucune autre histoire. Parallélisable avec US3.
-- **US5 (P3)** : après US1 (lecture et écriture YAML) et US3 (repli dans `beforeValue`) ; les types
-  `ListComments` / `ListFingerprint` viennent de Foundational.
+- **US1 (P1)**: after Foundational, no dependency on another story. **MVP.**
+- **US2 (P1)**: after Foundational, but it modifies `YamlParser`, `YamlWriter`, `TomlParser` and
+  `TomlWriter`, which US1 also touches: play it **after US1**, same priority.
+- **US3 (P2)**: after US1 and US2 (same write files; the blank line rule of the TOML footer
+  reuses the one of the header set in US2).
+- **US4 (P2)**: after Foundational and after the corpus of US1 (which `CommentCopyTest` uses); does
+  not depend on any other story. Can run in parallel with US3.
+- **US5 (P3)**: after US1 (YAML read and write) and US3 (fold into `beforeValue`); the
+  `ListComments` / `ListFingerprint` types come from Foundational.
 
 ### Within Each User Story
 
-- Les tests s'écrivent et échouent avant l'implémentation (constitution V).
-- Le corpus (entrée et fichier attendu) précède le test qui l'utilise.
-- Les types de `core` précèdent les lecteurs et les écrivains.
-- La lecture précède l'écriture, qui consomme le stockage rempli à la lecture.
-- Chaque histoire se termine par son checkpoint, testée seule.
+- The tests are written and fail before the implementation (constitution V).
+- The corpus (input and expected file) precedes the test that uses it.
+- The types of `core` precede the readers and the writers.
+- The read precedes the write, which consumes the storage filled on read.
+- Each story ends with its checkpoint, tested alone.
 
 ### Parallel Opportunities
 
-- Setup : T001 doit finir avant T002 (la base doit être verte avant d'ajouter le corpus).
-- Foundational : T003, T004, T009 et T011 sont parallélisables ; T014, T015 et T016 (enveloppes de
-  trois répertoires différents) aussi, une fois T013 écrit.
-- Corpus : toutes les tâches de fichiers de corpus d'une même phase sont indépendantes entre elles et
-  entre formats.
-- Tests de régression d'un format donné ([P] T021, T022, T043) parallélisables deux à deux.
-- Polish : T057, T058 indépendantes.
+- Setup: T001 must finish before T002 (the base must be green before adding the corpus).
+- Foundational: T003, T004, T009 and T011 can run in parallel; T014, T015 and T016 (wrappers of
+  three different directories) too, once T013 is written.
+- Corpus: all the corpus file tasks of one same phase are independent of each other and
+  between formats.
+- Regression tests of a given format ([P] T021, T022, T043) can run in parallel two by two.
+- Polish: T057, T058 independent.
 
 ---
 
 ## Parallel Example: User Story 1
 
 ```bash
-# Les deux corpus de US1 (fichiers distincts, aucun code) :
-Task: "Ajouter les entrées et fichiers attendus YAML du corpus above-inline, key-value-positions, multiline-values, inline-collections"
-Task: "Ajouter les entrées et fichiers attendus TOML des quatre mêmes cas"
+# The two corpora of US1 (different files, no code):
+Task: "Add the YAML entries and expected files of the corpus above-inline, key-value-positions, multiline-values, inline-collections"
+Task: "Add the TOML entries and expected files of the four same cases"
 
-# Puis les tests de régression des deux formats, en parallèle :
-Task: "Tests de régression TOML (fusion du commentaire de fin de ligne, espace parasite) dans TomlParserTest.java et TomlWriterTest.java"
-Task: "Test de régression YAML du commentaire de fin de ligne perdu dans YamlWriterCommentsTest.java"
+# Then the regression tests of both formats, in parallel:
+Task: "TOML regression tests (merge of the end of line comment, stray space) in TomlParserTest.java and TomlWriterTest.java"
+Task: "YAML regression test of the lost end of line comment in YamlWriterCommentsTest.java"
 
-# Puis les écrivains, quand la lecture est en place :
-Task: "Écrire les six positions dans YamlWriter.java via YamlCommentEvents"
-Task: "Écrire les positions jumelles dans TableWriter.java et TomlWriter.java"
+# Then the writers, when the read is in place:
+Task: "Write the six positions in YamlWriter.java via YamlCommentEvents"
+Task: "Write the twin positions in TableWriter.java and TomlWriter.java"
 ```
 
 ## Parallel Example: Foundational
 
 ```bash
-# Les types de base, fichiers neufs et indépendants :
-Task: "Créer l'énumération CommentPosition dans CommentPosition.java"
-Task: "Créer l'énumération CommentTarget dans CommentTarget.java"
+# The base types, new and independent files:
+Task: "Create the CommentPosition enumeration in CommentPosition.java"
+Task: "Create the CommentTarget enumeration in CommentTarget.java"
 
-# Les enveloppes, un répertoire par tâche :
-Task: "Déléguer getCommentLayout() dans concurrent/ et conversion/"
-Task: "Déléguer getCommentLayout() dans file/"
-Task: "Déléguer getCommentLayout() dans utils/"
+# The wrappers, one directory per task:
+Task: "Delegate getCommentLayout() in concurrent/ and conversion/"
+Task: "Delegate getCommentLayout() in file/"
+Task: "Delegate getCommentLayout() in utils/"
 ```
 
 ---
@@ -387,53 +387,53 @@ Task: "Déléguer getCommentLayout() dans utils/"
 
 ### MVP First (User Story 1 Only)
 
-1. Phase 1 : Setup (base verte, échafaudage du corpus).
-2. Phase 2 : Foundational — **bloque tout le reste**.
-3. Phase 3 : US1, commentaires au-dessus et en fin de ligne, en YAML et en TOML.
-4. **STOP et VALIDER** : `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` et
-   `./gradlew :toml:test --tests '*CommentRoundTripTest*'`, puis `./gradlew :core:test`.
-5. C'est le plus gros gain : les commentaires en fin de ligne, perdus en YAML et déplacés en TOML,
-   reviennent à leur place.
+1. Phase 1: Setup (green base, corpus scaffolding).
+2. Phase 2: Foundational — **blocks everything else**.
+3. Phase 3: US1, comments above and at end of line, in YAML and in TOML.
+4. **STOP and VALIDATE**: `./gradlew :yaml:test --tests '*CommentRoundTripTest*'` and
+   `./gradlew :toml:test --tests '*CommentRoundTripTest*'`, then `./gradlew :core:test`.
+5. It is the largest gain: the end of line comments, lost in YAML and moved in TOML,
+   come back to their place.
 
 ### Incremental Delivery
 
-1. Setup + Foundational → socle prêt.
-2. US1 → validée seule → **MVP livrable**.
-3. US2 (P1) → l'en-tête n'est plus dupliqué, défaut que NTConfig contourne aujourd'hui.
-4. US3 (P2) → pieds de section, fin de fichier, lignes vides.
-5. US4 (P2) → `ConfigComments` : NTConfig peut reconstruire sans relire le texte du fichier.
-6. US5 (P3) → commentaires par élément de liste en YAML, repli sans perte ailleurs.
-7. Polish → README (FR-031), non-régression JSON/HOCON, `./gradlew test-everything japicmp`.
+1. Setup + Foundational → base ready.
+2. US1 → validated alone → **deliverable MVP**.
+3. US2 (P1) → the header is no longer duplicated, a defect that NTConfig works around today.
+4. US3 (P2) → section footers, end of file, blank lines.
+5. US4 (P2) → `ConfigComments`: NTConfig can rebuild without re-reading the file text.
+6. US5 (P3) → comments per list item in YAML, fold without loss elsewhere.
+7. Polish → README (FR-031), JSON/HOCON non-regression, `./gradlew test-everything japicmp`.
 
 ### Parallel Team Strategy
 
-1. L'équipe termine Setup + Foundational ensemble.
-2. Ensuite : un développeur sur US1 (YAML), un sur US1 (TOML), un sur US4 (`ConfigComments`), qui ne
-   partagent aucun fichier.
-3. US2, US3 puis US5 se jouent en série, dans cet ordre : elles se recouvrent sur les écrivains et les
-   parseurs.
-4. Toute PR qui modifie un fichier d'origine cite la justification de [plan.md](plan.md) (FR-030).
+1. The team finishes Setup + Foundational together.
+2. Then: one developer on US1 (YAML), one on US1 (TOML), one on US4 (`ConfigComments`), who
+   share no file.
+3. US2, US3 then US5 are played in series, in this order: they overlap on the writers and the
+   parsers.
+4. Any PR that modifies an upstream file cites the justification of [plan.md](plan.md) (FR-030).
 
 ---
 
 ## Notes
 
-- [P] = fichiers différents, aucune dépendance sur une tâche non finie.
-- Le corpus d'abord, rouge : il reproduit les défauts mesurés dans [spec.md](spec.md) (en-tête
-  dupliqué, fusion TOML, commentaire de fin de ligne perdu).
-- Chaque défaut corrigé garde son test de régression (constitution V).
-- Les positions `(VALUE, *)` ne s'écrivent pas pour une entrée dont la valeur est une section (FR-005).
-- Une entrée dont la valeur est une séquence de bloc voit « après la clé » et « avant la valeur »
-  repliés au-dessus de la ligne de la clé : le moteur rattacherait la ligne à l'élément 0
+- [P] = different files, no dependency on an unfinished task.
+- The corpus first, red: it reproduces the defects measured in [spec.md](spec.md) (duplicated
+  header, TOML merge, lost end of line comment).
+- Each fixed defect keeps its regression test (constitution V).
+- The `(VALUE, *)` positions are not written for an entry whose value is a section (FR-005).
+- An entry whose value is a block sequence sees "after the key" and "before the value"
+  folded above the line of the key: the engine would attach the line to item 0
   ([contracts/format-rules.md](contracts/format-rules.md) § 3).
-- Une entrée dont la valeur est une section voit son « après la clé » replié au-dessus de la ligne de
-  la clé, après son commentaire avant la clé : le moteur relit la ligne placée entre `section:` et sa
-  première clé comme le commentaire avant la clé de celle-ci
+- An entry whose value is a section sees its "after the key" folded above the line of
+  the key, after its comment before the key: the engine reads back the line placed between `section:` and its
+  first key as the comment before the key of that one
   ([contracts/format-rules.md](contracts/format-rules.md) § 3).
-- Le pied de la racine est la **fin du fichier** dans les deux formats : en TOML il suit toutes les
-  tables, en colonne 0, et le pied d'une table reste indenté
+- The footer of the root is the **end of the file** in both formats: in TOML it follows all the
+  tables, in column 0, and the footer of a table stays indented
   ([contracts/format-rules.md](contracts/format-rules.md) § 4).
-- TOML ne porte que trois des six positions : les jumelles s'écrivent l'une après l'autre et se relisent
-  fusionnées, le texte n'est pas perdu (`data-model.md` § 6).
-- Aucune implémentation de cette liste ne commence avant la fusion de la spec 001 (research R8) hors
-  Setup et Foundational ; le corpus et `core` peuvent avancer avant.
+- TOML carries only three of the six positions: the twin ones are written one after the other and read back
+  merged, the text is not lost (`data-model.md` § 6).
+- No implementation of this list starts before the merge of spec 001 (research R8) outside
+  Setup and Foundational; the corpus and `core` can advance before.

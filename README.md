@@ -513,6 +513,33 @@ class Config {
 }
 ```
 
+A key that a conditional skip (`IS_NULL`, `IS_EMPTY`, `CUSTOM`, from `@SerdeSkipSerializingIf`,
+`@SerdeSkip` or `@SerdeConfig`) left out of the config is read back as the value its condition
+implies, so a config is read as it was written:
+
+| Condition | Missing key read as |
+|---|---|
+| `IS_EMPTY` | an empty value of the declared type (collection, map, array, config, string, `Optional`); a type whose empty value cannot be built (`EnumSet`, `EnumMap`...) keeps its current value, and so does a type that is not final (a plain class, an interface, an abstract class), since a subtype may declare `isEmpty()` |
+| `IS_NULL` | `null`; a primitive is never skipped as null, so its missing key still fails |
+| `CUSTOM` | the current value of the field (a `CUSTOM` `@SerdeSkip` predicate is not called) |
+| several | `IS_EMPTY` first (empty value, or current value when none can be built), then `IS_NULL`, then the current value |
+| `ALWAYS` | nothing: the missing key fails, as for a field without any skip |
+
+A missing key is read as the implied value only when the serializer could have skipped such a
+value, since `Util.isEmpty` is what decides what it skips. A condition no value of the declared
+type can satisfy is vacuous: a primitive, a boxed number, a `Boolean`, an enum without constant
+bodies and a final class without a public `boolean isEmpty()` method are never skipped as empty,
+so their missing key is a genuinely missing key and fails, exactly like a primitive skipped as
+null. A type that is not final, a plain class, an interface or an abstract class, is the
+opposite case: a value of it may be of a subtype that declares `isEmpty()`, so its field keeps
+its current value.
+
+A record component has no current value: when the current value would be kept, its missing key
+fails with an error that names it. `@SerdeDefault` for `IS_MISSING` and `@SerdeSkipDeserializingIf`
+keep their priority. `@SerdeDefault` for `IS_NULL` or `IS_EMPTY` is not applied to an implied
+value: the serializer skips the field before looking at its defaults, so the implied value is the
+one that was skipped.
+
 #### `@SerdeDefault` - Default Value Providers
 
 ```java
@@ -611,7 +638,7 @@ class Player {
 ```
 
 Available `@SerdeConfig` options:
-- `key` - Custom config key name
+- `key` - Custom config key name; when omitted, the key comes from `@SerdeKey`, then from `@SerdeWords`, then from the naming strategy
 - `comments` - Array of `@SerdeComment`
 - `asserts` - Array of `@SerdeAssert`
 - `defaults` - Array of `@SerdeDefault`
@@ -619,9 +646,44 @@ Available `@SerdeConfig` options:
 - `skipDeserializingIf` - Array of `@SerdeSkipDeserializingIf`
 - `skipSerializingIf` - Array of `@SerdeSkipSerializingIf`
 
+#### `@SerdeWords` - Give the Words of the Key to the Naming Strategy
+
+`@SerdeKey("max-hp-value")` writes `max-hp-value` in every format, because the key is used as is.
+`@SerdeWords` gives the *words* of the key instead, and the naming strategy joins them in its own
+convention. Use it when the same class is serialized with different strategies, or when the words of
+a name cannot be split automatically (`IPv4Address`, `OAuth2`, `maxHPValue`):
+
+```java
+class Player {
+    @SerdeWords({"max", "hp", "value"})
+    private int maxHPValue;
+
+    @SerdeWords({"ipv4", "address"})
+    private String ipv4Address;
+}
+```
+
+| Naming strategy | `{"max", "hp", "value"}` | `{"ipv4", "address"}` |
+| --- | --- | --- |
+| `IDENTITY` | `maxHpValue` | `ipv4Address` |
+| `SNAKE_CASE` | `max_hp_value` | `ipv4_address` |
+| `KEBAB_CASE` | `max-hp-value` | `ipv4-address` |
+| `CAMEL_CASE` | `maxHpValue` | `ipv4Address` |
+| `PASCAL_CASE` | `MaxHpValue` | `Ipv4Address` |
+
+`IDENTITY`, and any strategy written as a lambda, join the words in camelCase and then apply the
+strategy; the built-in strategies join them exactly. Prefer `@SerdeKey` for a key that is fixed by an
+external format, and `@SerdeWords` for a key that must follow the strategy of the serializer.
+
+A field can have both: the key of a field is a non-blank `@SerdeConfig(key = ...)` first, then
+`@SerdeKey`, then `@SerdeWords`, then the naming strategy applied to the field name. The words are
+checked when the field is (de)serialized: at least one word, and every word non-empty and made of
+letters or digits only, otherwise a `SerdeException` names the class, the field and the bad word.
+
 ### Naming Strategies
 
-Transform field names automatically during serialization:
+Transform field names automatically during serialization. An acronym counts as a word of its own,
+so `maxHPValue` gives `max_hp_value` in snake_case and `max-hp-value` in kebab-case:
 
 ```java
 ObjectSerializer serializer = ObjectSerializer.builder()
@@ -633,12 +695,24 @@ ObjectDeserializer deserializer = ObjectDeserializer.builder()
     .build();
 ```
 
+The strategy applies to every field without an explicit key, including fields annotated with
+`@SerdeConfig` without `key`. A key set with `@SerdeConfig(key = ...)` or `@SerdeKey` is used as is.
+A field annotated with `@SerdeWords` is a key whose words are already split: every strategy joins
+them in its own convention, so the same class gives `max-hp-value` with `KEBAB_CASE` and
+`max_hp_value` with `SNAKE_CASE`. See
+[`@SerdeWords`](#serdewords---give-the-words-of-the-key-to-the-naming-strategy) above.
+
 Available strategies:
 - `IDENTITY` - No transformation (default)
 - `SNAKE_CASE` - `userName` → `user_name`
 - `KEBAB_CASE` - `userName` → `user-name`
-- `CAMEL_CASE` - `user_name` → `userName`
+- `CAMEL_CASE` - `user_name` → `userName`, `MAX_PLAYERS` → `maxPlayers` (a camelCase name such as `serverURL` is kept unchanged)
 - `PASCAL_CASE` - `userName` → `UserName`
+
+Only `SNAKE_CASE` and `KEBAB_CASE` split the words: `maxHPValue` gives `max_hp_value` and
+`max-hp-value`, and a lone plural `s` stays in the acronym, so `userIDs` gives `user_ids` and
+`allowedIPs` gives `allowed-ips`. A mixed-case token is not an acronym (`IPv4Address` gives
+`i_pv4_address`), name such a key explicitly with `@SerdeKey`.
 
 ---
 

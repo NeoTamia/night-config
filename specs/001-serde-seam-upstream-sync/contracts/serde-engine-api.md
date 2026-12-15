@@ -1,18 +1,18 @@
-# Contrat : point d'extension du moteur de conversion
+# Contract: extension point of the conversion engine
 
-**Module** : `core` · **Paquet** : `re.neotamia.nightconfig.core.serde` (et `re.neotamia.nightconfig.core` pour l'accès typé)
-**Consommateur principal** : NTConfig `003-serialization-engines` (moteurs Gson puis Jackson)
-**Exigences** : FR-001 à FR-009 · **Décisions** : [research.md](../research.md) R1 à R6
+**Module**: `core` · **Package**: `re.neotamia.nightconfig.core.serde` (and `re.neotamia.nightconfig.core` for typed access)
+**Main consumer**: [`003-serde-engines`](../../003-serde-engines/spec.md) (Gson then Jackson engines), integrated into NTConfig by its spec `003-serialization-engines`
+**Requirements**: FR-001 to FR-009 · **Decisions**: [research.md](../research.md) R1 to R6
 
-Ce document fait foi pour les signatures publiques. Les noms de paramètres et la Javadoc peuvent être
-précisés à l'implémentation ; les types, les noms de méthodes et les comportements décrits ne peuvent
-pas l'être sans revenir sur ce contrat.
+This document is authoritative for the public signatures. The parameter names and the Javadoc can be
+refined at implementation time; the types, the method names and the described behaviors cannot,
+without revisiting this contract.
 
-Les annotations `@NotNull` / `@Nullable` sont celles de `org.jetbrains.annotations`.
+The `@NotNull` / `@Nullable` annotations are those of `org.jetbrains.annotations`.
 
 ---
 
-## 1. `ConfigSerializer` (nouveau, fichier propre au fork)
+## 1. `ConfigSerializer` (new, fork-specific file)
 
 ```java
 package re.neotamia.nightconfig.core.serde;
@@ -50,17 +50,17 @@ public interface ConfigSerializer {
 }
 ```
 
-**Règles imposées aux implémentations** :
-- S1. `serialize` ne rend jamais un objet propre au moteur, comme un `JsonElement` ou un `JsonNode`.
-  Une section devient un `Config` créé par `configSupplier` (ou par `createSubConfig()` sur un
-  `Config` créé ainsi), une liste devient une `java.util.List`, et un scalaire devient un type
-  accepté par `configSupplier.get().configFormat().supportsType(...)`.
-- S2. Une erreur de conversion lève `SerdeException` (voir §4), jamais l'exception native du moteur.
-  L'exception native peut être passée en cause.
-- S3. Un champ `null` est écrit comme `null` (`Config.set` le transforme selon les règles de la
-  configuration). Le moteur ne rend pas un marqueur de nullité qui lui est propre.
+**Rules imposed on the implementations**:
+- S1. `serialize` never returns an object specific to the engine, such as a `JsonElement` or a
+  `JsonNode`. A section becomes a `Config` created by `configSupplier` (or by `createSubConfig()` on a
+  `Config` created that way), a list becomes a `java.util.List`, and a scalar becomes a type accepted
+  by `configSupplier.get().configFormat().supportsType(...)`.
+- S2. A conversion error throws `SerdeException` (see §4), never the native exception of the engine.
+  The native exception can be passed as cause.
+- S3. A `null` field is written as `null` (`Config.set` transforms it according to the rules of the
+  configuration). The engine does not return its own null marker.
 
-## 2. `ConfigDeserializer` (nouveau, fichier propre au fork)
+## 2. `ConfigDeserializer` (new, fork-specific file)
 
 ```java
 package re.neotamia.nightconfig.core.serde;
@@ -108,37 +108,36 @@ public interface ConfigDeserializer {
 }
 ```
 
-**Règles imposées aux implémentations** :
-- D1. Une erreur de conversion lève `SerdeException` ; une assertion non vérifiée lève
-  `SerdeAssertException`. Un moteur qui ne gère pas les records lève `SerdeException` avec un message
-  explicite : pas de `null`, pas d'objet partiellement construit.
-- D2. `deserialize` ne reçoit jamais `null` : `SerdeContext` rend `null` lui-même pour une valeur
-  absente.
-- D3. La valeur rendue est assignable à `targetType` (type brut pour un type paramétré).
+**Rules imposed on the implementations**:
+- D1. A conversion error throws `SerdeException`; an unverified assertion throws
+  `SerdeAssertException`. An engine that does not handle records throws `SerdeException` with an
+  explicit message: no `null`, no partially built object.
+- D2. `deserialize` never receives `null`: `SerdeContext` returns `null` itself for an absent value.
+- D3. The returned value is assignable to `targetType` (raw type for a parameterized type).
 
-## 3. Implémentations par défaut (fichiers d'origine, modification minimale)
+## 3. Default implementations (upstream files, minimal change)
 
-| Classe | Changement | Compatibilité |
+| Class | Change | Compatibility |
 |---|---|---|
-| `ObjectSerializer` | `implements ConfigSerializer` ; aucune méthode ajoutée (les signatures existent déjà) | ajout d'interface : compatible |
-| `ObjectDeserializer` | `implements ConfigDeserializer` ; ajout de `public <T> T deserialize(Object configValue, Type targetType)`, qui fait `new DeserializerContext(this).deserializeValue(configValue, new TypeConstraint(targetType))` | ajout d'interface et de méthode : compatible |
+| `ObjectSerializer` | `implements ConfigSerializer`; no method added (the signatures already exist) | interface addition: compatible |
+| `ObjectDeserializer` | `implements ConfigDeserializer`; addition of `public <T> T deserialize(Object configValue, Type targetType)`, which does `new DeserializerContext(this).deserializeValue(configValue, new TypeConstraint(targetType))` | interface and method addition: compatible |
 
-Les deux classes restent `final`. `deserializeFields(…, Supplier)` et `deserializeToRecord` existent
-déjà avec la même signature : elles remplacent les méthodes par défaut.
+Both classes stay `final`. `deserializeFields(…, Supplier)` and `deserializeToRecord` already exist
+with the same signature: they override the default methods.
 
-## 4. Types d'erreur
+## 4. Error types
 
-| Classe | Avant | Après |
+| Class | Before | After |
 |---|---|---|
 | `SerdeException(String)` | package-private | `public` |
 | `SerdeException(String, Throwable)` | package-private | `public` |
 | `SerdeAssertException(String)` | package-private | `public` |
 | `SerdeAssertException(String, Throwable)` | package-private | `public` |
 
-Rien d'autre ne change : `SerdeException extends RuntimeException`, `SerdeAssertException` reste
+Nothing else changes: `SerdeException extends RuntimeException`, `SerdeAssertException` stays
 `final`.
 
-## 5. `SerdeContext` (fichier propre au fork)
+## 5. `SerdeContext` (fork-specific file)
 
 ```java
 public class SerdeContext {
@@ -167,22 +166,22 @@ public class SerdeContext {
 }
 ```
 
-Comportements :
-- C1. `null` en entrée de `serialize` ou de `deserialize` rend `null` sans appeler le moteur
-  (comportement actuel).
-- C2. Le message de `IllegalStateException` nomme la classe du moteur externe et l'accesseur à
-  utiliser (`getConfigSerializer()` / `getConfigDeserializer()`), ou, pour `registerTypeAdapter`,
-  précise que les adaptateurs s'enregistrent dans le moteur externe lui-même.
-- C3. On peut combiner un moteur externe et le moteur par défaut, par exemple écrire avec le défaut et
-  lire avec Gson. Les accesseurs concrets ne fonctionnent alors que pour le côté par défaut.
+Behaviors:
+- C1. A `null` input to `serialize` or `deserialize` returns `null` without calling the engine
+  (current behavior).
+- C2. The `IllegalStateException` message names the class of the external engine and the accessor to
+  use (`getConfigSerializer()` / `getConfigDeserializer()`), or, for `registerTypeAdapter`, states that
+  the adapters are registered in the external engine itself.
+- C3. An external engine and the default engine can be combined, for example writing with the default
+  and reading with Gson. The concrete accessors then only work for the default side.
 
-## 6. Accès typé (`UnmodifiableConfig`, bloc propre au fork)
+## 6. Typed access (`UnmodifiableConfig`, fork-specific block)
 
-Existant et inchangé : `getTyped(String, Class<T>)`, `getTyped(List<String>, Class<T>)`,
+Existing and unchanged: `getTyped(String, Class<T>)`, `getTyped(List<String>, Class<T>)`,
 `getTypedOrElse(String, Class<T>, T)`, `getTypedOrElse(List<String>, Class<T>, T)`,
 `Config.setTyped(String, Object)`, `Config.setTyped(List<String>, Object)`.
 
-Nouveau (méthodes par défaut) :
+New (default methods):
 
 ```java
 default <T> @Nullable T getTyped(@NotNull String path, @NotNull Type type);
@@ -191,27 +190,27 @@ default <T> @NotNull T getTypedOrElse(@NotNull String path, @NotNull Type type, 
 default <T> @NotNull T getTypedOrElse(@NotNull List<String> path, @NotNull Type type, @NotNull T defaultValue);
 ```
 
-- T1. Sans `SerdeContext` attaché : `IllegalStateException` (même message que les variantes
-  existantes).
-- T2. Chaîne d'appel : `getTyped(path, type)`, puis `get(path)`, puis
-  `getSerdeContext().deserialize(raw, type)`, puis `ConfigDeserializer.deserialize(raw, type)`.
-  `setTyped(path, v)` appelle `getSerdeContext().serialize(v)`, puis
-  `ConfigSerializer.serialize(v, Config::inMemory)`, puis `set(path, …)`.
-- T3. Avec un argument `Foo.class`, la surcharge `Class<T>` reste choisie : aucun appel existant ne
-  change de cible.
+- T1. Without an attached `SerdeContext`: `IllegalStateException` (same message as the existing
+  variants).
+- T2. Call chain: `getTyped(path, type)`, then `get(path)`, then
+  `getSerdeContext().deserialize(raw, type)`, then `ConfigDeserializer.deserialize(raw, type)`.
+  `setTyped(path, v)` calls `getSerdeContext().serialize(v)`, then
+  `ConfigSerializer.serialize(v, Config::inMemory)`, then `set(path, …)`.
+- T3. With a `Foo.class` argument, the `Class<T>` overload remains chosen: no existing call changes
+  target.
 
-## 7. Ce que les contrats n'exposent pas (FR-006)
+## 7. What the contracts do not expose (FR-006)
 
-Ni `ValueSerializer`, ni `ValueDeserializer`, ni leurs fournisseurs, ni `TypeAdapter`, ni
-`NamingStrategy`, ni `SerializerContext`, ni `DeserializerContext`, ni `TypeConstraint`, ni les
-constructeurs (builders). Un moteur externe se configure avec ses propres moyens, par exemple
-`GsonBuilder` ou `ObjectMapper`.
+Neither `ValueSerializer`, nor `ValueDeserializer`, nor their suppliers, nor `TypeAdapter`, nor
+`NamingStrategy`, nor `SerializerContext`, nor `DeserializerContext`, nor `TypeConstraint`, nor the
+constructors (builders). An external engine is configured with its own means, for example
+`GsonBuilder` or `ObjectMapper`.
 
-## 8. Vérification
+## 8. Verification
 
-- japicmp contre la dernière release publiée (§ R6) : aucune rupture binaire ni source.
-- Test de contrat dans `core/src/test` : un moteur minimal écrit pour le test, sans aucune classe
-  interne du moteur par défaut, est branché dans un `SerdeContext`. Il vérifie que `setTyped` puis
-  `getTyped(Class)` et `getTyped(Type)` passent par lui (US1, scénarios 1 et 5), qu'un
-  `SerdeException` créé par lui remonte tel quel (scénario 4), et que `registerTypeAdapter` et
-  `getSerializer()` lèvent `IllegalStateException`.
+- japicmp against the latest published release (§ R6): no binary or source break.
+- Contract test in `core/src/test`: a minimal engine written for the test, without any internal class
+  of the default engine, is plugged into a `SerdeContext`. It checks that `setTyped` then
+  `getTyped(Class)` and `getTyped(Type)` go through it (US1, scenarios 1 and 5), that a `SerdeException`
+  created by it comes back unchanged (scenario 4), and that `registerTypeAdapter` and `getSerializer()`
+  throw `IllegalStateException`.

@@ -87,29 +87,29 @@ To avoid a test dependency on another programming language, we don't run the pro
 ## Upstream synchronization
 
 The fork follows [TheElectronWill/night-config](https://github.com/TheElectronWill/night-config).
-Every modification of the origin project published after the fork base is tracked in
-[`UPSTREAM-SYNC.md`](./UPSTREAM-SYNC.md), with a status: ported (`reprise`), to port (`à reprendre`)
-or discarded (`écartée`, with the reason and, when it exists, the test that proves the fork is not
-concerned).
+Every modification of the upstream project published after the fork base is tracked in
+[`UPSTREAM-SYNC.md`](./UPSTREAM-SYNC.md), with a status: `ported`, `pending`, or `declined` (with
+the reason and, when it exists, the test that proves the fork is not concerned).
 
 The tooling lives in [`scripts/upstream`](./scripts/upstream):
 
-- `scripts/upstream/check.sh --ref upstream/master` checks that the registry covers every origin
+- `scripts/upstream/check.sh --ref upstream/master` checks that the registry covers every upstream
   commit and that its lines are valid (exit 0 up to date, 1 missing commits, 2 invalid registry). A
-  `reprise` row is proven by the `Upstream-Commit` trailer of the fork history, not by a fork SHA:
+  `ported` row is proven by the `Upstream-Commit` trailer of the fork history, not by a fork SHA:
   a squash merge rewrites those SHAs, the trailer stays in the squashed body. Nothing written in the
   registry is a proof, a pull request number included. If a squash merge lost the trailer, restore it
   without touching the code: `git commit --allow-empty --trailer "Upstream-Commit: <sha>"`; with a git
   that has no `--trailer`, an empty commit whose message ends with the trailer alone in its paragraph:
   `git commit --allow-empty -m 'Record the port' -m 'Upstream-Commit: <sha>'`.
-- `scripts/upstream/port.sh --type 'fix(toml)' <sha>` ports an origin commit: it adapts the package
-  names and the multi-release source paths, applies the conventional commit type, strips a subject
-  that already carries that scope, and records the original commit in an `Upstream-Commit` trailer.
+- `scripts/upstream/port.sh --type 'fix(toml)' <sha>` ports an upstream commit: it adapts the
+  package names and the multi-release source paths, applies the conventional commit type, strips a
+  subject that already carries that scope, and records the original commit in an `Upstream-Commit`
+  trailer.
   It refuses (exit 2, nothing applied) a commit whose source paths collapse onto one path once
   rewritten.
 - `scripts/upstream/sync-issue.sh` keeps a single open `upstream-sync` issue in sync; it is called by
   the weekly [workflow](./.github/workflows/upstream-sync.yml).
 
 The full procedure, including the red test to run before resolving a conflict, is in
-[`UPSTREAM-SYNC.md`](./UPSTREAM-SYNC.md#reprendre-une-modification). The tests of the tooling run
-with `scripts/upstream/test/run.sh`.
+[`UPSTREAM-SYNC.md`](./UPSTREAM-SYNC.md#porting-a-change). The tests of the tooling run with
+`scripts/upstream/test/run.sh`.

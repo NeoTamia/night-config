@@ -1,6 +1,8 @@
 package re.neotamia.nightconfig.core.serde;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeKey;
 
@@ -47,8 +49,8 @@ public final class NamingStrategyTest {
         assertEquals("user-name", strategy.transformName("userName"));
         assertEquals("max-retries", strategy.transformName("maxRetries"));
         assertEquals("is-enabled", strategy.transformName("isEnabled"));
-        assertEquals("httpmethod", strategy.transformName("HTTPMethod"));
-        assertEquals("xmlparser", strategy.transformName("XMLParser"));
+        assertEquals("http-method", strategy.transformName("HTTPMethod"));
+        assertEquals("xml-parser", strategy.transformName("XMLParser"));
         assertEquals("simple", strategy.transformName("simple"));
         assertEquals("", strategy.transformName(""));
         assertNull(strategy.transformName(null));
@@ -67,6 +69,60 @@ public final class NamingStrategyTest {
         assertEquals("simple", strategy.transformName("Simple"));
         assertEquals("", strategy.transformName(""));
         assertNull(strategy.transformName(null));
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+            # A Java field name is already camelCase: it is kept as it is
+            userName    | userName
+            posX        | posX
+            serverURL   | serverURL
+            useSSL      | useSSL
+            playerUUID  | playerUUID
+            maxHPValue  | maxHPValue
+            item2D      | item2D
+            ioError     | ioError
+            x           | x
+            x2Y         | x2Y
+            2fa         | 2fa
+            # A leading capital is lowercased, a leading acronym entirely
+            ServerName  | serverName
+            X           | x
+            URL         | url
+            URLPath     | urlPath
+            HTTPServer  | httpServer
+            UTF8Value   | utf8Value
+            XMLHttpRequest | xmlHttpRequest
+            IOError     | ioError
+            ABc         | aBc
+            X2Y         | x2y
+            # Known limit: the last capital of a leading acronym starts the next word
+            URLs        | urLs
+            # A first word that is entirely capitals is an acronym, even when the name has a
+            # lowercase letter later on: it is lowercased as a whole, not as a word start
+            XML_Value   | xmlValue
+            URL_of      | urlOf
+            ID_lookup   | idLookup
+            # Separated words are joined, the case inside a word is kept
+            max_players | maxPlayers
+            max-players | maxPlayers
+            'Max Players' | maxPlayers
+            snake_case_ | snakeCase
+            __x         | x
+            user_URL    | userURL
+            my_URLValue | myURLValue
+            Max_URL     | maxURL
+            max_PLAYERS | maxPLAYERS
+            a__b        | aB
+            # An input without any lowercase letter is a constant: its words are lowercased
+            MAX_PLAYERS | maxPlayers
+            HTTP_SERVER_URL | httpServerUrl
+            # Lowercasing keeps one char per char (String.toLowerCase gives two for İ)
+            İD          | id
+            """)
+    public void testCamelCaseStrategyTable(final String input, final String expected) {
+        assertEquals(expected, NamingStrategy.CAMEL_CASE.transformName(input));
+        assertEquals(expected, NamingStrategy.CamelCaseStrategy.toCamelCase(input));
     }
 
     @Test
@@ -95,13 +151,13 @@ public final class NamingStrategyTest {
         assertTrue(config.contains("user_name"));
         assertTrue(config.contains("max_retries"));
         assertTrue(config.contains("is_enabled"));
-        assertTrue(config.contains("httpmethod"));
+        assertTrue(config.contains("http_method"));
 
         // Vérifier que les valeurs sont correctes
         assertEquals("john", config.get("user_name"));
         assertEquals(5, config.getInt("max_retries"));
         assertEquals(true, config.get("is_enabled"));
-        assertEquals("GET", config.get("httpmethod"));
+        assertEquals("GET", config.get("http_method"));
 
         // Vérifier que les noms originaux ne sont pas présents
         assertFalse(config.contains("userName"));
@@ -121,13 +177,13 @@ public final class NamingStrategyTest {
         assertTrue(config.contains("user-name"));
         assertTrue(config.contains("max-retries"));
         assertTrue(config.contains("is-enabled"));
-        assertTrue(config.contains("httpmethod"));
+        assertTrue(config.contains("http-method"));
 
         // Vérifier que les valeurs sont correctes
         assertEquals("john", config.get("user-name"));
         assertEquals(5, config.getInt("max-retries"));
         assertEquals(true, config.get("is-enabled"));
-        assertEquals("GET", config.get("httpmethod"));
+        assertEquals("GET", config.get("http-method"));
     }
 
     @Test
@@ -141,8 +197,8 @@ public final class NamingStrategyTest {
         config.set("user_name", "jane");
         config.set("max_retries", 10);
         config.set("is_enabled", false);
-        config.set("httpmethod", "POST");
-        config.set("xmlparser", "default");
+        config.set("http_method", "POST");
+        config.set("xml_parser", "default");
 
         var obj = deserializer.deserializeFields(config, TestClass::new);
 
@@ -161,8 +217,8 @@ public final class NamingStrategyTest {
         config.set("user-name", "bob");
         config.set("max-retries", 15);
         config.set("is-enabled", true);
-        config.set("httpmethod", "PUT");
-        config.set("xmlparser", "default");
+        config.set("http-method", "PUT");
+        config.set("xml-parser", "default");
 
         var obj = deserializer.deserializeFields(config, TestClass::new);
 

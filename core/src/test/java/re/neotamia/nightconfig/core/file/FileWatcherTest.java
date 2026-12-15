@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.core.file;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -54,23 +55,21 @@ public class FileWatcherTest {
 		Path file = tmp.resolve("fileNotifications.txt"); // does not exist yet
 		AtomicReference<CountDownLatch> ref = new AtomicReference<>(new CountDownLatch(1));
 		watcher.addWatch(file, () -> ref.get().countDown());
-		// wait a little bit to ensure that the wacher is all set up
-		// (there is a background thread that needs to handle the commands sent by
-		// addWatch)
-		Thread.sleep(10);
+		// wait for the background thread to handle the command sent by addWatch
+		awaitCommands(watcher);
 
 		Files.createFile(file); // creates the file (1st notif)
-		assertTrue(ref.get().await(100, TimeUnit.MILLISECONDS), "creation not detected");
+		assertTrue(ref.get().await(10, TimeUnit.SECONDS), "creation not detected");
 
 		// reset count and write
 		ref.set(new CountDownLatch(1));
 		Files.write(file, Arrays.asList("something something")); // writes (2nd notif)
-		assertTrue(ref.get().await(100, TimeUnit.MILLISECONDS), "write not detected");
+		assertTrue(ref.get().await(10, TimeUnit.SECONDS), "write not detected");
 
 		// reset count and write again
 		ref.set(new CountDownLatch(1));
 		Files.write(file, Arrays.asList("something else")); // writes (3rd notif)
-		assertTrue(ref.get().await(100, TimeUnit.MILLISECONDS), "write not detected");
+		assertTrue(ref.get().await(10, TimeUnit.SECONDS), "write not detected");
 
 		ref.set(null); // if the handler is called again, which it should not, fail the test
 
@@ -79,22 +78,22 @@ public class FileWatcherTest {
 		ref.set(new CountDownLatch(1));
 		Files.createFile(file);
 		watcher.addWatch(file, () -> ref.get().countDown());
-		Thread.sleep(10);
+		awaitCommands(watcher);
 
 		Files.write(file, Arrays.asList("test2"));
-		assertTrue(ref.get().await(100, TimeUnit.MILLISECONDS));
+		assertTrue(ref.get().await(10, TimeUnit.SECONDS));
 
 		// ---- change the watcher
 		CountDownLatch newLatch = new CountDownLatch(1);
 		watcher.setWatch(file, newLatch::countDown);
-		Thread.sleep(10);
+		awaitCommands(watcher);
 		Files.write(file, Arrays.asList(":)"));
-		assertTrue(ref.get().await(100, TimeUnit.MILLISECONDS));
+		assertTrue(newLatch.await(10, TimeUnit.SECONDS), "the new handler was not called");
 
 		// ---- stop watching
 		ref.set(null);
 		watcher.removeWatch(file);
-		Thread.sleep(10);
+		awaitCommands(watcher);
 		Files.write(file, Arrays.asList("..."));
 		Thread.sleep(50);
 
@@ -118,8 +117,7 @@ public class FileWatcherTest {
 				watcher.addWatch(file, latch::countDown);
 			}
 		}
-		// wait for the watchers to activate (should be quick)
-		Thread.sleep(10);
+		awaitCommands(watcher);
 		// generate an event on all the files
 		for (int i = 0; i < nDirs; i++) {
 			for (int j = 0; j < nFiles; j++) {
@@ -130,7 +128,7 @@ public class FileWatcherTest {
 			}
 		}
 		// check that all the handlers have been called
-		assertTrue(latch.await(200, TimeUnit.MILLISECONDS));
+		assertTrue(latch.await(10, TimeUnit.SECONDS));
 
 		// stop watching
 		watcher.stop();
@@ -157,15 +155,20 @@ public class FileWatcherTest {
 		watcher.addWatch(file1, notifCount1::incrementAndGet);
 		watcher.addWatch(file2, notifCount2::incrementAndGet);
 
-		// wait for the watchers to activate (should be quick)
-		Thread.sleep(10);
+		awaitCommands(watcher);
 
 		// generate events on the files
 		writeAndSync(file1, Arrays.asList("1"));
 		writeAndSync(file2, Arrays.asList("2"));
-		Thread.sleep(20); // wait for the event handler to be called
+		// wait for the event handlers to be called, then for the events that follow a write
+		for (int tries = 0; tries < 1000 && (notifCount1.get() == 0 || notifCount2.get() == 0); tries++) {
+			Thread.sleep(10);
+		}
+		Thread.sleep(50);
 		int midCount1 = notifCount1.get();
 		int midCount2 = notifCount2.get();
+		assertTrue(midCount1 > 0, "the write to file1 was not notified");
+		assertTrue(midCount2 > 0, "the write to file2 was not notified");
 
 		// remove one directory
 		Files.delete(file1);
@@ -173,7 +176,7 @@ public class FileWatcherTest {
 
 		// generate events on the remaining files
 		writeAndSync(file2, Arrays.asList("22"));
-		for (int tries = 0; tries < 10 && notifCount2.get() == midCount2; tries++) {
+		for (int tries = 0; tries < 1000 && notifCount2.get() == midCount2; tries++) {
 			Thread.sleep(10);
 		}
 		int finalCount1 = notifCount1.get();
@@ -181,6 +184,9 @@ public class FileWatcherTest {
 		assertEquals(midCount1, finalCount1);
 		assertNotEquals(midCount2, finalCount2);
 		assertTrue(finalCount2 > midCount2);
+
+		// a watcher with no poll timeout spins until it is stopped
+		watcher.stop();
 	}
 
 	@Test
@@ -198,15 +204,16 @@ public class FileWatcherTest {
 			threads.add(adder);
 			adder.start();
 		}
-		// wait for the watchers to activate (should be quick)
 		for (Thread adder : threads) {
-			adder.join(50);
+			adder.join(TimeUnit.SECONDS.toMillis(10));
+			assertFalse(adder.isAlive(), "addWatch did not return");
 		}
+		awaitCommands(watcher);
 		// write to the file (generates an event)
 		writeAndSync(tmpFile, Arrays.asList("test"));
 
 		// check that all the handlers have been called
-		latch.await(200, TimeUnit.MILLISECONDS);
+		assertTrue(latch.await(10, TimeUnit.SECONDS));
 
 		// stop watching
 		watcher.stop();
@@ -287,26 +294,42 @@ public class FileWatcherTest {
 	@Test
 	public void debouncingInternals() throws Exception {
 		ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
-		Duration debounceDuration = Duration.ofMillis(10);
-		Duration debounceAndTolerance = debounceDuration.plusMillis(11);
+		// long enough that a busy build does not run a call in the middle of a burst
+		Duration debounceDuration = Duration.ofMillis(300);
 
 		AtomicInteger callCounter = new AtomicInteger(0);
-		DebouncedRunnable r = new DebouncedRunnable(callCounter::getAndIncrement, debounceDuration);
+		AtomicLong lastCall = new AtomicLong();
+		DebouncedRunnable r = new DebouncedRunnable(() -> {
+			lastCall.set(System.nanoTime());
+			callCounter.getAndIncrement();
+		}, debounceDuration);
 
 		// call the DebouncedRunnable once and check that it's debounced
+		long beforeLastRun = System.nanoTime();
 		r.run(executor);
 		assertEquals(0, callCounter.get());
-		Thread.sleep(debounceAndTolerance.toMillis());
-		assertEquals(1, callCounter.get());
+		awaitCallsThenNoMore(callCounter, 1, debounceDuration);
+		assertCalledAfterTheDebounceTime(lastCall.get(), beforeLastRun, debounceDuration);
 
 		// call it many times and check
 		int n = 100;
 		for (int i = 0; i < n; i++) {
+			beforeLastRun = System.nanoTime();
 			r.run(executor);
 		}
 		assertEquals(1, callCounter.get());
-		Thread.sleep(debounceAndTolerance.toMillis());
-		assertEquals(2, callCounter.get());
+		awaitCallsThenNoMore(callCounter, 2, debounceDuration);
+		assertCalledAfterTheDebounceTime(lastCall.get(), beforeLastRun, debounceDuration);
+		executor.shutdownNow();
+	}
+
+	/**
+	 * Waits until the watcher thread has handled the commands sent before, which addWatch,
+	 * setWatch and removeWatch do not wait for: the commands of a file system are handled in the
+	 * order they are sent, so a watch added with a future after them is ready only once they are.
+	 */
+	private static void awaitCommands(FileWatcher watcher) throws Exception {
+		watcher.addWatchFuture(tmp.resolve("commands-handled"), () -> {}).get(10, TimeUnit.SECONDS);
 	}
 
 	private void writeAndSync(Path file, List<String> lines) throws IOException {

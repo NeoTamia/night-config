@@ -645,8 +645,8 @@ each engine writes and reads.
   empty `Config` as witness value.
   **Done when**: `./gradlew :core:test japicmp`. Depends on T029.
   **Commit (T028 to T030)**: `feat(core): describe the keys an engine writes and reads`.
-  **Log**: `:core:test` passes (640 tests before the phase, 655 with the new class) and `japicmp`
-  reports no break. The describer of a deserializer alone classifies the shape of a type from its
+  **Log**: `:core:test` passes (656 tests, 17 of them in `DefaultKeyDescriberTest`, no failure) and
+  `japicmp` reports no break. The describer of a deserializer alone classifies the shape of a type from its
   class (an enum, a collection, a dictionary, an array, a scalar, otherwise a section), because a
   deserializer is looked up with a value rather than with a class (deviation below). The exactness
   case writes into a `LinkedHashMap`-backed configuration: `Config.inMemory()` is hash ordered, and

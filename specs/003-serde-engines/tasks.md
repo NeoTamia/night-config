@@ -291,7 +291,7 @@ tooling. Nothing visible for a user.
 
 ### Error path (contract key-access § 6, R11)
 
-- [ ] T010 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeExceptionPathTest.java`
+- [X] T010 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeExceptionPathTest.java`
   (data-model `SerdeException.configPath`):
   - `new SerdeException("m", cause, List.of("a", 1, "b")).getConfigPath()` is `["a", 1, "b"]`,
     and the returned list is not modifiable (`UnsupportedOperationException`);
@@ -304,7 +304,7 @@ tooling. Nothing visible for a user.
 
   **Expected red**: `./gradlew :core:compileTestJava` fails on the three-argument constructor
   and on `getConfigPath`.
-- [ ] T011 In `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeException.java`, add
+- [X] T011 In `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeException.java`, add
   a private final field `configPath`, the public constructor
   `SerdeException(String message, Throwable cause, List<?> configPath)` and
   `public @NotNull List<Object> getConfigPath()`, with Javadoc (P1, P2). The existing constructors

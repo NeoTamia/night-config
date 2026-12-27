@@ -179,7 +179,7 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
 **Purpose**: a reproducible environment, a known test baseline, the source documents
 reconciled.
 
-- [ ] T001 Check the environment, at the root of the repository.
+- [X] T001 Check the environment, at the root of the repository.
   1. `git log -1 --format=%s` on `dev`: PR #48 is merged (`ls specs/003-serde-engines/tasks.md`).
   2. `git switch -c feat/003-serde-engines dev`.
   3. `./gradlew --version` starts (Gradle 9.9.1).
@@ -193,14 +193,16 @@ reconciled.
      assume the fixed rule.
 
   **Done when**: the six steps succeed.
-- [ ] T002 Establish the baseline: `./gradlew test-everything japicmp --continue`.
+- [X] T002 Establish the baseline: `./gradlew test-everything japicmp --continue`.
   **Done when**: the command has run to the end. Note in the log of the task the exact
   list of failing tests, if any (no fix here). From then on, each "green" checkpoint
   reads "no new failure compared with T002".
-- [ ] T003 Take the snapshot of the dependencies (SC-002), before any build change:
+  **Log**: `BUILD SUCCESSFUL`, no failing test (baseline is fully green).
+- [X] T003 Take the snapshot of the dependencies (SC-002), before any build change:
   `mkdir -p build/sc002 && ./gradlew -q :core:dependencies :json:dependencies :toml:dependencies :yaml:dependencies :hocon:dependencies --configuration runtimeClasspath > build/sc002/before.txt`.
   Do not run `./gradlew clean` before T052 (otherwise redo this snapshot on `dev`).
   **Done when**: `test -s build/sc002/before.txt && ! grep -Eq 'gson|jackson' build/sc002/before.txt`.
+  **Log**: 526 lines, no occurrence of `gson` nor of `jackson`.
 - [X] T004 Record in `specs/003-serde-engines/spec.md` the gaps that contradict it (E1:
   FR-004 refers to FR-011 to FR-017; E2: native dates with Gson; E3: records read without
   metadata; E7: additions in three upstream files; E9: `null` towards TOML).
@@ -218,7 +220,7 @@ tooling. Nothing visible for a user.
 
 ### Build (research R1 to R3)
 
-- [ ] T005 [P] In `gradle/libs.versions.toml`, add:
+- [X] T005 [P] In `gradle/libs.versions.toml`, add:
   - `[versions]`: `gson = "2.10.1"`, `gsonUpperBound = "2.15.0"`, `jackson = "3.3.0"`, each with
     a one-line comment (lower bound compiled, upper bound tested, see README; Jackson 3.x);
   - `[libraries]`: `gson = { module = "com.google.code.gson:gson", version.ref = "gson" }`,
@@ -228,11 +230,11 @@ tooling. Nothing visible for a user.
     `junitJupiterParams = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "junit5" }`.
 
   **Done when**: `./gradlew -q help` succeeds.
-- [ ] T006 [P] In `.github/renovate.json5`, add
+- [X] T006 [P] In `.github/renovate.json5`, add
   `packageRules: [{ matchPackageNames: ['com.google.code.gson:gson'], enabled: false }]`, with a
   comment: the bounds of Gson follow Minecraft, not the latest version (R3).
   **Done when**: `grep -q "com.google.code.gson:gson" .github/renovate.json5`.
-- [ ] T007 [P] In `buildSrc/src/main/kotlin/night-config-lib.gradle.kts`, block `tasks.jar`,
+- [X] T007 [P] In `buildSrc/src/main/kotlin/night-config-lib.gradle.kts`, block `tasks.jar`,
   compute `val moduleName = "re.neotamia.nightconfig." + project.name.replace('-', '.')` and
   use it for `Automatic-Module-Name` and `Bundle-SymbolicName` (R2). `Bundle-Name` does not change.
   **Done when**: `./gradlew -q :core:jar` then

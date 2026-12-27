@@ -21,4 +21,11 @@
         '📌 dependencies',
     ],
     semanticCommits: 'enabled',
+    packageRules: [
+        {
+            // The bounds of Gson follow Minecraft, not the latest version: see CONTRIBUTING.md.
+            matchPackageNames: ['com.google.code.gson:gson'],
+            enabled: false,
+        },
+    ],
 }

@@ -4,9 +4,20 @@ snakeYamlEngine = "2.10"
 typesafeConfig = "1.4.3"
 jetbrainsAnnotations = "26.0.2"
 vanniktechMavenPublish = "0.37.0"
+# Compiled against (lower bound), provided by the environment: see README.
+gson = "2.10.1"
+# Tested against (upper bound), the Gson of the newest Minecraft: see README.
+gsonUpperBound = "2.15.0"
+# Jackson 3.x: packages `tools.jackson`, annotations of 2.x.
+jackson = "3.3.0"
 
 [libraries]
 snakeYamlEngine = { module = "org.snakeyaml:snakeyaml-engine", version.ref = "snakeYamlEngine" }
 typesafeConfig = { module = "com.typesafe:config", version.ref = "typesafeConfig" }
 jetbrainsAnnotations = { module = "org.jetbrains:annotations", version.ref = "jetbrainsAnnotations" }
 vanniktechMavenPublish = { module = "com.vanniktech:gradle-maven-publish-plugin", version.ref = "vanniktechMavenPublish" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+gsonUpperBound = { module = "com.google.code.gson:gson", version.ref = "gsonUpperBound" }
+jacksonDatabind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
+junitJupiterApi = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit5" }
+junitJupiterParams = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "junit5" }

@@ -1,10 +1,12 @@
 package re.neotamia.nightconfig.core.serde;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Thrown when an error occurs during the serialization
@@ -54,7 +56,8 @@ public class SerdeException extends RuntimeException {
      * @throws IllegalArgumentException if an element is neither a {@link String} nor an
      *                                  {@link Integer}
      */
-    public SerdeException(String message, Throwable cause, List<?> configPath) {
+    public SerdeException(@NotNull String message, @Nullable Throwable cause,
+                          @NotNull List<?> configPath) {
         super(message, cause);
         this.configPath = copyPath(configPath);
     }
@@ -71,7 +74,8 @@ public class SerdeException extends RuntimeException {
         return configPath;
     }
 
-    private static List<Object> copyPath(List<?> configPath) {
+    private static List<Object> copyPath(@NotNull List<?> configPath) {
+        Objects.requireNonNull(configPath, "configPath");
         List<Object> copy = new ArrayList<>(configPath.size());
         for (Object element : configPath) {
             if (!(element instanceof String) && !(element instanceof Integer)) {

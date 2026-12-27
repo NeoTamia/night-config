@@ -317,7 +317,7 @@ tooling. Nothing visible for a user.
 
 ### Shared test tooling (R17)
 
-- [ ] T012 Write `test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/ConfigAssertionsTest.java`:
+- [X] T012 Write `test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/ConfigAssertionsTest.java`:
   - `assertSameConfig(expected, actual)` succeeds on two equal configurations (nested
     sections, lists of sections); fails, with a message that gives the path of the difference,
     on: keys in another order, different value, same value of another class (`1` in
@@ -331,12 +331,12 @@ tooling. Nothing visible for a user.
 
   **Expected red**: `./gradlew :test-serde:test` fails at compilation (`ConfigAssertions`,
   `Formats` absent).
-- [ ] T013 Create `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/Formats.java` and
+- [X] T013 Create `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/Formats.java` and
   `ConfigAssertions.java` (public static methods, short Javadoc) for T012. The comparison
   walks `UnmodifiableConfig.entrySet()` in order, descends into the `UnmodifiableConfig` and the
   `List`, compares the classes of the scalars.
   **Done when**: `./gradlew :test-serde:test`. Depends on T012.
-- [ ] T014 Create the equivalence models in
+- [X] T014 Create the equivalence models in
   `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/model/` (R17), all with public
   fields or as records, with a no-argument constructor, `equals` and `hashCode`:
   `Scalars` (`boolean`, `int`, `long`, `float`, `double`, `String`, the same in wrappers,

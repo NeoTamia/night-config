@@ -8,14 +8,17 @@ import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
+import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
 import re.neotamia.nightconfig.core.serde.ConfigSerializer;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.serde.SerdeException;
+import re.neotamia.nightconfig.core.serde.TypeKeys;
 
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -64,13 +67,36 @@ import java.util.function.Supplier;
  * {@link SerdeException#getConfigPath()} is the path of the value in question, in configuration
  * keys and list indexes.
  */
-public final class GsonSerdeEngine implements ConfigSerializer, ConfigDeserializer {
+public final class GsonSerdeEngine
+        implements ConfigSerializer, ConfigDeserializer, ConfigKeyDescriber {
 
     private final Gson gson;
     private final JsonTreeConverter converter = new JsonTreeConverter();
+    private final GsonKeyDescriber keyDescriber;
+    private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
 
     private GsonSerdeEngine(@NotNull Gson supplied) {
         this.gson = derive(supplied);
+        this.keyDescriber = new GsonKeyDescriber(gson);
+    }
+
+    /**
+     * Describes the keys Gson writes and reads for a type (contract key-access K1 to K3).
+     * <p>
+     * The description is computed once per type and kept: the derived instance is immutable, so the
+     * answer cannot age (rule K7). The cost of a first call is the cost of the probe, which builds a
+     * fresh instance and writes it, then reads one key at a time.
+     *
+     * @param type the type to describe, generic parameters included
+     * @return how Gson writes values of this type
+     * @throws SerdeException if Gson cannot describe the type key by key: a class it cannot
+     *                        instantiate for the probe, or a constructor that refuses the default
+     *                        values (rule K5)
+     */
+    @Override
+    public @NotNull TypeKeys describe(@NotNull Type type) {
+        Objects.requireNonNull(type, "type");
+        return keys.computeIfAbsent(type, keyDescriber::describe);
     }
 
     /**

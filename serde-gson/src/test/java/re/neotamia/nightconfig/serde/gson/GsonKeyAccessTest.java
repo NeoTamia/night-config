@@ -1,0 +1,434 @@
+package re.neotamia.nightconfig.serde.gson;
+
+import com.google.gson.ExclusionStrategy;
+import com.google.gson.FieldAttributes;
+import com.google.gson.FieldNamingPolicy;
+import com.google.gson.FieldNamingStrategy;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.InstanceCreator;
+import com.google.gson.JsonElement;
+import com.google.gson.annotations.JsonAdapter;
+import com.google.gson.annotations.Since;
+import com.google.gson.annotations.SerializedName;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
+import com.google.gson.TypeAdapter;
+import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
+import re.neotamia.nightconfig.core.serde.KeyEntry;
+import re.neotamia.nightconfig.core.serde.ObjectDeserializer;
+import re.neotamia.nightconfig.core.serde.ObjectSerializer;
+import re.neotamia.nightconfig.core.serde.SerdeContext;
+import re.neotamia.nightconfig.core.serde.SerdeException;
+import re.neotamia.nightconfig.core.serde.TypeKeys;
+
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+/**
+ * The key access of the Gson engine, case by case (contract key-access K1, K2, K5 and K7; research
+ * R12): the annotations of Gson, the exclusions the probe observes, the limits of the probe, and the
+ * contexts that mix the default engine and Gson.
+ */
+class GsonKeyAccessTest {
+
+    interface Contract {
+    }
+
+    static class Named {
+        String userName = "u";
+
+        transient String cache = "c";
+
+        static int counter = 0;
+    }
+
+    static class Renamed {
+        @SerializedName(value = "a", alternate = {"b", "c"})
+        String name = "n";
+    }
+
+    static class Exposed {
+        @com.google.gson.annotations.Expose(serialize = false)
+        String hidden = "h";
+
+        @com.google.gson.annotations.Expose
+        String shown = "s";
+    }
+
+    record Recorder(int a, String b) {
+    }
+
+    record Strict(String value) {
+        Strict {
+            Objects.requireNonNull(value, "value");
+        }
+    }
+
+    static class WithDate {
+        LocalDate date = LocalDate.of(2026, 1, 1);
+    }
+
+    static class Hidden {
+        String secret = "s";
+
+        String open = "o";
+    }
+
+    static class Versioned {
+        @Since(2.0)
+        String late = "l";
+
+        String early = "e";
+    }
+
+    static class OnlyArguments {
+        String value;
+
+        OnlyArguments(String value) {
+            this.value = value;
+        }
+    }
+
+    static class Untyped {
+        Object anything = null;
+
+        JsonElement extra = null;
+
+        @JsonAdapter(ColourAdapter.class)
+        Colour colour = new Colour();
+    }
+
+    record Primitives(int a, String b, int c) {
+    }
+
+    /** A class whose field adapter refuses to write: the probe cannot observe its keys. */
+    static class Broken {
+    }
+
+    static class BrokenHolder {
+        @JsonAdapter(BrokenFieldAdapter.class)
+        Broken broken = new Broken();
+    }
+
+    static final class BrokenFieldAdapter extends TypeAdapter<Broken> {
+
+        @Override
+        public void write(JsonWriter out, Broken value) {
+            throw new IllegalStateException("this field cannot be written");
+        }
+
+        @Override
+        public Broken read(JsonReader in) {
+            return new Broken();
+        }
+    }
+
+    static class Colour {
+        int value = 1;
+    }
+
+    static final class ColourAdapter extends TypeAdapter<Colour> {
+
+        @Override
+        public void write(JsonWriter out, Colour value) throws IOException {
+            out.value(value.value);
+        }
+
+        @Override
+        public Colour read(JsonReader in) throws IOException {
+            Colour colour = new Colour();
+            colour.value = in.nextInt();
+            return colour;
+        }
+    }
+
+    private static GsonSerdeEngine engine() {
+        return GsonSerdeEngine.of(new Gson());
+    }
+
+    private static TypeKeys.Section section(GsonSerdeEngine engine, Class<?> type) {
+        return assertInstanceOf(TypeKeys.Section.class, engine.describe(type));
+    }
+
+    private static KeyEntry entry(TypeKeys.Section section, String key) {
+        for (KeyEntry entry : section.entries()) {
+            if (entry.key().equals(key)) {
+                return entry;
+            }
+        }
+        throw new AssertionError("no entry for the key " + key + " in "
+                + section.entries().stream().map(KeyEntry::key).toList());
+    }
+
+    @Test
+    void theNamingStrategyOfTheSuppliedGsonGivesTheKeys() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .setFieldNamingPolicy(FieldNamingPolicy.UPPER_CAMEL_CASE)
+                .create());
+
+        TypeKeys.Section section = section(engine, Named.class);
+
+        assertEquals(List.of("UserName", "Cache"), section.entries().stream()
+                .map(KeyEntry::key).toList());
+    }
+
+    @Test
+    void aTransientFieldIsSkippedInBothDirections() {
+        TypeKeys.Section section = section(engine(), Named.class);
+
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "cache").writeSkip());
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "cache").readSkip());
+    }
+
+    @Test
+    void onlyAnExposedFieldIsAKeyWhenTheGsonAsksForIt() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithoutExposeAnnotation()
+                .create());
+
+        TypeKeys.Section section = section(engine, Exposed.class);
+
+        assertEquals(List.of("hidden", "shown"), section.entries().stream().map(KeyEntry::key)
+                .toList());
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "hidden").writeSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "hidden").readSkip());
+    }
+
+    @Test
+    void theAlternateNamesOfSerializedNameAreAcceptedKeys() {
+        TypeKeys.Section section = section(engine(), Renamed.class);
+
+        assertEquals("a", section.entries().get(0).key());
+        assertEquals(List.of("b", "c"), section.entries().get(0).alternateKeys());
+    }
+
+    @Test
+    void aTypeHandledByAnAdapterRegisteredOnTheGsonIsOpaque() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(Colour.class, new ColourAdapter())
+                .create());
+
+        TypeKeys.Value value = assertInstanceOf(TypeKeys.Value.class, engine.describe(Colour.class));
+
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
+    }
+
+    @Test
+    void theConstantsOfAnEnumAreWrittenUnderTheirName() {
+        TypeKeys.EnumConstants constants = assertInstanceOf(TypeKeys.EnumConstants.class,
+                engine().describe(GsonKeyConformanceTest.Level.class));
+
+        assertEquals("low", constants.writtenNames().get(GsonKeyConformanceTest.Level.LOW));
+    }
+
+    @Test
+    void everyComponentOfARecordIsAnEntry() {
+        TypeKeys.Section section = section(engine(), Recorder.class);
+
+        assertEquals(List.of("a", "b"), section.entries().stream().map(KeyEntry::key).toList());
+        assertEquals(KeyEntry.Kind.RECORD_COMPONENT, section.entries().get(0).kind());
+        assertEquals(KeyEntry.Skip.NEVER, section.entries().get(0).readSkip());
+    }
+
+    @Test
+    void aTypeGsonCannotInstantiateIsAnError() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().describe(Contract.class));
+
+        assertTrue(error.getMessage().contains(Contract.class.getName()), error.getMessage());
+    }
+
+    @Test
+    void aWriteTheProbeCannotObserveIsAnError() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().describe(BrokenHolder.class));
+
+        assertTrue(error.getMessage().contains(BrokenHolder.class.getName()), error.getMessage());
+        assertEquals(IllegalStateException.class, deepestCause(error).getClass());
+    }
+
+    private static Throwable deepestCause(Throwable error) {
+        Throwable deepest = error;
+        while (deepest.getCause() != null) {
+            deepest = deepest.getCause();
+        }
+        return deepest;
+    }
+
+    @Test
+    void aNativeDateIsAnErrorOrAnOpaqueValue() {
+        // the two bounds of Gson react differently to a class of the JDK: 2.10.1 fails while
+        // building the adapter, 2.15.0 blocks the reflection and writes it as a single value
+        try {
+            TypeKeys keys = engine().describe(LocalDate.class);
+
+            assertInstanceOf(TypeKeys.Value.class, keys);
+        } catch (SerdeException error) {
+            assertTrue(error.getMessage().contains(LocalDate.class.getName()),
+                    error.getMessage());
+        }
+    }
+
+    @Test
+    void aFieldDiscardedByTheStrategyOfTheDeveloperIsSkipped() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .addSerializationExclusionStrategy(byName("secret"))
+                .addDeserializationExclusionStrategy(byName("secret"))
+                .create());
+
+        TypeKeys.Section section = section(engine, Hidden.class);
+
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "secret").writeSkip());
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "secret").readSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "open").writeSkip());
+    }
+
+    @Test
+    void aFieldTooRecentForTheVersionOfTheGsonIsSkipped() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder().setVersion(1.0).create());
+
+        TypeKeys.Section section = section(engine, Versioned.class);
+
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "late").writeSkip());
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "late").readSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "early").writeSkip());
+    }
+
+    @Test
+    void aTransientFieldIsAKeyWhenTheGsonDoesNotExcludeIt() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.STATIC)
+                .create());
+
+        TypeKeys.Section section = section(engine, Named.class);
+
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "cache").writeSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "cache").readSkip());
+    }
+
+    @Test
+    void aClassWithoutUsableConstructorIsAnErrorUnlessTheDeveloperProvidesOne() {
+        GsonSerdeEngine engine = engine();
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.describe(OnlyArguments.class));
+        assertTrue(error.getMessage().contains(OnlyArguments.class.getName()), error.getMessage());
+
+        GsonSerdeEngine described = GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(OnlyArguments.class,
+                        (InstanceCreator<OnlyArguments>) type -> new OnlyArguments("v"))
+                .create());
+
+        assertEquals(List.of("value"), section(described, OnlyArguments.class).entries().stream()
+                .map(KeyEntry::key).toList());
+    }
+
+    @Test
+    void aConstructorThatRefusesTheDefaultValuesIsAnError() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().describe(Strict.class));
+
+        assertTrue(error.getMessage().contains(Strict.class.getName()), error.getMessage());
+    }
+
+    @Test
+    void aBuiltInAdapterOfTheGsonDoesNotMakeAKeyUnreadable() {
+        TypeKeys.Section section = section(engine(), Untyped.class);
+
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "anything").readSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "extra").readSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "colour").readSkip());
+    }
+
+    @Test
+    void aPrimitiveComponentOfARecordIsStillRead() {
+        TypeKeys.Section section = section(engine(), Primitives.class);
+
+        for (KeyEntry entry : section.entries()) {
+            assertEquals(KeyEntry.Skip.NEVER, entry.readSkip(), entry.key());
+        }
+    }
+
+    @Test
+    void aContextUsesTheDescriberOfTheEngineThatWrites() {
+        GsonSerdeEngine gson = GsonSerdeEngine.of(new GsonBuilder()
+                .setFieldNamingPolicy(FieldNamingPolicy.UPPER_CAMEL_CASE)
+                .create());
+
+        Optional<ConfigKeyDescriber> writeSide =
+                new SerdeContext(ObjectSerializer.standard(), gson).keyDescriber();
+        Optional<ConfigKeyDescriber> readSide =
+                new SerdeContext(gson, ObjectDeserializer.standard()).keyDescriber();
+
+        TypeKeys defaultKeys = writeSide.orElseThrow().describe(Named.class);
+        TypeKeys gsonKeys = readSide.orElseThrow().describe(Named.class);
+
+        assertEquals("userName", assertInstanceOf(TypeKeys.Section.class, defaultKeys)
+                .entries().get(0).key());
+        assertEquals("UserName", assertInstanceOf(TypeKeys.Section.class, gsonKeys)
+                .entries().get(0).key());
+    }
+
+    @Test
+    void theAlternateNamesOfTheNamingStrategyAreAcceptedKeys() {
+        FieldNamingStrategy strategy = new NamingStrategy();
+        assumeTrue(hasAlternateNames(), "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .setFieldNamingStrategy(strategy)
+                .create());
+
+        TypeKeys.Section section = section(engine, Renamed.class);
+
+        assertTrue(section.entries().get(0).alternateKeys().contains("other"),
+                section.entries().get(0).alternateKeys().toString());
+    }
+
+    /** A naming strategy that declares the method added in Gson 2.13.1, without overriding it. */
+    static class NamingStrategy implements FieldNamingStrategy {
+
+        @Override
+        public String translateName(Field field) {
+            return field.getName();
+        }
+
+        @SuppressWarnings("unused")
+        public List<String> alternateNames(Field field) {
+            return List.of("other");
+        }
+    }
+
+    private static boolean hasAlternateNames() {
+        try {
+            FieldNamingStrategy.class.getMethod("alternateNames", Field.class);
+            return true;
+        } catch (NoSuchMethodException exception) {
+            return false;
+        }
+    }
+
+    private static ExclusionStrategy byName(String name) {
+        return new ExclusionStrategy() {
+            @Override
+            public boolean shouldSkipField(FieldAttributes attributes) {
+                return attributes.getName().equals(name);
+            }
+
+            @Override
+            public boolean shouldSkipClass(Class<?> type) {
+                return false;
+            }
+        };
+    }
+}

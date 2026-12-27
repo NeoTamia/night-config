@@ -1,0 +1,243 @@
+package re.neotamia.nightconfig.serde.gson;
+
+import com.google.gson.FieldNamingStrategy;
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.TypeAdapter;
+import com.google.gson.reflect.TypeToken;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.serde.KeyEntry;
+import re.neotamia.nightconfig.core.serde.SerdeException;
+import re.neotamia.nightconfig.core.serde.TypeKeys;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The key access of the Gson engine (research R12; contract key-access K1 to K3 and K5).
+ * <p>
+ * The keys come from the candidate fields of {@link GsonFields}, and the exclusions come from what
+ * Gson does rather than from a recomputation of its rules: {@link GsonFieldProbe} observes the keys
+ * Gson writes for a fresh instance, and the keys it skips on read. A type is a section when its
+ * adapter is the built-in one, which a throwaway {@link Gson} gives; a type whose adapter is another
+ * one belongs to the developer, and is an {@link TypeKeys.Value.Reason#ADAPTER opaque value}.
+ * <p>
+ * The limis are the ones of the probe (research R12): a class Gson cannot instantiate, or whose
+ * constructor refuses the default values, cannot be described, and the {@link SerdeException} names
+ * the class and the limit.
+ */
+final class GsonKeyDescriber {
+
+    private final Gson gson;
+
+    private final GsonFieldProbe probe;
+
+    /**
+     * @param gson the derived instance of the engine, never that of the developer
+     */
+    GsonKeyDescriber(@NotNull Gson gson) {
+        this.gson = gson;
+        this.probe = new GsonFieldProbe(gson);
+    }
+
+    /**
+     * @param type the type to describe
+     * @return how the engine writes values of this type
+     * @throws SerdeException if Gson cannot describe the type key by key (rule K5)
+     */
+    @NotNull
+    TypeKeys describe(@NotNull Type type) {
+        try {
+            return describeSafely(type);
+        } catch (SerdeException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw new SerdeException("Cannot describe " + type.getTypeName()
+                    + " with Gson: " + exception.getMessage(), exception);
+        }
+    }
+
+    private TypeKeys describeSafely(Type type) {
+        Class<?> raw = rawType(type);
+        TypeAdapter<?> actual = gson.getAdapter(TypeToken.get(type));
+        if (raw.isEnum()) {
+            return isBuiltIn(type, actual)
+                    ? new TypeKeys.EnumConstants(type, writtenNames(raw, actual))
+                    : new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
+        }
+        if (Map.class.isAssignableFrom(raw)) {
+            return singleValue(type, actual, TypeKeys.Value.Reason.MAP);
+        }
+        if (Collection.class.isAssignableFrom(raw) || Iterable.class.isAssignableFrom(raw)
+                || raw.isArray()) {
+            return singleValue(type, actual, TypeKeys.Value.Reason.COLLECTION);
+        }
+        if (!isBuiltIn(type, actual)) {
+            return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
+        }
+        if (!raw.isRecord() && (isScalar(raw) || !isReflective(type))) {
+            return new TypeKeys.Value(type, TypeKeys.Value.Reason.SCALAR);
+        }
+        return new TypeKeys.Section(type, entries(type, raw));
+    }
+
+    private TypeKeys singleValue(Type type, TypeAdapter<?> actual, TypeKeys.Value.Reason reason) {
+        if (!isBuiltIn(type, actual)) {
+            return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
+        }
+        return new TypeKeys.Value(type, reason);
+    }
+
+    private List<KeyEntry> entries(Type type, Class<?> raw) {
+        Set<String> written = probe.writtenKeys(type);
+        List<GsonFields.Candidate> candidates = new ArrayList<>();
+        for (GsonFields.Candidate candidate : GsonFields.candidates(gson, raw)) {
+            if (!Modifier.isStatic(candidate.field().getModifiers())) {
+                candidates.add(candidate);
+            }
+        }
+        Set<String> skipped = probe.skippedOnRead(type,
+                candidates.stream().map(GsonFields.Candidate::key).toList());
+        List<KeyEntry> entries = new ArrayList<>(candidates.size());
+        for (GsonFields.Candidate candidate : candidates) {
+            entries.add(new KeyEntry(candidate.javaName(), kindOf(raw), candidate.key(),
+                    alternateKeys(candidate), candidate.valueType(),
+                    written.contains(candidate.key()) ? KeyEntry.Skip.NEVER : KeyEntry.Skip.ALWAYS,
+                    skipped.contains(candidate.key()) ? KeyEntry.Skip.ALWAYS : KeyEntry.Skip.NEVER,
+                    candidate.field()));
+        }
+        return entries;
+    }
+
+    private static KeyEntry.Kind kindOf(Class<?> raw) {
+        return raw.isRecord() ? KeyEntry.Kind.RECORD_COMPONENT : KeyEntry.Kind.FIELD;
+    }
+
+    /**
+     * The names accepted on read in addition to the key: the {@code alternate} names of
+     * {@code @SerializedName}, then those a {@link FieldNamingStrategy} may declare from Gson 2.13.1
+     * ({@code alternateNames(Field)}, absent from the lower bound and therefore called by
+     * reflection).
+     *
+     * @param candidate a candidate field
+     * @return the alternate names, without the key and without duplicates
+     */
+    private List<String> alternateKeys(GsonFields.Candidate candidate) {
+        List<String> alternates = new ArrayList<>(candidate.alternateKeys());
+        for (String alternate : strategyAlternates(candidate.field())) {
+            if (!alternate.isEmpty() && !alternate.equals(candidate.key())
+                    && !alternates.contains(alternate)) {
+                alternates.add(alternate);
+            }
+        }
+        return alternates;
+    }
+
+    private List<String> strategyAlternates(Field field) {
+        FieldNamingStrategy strategy = gson.fieldNamingStrategy();
+        try {
+            Method method = strategy.getClass().getMethod("alternateNames", Field.class);
+            Object value = method.invoke(strategy, field);
+            if (value instanceof List<?> names) {
+                List<String> alternates = new ArrayList<>(names.size());
+                for (Object name : names) {
+                    if (name instanceof String text) {
+                        alternates.add(text);
+                    }
+                }
+                return alternates;
+            }
+        } catch (NoSuchMethodException exception) {
+            // the bound of Gson in use has no alternate names on the naming strategy
+        } catch (ReflectiveOperationException | RuntimeException exception) {
+            // a strategy that refuses the call gives no alternate name: the keys stay Gson's
+        }
+        return List.of();
+    }
+
+    private static Map<Enum<?>, String> writtenNames(Class<?> raw, TypeAdapter<?> adapter) {
+        Map<Enum<?>, String> names = new LinkedHashMap<>();
+        for (Object constant : raw.getEnumConstants()) {
+            JsonElement written = writeConstant(adapter, constant);
+            names.put((Enum<?>) constant, written.isJsonPrimitive() ? written.getAsString()
+                    : written.toString());
+        }
+        return names;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static JsonElement writeConstant(TypeAdapter<?> adapter, Object constant) {
+        return ((TypeAdapter<Object>) adapter).toJsonTree(constant);
+    }
+
+    /**
+     * @param type   a type
+     * @param actual its adapter in the derived instance
+     * @return true if the adapter is the one a default Gson gives, therefore not one of the
+     *         developer
+     */
+    private static boolean isBuiltIn(Type type, TypeAdapter<?> actual) {
+        TypeAdapter<?> unwrapped = StrictEnums.wrapped(actual);
+        TypeAdapter<?> compared = unwrapped != null ? unwrapped : actual;
+        return compared.getClass() == new Gson().getAdapter(TypeToken.get(type)).getClass();
+    }
+
+    /**
+     * @param type a type
+     * @return true if a default Gson writes it with the reflective adapter, therefore if it is a
+     *         section rather than a value its own adapter writes
+     */
+    private static boolean isReflective(Type type) {
+        return new Gson().getAdapter(TypeToken.get(type)).getClass()
+                == new Gson().getAdapter(TypeToken.get(PlainProbe.class)).getClass();
+    }
+
+    /** A class a default Gson can only write with its reflective adapter. */
+    private static final class PlainProbe {
+        @SuppressWarnings("unused")
+        int value;
+    }
+
+    private static boolean isScalar(Class<?> raw) {
+        return raw.isPrimitive()
+                || raw == String.class
+                || raw == Character.class
+                || raw == Boolean.class
+                || raw == Byte.class
+                || raw == Short.class
+                || raw == Integer.class
+                || raw == Long.class
+                || raw == Float.class
+                || raw == Double.class
+                || Number.class.isAssignableFrom(raw)
+                || raw == Object.class
+                || JsonElement.class.isAssignableFrom(raw);
+    }
+
+    @Nullable
+    private static Class<?> rawType(Type type) {
+        if (type instanceof Class<?> clazz) {
+            return clazz;
+        }
+        if (type instanceof ParameterizedType parameterized
+                && parameterized.getRawType() instanceof Class<?> clazz) {
+            return clazz;
+        }
+        try {
+            return TypeToken.get(type).getRawType();
+        } catch (RuntimeException exception) {
+            throw new SerdeException("Cannot describe the type " + type.getTypeName()
+                    + ": its class is unknown", exception);
+        }
+    }
+}

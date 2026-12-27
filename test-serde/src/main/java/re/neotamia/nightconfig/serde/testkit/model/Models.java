@@ -1,5 +1,6 @@
 package re.neotamia.nightconfig.serde.testkit.model;
 
+import java.lang.reflect.Constructor;
 import java.util.List;
 
 /**
@@ -35,7 +36,10 @@ public final class Models {
      */
     public static <T> T blank(Class<T> type) {
         try {
-            return type.getDeclaredConstructor().newInstance();
+            Constructor<T> constructor = type.getDeclaredConstructor();
+            // a model of an engine module may be package-private: its constructor stays usable
+            constructor.setAccessible(true);
+            return constructor.newInstance();
         } catch (ReflectiveOperationException exception) {
             throw new IllegalArgumentException(type.getName()
                     + " has no usable no-argument constructor", exception);

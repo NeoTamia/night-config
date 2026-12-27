@@ -66,6 +66,18 @@ final class StrictEnums implements TypeAdapterFactory {
         return (TypeAdapter<T>) new StrictEnumAdapter<>(raw, delegate);
     }
 
+    /**
+     * @param adapter an adapter of an engine
+     * @return the adapter this factory wraps, or {@code null} if the adapter is not one of this
+     *         factory
+     */
+    static @Nullable TypeAdapter<?> wrapped(@NotNull TypeAdapter<?> adapter) {
+        if (adapter instanceof StrictEnumAdapter<?> strict) {
+            return strict.delegate;
+        }
+        return null;
+    }
+
     private static final class StrictEnumAdapter<T> extends TypeAdapter<T> {
 
         private final Class<?> type;

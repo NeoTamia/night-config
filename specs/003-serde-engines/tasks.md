@@ -651,7 +651,7 @@ each engine writes and reads.
   deserializer is looked up with a value rather than with a class (deviation below). The exactness
   case writes into a `LinkedHashMap`-backed configuration: `Config.inMemory()` is hash ordered, and
   the rule of K1 is the write order, not a hash order.
-- [ ] T031 [US3] Create
+- [X] T031 [US3] Create
   `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/AbstractKeyConformanceTest.java`
   (K3, FR-023, SC-004): abstract methods `ConfigSerializer engineSerializer()`,
   `ConfigDeserializer engineDeserializer()`, `ConfigKeyDescriber describer()`,
@@ -668,7 +668,7 @@ each engine writes and reads.
   (default engine, `ConfigKeyDescriber.of`): it must pass from the start; a failure reveals a defect
   of T030 or of the suite.
   **Done when**: `./gradlew :test-serde:test`. Depends on T030.
-- [ ] T032 [US3] Write in `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/`:
+- [X] T032 [US3] Write in `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/`:
   - `GsonKeyConformanceTest.java`, which extends the suite with a `GsonSerdeEngine` and Gson
     samples;
   - `GsonKeyAccessTest.java` (US3-1 to US3-3, US3-5; research R12): `@SerializedName` and
@@ -705,7 +705,7 @@ each engine writes and reads.
   **Coverage**: `GsonFieldProbe` had no test before T032 (0 lines of 55, the probe is only reached by
   key access); T032 covers it entirely, the write pass, the read pass and the two limits of R12
   included.
-- [ ] T033 [US3] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonKeyDescriber.java`
+- [X] T033 [US3] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonKeyDescriber.java`
   (package-private, research R12; contract key-access K1 to K3, K5, K7; data-model `GsonSerdeEngine.keys`):
   fields and keys by `GsonFields`, exclusions and write order by `GsonFieldProbe` (T025),
   classification by comparison of adapter class with `new Gson()`, names of the constants by
@@ -714,6 +714,13 @@ each engine writes and reads.
   **Done when**: `./gradlew :serde-gson:check` succeeds (two bounds), and the `grep` of T026 (JPMS)
   finds nothing. Depends on T032.
   **Commit (T031 to T033)**: `feat(serde-gson): describe the keys Gson writes and reads`.
+  **Log**: `:test-serde:test` counts 224 tests, and `:serde-gson:check` 308 tests at each bound
+  (`test` and `gsonUpperBound`), no failure. The skip counts differ by one on purpose: the
+  `FieldNamingStrategy.alternateNames` case is skipped at 2.10.1 (23 skips) and runs at 2.15.0 (22),
+  which is what the task asks. `GsonFieldProbe` is covered by these tests: 38 of its 46 lines of the
+  lower bound, the other eight being the guards of the probe (a write that throws, an instance the
+  probe cannot build, an adapter that refuses to read) and its unreachable
+  `UnsupportedOperationException`.
 
 **Checkpoint**: US3 shippable for the default engine and Gson (SC-004 partial; Jackson in
 Phase 6).
@@ -1090,6 +1097,20 @@ reason. None of them weakens an expectation on an engine.
   description (contract key-access § 4).
 - **T025, `GsonFields.Candidate` also exposes `javaName()`**: T033 needs the Java name of a field
   to fill `KeyEntry.javaName`.
+
+- **T031, the suite writes into a `LinkedHashMap`-backed configuration** (K1: the order is the write
+  order, and `Config.inMemory()` is hash ordered), and `Models.blank` makes the no-argument
+  constructor accessible, because a model of an engine module may be package-private.
+- **T032, a class of the JDK reacts differently at the two bounds**: Gson 2.10.1 fails while building
+  the adapter of `java.time.LocalDate`, and 2.15.0 blocks the reflection and writes it as a single
+  value. The case therefore pins both outcomes (an error that names the class, or an opaque value),
+  and the error of a type Gson cannot instantiate is pinned apart, with an interface. The error of the
+  probe itself (a field adapter that refuses to write) is pinned too.
+- **T033, "section" is decided without naming an internal class of Gson**: a type is a section when a
+  default `Gson` writes it with the reflective adapter, which a probe class of the module identifies
+  (R18 still holds), a record always is one, and the strict-enum wrapper of the engine is unwrapped
+  before the comparison. The `alternateNames` of a `FieldNamingStrategy` are called by reflection,
+  absent from the lower bound. The cache is a `ConcurrentHashMap` on the engine (K7).
 
 ### Expected reds observed, T010 to T025
 

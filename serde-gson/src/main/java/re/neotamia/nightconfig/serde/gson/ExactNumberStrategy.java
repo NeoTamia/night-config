@@ -48,7 +48,7 @@ final class ExactNumberStrategy implements ToNumberStrategy {
      */
     @NotNull
     static Number exact(@NotNull Number number) {
-        if (JsonTreeConverter.isStandardNumber(number)) {
+        if (isStandard(number)) {
             return number;
         }
         BigDecimal decimal = new BigDecimal(number.toString());
@@ -63,5 +63,20 @@ final class ExactNumberStrategy implements ToNumberStrategy {
             return integer;
         }
         return decimal.doubleValue();
+    }
+
+    /**
+     * @param number a number of any class
+     * @return true if the class is one Gson and the formats use as they are
+     */
+    static boolean isStandard(@NotNull Number number) {
+        return number instanceof Byte
+                || number instanceof Short
+                || number instanceof Integer
+                || number instanceof Long
+                || number instanceof Float
+                || number instanceof Double
+                || number instanceof BigInteger
+                || number instanceof BigDecimal;
     }
 }

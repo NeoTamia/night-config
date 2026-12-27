@@ -2,6 +2,8 @@ package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
 import com.google.gson.annotations.SerializedName;
@@ -21,6 +23,7 @@ import re.neotamia.nightconfig.serde.testkit.model.Point;
 import re.neotamia.nightconfig.toml.TomlFormat;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -277,8 +280,10 @@ class GsonConversionTest {
     void aNullTowardsAFormatThatRefusesItIsAnError() {
         Nullable source = new Nullable();
 
-        assertThrows(SerdeException.class,
+        SerdeException error = assertThrows(SerdeException.class,
                 () -> engine().serializeFields(source, TomlFormat.instance()::createConfig));
+
+        assertEquals(List.of("text"), error.getConfigPath());
     }
 
     @Test
@@ -359,6 +364,274 @@ class GsonConversionTest {
         config.set("primary", 42);
 
         assertThrows(SerdeException.class, () -> engine.deserialize(config, Palette.class));
+    }
+
+    /** A field that keeps a raw tree, holding the lazily parsed numbers of {@code JsonParser}. */
+    static class WithElement {
+        JsonElement extra = null;
+    }
+
+    /** A field of arbitrary type, read as a configuration value by the default engine. */
+    static class Untyped {
+        Object anything = null;
+    }
+
+    /** An array of values of arbitrary type. */
+    static class ArrayUntyped {
+        Object[] anything = null;
+    }
+
+    /** A value of arbitrary type, in a private field: it is replaced through reflection. */
+    static class PrivateUntyped {
+        private Object anything = null;
+
+        Object hidden() {
+            return anything;
+        }
+    }
+
+    static class SpecialNumber {
+        double value = 0d;
+    }
+
+    static class FloatNumber {
+        float value = 0f;
+    }
+
+    @Test
+    void theNumbersOfAJsonElementFieldKeepTheirType() {
+        WithElement source = new WithElement();
+        source.extra = JsonParser.parseString("{\"a\":5,\"b\":1.5}");
+
+        Config config = writeFields(engine(), source);
+
+        assertInstanceOf(Integer.class, config.get("extra.a"));
+        assertInstanceOf(Double.class, config.get("extra.b"));
+
+        WithElement read = engine().deserialize(config, WithElement.class);
+        assertTrue(read.extra.getAsJsonObject().get("a").getAsJsonPrimitive().isNumber());
+        assertEquals(5, read.extra.getAsJsonObject().get("a").getAsInt());
+        assertEquals(1.5d, read.extra.getAsJsonObject().get("b").getAsDouble());
+    }
+
+    @Test
+    void anUntypedListOfSectionsIsAListOfConfigurations() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        List<Object> values = new ArrayList<>();
+        values.add(section);
+        source.set("anything", values);
+
+        Untyped read = engine().deserialize(source, Untyped.class);
+
+        List<?> list = assertInstanceOf(List.class, read.anything);
+        assertInstanceOf(UnmodifiableConfig.class, list.get(0));
+    }
+
+    @Test
+    void anUntypedValueOfAPrivateFieldIsAConfigurationToo() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        source.set("anything", section);
+
+        PrivateUntyped read = engine().deserialize(source, PrivateUntyped.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.hidden());
+    }
+
+    @Test
+    void aNullValueIsWrittenAsNull() {
+        assertNull(engine().serialize(null, JsonFormat.fancyInstance()::createConfig));
+    }
+
+    @Test
+    void anUntypedArrayIsConvertedToo() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        source.set("anything", List.of(section));
+
+        ArrayUntyped read = engine().deserialize(source, ArrayUntyped.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.anything[0]);
+    }
+
+    @Test
+    void anUntypedSectionIsAConfigurationAndNotAnEngineClass() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        source.set("anything", section);
+
+        Untyped read = engine().deserialize(source, Untyped.class);
+
+        UnmodifiableConfig value = assertInstanceOf(UnmodifiableConfig.class, read.anything);
+        assertEquals(5, value.getInt("a"));
+    }
+
+    @Test
+    void anUntypedValueOfADictionaryIsAConfigurationToo() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        Config dictionary = source.createSubConfig();
+        dictionary.set("nested", section);
+        Type type = new TypeToken<Map<String, Object>>() {
+        }.getType();
+
+        Map<String, Object> read = engine().deserialize(dictionary, type);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.get("nested"));
+    }
+
+    @Test
+    void theNumbersThatJsonCannotCarryAreAnError() {
+        SpecialNumber source = new SpecialNumber();
+        source.value = Double.NaN;
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().serializeFields(source, JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("value"), error.getConfigPath());
+    }
+
+    @Test
+    void aDecimalTowardsAFloatIsAcceptedByGson() {
+        Config source = Config.inMemory();
+        source.set("value", 0.1d);
+
+        FloatNumber read = engine().deserialize(source, FloatNumber.class);
+
+        assertEquals(0.1f, read.value);
+    }
+
+    @Test
+    void aLocalOrAnonymousClassIsAnExplicitError() {
+        class Local {
+            @SuppressWarnings("unused")
+            int value = 1;
+        }
+
+        assertThrows(SerdeException.class,
+                () -> engine().serialize(new Local(), JsonFormat.fancyInstance()::createConfig));
+        assertThrows(SerdeException.class, () -> engine().serializeFields(new Local(),
+                JsonFormat.fancyInstance()::createConfig));
+        assertThrows(SerdeException.class,
+                () -> engine().serialize(new Object() {
+                }, JsonFormat.fancyInstance()::createConfig));
+    }
+
+    @Test
+    void theNumberStrategyGivesBackANumberOfAKnownClass() {
+        assertEquals(5, ExactNumberStrategy.exact(5));
+        assertEquals(5L, ExactNumberStrategy.exact(5L));
+        assertEquals(5.5f, ExactNumberStrategy.exact(5.5f));
+        assertEquals(new BigDecimal("1.25"), ExactNumberStrategy.exact(new BigDecimal("1.25")));
+        assertEquals(new BigInteger("7"), ExactNumberStrategy.exact(new BigInteger("7")));
+    }
+
+    @Test
+    void theNumberStrategyGivesTheClosestStandardTypeToAnotherClass() {
+        assertEquals(Integer.valueOf(5), ExactNumberStrategy.exact(new TextNumber("5")));
+        assertEquals(Long.valueOf(4294967296L),
+                ExactNumberStrategy.exact(new TextNumber("4294967296")));
+        assertEquals(Long.valueOf(Long.MAX_VALUE),
+                ExactNumberStrategy.exact(new TextNumber(Long.toString(Long.MAX_VALUE))));
+        assertEquals(new BigInteger("123456789012345678901234567890"),
+                ExactNumberStrategy.exact(new TextNumber("123456789012345678901234567890")));
+        assertEquals(Double.valueOf(1.5), ExactNumberStrategy.exact(new TextNumber("1.5")));
+    }
+
+    @Test
+    void theNumberStrategyRefusesWhatIsNotANumber() {
+        JsonReader reader = new JsonReader(new StringReader("\"not a number\""));
+
+        assertThrows(IllegalStateException.class,
+                () -> ExactNumberStrategy.INSTANCE.readNumber(reader));
+    }
+
+    @Test
+    void theContextOfTheEngineConvertsWithGson() {
+        Object written = engine().serdeContext().serialize(new Point(1, 2));
+
+        UnmodifiableConfig config = assertInstanceOf(UnmodifiableConfig.class, written);
+        assertEquals(1, config.getInt("x"));
+        assertEquals(2, config.getInt("y"));
+    }
+
+    @Test
+    void aValueWrittenAsASingleValueCannotBeTheFieldsOfAConfiguration() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().serializeFields("text", JsonFormat.fancyInstance()::createConfig));
+
+        assertTrue(error.getMessage().contains("single value"), error.getMessage());
+    }
+
+    @Test
+    void anEmptyStringSurvivesEveryFormatThatAcceptsIt() {
+        // HOCON is left out on purpose: `HoconWriter.canBeUnquoted("")` answers true, and the
+        // parser then refuses the empty text it wrote (see "Left open" in tasks.md)
+        for (Formats.Format format : Formats.all()) {
+            if (format.name().equals("hocon")) {
+                continue;
+            }
+            Config written = engine().serializeFields(new Text(""), format::createConfig);
+
+            Text read = engine().deserialize(format.parse(format.writeToString(written)),
+                    Text.class);
+
+            assertEquals("", read.text, format.name());
+        }
+    }
+
+    /** A text field whose default value is not empty, so that a lost empty string shows. */
+    static class Text {
+        String text;
+
+        Text() {
+            this("default");
+        }
+
+        Text(String text) {
+            this.text = text;
+        }
+    }
+
+    /** A number of a class Gson creates when it reads text, which the strategy normalizes. */
+    static class TextNumber extends Number {
+
+        private final String text;
+
+        TextNumber(String text) {
+            this.text = text;
+        }
+
+        @Override
+        public int intValue() {
+            return new BigInteger(text).intValue();
+        }
+
+        @Override
+        public long longValue() {
+            return new BigInteger(text).longValue();
+        }
+
+        @Override
+        public float floatValue() {
+            return new BigDecimal(text).floatValue();
+        }
+
+        @Override
+        public double doubleValue() {
+            return new BigDecimal(text).doubleValue();
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
     }
 
     private static List<String> keys(UnmodifiableConfig config) {

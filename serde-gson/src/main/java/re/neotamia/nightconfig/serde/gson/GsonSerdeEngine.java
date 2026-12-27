@@ -130,7 +130,9 @@ public final class GsonSerdeEngine implements ConfigSerializer, ConfigDeserializ
     public <T> T deserialize(@NotNull Object configValue, @NotNull Type targetType) {
         JsonElement tree = converter.toTree(configValue, new ArrayList<>());
         try {
-            return gson.fromJson(tree, targetType);
+            @SuppressWarnings("unchecked")
+            T read = (T) UntypedValues.toConfigValues(gson.fromJson(tree, targetType), targetType);
+            return read;
         } catch (SerdeException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -163,6 +165,12 @@ public final class GsonSerdeEngine implements ConfigSerializer, ConfigDeserializ
     }
 
     private JsonElement toTree(Object value) {
+        Class<?> type = value.getClass();
+        if (type.isAnonymousClass() || type.isLocalClass() || type.isSynthetic()) {
+            throw new SerdeException("Gson cannot convert a local, anonymous or synthetic class: "
+                    + type.getName() + ". Convert an instance of a named class instead", null,
+                    List.of());
+        }
         try {
             return gson.toJsonTree(value, value.getClass());
         } catch (SerdeException exception) {

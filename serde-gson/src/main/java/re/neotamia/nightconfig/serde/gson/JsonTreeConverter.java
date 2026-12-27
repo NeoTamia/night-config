@@ -93,12 +93,14 @@ final class JsonTreeConverter {
     Object toConfigValue(@NotNull JsonElement element,
                          @NotNull Supplier<? extends Config> sectionFactory,
                          @NotNull List<Object> path) {
+        // the root configuration is created once: a section is written into it, and a scalar or a
+        // list only borrows its format
+        Config root = sectionFactory.get();
         if (element instanceof JsonObject object) {
-            Config root = sectionFactory.get();
             writeMembers(object, root, path);
             return root;
         }
-        return toValue(element, sectionFactory, sectionFactory.get().configFormat(), path);
+        return toValue(element, sectionFactory, root.configFormat(), path);
     }
 
     /**
@@ -244,7 +246,7 @@ final class JsonTreeConverter {
             checkSupported(format, String.class, path);
             return primitive.getAsString();
         }
-        Number number = normalizeNumber(primitive.getAsNumber());
+        Number number = ExactNumberStrategy.exact(primitive.getAsNumber());
         if (number instanceof BigInteger || number instanceof BigDecimal) {
             // the default engine writes them as text, and no format accepts them as numbers
             checkSupported(format, String.class, path);
@@ -258,33 +260,10 @@ final class JsonTreeConverter {
                                        List<Object> path) {
         if (!format.supportsType(type)) {
             String refused = type == null ? "null" : "the type " + type.getName();
-            throw new SerdeException("The format " + format + " does not accept " + refused
+            throw new SerdeException("The format " + format.getClass().getSimpleName()
+                    + " does not accept " + refused
                     + ", at " + render(path), null, path);
         }
-    }
-
-    /**
-     * Replaces a number of a class Gson only uses when it reads text by the decimal it represents.
-     *
-     * @param number the number to normalize
-     * @return one of the eight standard classes, or the decimal of the value
-     */
-    static Number normalizeNumber(@NotNull Number number) {
-        if (isStandardNumber(number)) {
-            return number;
-        }
-        return new BigDecimal(number.toString());
-    }
-
-    static boolean isStandardNumber(@NotNull Number number) {
-        return number instanceof Byte
-                || number instanceof Short
-                || number instanceof Integer
-                || number instanceof Long
-                || number instanceof Float
-                || number instanceof Double
-                || number instanceof BigInteger
-                || number instanceof BigDecimal;
     }
 
     /**

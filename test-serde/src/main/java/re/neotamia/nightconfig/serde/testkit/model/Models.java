@@ -37,8 +37,8 @@ public final class Models {
         try {
             return type.getDeclaredConstructor().newInstance();
         } catch (ReflectiveOperationException exception) {
-            throw new IllegalArgumentException(type.getName() + " has no usable no-argument constructor",
-                    exception);
+            throw new IllegalArgumentException(type.getName()
+                    + " has no usable no-argument constructor", exception);
         }
     }
 }

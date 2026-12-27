@@ -5,10 +5,15 @@ import java.math.BigInteger;
 import java.util.Objects;
 
 /**
- * The scalar types, primitive and boxed, with the two big numbers the default engine writes as text.
+ * The scalar types, primitive and boxed, with the two big numbers the default engine writes as
+ * text.
  * <p>
  * {@code char} is out of the equivalence suite (the default engine writes a {@code Character}, the
  * alternative engines a string) and is covered by the module tests.
+ * <p>
+ * No value is an empty string: the HOCON writer writes an empty string without quotes, which its
+ * own parser refuses, so an empty string would fail the text round trip of the suite for a reason
+ * that has nothing to do with the engines.
  */
 public final class Scalars {
 
@@ -17,7 +22,7 @@ public final class Scalars {
     public long longValue = 0L;
     public float floatValue = 0f;
     public double doubleValue = 0d;
-    public String text = "";
+    public String text = "blank text";
 
     public Boolean boxedBoolean = Boolean.FALSE;
     public Integer boxedInt = 0;

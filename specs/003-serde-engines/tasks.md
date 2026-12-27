@@ -363,7 +363,7 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
 
 **Independent Test**: `./gradlew :serde-gson:check` (bounds 2.10.1 and 2.15.0).
 
-- [ ] T015 [US1] Create
+- [X] T015 [US1] Create
   `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/AbstractEngineEquivalenceTest.java`
   (FR-031, SC-001): abstract JUnit class, abstract methods `ConfigSerializer engineSerializer()`
   and `ConfigDeserializer engineDeserializer()`. Reference: `ObjectSerializer.standard()` and
@@ -390,12 +390,12 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
   which extends it with the default engine: check of the mechanics of the suite.
   **Done when**: `./gradlew :test-serde:test` (the subclass of the default engine passes).
   Depends on T014.
-- [ ] T016 [US1] Write
+- [X] T016 [US1] Write
   `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonEquivalenceTest.java`, which extends
   the suite with `GsonSerdeEngine.of(new Gson())`.
   **Expected red**: `./gradlew :serde-gson:compileTestJava` fails (`GsonSerdeEngine` absent).
   Depends on T015.
-- [ ] T017 [US1] Write
+- [X] T017 [US1] Write
   `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonConversionTest.java` (contract
   engine-modules G1 to G3, G5; data-model `Instance.nulls`, `Instance.numbers`):
   - rename `@SerializedName("display-name")`: key written and read back under this name (US1-4);
@@ -423,7 +423,7 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
     `ArrayList` of `Config` created by `supplier` (S1).
 
   **Expected red**: `./gradlew :serde-gson:compileTestJava` fails (`GsonSerdeEngine` absent).
-- [ ] T018 [US1] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/JsonTreeConverter.java`
+- [X] T018 [US1] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/JsonTreeConverter.java`
   (package-private; R4, contract engine-modules G2):
   - `Object toConfigValue(JsonElement, Supplier<? extends Config> sectionFactory, List<Object> path)`
     for the root, and the writing of the members of a `JsonObject` into an existing `Config` (with
@@ -439,14 +439,14 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
   on write, before each member, a call "replace the value at this path?"; on read,
   "omit the entry at this path?".
   **Done when**: `./gradlew :serde-gson:compileJava`.
-- [ ] T019 [US1] Create `ExactNumberStrategy.java` (`ToNumberStrategy`) and `IntegralNumbers.java`
+- [X] T019 [US1] Create `ExactNumberStrategy.java` (`ToNumberStrategy`) and `IntegralNumbers.java`
   (`TypeAdapterFactory`) in `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/`
   (package-private; R5; data-model `Instance.numbers`). `IntegralNumbers` applies only if
   the delegate adapter is identical (`==`) to that of `new Gson().getAdapter(type)`; the lossless
   check is taken over from the rule of `RiskyNumberDeserializer` (without depending on this
   package-private class).
   **Done when**: `./gradlew :serde-gson:compileJava`. Depends on T018.
-- [ ] T020 [US1] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonSerdeEngine.java`
+- [X] T020 [US1] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonSerdeEngine.java`
   (contract engine-modules § 2; data-model `GsonSerdeEngine.gson`, `GsonSerdeEngine.metadata`
   (created here, used in T040)):
   - `of(Gson)`, `builder(Gson)` with `build()` (the option `namingStrategy` arrives in T038),
@@ -467,7 +467,7 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
   public class to document.
   **Done when**: `./gradlew :serde-gson:test --tests '*GsonConversionTest*'` succeeds (lower bound;
   both bounds are checked in T026). Depends on T016, T017 and T019.
-- [ ] T021 [US1] Write
+- [X] T021 [US1] Write
   `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonExistingObjectTest.java` (G4,
   FR-018):
   - object with fields `a = 1`, `b = 2`, configuration `{a = 10}`: after `deserializeFields`, `a = 10`
@@ -479,13 +479,13 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
 
   **Expected red**: `./gradlew :serde-gson:test --tests '*GsonExistingObjectTest*'` fails
   (`UnsupportedOperationException`).
-- [ ] T022 [US1] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/ExistingInstanceReader.java`
+- [X] T022 [US1] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/ExistingInstanceReader.java`
   (package-private, R8) and plug `GsonSerdeEngine.deserializeFields` onto it: Gson instance per
   call with a one-shot `InstanceCreator`; no-argument constructor afterwards; user adapter for
   the type of the destination → `SerdeException`.
   **Done when**: `./gradlew :serde-gson:test --tests '*GsonExistingObjectTest*' --tests '*GsonEquivalenceTest*'`
   succeeds (lower bound; both bounds in T026). Depends on T021.
-- [ ] T023 [US1] Write `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonErrorTest.java`
+- [X] T023 [US1] Write `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonErrorTest.java`
   (G6, FR-012, FR-015, FR-017, SC-003). For each case: the exception is a `SerdeException`, its
   cause is an exception of `com.google.gson` (or that of the adapter), and `getConfigPath()` is
   the expected path:
@@ -501,11 +501,11 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
 
   **Expected red**: `./gradlew :serde-gson:test --tests '*GsonErrorTest*'` fails (empty paths,
   unknown constant read as `null`, class without constructor constructed).
-- [ ] T024 [US1] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/StrictEnums.java`
+- [X] T024 [US1] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/StrictEnums.java`
   (package-private `TypeAdapterFactory`, R9) and register it in the derived instance
   (data-model `Instance.enums`). The accepted names are those `toJsonTree(constant)` writes.
   **Done when**: `./gradlew :serde-gson:compileJava`.
-- [ ] T025 [US1] Create in `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/`:
+- [X] T025 [US1] Create in `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/`:
   - `GsonFields.java`: the candidate fields of a class (non-synthetic, subclass first),
     their key by `@SerializedName` or `gson.fieldNamingStrategy().translateName`, their alternate
     names and their resolved generic type; reused by T033;
@@ -528,7 +528,7 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
   **Done when**: `./gradlew :serde-gson:test --tests '*GsonErrorTest*'` succeeds (lower bound; both
   bounds in T026). Depends on T023
   and T024.
-- [ ] T026 [US1] Make the whole module pass at both bounds: `./gradlew :serde-gson:check` (which
+- [X] T026 [US1] Make the whole module pass at both bounds: `./gradlew :serde-gson:check` (which
   runs `test` and `gsonUpperBound`). Fix the code of the module, never the expectations of the shared
   suite (conventions).
   **Done when**:
@@ -536,7 +536,7 @@ format, at both bounds of Gson, with errors of the fork that carry their path.
      `serde-gson/build/reports/tests/gsonUpperBound/` count the same number of tests (FR-032);
   2. `! grep -rnE 'com\.google\.gson\.internal' serde-gson/src` finds nothing (JPMS, R18, G10);
   3. `./gradlew build -x test` succeeds (javadoc of the module included).
-- [ ] T027 [US1] Check the dependencies (US1-8, FR-002, FR-003) and the non-regression.
+- [X] T027 [US1] Check the dependencies (US1-8, FR-002, FR-003) and the non-regression.
   1. `./gradlew -q :json:dependencies --configuration runtimeClasspath | grep -c gson` shows `0`.
   2. Redo checks 3 and 4 of T009.
   3. `./gradlew test-everything japicmp --continue`: no new failure (T002).
@@ -1017,3 +1017,31 @@ NTConfig `003-serialization-engines` can start.
 - After the first release that publishes the modules, add them to japicmp (plan, "Open
   questions").
 - Nothing is pushed. The PR towards `dev` is a separate decision.
+
+### Deviations recorded during the implementation of T001 to T027
+
+Each line is a point where the implementation departs from the letter of the task list, with the
+reason. None of them weakens an expectation on an engine.
+
+- **T012 / T013, `Formats.Format` is a nested type** of `Formats`: the task names the methods of
+  `Formats`, not the type of the objects they return. The suites refer to it as
+  `Formats.Format`.
+- **T014, no empty string in the models**: the HOCON **writer** of the fork writes an empty
+  `String` without quotes, and its own parser refuses the result (``text: `` is not a valid
+  HOCON value). Two blank values (`Scalars.text`, `Base.baseName`) therefore hold a non-empty
+  text, so that the text round trip of T015 (g) does not fail for a reason that has nothing to do
+  with the engines. Worth a separate issue on the HOCON writer.
+- **T015, three cases are skipped by assumption for the shapes they do not apply to**, instead of
+  being weakened: a scalar model (the enum `Mode`, written as a single value) has no field to
+  write nor to fill, so (a), (d) and (g) do not apply to it; a record has final components, so (d)
+  (`deserializeFields` into a blank instance) does not apply to `Point`. The suite states it in
+  its Javadoc; all the other cases run for all the models and all the formats, and the report
+  counts the same number of tests at both bounds of Gson.
+- **T015, `deserializeFields` of a record is not tested** by the suite: the default engine cannot
+  fill a record either (its components are final), so the case is out of the mechanics check.
+- **T023, the native date case has no cause**: the `SerdeException` is raised by
+  `JsonTreeConverter`, before Gson is called, so `getCause()` is `null` for this one case (the
+  edge case E2). The other six cases carry a Gson exception as cause.
+- **T025, `GsonFields.Candidate` also exposes `javaName()`**: T033 needs the Java name of a field
+  to fill `KeyEntry.javaName`.
+

@@ -1,0 +1,121 @@
+package re.neotamia.nightconfig.serde.gson;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonSyntaxException;
+import com.google.gson.TypeAdapter;
+import com.google.gson.TypeAdapterFactory;
+import com.google.gson.reflect.TypeToken;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.JsonWriter;
+import org.jetbrains.annotations.NotNull;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+
+/**
+ * Keeps the Java type of the integral numbers, primitive and boxed, in both directions (FR-014,
+ * contract engine-modules G3).
+ * <p>
+ * Gson writes an {@code int}, a {@code short} or a {@code byte} as a {@code long} of its tree,
+ * which would reach the configuration as a {@code Long}, whereas the default engine writes the very
+ * type of the field. On read, Gson truncates a decimal towards an integer, whereas the default
+ * engine refuses a lossy conversion.
+ * <p>
+ * The factory applies only if the delegate adapter is the built-in one: an adapter registered by
+ * the developer for these types is left untouched (FR-010). The built-in adapters are singletons
+ * shared by every Gson instance, so they are recognized by identity.
+ */
+final class IntegralNumbers implements TypeAdapterFactory {
+
+    static final IntegralNumbers INSTANCE = new IntegralNumbers();
+
+    private static final Gson BUILT_IN = new Gson();
+
+    private IntegralNumbers() {
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> TypeAdapter<T> create(@NotNull Gson gson, @NotNull TypeToken<T> type) {
+        Class<?> raw = type.getRawType();
+        if (raw != byte.class && raw != Byte.class
+                && raw != short.class && raw != Short.class
+                && raw != int.class && raw != Integer.class
+                && raw != long.class && raw != Long.class) {
+            return null;
+        }
+        TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
+        if (delegate != BUILT_IN.getAdapter(type)) {
+            return null;
+        }
+        return (TypeAdapter<T>) new IntegralAdapter<>(raw, delegate);
+    }
+
+    private static final class IntegralAdapter<T> extends TypeAdapter<T> {
+
+        private final Class<?> type;
+        private final TypeAdapter<T> delegate;
+
+        private IntegralAdapter(Class<?> type, TypeAdapter<T> delegate) {
+            this.type = type;
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void write(JsonWriter out, T value) throws IOException {
+            if (value == null) {
+                out.nullValue();
+                return;
+            }
+            // value(Number) keeps the type in the tree, value(long) would make it a Long
+            out.value((Number) value);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public T read(JsonReader in) throws IOException {
+            JsonToken token = in.peek();
+            if (token == JsonToken.NULL) {
+                in.nextNull();
+                return null;
+            }
+            if (token != JsonToken.NUMBER) {
+                // a number written as text stays with the built-in adapter, which accepts it
+                return delegate.read(in);
+            }
+            String text = in.nextString();
+            BigInteger integer;
+            try {
+                integer = new BigDecimal(text).toBigIntegerExact();
+            } catch (NumberFormatException | ArithmeticException exception) {
+                throw new JsonSyntaxException("Cannot convert " + text + " to "
+                        + type.getName() + " without losing precision", exception);
+            }
+            return (T) narrow(integer);
+        }
+
+        private Object narrow(BigInteger integer) {
+            if (type == byte.class || type == Byte.class) {
+                return (byte) inRange(integer, Byte.MIN_VALUE, Byte.MAX_VALUE);
+            }
+            if (type == short.class || type == Short.class) {
+                return (short) inRange(integer, Short.MIN_VALUE, Short.MAX_VALUE);
+            }
+            if (type == int.class || type == Integer.class) {
+                return (int) inRange(integer, Integer.MIN_VALUE, Integer.MAX_VALUE);
+            }
+            return inRange(integer, Long.MIN_VALUE, Long.MAX_VALUE);
+        }
+
+        private long inRange(BigInteger value, long min, long max) {
+            if (value.compareTo(BigInteger.valueOf(min)) < 0
+                    || value.compareTo(BigInteger.valueOf(max)) > 0) {
+                throw new JsonSyntaxException("Cannot convert " + value + " to " + type.getName()
+                        + ": the value is out of range");
+            }
+            return value.longValue();
+        }
+    }
+}

@@ -49,6 +49,7 @@ public final class Holder {
     @Override
     public String toString() {
         return "Holder[scalars=" + scalars + ", mode=" + mode + ", nested=" + nested
-                + ", derived=" + derived + ", point=" + point + ", collections=" + collections + "]";
+                + ", derived=" + derived + ", point=" + point
+                + ", collections=" + collections + "]";
     }
 }

@@ -3,13 +3,13 @@ package re.neotamia.nightconfig.serde.testkit.model;
 import java.util.Objects;
 
 /**
- * The superclass of {@link Derived}: the written order of the keys of a subclass is part of what the
- * engines must respect.
+ * The superclass of {@link Derived}: the written order of the keys of a subclass is part of what
+ * the engines must respect.
  */
 public class Base {
 
     public int baseValue = 0;
-    public String baseName = "";
+    public String baseName = "blank base name";
 
     @Override
     public boolean equals(Object other) {

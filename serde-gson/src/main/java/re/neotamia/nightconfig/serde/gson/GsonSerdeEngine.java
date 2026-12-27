@@ -1,0 +1,214 @@
+package re.neotamia.nightconfig.serde.gson;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
+import re.neotamia.nightconfig.core.serde.ConfigSerializer;
+import re.neotamia.nightconfig.core.serde.SerdeContext;
+import re.neotamia.nightconfig.core.serde.SerdeException;
+
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+/**
+ * A conversion engine backed by a Gson instance configured by the developer.
+ * <p>
+ * The engine converts through the {@link JsonElement} tree, so that the annotations and the
+ * adapters of Gson are used in both directions: writing an object into a configuration and reading
+ * it back go through the same rules as {@code Gson.toJsonTree} and {@code Gson.fromJson}.
+ *
+ * <h2>Usage</h2>
+ *
+ * <pre>{@code
+ * GsonSerdeEngine engine = GsonSerdeEngine.of(new Gson());
+ * config.setSerdeContext(engine.serdeContext());
+ * config.setTyped("spawn", new Location(world, x, y, z));
+ * Location spawn = config.getTyped("spawn", Location.class);
+ * }</pre>
+ *
+ * <h2>Construction and Gson version</h2>
+ * <p>
+ * The engine never uses the supplied instance directly: it derives its own instance with
+ * {@link Gson#newBuilder()}, which takes over every setting of the supplied one, so that an
+ * instance of the developer is never modified. Gson is not a dependency of the module, it is
+ * provided by the environment (Minecraft, server); the module is compiled against Gson 2.10.1 and
+ * tested against 2.10.1 and 2.15.0, the bounds of the supported range.
+ *
+ * <h2>Settings imposed on the derived instance</h2>
+ * <ul>
+ * <li>null fields are written ({@code serializeNulls}), so that a {@code null} field produces the
+ * same entry as with the default engine (FR-013);</li>
+ * <li>numbers keep their Java type, and a lossy conversion towards an integer is refused
+ * ({@link ExactNumberStrategy}, {@link IntegralNumbers}, FR-014);</li>
+ * <li>enums are strict: an unknown name is an error that lists the accepted names
+ * ({@link StrictEnums}, FR-015);</li>
+ * <li>Gson does not construct an object through {@code Unsafe}: a class without a usable
+ * no-argument constructor, and without an {@code InstanceCreator}, is refused instead of being
+ * partially built (FR-017, rule D1).</li>
+ * </ul>
+ * <p>
+ * The output options of the supplied instance (indentation, HTML escaping) have no effect: the text
+ * of the file is written by the format of the fork.
+ *
+ * <h2>Errors</h2>
+ * <p>
+ * Every conversion error is a {@link SerdeException} whose cause is the Gson exception and whose
+ * {@link SerdeException#getConfigPath()} is the path of the value in question, in configuration
+ * keys and list indexes.
+ */
+public final class GsonSerdeEngine implements ConfigSerializer, ConfigDeserializer {
+
+    private final Gson gson;
+    private final JsonTreeConverter converter = new JsonTreeConverter();
+
+    private GsonSerdeEngine(@NotNull Gson supplied) {
+        this.gson = derive(supplied);
+    }
+
+    /**
+     * Creates an engine for this Gson instance, without naming bridge.
+     *
+     * @param gson the instance configured by the developer, never modified
+     * @return an engine that converts with this instance
+     * @throws NullPointerException if {@code gson} is null
+     */
+    public static @NotNull GsonSerdeEngine of(@NotNull Gson gson) {
+        return builder(gson).build();
+    }
+
+    /**
+     * Creates a builder for an engine backed by this Gson instance.
+     *
+     * @param gson the instance configured by the developer, never modified
+     * @return a new builder
+     * @throws NullPointerException if {@code gson} is null
+     */
+    public static @NotNull Builder builder(@NotNull Gson gson) {
+        return new Builder(gson);
+    }
+
+    /**
+     * Creates a new conversion context that reads and writes with this engine.
+     *
+     * @return a new {@link SerdeContext}, attached with
+     *         {@link Config#setSerdeContext(SerdeContext)}
+     */
+    public @NotNull SerdeContext serdeContext() {
+        return new SerdeContext(this, this);
+    }
+
+    @Override
+    public @Nullable Object serialize(@Nullable Object value,
+                                      @NotNull Supplier<? extends Config> configSupplier) {
+        if (value == null) {
+            return null;
+        }
+        JsonElement tree = toTree(value);
+        return converter.toConfigValue(tree, configSupplier, new ArrayList<>());
+    }
+
+    @Override
+    public void serializeFields(@NotNull Object source, @NotNull Config destination) {
+        JsonElement tree = toTree(source);
+        if (!(tree instanceof JsonObject object)) {
+            throw new SerdeException(source.getClass().getName()
+                    + " is written as a single value by Gson, not as a section: it cannot be"
+                    + " written as the fields of a configuration");
+        }
+        converter.writeMembers(object, destination, new ArrayList<>());
+    }
+
+    @Override
+    public <T> T deserialize(@NotNull Object configValue, @NotNull Type targetType) {
+        JsonElement tree = converter.toTree(configValue, new ArrayList<>());
+        try {
+            return gson.fromJson(tree, targetType);
+        } catch (SerdeException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw conversionError("read " + targetType.getTypeName(), exception,
+                    new GsonErrorLocator(gson).forRead(tree, targetType));
+        }
+    }
+
+    @Override
+    public void deserializeFields(@NotNull UnmodifiableConfig source, @NotNull Object destination) {
+        JsonElement tree = converter.toTree(source, new ArrayList<>());
+        try {
+            new ExistingInstanceReader(gson).readInto(tree, destination);
+        } catch (SerdeException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw conversionError("read into an existing " + destination.getClass().getName(),
+                    exception, new GsonErrorLocator(gson).forRead(tree, destination.getClass()));
+        }
+    }
+
+    @Override
+    public <R extends Record> R deserializeToRecord(@NotNull UnmodifiableConfig source,
+                                                    @NotNull Class<R> recordClass) {
+        if (!recordClass.isRecord()) {
+            throw new IllegalArgumentException("Argument recordClass = " + recordClass
+                    + " is not the class of a record!");
+        }
+        return deserialize(source, recordClass);
+    }
+
+    private JsonElement toTree(Object value) {
+        try {
+            return gson.toJsonTree(value, value.getClass());
+        } catch (SerdeException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw conversionError("write " + value.getClass().getName(), exception,
+                    new GsonErrorLocator(gson).forWrite(value));
+        }
+    }
+
+    private SerdeException conversionError(String action, RuntimeException cause,
+                                           List<Object> path) {
+        String where = path.isEmpty() ? "" : " at " + JsonTreeConverter.render(path);
+        return new SerdeException("Error while converting " + action + " with Gson" + where + ": "
+                + cause.getMessage(), cause, path);
+    }
+
+    private static Gson derive(@NotNull Gson supplied) {
+        return supplied.newBuilder()
+                .serializeNulls()
+                .setObjectToNumberStrategy(ExactNumberStrategy.INSTANCE)
+                .setNumberToNumberStrategy(ExactNumberStrategy.INSTANCE)
+                .registerTypeAdapterFactory(IntegralNumbers.INSTANCE)
+                .registerTypeAdapterFactory(StrictEnums.INSTANCE)
+                .disableJdkUnsafe()
+                .create();
+    }
+
+    /**
+     * Builder of a {@link GsonSerdeEngine}.
+     */
+    public static final class Builder {
+
+        private final Gson gson;
+
+        private Builder(@NotNull Gson gson) {
+            this.gson = Objects.requireNonNull(gson, "gson");
+        }
+
+        /**
+         * Creates the engine, with an instance derived from the supplied one.
+         *
+         * @return a new engine
+         */
+        public @NotNull GsonSerdeEngine build() {
+            return new GsonSerdeEngine(gson);
+        }
+    }
+}

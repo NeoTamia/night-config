@@ -50,18 +50,20 @@ public final class ConfigAssertions {
 
     private static void compareSection(UnmodifiableConfig expected, UnmodifiableConfig actual,
                                        List<Object> path) {
-        List<? extends UnmodifiableConfig.Entry> expectedEntries = new ArrayList<>(expected.entrySet());
-        List<? extends UnmodifiableConfig.Entry> actualEntries = new ArrayList<>(actual.entrySet());
+        List<? extends UnmodifiableConfig.Entry> expectedEntries =
+                new ArrayList<>(expected.entrySet());
+        List<? extends UnmodifiableConfig.Entry> actualEntries =
+                new ArrayList<>(actual.entrySet());
         if (expectedEntries.size() != actualEntries.size()) {
-            throw new AssertionError("Configurations differ at " + render(path) + ": " + expectedEntries.size()
-                    + " keys expected, " + actualEntries.size() + " found");
+            throw difference(path, expectedEntries.size() + " keys expected, "
+                    + actualEntries.size() + " found");
         }
         for (int i = 0; i < expectedEntries.size(); i++) {
             String expectedKey = expectedEntries.get(i).getKey();
             String actualKey = actualEntries.get(i).getKey();
             if (!expectedKey.equals(actualKey)) {
-                throw new AssertionError("Configurations differ at " + render(path) + ": key " + i
-                        + " is '" + expectedKey + "' but '" + actualKey + "' was found");
+                throw difference(path, "key " + i + " is '" + expectedKey + "' but '" + actualKey
+                        + "' was found");
             }
             path.add(expectedKey);
             compareValue(expectedEntries.get(i).getValue(), actualEntries.get(i).getValue(), path);
@@ -72,39 +74,36 @@ public final class ConfigAssertions {
     private static void compareValue(Object expected, Object actual, List<Object> path) {
         if (expected == null || actual == null) {
             if (expected != actual) {
-                throw new AssertionError("Configurations differ at " + render(path) + ": " + describe(expected)
-                        + " expected, " + describe(actual) + " found");
+                throw difference(path, describe(expected) + " expected, " + describe(actual)
+                        + " found");
             }
             return;
         }
         // a section is a section whatever its implementation class: a parsed configuration is a
         // CommentedConfig, an in-memory one is a Config
-        if (expected instanceof UnmodifiableConfig expectedSection && actual instanceof UnmodifiableConfig) {
-            compareSection(expectedSection, (UnmodifiableConfig) actual, path);
+        if (expected instanceof UnmodifiableConfig expectedSection
+                && actual instanceof UnmodifiableConfig actualSection) {
+            compareSection(expectedSection, actualSection, path);
             return;
         }
-        if (expected instanceof List<?> expectedList && actual instanceof List<?>) {
-            compareList(expectedList, (List<?>) actual, path);
+        if (expected instanceof List<?> expectedList && actual instanceof List<?> actualList) {
+            compareList(expectedList, actualList, path);
             return;
         }
-        if (expected instanceof Map<?, ?> expectedMap && actual instanceof Map<?, ?>) {
-            compareMap(expectedMap, (Map<?, ?>) actual, path);
+        if (expected instanceof Map<?, ?> expectedMap && actual instanceof Map<?, ?> actualMap) {
+            compareMap(expectedMap, actualMap, path);
             return;
         }
-        if (expected.getClass() != actual.getClass()) {
-            throw new AssertionError("Configurations differ at " + render(path) + ": " + describe(expected)
-                    + " expected, " + describe(actual) + " found");
-        }
-        if (!expected.equals(actual)) {
-            throw new AssertionError("Configurations differ at " + render(path) + ": " + describe(expected)
-                    + " expected, " + describe(actual) + " found");
+        if (expected.getClass() != actual.getClass() || !expected.equals(actual)) {
+            throw difference(path, describe(expected) + " expected, " + describe(actual)
+                    + " found");
         }
     }
 
     private static void compareList(List<?> expected, List<?> actual, List<Object> path) {
         if (expected.size() != actual.size()) {
-            throw new AssertionError("Configurations differ at " + render(path) + ": " + expected.size()
-                    + " elements expected, " + actual.size() + " found");
+            throw difference(path, expected.size() + " elements expected, " + actual.size()
+                    + " found");
         }
         for (int i = 0; i < expected.size(); i++) {
             path.add(i);
@@ -117,15 +116,15 @@ public final class ConfigAssertions {
         List<? extends Map.Entry<?, ?>> expectedEntries = new ArrayList<>(expected.entrySet());
         List<? extends Map.Entry<?, ?>> actualEntries = new ArrayList<>(actual.entrySet());
         if (expectedEntries.size() != actualEntries.size()) {
-            throw new AssertionError("Configurations differ at " + render(path) + ": " + expectedEntries.size()
-                    + " entries expected, " + actualEntries.size() + " found");
+            throw difference(path, expectedEntries.size() + " entries expected, "
+                    + actualEntries.size() + " found");
         }
         for (int i = 0; i < expectedEntries.size(); i++) {
             Object expectedKey = expectedEntries.get(i).getKey();
             Object actualKey = actualEntries.get(i).getKey();
             if (!expectedKey.equals(actualKey)) {
-                throw new AssertionError("Configurations differ at " + render(path) + ": entry " + i
-                        + " is '" + expectedKey + "' but '" + actualKey + "' was found");
+                throw difference(path, "entry " + i + " is '" + expectedKey + "' but '"
+                        + actualKey + "' was found");
             }
             path.add(expectedKey);
             compareValue(expectedEntries.get(i).getValue(), actualEntries.get(i).getValue(), path);
@@ -168,6 +167,10 @@ public final class ConfigAssertions {
                         + ", which comes from " + prefix);
             }
         }
+    }
+
+    private static AssertionError difference(List<Object> path, String detail) {
+        return new AssertionError("Configurations differ at " + render(path) + ": " + detail);
     }
 
     private static String describe(Object value) {

@@ -100,7 +100,8 @@ class ConfigAssertionsTest {
         Map<String, Object> dictionary = new LinkedHashMap<>();
         actual.set("a", dictionary);
 
-        assertThrows(AssertionError.class, () -> ConfigAssertions.assertSameConfig(expected, actual));
+        assertThrows(AssertionError.class,
+                () -> ConfigAssertions.assertSameConfig(expected, actual));
     }
 
     @Test
@@ -110,7 +111,8 @@ class ConfigAssertionsTest {
         Config actual = Config.inMemory();
         actual.set("a", new ArrayList<>(List.of(1)));
 
-        assertThrows(AssertionError.class, () -> ConfigAssertions.assertSameConfig(expected, actual));
+        assertThrows(AssertionError.class,
+                () -> ConfigAssertions.assertSameConfig(expected, actual));
     }
 
     @Test
@@ -128,7 +130,8 @@ class ConfigAssertionsTest {
         section.set("engine", new Foreign());
 
         AssertionError error = assertThrows(AssertionError.class,
-                () -> ConfigAssertions.assertNoClassesFrom(config, getClass().getPackageName() + "."));
+                () -> ConfigAssertions.assertNoClassesFrom(config,
+                        getClass().getPackageName() + "."));
 
         assertTrue(error.getMessage().contains("network.engine"), error.getMessage());
     }
@@ -140,7 +143,8 @@ class ConfigAssertionsTest {
         servers.add(new Foreign());
 
         AssertionError error = assertThrows(AssertionError.class,
-                () -> ConfigAssertions.assertNoClassesFrom(config, getClass().getPackageName() + "."));
+                () -> ConfigAssertions.assertNoClassesFrom(config,
+                        getClass().getPackageName() + "."));
 
         assertTrue(error.getMessage().contains("servers[1]"), error.getMessage());
     }

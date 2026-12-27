@@ -10,10 +10,10 @@ import java.util.Objects;
  * The collections and the dictionaries: lists of scalars, of records and of sections, dictionaries
  * with a known value type, and a dictionary of arbitrary values.
  * <p>
- * The arbitrary values are an {@code Integer}, a {@code Long} outside the range of an {@code int}, a
- * {@code Double} and a {@code String}: the four types a configuration gives back as they are. A
- * {@code BigInteger} stays out of it, since the engines write it as text (it would come back as a
- * {@code String}).
+ * The arbitrary values are an {@code Integer}, a {@code Long} outside the range of an
+ * {@code int}, a {@code Double} and a {@code String}: the four types a configuration gives back as
+ * they are. A {@code BigInteger} stays out of it, since the engines write it as text (it would come
+ * back as a {@code String}).
  */
 public final class Collections {
 

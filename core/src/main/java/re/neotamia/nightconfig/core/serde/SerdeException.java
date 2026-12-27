@@ -76,7 +76,8 @@ public class SerdeException extends RuntimeException {
         for (Object element : configPath) {
             if (!(element instanceof String) && !(element instanceof Integer)) {
                 throw new IllegalArgumentException("Invalid element in the config path: " + element
-                        + ". Only configuration keys (String) and list indexes (Integer) are allowed.");
+                        + ". Only configuration keys (String) and list indexes (Integer)"
+                        + " are allowed.");
             }
             copy.add(element);
         }

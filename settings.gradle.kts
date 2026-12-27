@@ -12,3 +12,6 @@ include("yaml")
 
 include("test-shared")
 include("test-multiple")
+include("test-serde")
+
+include("serde-gson")

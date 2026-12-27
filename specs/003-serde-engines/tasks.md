@@ -241,7 +241,7 @@ tooling. Nothing visible for a user.
   `unzip -p "$(ls core/build/libs/core-*.jar | grep -Ev -- '-(sources|javadoc)\.jar$' | head -1)" META-INF/MANIFEST.MF | tr -d '\r' | grep -qx 'Automatic-Module-Name: re.neotamia.nightconfig.core'`
   (the manifest of the existing modules does not change).
   **Commit (T005 to T007)**: `build: prepare versions and module names for the serde engines`.
-- [ ] T008 Create the unpublished module `test-serde` (R17, data-model § 8):
+- [X] T008 Create the unpublished module `test-serde` (R17, data-model § 8):
   - `settings.gradle.kts`: `include("test-serde")`, next to `test-shared`;
   - `test-serde/build.gradle.kts`, on the model of `test-multiple/build.gradle.kts`: plugins
     `java-library` (without `night-config-lib`), toolchain 21, suite `test` with
@@ -250,7 +250,7 @@ tooling. Nothing visible for a user.
     `api(libs.junitJupiterApi)`, `api(libs.junitJupiterParams)`.
 
   **Done when**: `./gradlew :test-serde:build`.
-- [ ] T009 Create the module `serde-gson` (contract engine-modules § 1; data-model § 8; R2, R3):
+- [X] T009 Create the module `serde-gson` (contract engine-modules § 1; data-model § 8; R2, R3):
   - `settings.gradle.kts`: `include("serde-gson")`;
   - `build.gradle.kts` (root): add `"serde-gson"` to the list `jacocoAggregation`;
   - `serde-gson/build.gradle.kts`: plugins `night-config-lib` and `me.champeau.mrjar` 0.1.1,

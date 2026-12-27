@@ -6,6 +6,7 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.serde.testkit.Formats.Format;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -147,6 +148,34 @@ class ConfigAssertionsTest {
                         getClass().getPackageName() + "."));
 
         assertTrue(error.getMessage().contains("servers[1]"), error.getMessage());
+    }
+
+    @Test
+    void aForeignContainerClassInAListFails() {
+        Config config = Config.inMemory();
+        List<Object> values = new ArrayList<>();
+        values.add(java.util.concurrent.CopyOnWriteArrayList.class.getName().isEmpty()
+                ? null
+                : new java.util.concurrent.CopyOnWriteArrayList<>(List.of(1)));
+        config.set("values", values);
+
+        AssertionError error = assertThrows(AssertionError.class,
+                () -> ConfigAssertions.assertNoClassesFrom(config, "java.util.concurrent."));
+
+        assertTrue(error.getMessage().contains("values[0]"), error.getMessage());
+    }
+
+    @Test
+    void aForeignDictionaryInsideAListFails() {
+        Config config = Config.inMemory();
+        List<Object> values = new ArrayList<>();
+        values.add(Collections.unmodifiableMap(new LinkedHashMap<>(Map.of("a", 1))));
+        config.set("values", values);
+
+        AssertionError error = assertThrows(AssertionError.class,
+                () -> ConfigAssertions.assertNoClassesFrom(config, "java.util.Collections"));
+
+        assertTrue(error.getMessage().contains("values[0]"), error.getMessage());
     }
 
     @Test

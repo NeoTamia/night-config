@@ -136,6 +136,9 @@ public final class ConfigAssertions {
         if (value == null) {
             return;
         }
+        // the container itself is checked first: a dictionary or a list of the engine is a value
+        // the fork must not write either
+        checkClass(value, packagePrefixes, path);
         if (value instanceof UnmodifiableConfig section) {
             for (UnmodifiableConfig.Entry entry : section.entrySet()) {
                 path.add(entry.getKey());
@@ -160,6 +163,9 @@ public final class ConfigAssertions {
             }
             return;
         }
+    }
+
+    private static void checkClass(Object value, String[] packagePrefixes, List<Object> path) {
         String className = value.getClass().getName();
         for (String prefix : packagePrefixes) {
             if (className.startsWith(prefix)) {

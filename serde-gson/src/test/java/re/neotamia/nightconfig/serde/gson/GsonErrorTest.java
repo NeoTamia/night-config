@@ -2,17 +2,25 @@ package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.TypeAdapter;
 import com.google.gson.JsonIOException;
+import com.google.gson.JsonSyntaxException;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.json.JsonFormat;
 import re.neotamia.nightconfig.toml.TomlFormat;
 
+import java.io.IOException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -114,7 +122,7 @@ class GsonErrorTest {
 
         assertTrue(error.getMessage().contains(Contract.class.getName()), error.getMessage());
         assertEquals(List.of("inner"), error.getConfigPath());
-        assertInstanceOfGson(error);
+        assertCause(error, JsonIOException.class, "Interfaces can't be instantiated");
     }
 
     @Test
@@ -127,7 +135,7 @@ class GsonErrorTest {
 
         assertTrue(error.getMessage().contains(AbstractInner.class.getName()), error.getMessage());
         assertEquals(List.of("inner"), error.getConfigPath());
-        assertInstanceOfGson(error);
+        assertCause(error, JsonIOException.class, "Abstract classes can't be instantiated");
     }
 
     @Test
@@ -141,7 +149,7 @@ class GsonErrorTest {
         assertTrue(error.getMessage().contains(NoDefaultConstructor.class.getName()),
                 error.getMessage());
         assertEquals(List.of("inner"), error.getConfigPath());
-        assertInstanceOfGson(error);
+        assertCause(error, JsonIOException.class, "usage of JDK Unsafe is disabled");
     }
 
     @Test
@@ -153,7 +161,7 @@ class GsonErrorTest {
                 () -> engine().deserialize(source, SectionHolder.class));
 
         assertEquals(List.of("section", "port"), error.getConfigPath());
-        assertInstanceOfGson(error);
+        assertNotANumber(error, "abc");
     }
 
     @Test
@@ -172,7 +180,7 @@ class GsonErrorTest {
                 () -> engine().deserialize(source, ServerListHolder.class));
 
         assertEquals(List.of("servers", 1, "port"), error.getConfigPath());
-        assertInstanceOfGson(error);
+        assertNotANumber(error, "abc");
     }
 
     @Test
@@ -184,6 +192,7 @@ class GsonErrorTest {
                 () -> engine().deserialize(source, LevelHolder.class));
 
         assertEquals(List.of("level"), error.getConfigPath());
+        assertCause(error, JsonSyntaxException.class, "Unknown constant");
         assertTrue(error.getMessage().contains("low"), error.getMessage());
         assertTrue(error.getMessage().contains("HIGH"), error.getMessage());
     }
@@ -221,15 +230,264 @@ class GsonErrorTest {
                         JsonFormat.fancyInstance()::createConfig));
 
         assertEquals(List.of("field"), error.getConfigPath());
-        assertNotNull(error.getCause());
+        assertCause(error, IllegalStateException.class, "this type cannot be written");
     }
 
-    private static void assertInstanceOfGson(SerdeException error) {
+    /** A type a field writes with an adapter of its own: the locator must not descend into it. */
+    static class Hex {
+        int value = 0;
+    }
+
+    static class HexAdapter extends TypeAdapter<Hex> {
+        @Override
+        public void write(JsonWriter out, Hex value) throws IOException {
+            out.value(value.value);
+        }
+
+        @Override
+        public Hex read(JsonReader in) throws IOException {
+            Hex hex = new Hex();
+            hex.value = in.nextInt();
+            return hex;
+        }
+    }
+
+    static class AdaptedHolder {
+        @JsonAdapter(HexAdapter.class)
+        Hex color = new Hex();
+
+        Server section = new Server();
+    }
+
+    static class TransientHolder {
+        transient Server cache = new Server();
+
+        Server section = new Server();
+    }
+
+    static class ServerMap {
+        Map<String, Server> servers = new LinkedHashMap<>();
+    }
+
+    static class ServerArray {
+        Server[] servers = new Server[0];
+    }
+
+    @Test
+    void anAdaptedFieldDoesNotStealThePath() {
+        Config source = config();
+        source.set("color", 5);
+        section(source, "section").set("port", "abc");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, AdaptedHolder.class));
+
+        assertEquals(List.of("section", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void aTransientFieldDoesNotStealThePath() {
+        Config source = config();
+        source.set("cache", "abc");
+        section(source, "section").set("port", "abc");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, TransientHolder.class));
+
+        assertEquals(List.of("section", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorInAMapCarriesTheKey() {
+        Config source = config();
+        Config servers = source.createSubConfig();
+        Config first = servers.createSubConfig();
+        first.set("port", "abc");
+        servers.set("a", first);
+        source.set("servers", servers);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, ServerMap.class));
+
+        assertEquals(List.of("servers", "a", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorInAnArrayCarriesTheIndex() {
+        Config source = config();
+        List<Object> servers = new ArrayList<>();
+        Config first = source.createSubConfig();
+        first.set("port", 1);
+        Config second = source.createSubConfig();
+        second.set("port", "abc");
+        servers.add(first);
+        servers.add(second);
+        source.set("servers", servers);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, ServerArray.class));
+
+        assertEquals(List.of("servers", 1, "port"), error.getConfigPath());
+    }
+
+    @Test
+    void theJavaNameOfARenamedConstantIsRefused() {
+        Config source = config();
+        source.set("level", "LOW");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, LevelHolder.class));
+
+        assertEquals(List.of("level"), error.getConfigPath());
+        assertCause(error, JsonSyntaxException.class, "Unknown constant \"LOW\"");
+    }
+
+    @Test
+    void anErrorInAMapOnWriteCarriesTheKey() {
+        GsonSerdeEngine engine = failingEngine();
+        FailingMapHolder source = new FailingMapHolder();
+        source.entries.put("a", new Failing(2));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(source, JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("entries", "a"), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorInAListOnWriteCarriesTheIndex() {
+        GsonSerdeEngine engine = failingEngine();
+        FailingListHolder source = new FailingListHolder();
+        source.entries.add(new Failing(1));
+        source.entries.add(new Failing(2));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(source, JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("entries", 1), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorInAnArrayOnWriteCarriesTheIndex() {
+        GsonSerdeEngine engine = failingEngine();
+        FailingArrayHolder source = new FailingArrayHolder();
+        source.entries = new Failing[] {new Failing(1), new Failing(2)};
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(source, JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("entries", 1), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorOfTheEngineIsNotWrappedTwice() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(Own.class, new OwnAdapter())
+                .create());
+
+        SerdeException onWrite = assertThrows(SerdeException.class,
+                () -> engine.serialize(new Own(1), JsonFormat.fancyInstance()::createConfig));
+        SerdeException onRead = assertThrows(SerdeException.class,
+                () -> engine.deserialize(1, Own.class));
+
+        assertEquals("the error of the developer", onWrite.getMessage());
+        assertEquals("the error of the developer", onRead.getMessage());
+    }
+
+    @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void onlyARecordCanBeReadIntoARecord() {
+        // the bound of the signature makes the case unreachable from typed code: the guard is a
+        // defensive check, proven with a raw cast
+        Class<? extends Record> notARecord = (Class) SectionHolder.class;
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> engine().deserializeToRecord(config(), notARecord));
+
+        assertTrue(error.getMessage().contains("not the class of a record"), error.getMessage());
+    }
+
+    /** An engine whose adapter refuses one value of {@link Failing}, and writes the others. */
+    private static GsonSerdeEngine failingEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(Failing.class, new TypeAdapter<Failing>() {
+                    @Override
+                    public void write(JsonWriter out, Failing value) throws IOException {
+                        if (value.value() == 2) {
+                            throw new IllegalStateException("this value cannot be written");
+                        }
+                        out.value(value.value());
+                    }
+
+                    @Override
+                    public Failing read(JsonReader in) throws IOException {
+                        return new Failing(in.nextInt());
+                    }
+                })
+                .create());
+    }
+
+    /** A type whose adapter raises an error of the engine itself. */
+    record Own(int value) {
+    }
+
+    static class OwnAdapter extends TypeAdapter<Own> {
+        @Override
+        public void write(JsonWriter out, Own value) {
+            throw new SerdeException("the error of the developer");
+        }
+
+        @Override
+        public Own read(JsonReader in) {
+            throw new SerdeException("the error of the developer");
+        }
+    }
+
+    static class FailingMapHolder {
+        Map<String, Failing> entries = new LinkedHashMap<>();
+    }
+
+    static class FailingListHolder {
+        List<Failing> entries = new ArrayList<>();
+    }
+
+    static class FailingArrayHolder {
+        Failing[] entries = new Failing[0];
+    }
+
+    /**
+     * Pins the error of Gson for a value that is not of the type of the field. Both bounds wrap a
+     * {@code NumberFormatException} in a {@code JsonSyntaxException}, but the text of the inner
+     * error differs: {@code For input string: "abc"} at 2.10.1, and
+     * {@code Expected an int but was abc at path ...} at 2.15.0. The message of the value is
+     * therefore checked on the deepest cause.
+     *
+     * @param error the error of the engine
+     * @param value the value Gson refused
+     */
+    private static void assertNotANumber(SerdeException error, String value) {
+        assertCause(error, JsonSyntaxException.class, value);
+        Throwable deepest = error.getCause();
+        while (deepest.getCause() != null) {
+            deepest = deepest.getCause();
+        }
+        assertEquals(NumberFormatException.class, deepest.getClass(), "unexpected cause: " + deepest);
+        assertTrue(deepest.getMessage().contains(value), deepest.getMessage());
+    }
+
+    /**
+     * Pins the exception of Gson that the engine carried, and its message: an error of the engine
+     * has to be the error of the conversion, not any runtime failure of the module.
+     *
+     * @param error   the error of the engine
+     * @param type    the class of the expected cause
+     * @param message a part of the expected message of the cause
+     */
+    private static void assertCause(SerdeException error, Class<? extends Throwable> type,
+                                    String message) {
         Throwable cause = error.getCause();
         assertNotNull(cause, "the cause of " + error.getMessage() + " is null");
-        assertTrue(cause instanceof JsonIOException
-                        || cause instanceof com.google.gson.JsonParseException
-                        || cause instanceof IllegalStateException,
-                "unexpected cause: " + cause.getClass().getName());
+        assertEquals(type, cause.getClass(), "unexpected cause: " + cause);
+        assertTrue(cause.getMessage().contains(message), cause.getMessage());
     }
 }

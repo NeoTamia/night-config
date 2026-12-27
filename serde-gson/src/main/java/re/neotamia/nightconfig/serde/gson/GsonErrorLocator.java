@@ -8,6 +8,7 @@ import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -26,6 +27,12 @@ import java.util.Set;
  * path, a diagnostic pass descends the object (write) or the tree (read) member by member, with the
  * same adapters, down to the deepest element that still fails; its path is the path of the error.
  * If the pass does not reproduce the failure, the path stays empty.
+ * <p>
+ * The descent follows the shape Gson gives a value: the members of a class that Gson binds (a
+ * static, transient or {@code @JsonAdapter} field is an opaque value and is not entered), the
+ * entries of a dictionary under the text of their key, the elements of a collection or of an array
+ * under their index. The element type is the one the declaration gives, so that the descent reads a
+ * dictionary or an array with the adapter of its values, not with the adapter of {@code Object}.
  * <p>
  * The descent stops on an opaque value, on a node already visited, and at a bounded depth, so that
  * a cyclic object graph cannot loop.
@@ -78,13 +85,29 @@ final class GsonErrorLocator {
             if (depth >= MAX_DEPTH || value == null || !visited.add(value)) {
                 return new ArrayList<>(path);
             }
+            if (value instanceof Map<?, ?> map) {
+                Type entryType = typeArgument(type, 1);
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    path.add(String.valueOf(entry.getKey()));
+                    List<Object> deeper = deepestWrite(entry.getValue(),
+                            valueType(entryType, entry.getValue()), path, visited, depth + 1);
+                    if (!deeper.isEmpty()) {
+                        return deeper;
+                    }
+                    path.remove(path.size() - 1);
+                }
+                return new ArrayList<>(path);
+            }
+            if (value.getClass().isArray()) {
+                return deepestWriteArray(value, type, path, visited, depth);
+            }
             if (value instanceof Collection<?> collection) {
+                Type component = elementType(type);
                 int index = 0;
                 for (Object element : collection) {
                     path.add(index);
-                    Type elementType = element == null ? Object.class : element.getClass();
-                    List<Object> deeper = deepestWrite(element, elementType, path, visited,
-                            depth + 1);
+                    List<Object> deeper = deepestWrite(element, valueType(component, element), path,
+                            visited, depth + 1);
                     if (!deeper.isEmpty()) {
                         return deeper;
                     }
@@ -94,7 +117,7 @@ final class GsonErrorLocator {
                 return new ArrayList<>(path);
             }
             for (GsonFields.Candidate candidate : GsonFields.candidates(gson, value.getClass())) {
-                if (GsonFields.isStatic(candidate.field())) {
+                if (!GsonFields.isKey(candidate.field())) {
                     continue;
                 }
                 Object fieldValue = fieldValue(candidate.field(), value);
@@ -110,6 +133,23 @@ final class GsonErrorLocator {
         }
     }
 
+    private List<Object> deepestWriteArray(Object array, Type type, List<Object> path,
+                                           Set<Object> visited, int depth) {
+        Type component = elementType(type);
+        int length = Array.getLength(array);
+        for (int index = 0; index < length; index++) {
+            Object element = Array.get(array, index);
+            path.add(index);
+            List<Object> deeper = deepestWrite(element, valueType(component, element), path,
+                    visited, depth + 1);
+            if (!deeper.isEmpty()) {
+                return deeper;
+            }
+            path.remove(path.size() - 1);
+        }
+        return new ArrayList<>(path);
+    }
+
     private List<Object> deepestRead(JsonElement tree, Type type, List<Object> path, int depth) {
         try {
             gson.fromJson(tree, type);
@@ -119,10 +159,10 @@ final class GsonErrorLocator {
                 return new ArrayList<>(path);
             }
             if (tree instanceof JsonArray array) {
-                Type elementType = typeArgument(type, 0);
+                Type component = elementType(type);
                 for (int i = 0; i < array.size(); i++) {
                     path.add(i);
-                    List<Object> deeper = deepestRead(array.get(i), elementType, path, depth + 1);
+                    List<Object> deeper = deepestRead(array.get(i), component, path, depth + 1);
                     if (!deeper.isEmpty()) {
                         return deeper;
                     }
@@ -130,22 +170,49 @@ final class GsonErrorLocator {
                 }
                 return new ArrayList<>(path);
             }
-            if (tree instanceof JsonObject object && rawType(type) != null) {
-                for (Map.Entry<String, JsonElement> member : object.entrySet()) {
-                    GsonFields.Candidate candidate =
-                            GsonFields.find(gson, rawType(type), member.getKey());
-                    Type memberType = candidate != null ? candidate.valueType() : Object.class;
-                    path.add(member.getKey());
-                    List<Object> deeper = deepestRead(member.getValue(), memberType, path,
-                            depth + 1);
-                    if (!deeper.isEmpty()) {
-                        return deeper;
-                    }
-                    path.remove(path.size() - 1);
+            Class<?> raw = rawType(type);
+            if (tree instanceof JsonObject object && raw != null) {
+                if (Map.class.isAssignableFrom(raw)) {
+                    return deepestReadMap(object, type, path, depth);
                 }
+                return deepestReadMembers(object, raw, path, depth);
             }
             return new ArrayList<>(path);
         }
+    }
+
+    private List<Object> deepestReadMap(JsonObject object, Type type, List<Object> path,
+                                        int depth) {
+        Type entryType = typeArgument(type, 1);
+        for (Map.Entry<String, JsonElement> member : object.entrySet()) {
+            path.add(member.getKey());
+            List<Object> deeper = deepestRead(member.getValue(), entryType, path, depth + 1);
+            if (!deeper.isEmpty()) {
+                return deeper;
+            }
+            path.remove(path.size() - 1);
+        }
+        return new ArrayList<>(path);
+    }
+
+    private List<Object> deepestReadMembers(JsonObject object, Class<?> raw, List<Object> path,
+                                            int depth) {
+        for (Map.Entry<String, JsonElement> member : object.entrySet()) {
+            // a key the class does not bind, or that an adapter of the developer writes as a
+            // single value, is opaque: the descent does not enter it, and it cannot be blamed
+            GsonFields.Candidate candidate = GsonFields.find(gson, raw, member.getKey());
+            if (candidate == null || !GsonFields.isKey(candidate.field())) {
+                continue;
+            }
+            path.add(member.getKey());
+            List<Object> deeper = deepestRead(member.getValue(), candidate.valueType(), path,
+                    depth + 1);
+            if (!deeper.isEmpty()) {
+                return deeper;
+            }
+            path.remove(path.size() - 1);
+        }
+        return new ArrayList<>(path);
     }
 
     @Nullable
@@ -158,6 +225,25 @@ final class GsonErrorLocator {
         } catch (ReflectiveOperationException | RuntimeException exception) {
             return null;
         }
+    }
+
+    /**
+     * @param declared the type the declaration gives to a value
+     * @param value    the value read, used when the declaration is erased
+     * @return the type to descend with
+     */
+    private static Type valueType(Type declared, @Nullable Object value) {
+        if (declared == Object.class && value != null) {
+            return value.getClass();
+        }
+        return declared;
+    }
+
+    private static Type elementType(Type type) {
+        if (type instanceof Class<?> clazz && clazz.isArray()) {
+            return clazz.getComponentType();
+        }
+        return typeArgument(type, 0);
     }
 
     @Nullable

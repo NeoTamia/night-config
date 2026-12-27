@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -77,13 +78,13 @@ final class GsonFields {
     /**
      * @param gson the instance that gives the keys
      * @param type the class to inspect
-     * @param key  a written key
-     * @return the candidate whose key is this one, or null
+     * @param key  a key written by the engine, or one of its alternate names
+     * @return the candidate that reads this key, or null
      */
     static @Nullable Candidate find(@NotNull Gson gson, @NotNull Class<?> type,
                                     @NotNull String key) {
         for (Candidate candidate : candidates(gson, type)) {
-            if (candidate.key().equals(key)) {
+            if (candidate.key().equals(key) || candidate.alternateKeys().contains(key)) {
                 return candidate;
             }
         }
@@ -91,10 +92,17 @@ final class GsonFields {
     }
 
     /**
+     * A field Gson binds: neither static, nor transient, nor synthetic, and without the adapter of
+     * {@code @JsonAdapter}, which makes of it an opaque value.
+     *
      * @param field a reflection field
-     * @return true if the field is static
+     * @return true if the field is a key of the engine, worth descending into
      */
-    static boolean isStatic(@NotNull Field field) {
-        return Modifier.isStatic(field.getModifiers());
+    static boolean isKey(@NotNull Field field) {
+        int modifiers = field.getModifiers();
+        return !field.isSynthetic()
+                && !Modifier.isStatic(modifiers)
+                && !Modifier.isTransient(modifiers)
+                && field.getAnnotation(JsonAdapter.class) == null;
     }
 }

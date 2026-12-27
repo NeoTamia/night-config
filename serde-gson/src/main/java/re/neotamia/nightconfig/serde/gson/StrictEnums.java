@@ -6,10 +6,12 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
+import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -24,16 +26,29 @@ import java.util.List;
  * raises an error that names the constant, the enum and the accepted names, and the engine turns it
  * into a {@link re.neotamia.nightconfig.core.serde.SerdeException} at the path of the field.
  * <p>
- * The accepted names are the ones the delegate adapter writes, so a constant renamed by
- * {@code @SerializedName} is accepted under its written name only.
+ * The accepted names are the ones the delegate adapter writes, plus the
+ * {@code @SerializedName#alternate} names, so a constant renamed by {@code @SerializedName} is
+ * accepted under its written name only: Gson also matches the {@code toString()} of the constant,
+ * which would let the Java name of a renamed constant through.
  */
 final class StrictEnums implements TypeAdapterFactory {
 
     static final StrictEnums INSTANCE = new StrictEnums();
 
-    private static final Gson BUILT_IN = new Gson();
+    private static final Class<?> BUILT_IN_ADAPTER = builtInAdapterClass();
 
     private StrictEnums() {
+    }
+
+    /**
+     * Recognizes the built-in adapter of Gson by its class. A probe enum of the module and a
+     * throwaway instance give it once: no {@link Gson} is kept alive by a static field, so a
+     * plugin class loader stays collectable across reloads.
+     *
+     * @return the class of the built-in enum adapter of Gson
+     */
+    private static Class<?> builtInAdapterClass() {
+        return new Gson().getAdapter(Probe.class).getClass();
     }
 
     @Override
@@ -45,7 +60,7 @@ final class StrictEnums implements TypeAdapterFactory {
         }
         TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
         // an adapter of the developer for this enum has another class and stays as it is (FR-010)
-        if (delegate.getClass() != BUILT_IN.getAdapter(type).getClass()) {
+        if (delegate.getClass() != BUILT_IN_ADAPTER) {
             return null;
         }
         return (TypeAdapter<T>) new StrictEnumAdapter<>(raw, delegate);
@@ -70,13 +85,17 @@ final class StrictEnums implements TypeAdapterFactory {
         @SuppressWarnings("unchecked")
         public T read(JsonReader in) throws IOException {
             JsonElement element = JsonParser.parseReader(in);
-            T constant = delegate.fromJsonTree(element);
-            if (constant == null && !element.isJsonNull()) {
-                throw new JsonSyntaxException("Unknown constant " + element + " for the enum "
-                        + type.getName() + "; accepted names: "
-                        + String.join(", ", acceptedNames()));
+            if (!element.isJsonNull()) {
+                String name = element.isJsonPrimitive() ? element.getAsString()
+                        : element.toString();
+                List<String> accepted = acceptedNames();
+                if (!accepted.contains(name)) {
+                    throw new JsonSyntaxException("Unknown constant " + element + " for the enum "
+                            + type.getName() + "; accepted names: "
+                            + String.join(", ", accepted));
+                }
             }
-            return constant;
+            return delegate.fromJsonTree(element);
         }
 
         @SuppressWarnings("unchecked")
@@ -85,8 +104,26 @@ final class StrictEnums implements TypeAdapterFactory {
             for (Object constant : type.getEnumConstants()) {
                 JsonElement written = delegate.toJsonTree((T) constant);
                 names.add(written.isJsonPrimitive() ? written.getAsString() : written.toString());
+                SerializedName serialized = serializedName((Enum<?>) constant);
+                if (serialized != null) {
+                    names.addAll(List.of(serialized.alternate()));
+                }
             }
             return names;
         }
+
+        @Nullable
+        private SerializedName serializedName(@NotNull Enum<?> constant) {
+            try {
+                return type.getField(constant.name()).getAnnotation(SerializedName.class);
+            } catch (NoSuchFieldException | RuntimeException exception) {
+                return null;
+            }
+        }
+    }
+
+    /** The enum whose adapter class recognizes the built-in adapter of Gson. */
+    private enum Probe {
+        INSTANCE
     }
 }

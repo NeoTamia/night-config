@@ -13,6 +13,8 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Keeps the Java type of the integral numbers, primitive and boxed, in both directions (FR-014,
@@ -25,13 +27,13 @@ import java.math.BigInteger;
  * <p>
  * The factory applies only if the delegate adapter is the built-in one: an adapter registered by
  * the developer for these types is left untouched (FR-010). The built-in adapters are singletons
- * shared by every Gson instance, so they are recognized by identity.
+ * shared by every Gson instance, so they are recognized by identity, against the eight adapters
+ * read once from a throwaway instance and kept by {@link BuiltIn#INSTANCE}: no {@link Gson} is kept
+ * alive by a static field, so a plugin class loader stays collectable across reloads.
  */
 final class IntegralNumbers implements TypeAdapterFactory {
 
     static final IntegralNumbers INSTANCE = new IntegralNumbers();
-
-    private static final Gson BUILT_IN = new Gson();
 
     private IntegralNumbers() {
     }
@@ -47,7 +49,7 @@ final class IntegralNumbers implements TypeAdapterFactory {
             return null;
         }
         TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
-        if (delegate != BUILT_IN.getAdapter(type)) {
+        if (delegate != BuiltIn.INSTANCE.adapter(raw)) {
             return null;
         }
         return (TypeAdapter<T>) new IntegralAdapter<>(raw, delegate);
@@ -116,6 +118,33 @@ final class IntegralNumbers implements TypeAdapterFactory {
                         + ": the value is out of range");
             }
             return value.longValue();
+        }
+    }
+
+    /** The built-in adapters of the integral types, read once from a throwaway instance. */
+    private enum BuiltIn {
+
+        /**
+         * The single holder of the adapters.
+         */
+        INSTANCE;
+
+        private final Map<Class<?>, TypeAdapter<?>> adapters = new HashMap<>();
+
+        private BuiltIn() {
+            Gson gson = new Gson();
+            for (Class<?> type : new Class<?>[] {byte.class, Byte.class, short.class, Short.class,
+                    int.class, Integer.class, long.class, Long.class}) {
+                adapters.put(type, gson.getAdapter(type));
+            }
+        }
+
+        /**
+         * @param type an integral type
+         * @return the built-in adapter of that type
+         */
+        private TypeAdapter<?> adapter(Class<?> type) {
+            return adapters.get(type);
         }
     }
 }

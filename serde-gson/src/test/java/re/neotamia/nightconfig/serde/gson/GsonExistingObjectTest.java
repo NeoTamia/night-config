@@ -2,6 +2,8 @@ package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.InstanceCreator;
+import com.google.gson.JsonParser;
 import com.google.gson.TypeAdapter;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
@@ -15,6 +17,7 @@ import java.io.IOException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Reading into an existing object (contract engine-modules G4, FR-018): Gson has no merge, the
@@ -33,8 +36,23 @@ class GsonExistingObjectTest {
         Node child = null;
     }
 
+    /** A class without a no-argument constructor: Gson needs an InstanceCreator for it. */
+    static class NodeWithConstructor {
+        int value;
+        NodeWithConstructor child;
+
+        NodeWithConstructor(int value) {
+            this.value = value;
+        }
+    }
+
     /** A type Gson writes as a single value: there is no field to fill. */
     record Opaque(int x) {
+    }
+
+    /** A class whose adapter writes it as a single value: there is no field to fill either. */
+    static class Wrapped {
+        int x = 1;
     }
 
     private static GsonSerdeEngine engine() {
@@ -85,8 +103,31 @@ class GsonExistingObjectTest {
     }
 
     @Test
-    void aDestinationHandledByAnAdapterIsAnError() {
-        Gson gson = new GsonBuilder()
+    void aRecordDestinationIsAnErrorThatSaysItIsARecord() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> GsonSerdeEngine.of(opaqueGson()).deserializeFields(configWith("x", 3),
+                        new Opaque(1)));
+
+        assertTrue(error.getMessage().contains("a record"), error.getMessage());
+    }
+
+    @Test
+    void aDestinationWrittenAsASingleValueIsAnErrorThatSaysSo() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> GsonSerdeEngine.of(wrappedGson()).deserializeFields(configWith("x", 3),
+                        new Wrapped()));
+
+        assertTrue(error.getMessage().contains("single value"), error.getMessage());
+    }
+
+    private static Config configWith(String key, Object value) {
+        Config config = JsonFormat.fancyInstance().createConfig();
+        config.set(key, value);
+        return config;
+    }
+
+    private Gson opaqueGson() {
+        return new GsonBuilder()
                 .registerTypeAdapter(Opaque.class, new TypeAdapter<Opaque>() {
                     @Override
                     public void write(JsonWriter out, Opaque value) throws IOException {
@@ -95,15 +136,48 @@ class GsonExistingObjectTest {
 
                     @Override
                     public Opaque read(JsonReader in) throws IOException {
-                        return new Opaque(in.nextInt());
+                        // the adapter builds its own instance: the destination cannot be filled
+                        JsonParser.parseReader(in);
+                        return new Opaque(1);
                     }
                 })
                 .create();
-        Config source = JsonFormat.fancyInstance().createConfig();
-        source.set("x", 3);
+    }
 
-        assertThrows(SerdeException.class,
-                () -> GsonSerdeEngine.of(gson).deserializeFields(source, new Opaque(1)));
+    private Gson wrappedGson() {
+        return new GsonBuilder()
+                .registerTypeAdapter(Wrapped.class, new TypeAdapter<Wrapped>() {
+                    @Override
+                    public void write(JsonWriter out, Wrapped value) throws IOException {
+                        out.value(value.x);
+                    }
+
+                    @Override
+                    public Wrapped read(JsonReader in) throws IOException {
+                        JsonParser.parseReader(in);
+                        return new Wrapped();
+                    }
+                })
+                .create();
+    }
+
+    @Test
+    void aNestedInstanceComesFromTheInstanceCreatorOfTheDeveloper() {
+        Gson gson = new GsonBuilder()
+                .registerTypeAdapter(NodeWithConstructor.class,
+                        (InstanceCreator<NodeWithConstructor>) type -> new NodeWithConstructor(0))
+                .create();
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("value", 7);
+        Config child = source.createSubConfig();
+        child.set("value", 42);
+        source.set("child", child);
+        NodeWithConstructor destination = new NodeWithConstructor(0);
+
+        GsonSerdeEngine.of(gson).deserializeFields(source, destination);
+
+        assertEquals(7, destination.value);
+        assertEquals(42, destination.child.value);
     }
 
     @Test

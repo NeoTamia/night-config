@@ -3,11 +3,10 @@ package re.neotamia.nightconfig.serde.gson;
 import com.google.gson.Gson;
 import com.google.gson.InstanceCreator;
 import com.google.gson.JsonElement;
-import com.google.gson.reflect.TypeToken;
+import com.google.gson.JsonObject;
 import org.jetbrains.annotations.NotNull;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Type;
 
 /**
@@ -17,8 +16,10 @@ import java.lang.reflect.Type;
  * Gson has no merge: its reflective adapter fills the object it creates, so the object has to be
  * the one of the caller. The reader therefore builds a Gson instance for a single call, with an
  * {@link InstanceCreator} that returns the destination the first time the reflective adapter asks
- * for an instance, and a new instance afterwards (a nested object of the same class). The cost is
- * accepted: it is the cost of loading a file, which happens once on load and once on reload.
+ * for an instance, and a new instance afterwards (a nested object of the same class). The later
+ * instances come from the Gson of the caller, so that an {@link InstanceCreator} of the developer
+ * applies to them too. The cost is accepted: it is the cost of loading a file, which happens once
+ * on load and once on reload.
  * <p>
  * A type the supplied Gson writes as a single value (an adapter, a module) cannot be filled: the
  * adapter builds its own object, so the destination is left untouched and the reader raises a
@@ -42,23 +43,29 @@ final class ExistingInstanceReader {
     void readInto(@NotNull JsonElement tree, @NotNull Object destination) {
         Class<?> type = destination.getClass();
         Gson oneShot = gson.newBuilder()
-                .registerTypeAdapter(type, new DestinationCreator(destination))
+                .registerTypeAdapter(type, new DestinationCreator(gson, destination))
                 .create();
         Object result = oneShot.fromJson(tree, type);
         if (result != destination) {
             throw new SerdeException("Cannot read into an existing " + type.getName()
-                    + ": this type is written as a single value by Gson, so its fields cannot be"
-                    + " filled. Register an InstanceCreator, or read a new instance instead");
+                    + (type.isRecord()
+                        ? ": a record is built from its components by Gson, so its fields cannot be"
+                            + " filled. Read a new instance instead"
+                        : ": this type is written as a single value by Gson, so its fields cannot"
+                            + " be filled. Register an InstanceCreator, or read a new instance"
+                            + " instead"));
         }
     }
 
     /** Returns the destination once, then new instances of the same class. */
     private static final class DestinationCreator implements InstanceCreator<Object> {
 
+        private final Gson gson;
         private final Object destination;
         private boolean given;
 
-        private DestinationCreator(@NotNull Object destination) {
+        private DestinationCreator(@NotNull Gson gson, @NotNull Object destination) {
+            this.gson = gson;
             this.destination = destination;
         }
 
@@ -71,18 +78,18 @@ final class ExistingInstanceReader {
             return newInstance(type);
         }
 
+        /**
+         * Builds a later instance through the Gson of the caller, so that the
+         * {@link InstanceCreator} of the developer, which this reader does not see, applies.
+         * <p>
+         * A new {@link InstanceCreator} of the reader for the same type would loop: Gson asks it
+         * for an instance of the nested object, and the reader would ask Gson for another one.
+         *
+         * @param type the type of the nested object
+         * @return a new instance of that type
+         */
         private Object newInstance(Type type) {
-            Class<?> raw = type instanceof Class<?> clazz
-                    ? clazz
-                    : TypeToken.get(type).getRawType();
-            try {
-                Constructor<?> constructor = raw.getDeclaredConstructor();
-                constructor.setAccessible(true);
-                return constructor.newInstance();
-            } catch (ReflectiveOperationException exception) {
-                throw new SerdeException("Cannot create another instance of " + raw.getName()
-                        + ": it has no usable no-argument constructor", exception);
-            }
+            return gson.fromJson(new JsonObject(), type);
         }
     }
 }

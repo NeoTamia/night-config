@@ -587,7 +587,7 @@ each engine writes and reads.
 **Independent Test**: `./gradlew :core:test --tests '*DefaultKeyDescriberTest*'`, then
 `./gradlew :test-serde:test :serde-gson:check`.
 
-- [ ] T028 [P] [US3] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultKeyDescriberTest.java`
+- [X] T028 [P] [US3] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultKeyDescriberTest.java`
   (contract key-access K1, K2, K4, K6, K7; data-model `TypeKeys`, `KeyEntry.key`,
   `KeyEntry.writeSkip`, `KeyEntry.readSkip`, `KeyEntry.kind`). Describer obtained by
   `ConfigKeyDescriber.of(ObjectSerializer.builder().withNamingStrategy(NamingStrategy.KEBAB_CASE).build())`:
@@ -620,7 +620,7 @@ each engine writes and reads.
 
   **Expected red**: `./gradlew :core:compileTestJava` fails (`ConfigKeyDescriber`, `TypeKeys`,
   `KeyEntry`, `keyDescriber` absent). Depends on T011.
-- [ ] T029 [US3] Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/` the public
+- [X] T029 [US3] Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/` the public
   types of contract key-access § 1 to § 3: `ConfigKeyDescriber.java` (the static method `of` returns
   `Optional.empty()` for the moment), `TypeKeys.java` (sealed interface and its three records, with
   defensive copy and refusal of `null`; data-model `TypeKeys.Section`, `TypeKeys.EnumConstants`,
@@ -629,7 +629,7 @@ each engine writes and reads.
   `KeyEntry.valueType`, `KeyEntry.writeSkip`, `KeyEntry.readSkip`, `KeyEntry.field`). Complete Javadoc,
   taken over from the contract.
   **Done when**: `./gradlew :core:compileJava`. Depends on T028.
-- [ ] T030 [US3] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/DefaultKeyDescriber.java`
+- [X] T030 [US3] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/DefaultKeyDescriber.java`
   (package-private, contract K4 and K7), complete `ConfigKeyDescriber.of` (K6), and add
   `keyDescriber()` to `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeContext.java`
   (contract § 4, Javadoc). The describer reads `ObjectSerializer.namingStrategy` and
@@ -645,6 +645,12 @@ each engine writes and reads.
   empty `Config` as witness value.
   **Done when**: `./gradlew :core:test japicmp`. Depends on T029.
   **Commit (T028 to T030)**: `feat(core): describe the keys an engine writes and reads`.
+  **Log**: `:core:test` passes (640 tests before the phase, 655 with the new class) and `japicmp`
+  reports no break. The describer of a deserializer alone classifies the shape of a type from its
+  class (an enum, a collection, a dictionary, an array, a scalar, otherwise a section), because a
+  deserializer is looked up with a value rather than with a class (deviation below). The exactness
+  case writes into a `LinkedHashMap`-backed configuration: `Config.inMemory()` is hash ordered, and
+  the rule of K1 is the write order, not a hash order.
 - [ ] T031 [US3] Create
   `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/AbstractKeyConformanceTest.java`
   (K3, FR-023, SC-004): abstract methods `ConfigSerializer engineSerializer()`,
@@ -1075,6 +1081,13 @@ reason. None of them weakens an expectation on an engine.
 - **T023, the native date case has no cause**: the `SerdeException` is raised by
   `JsonTreeConverter`, before Gson is called, so `getCause()` is `null` for this one case (the
   edge case E2). The other six cases carry a Gson exception as cause.
+- **T028, the describer of a deserializer alone reads the shape from the class**: the contract (R12)
+  names `findValueDeserializer` with an empty `Config` as witness value, which answers for a value
+  and not for a described type. A describer built from an `ObjectDeserializer` therefore classifies
+  the shape of the type from its class (enum, collection, dictionary, array, scalar, otherwise a
+  section), and the keys, the order and the skips are the same as with a serializer. Only
+  `SerdeContext.keyDescriber()` reaches that case, when the serializer of the context gives no
+  description (contract key-access § 4).
 - **T025, `GsonFields.Candidate` also exposes `javaName()`**: T033 needs the Java name of a field
   to fill `KeyEntry.javaName`.
 

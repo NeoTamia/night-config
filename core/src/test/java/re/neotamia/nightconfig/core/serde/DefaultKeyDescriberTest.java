@@ -1,0 +1,436 @@
+package re.neotamia.nightconfig.core.serde;
+
+import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.InMemoryFormat;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeComment;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeConfig;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeKey;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkip;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipDeserializingIf;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipSerializingIf;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The key access of the default engine (contract key-access K1, K2, K4, K6, K7; data-model
+ * {@code TypeKeys} and {@code KeyEntry}): the key a field takes, the order of the entries, the skips
+ * of the fork, and the shape of each described type.
+ * <p>
+ * The descriptions are confronted with what {@link ObjectSerializer} writes (K3), so that the
+ * answers of the describer and the conversion cannot drift apart.
+ */
+class DefaultKeyDescriberTest {
+
+    static class Renamed {
+        long maxHP = 1L;
+
+        @SerdeKey("custom")
+        String name = "n";
+
+        @SerdeConfig(key = "configured")
+        int size = 2;
+
+        @SerdeComment("c")
+        String userName = "u";
+
+        transient String cache = "x";
+
+        static int counter = 0;
+    }
+
+    static class Base {
+        String baseName = "b";
+    }
+
+    static class Derived extends Base {
+        String derivedName = "d";
+    }
+
+    static class Skipped {
+        @SerdeSkip
+        String always = "a";
+
+        @SerdeSkip(SerdeSkip.SkipIf.IS_NULL)
+        String ifNull = "n";
+
+        @SerdeSkipSerializingIf(SerdeSkipSerializingIf.SkipSerIf.ALWAYS)
+        String writeAlways = "w";
+
+        @SerdeSkipDeserializingIf(SerdeSkipDeserializingIf.SkipDeIf.IS_MISSING)
+        String readMissing = "m";
+    }
+
+    record Recorder(int a, @SerdeKey("bee") String b) {
+    }
+
+    enum Mode {
+        LOW,
+        HIGH
+    }
+
+    static class Opaque {
+        int value = 1;
+    }
+
+    /** The adapter of the test: an opaque value for the default engine. */
+    static class Adapter implements TypeAdapter<Opaque, Integer> {
+
+        @Override
+        public boolean canHandle(Type type) {
+            return type == Opaque.class;
+        }
+
+        @Override
+        public Integer serialize(Opaque value, Type type, SerializerContext ctx) {
+            return value.value;
+        }
+
+        @Override
+        public Opaque deserialize(Integer value, Type type, DeserializerContext ctx) {
+            Opaque opaque = new Opaque();
+            opaque.value = value;
+            return opaque;
+        }
+    }
+
+    static class Described {
+        String text = "t";
+
+        List<String> names = new ArrayList<>();
+
+        Map<String, Integer> scores = new LinkedHashMap<>();
+
+        Mode mode = Mode.LOW;
+
+        Opaque opaque = new Opaque();
+    }
+
+    static class Empty {
+    }
+
+    /** An engine without key access: it implements the conversion contracts only. */
+    static class PlainEngine implements ConfigSerializer, ConfigDeserializer {
+
+        @Override
+        public Object serialize(Object value, Supplier<? extends Config> supplier) {
+            return value;
+        }
+
+        @Override
+        public void serializeFields(Object source, Config destination) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <T> T deserialize(Object configValue, Type targetType) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void deserializeFields(UnmodifiableConfig source, Object destination) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private static ObjectSerializer kebabSerializer() {
+        return ObjectSerializer.builder().withNamingStrategy(NamingStrategy.KEBAB_CASE).build();
+    }
+
+    private static ConfigKeyDescriber describer() {
+        return ConfigKeyDescriber.of(kebabSerializer())
+                .orElseThrow(() -> new AssertionError("no describer"));
+    }
+
+    @Test
+    void theKeyOfAFieldFollowsTheAnnotationsThenTheNamingStrategy() {
+        TypeKeys.Section section = sectionOf(Renamed.class);
+
+        assertEquals(List.of("max-hp", "custom", "configured", "user-name"),
+                section.entries().stream().map(KeyEntry::key).toList());
+    }
+
+    @Test
+    void aStaticOrTransientFieldIsNotAKey() {
+        TypeKeys.Section section = sectionOf(Renamed.class);
+
+        assertEquals(List.of("maxHP", "name", "size", "userName"),
+                section.entries().stream().map(KeyEntry::javaName).toList());
+    }
+
+    @Test
+    void theEntriesOfASubclassComeBeforeThoseOfItsSuperclass() {
+        TypeKeys.Section section = sectionOf(Derived.class);
+
+        assertEquals(List.of("derived-name", "base-name"),
+                section.entries().stream().map(KeyEntry::key).toList());
+    }
+
+    @Test
+    void theSkipsOfTheForkAreClassified() {
+        TypeKeys.Section section = sectionOf(Skipped.class);
+
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "always").writeSkip());
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "always").readSkip());
+        assertEquals(KeyEntry.Skip.CONDITIONAL, entry(section, "if-null").writeSkip());
+        assertEquals(KeyEntry.Skip.CONDITIONAL, entry(section, "if-null").readSkip());
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "write-always").writeSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "write-always").readSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "read-missing").writeSkip());
+        assertEquals(KeyEntry.Skip.CONDITIONAL, entry(section, "read-missing").readSkip());
+    }
+
+    @Test
+    void everyComponentOfARecordIsAnEntry() {
+        TypeKeys.Section section = sectionOf(Recorder.class);
+
+        assertEquals(List.of("a", "bee"),
+                section.entries().stream().map(KeyEntry::key).toList());
+        assertEquals(KeyEntry.Kind.RECORD_COMPONENT, section.entries().get(0).kind());
+        assertEquals(int.class, section.entries().get(0).valueType());
+    }
+
+    @Test
+    void theShapeOfAValueIsClassified() {
+        ConfigKeyDescriber describer = ConfigKeyDescriber.of(ObjectSerializer.builder()
+                .withNamingStrategy(NamingStrategy.KEBAB_CASE)
+                .withTypeAdapter(new Adapter())
+                .build()).orElseThrow(() -> new AssertionError("no describer"));
+        TypeKeys.Section section = asInstance(TypeKeys.Section.class,
+                describer.describe(Described.class));
+
+        assertEquals(TypeKeys.Value.Reason.SCALAR, reasonOf(describer, entry(section, "text")));
+        assertEquals(TypeKeys.Value.Reason.COLLECTION,
+                reasonOf(describer, entry(section, "names")));
+        assertEquals(TypeKeys.Value.Reason.MAP, reasonOf(describer, entry(section, "scores")));
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, reasonOf(describer, entry(section, "opaque")));
+    }
+
+    @Test
+    void aTypeHandledByAnAdapterIsAnOpaqueValue() {
+        ObjectSerializer serializer = ObjectSerializer.builder().withTypeAdapter(new Adapter())
+                .build();
+
+        TypeKeys keys = ConfigKeyDescriber.of(serializer).orElseThrow().describe(Opaque.class);
+
+        TypeKeys.Value value = asInstance(TypeKeys.Value.class, keys);
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
+    }
+
+    @Test
+    void theConstantsOfAnEnumAreDescribedWithTheirWrittenName() {
+        TypeKeys keys = describer().describe(Mode.class);
+
+        TypeKeys.EnumConstants constants = asInstance(TypeKeys.EnumConstants.class, keys);
+        assertEquals(Map.of(Mode.LOW, "LOW", Mode.HIGH, "HIGH"), constants.writtenNames());
+    }
+
+    @Test
+    void aCollectionIsAnOpaqueValueOfItsOwnKind() {
+        Type type = parameterized(List.class, String.class);
+
+        TypeKeys keys = describer().describe(type);
+
+        TypeKeys.Value value = asInstance(TypeKeys.Value.class, keys);
+        assertEquals(TypeKeys.Value.Reason.COLLECTION, value.reason());
+        assertEquals(type, value.type());
+    }
+
+    @Test
+    void aClassWithoutFieldIsAnEmptySection() {
+        TypeKeys.Section section = sectionOf(Empty.class);
+
+        assertTrue(section.entries().isEmpty());
+    }
+
+    @Test
+    void theDescriptionIsWhatTheSerializerWrites() {
+        ObjectSerializer serializer = kebabSerializer();
+        ConfigKeyDescriber describer = ConfigKeyDescriber.of(serializer)
+                .orElseThrow(() -> new AssertionError("no describer"));
+
+        for (Class<?> type : List.of(Renamed.class, Derived.class, Skipped.class)) {
+            // a dictionary that keeps the write order: Config.inMemory() is hash ordered
+            Config written = serializer.serializeFields(blank(type),
+                    () -> Config.of(LinkedHashMap::new, InMemoryFormat.defaultInstance()));
+
+            assertEquals(keysOf(written), writtenKeysOf(describer, type), type.getName());
+        }
+    }
+
+    @Test
+    void anEngineWithoutKeyAccessHasNoDescriber() {
+        PlainEngine engine = new PlainEngine();
+
+        assertTrue(ConfigKeyDescriber.of(engine).isEmpty());
+    }
+
+    @Test
+    void theContextOfTheDefaultEngineDescribesItsKeys() {
+        SerdeContext context = SerdeContext.builder().build();
+
+        Optional<ConfigKeyDescriber> describer = context.keyDescriber();
+
+        assertTrue(describer.isPresent());
+        assertTrue(describer.get().describe(Renamed.class) instanceof TypeKeys.Section);
+    }
+
+    @Test
+    void aContextUsesTheDescriberOfTheEngineThatWrites() {
+        PlainEngine plain = new PlainEngine();
+
+        Optional<ConfigKeyDescriber> writeSide =
+                new SerdeContext(ObjectSerializer.standard(), plain).keyDescriber();
+        Optional<ConfigKeyDescriber> readSide =
+                new SerdeContext(plain, ObjectDeserializer.standard()).keyDescriber();
+
+        assertEquals(TypeKeys.Section.class,
+                writeSide.orElseThrow(() -> new AssertionError("no describer")).describe(
+                        Renamed.class).getClass());
+        assertEquals("maxHP", ((TypeKeys.Section) readSide.orElseThrow(
+                () -> new AssertionError("no describer")).describe(Renamed.class)).entries().get(0)
+                .key());
+    }
+
+    @Test
+    void theDescriberFollowsTheCurrentStateOfTheSerializer() {
+        ObjectSerializer serializer = kebabSerializer();
+        ConfigKeyDescriber describer = ConfigKeyDescriber.of(serializer)
+                .orElseThrow(() -> new AssertionError("no describer"));
+        assertEquals("max-hp", entry(sectionOf(describer, Renamed.class), "max-hp").key());
+
+        serializer.setNamingStrategy(NamingStrategy.SNAKE_CASE);
+
+        assertEquals("max_hp", sectionOf(describer, Renamed.class).entries().get(0).key());
+        assertEquals("max_hp", sectionOf(ConfigKeyDescriber.of(serializer)
+                .orElseThrow(() -> new AssertionError("no describer")), Renamed.class)
+                .entries().get(0).key());
+    }
+
+    @Test
+    void theDescriberSeesAnAdapterRegisteredAfterItsCreation() {
+        ObjectSerializer serializer = kebabSerializer();
+        ConfigKeyDescriber describer = ConfigKeyDescriber.of(serializer)
+                .orElseThrow(() -> new AssertionError("no describer"));
+
+        serializer.registerTypeAdapter(new Adapter());
+
+        assertTrue(describer.describe(Opaque.class) instanceof TypeKeys.Value);
+    }
+
+    @Test
+    void anEntryKeepsTheFieldItComesFrom() {
+        TypeKeys.Section section = sectionOf(Renamed.class);
+        KeyEntry entry = entry(section, "max-hp");
+
+        assertNotNull(entry.field());
+        assertEquals("maxHP", entry.field().getName());
+        assertEquals(KeyEntry.Kind.FIELD, entry.kind());
+        assertNull(entry.field().getAnnotation(SerdeKey.class));
+        assertTrue(entry.alternateKeys().isEmpty());
+    }
+
+    private static TypeKeys.Section sectionOf(Class<?> type) {
+        return sectionOf(describer(), type);
+    }
+
+    private static TypeKeys.Section sectionOf(ConfigKeyDescriber describer, Class<?> type) {
+        return asInstance(TypeKeys.Section.class, describer.describe(type));
+    }
+
+    private static <T> T asInstance(Class<T> expected, Object value) {
+        assertNotNull(value, "expected a " + expected.getSimpleName() + ", not null");
+        assertTrue(expected.isInstance(value),
+                "expected a " + expected.getSimpleName() + ", found " + value.getClass().getName());
+        return expected.cast(value);
+    }
+
+    private static KeyEntry entry(TypeKeys.Section section, String key) {
+        for (KeyEntry entry : section.entries()) {
+            if (entry.key().equals(key)) {
+                return entry;
+            }
+        }
+        throw new AssertionError("no entry for the key " + key);
+    }
+
+    private static TypeKeys.Value.Reason reasonOf(ConfigKeyDescriber describer, KeyEntry entry) {
+        TypeKeys.Value value = asInstance(TypeKeys.Value.class,
+                describer.describe(entry.valueType()));
+        return value.reason();
+    }
+
+    private static List<String> keysOf(Config config) {
+        List<String> keys = new ArrayList<>();
+        for (UnmodifiableConfig.Entry entry : config.entrySet()) {
+            keys.add(entry.getKey());
+        }
+        return keys;
+    }
+
+    private static List<String> writtenKeysOf(ConfigKeyDescriber describer, Class<?> type) {
+        TypeKeys.Section section = asInstance(TypeKeys.Section.class, describer.describe(type));
+        List<String> keys = new ArrayList<>();
+        for (KeyEntry entry : section.entries()) {
+            if (entry.writeSkip() != KeyEntry.Skip.ALWAYS) {
+                keys.add(entry.key());
+            }
+        }
+        return keys;
+    }
+
+    private static ParameterizedType parameterized(Type raw, Type... arguments) {
+        return new ParameterizedType() {
+            @Override
+            public Type[] getActualTypeArguments() {
+                return arguments.clone();
+            }
+
+            @Override
+            public Type getRawType() {
+                return raw;
+            }
+
+            @Override
+            public Type getOwnerType() {
+                return null;
+            }
+        };
+    }
+
+    /** An instance whose text fields are not null, so that no key is lost while writing. */
+    private static Object blank(Class<?> type) {
+        try {
+            java.lang.reflect.Constructor<?> constructor = type.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            Object instance = constructor.newInstance();
+            for (Field field : type.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers())) {
+                    continue;
+                }
+                field.setAccessible(true);
+                if (field.getType() == String.class) {
+                    field.set(instance, "v");
+                }
+            }
+            return instance;
+        } catch (ReflectiveOperationException exception) {
+            throw new AssertionError(exception);
+        }
+    }
+}

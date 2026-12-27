@@ -171,6 +171,36 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   without error. The edge case of the spec allows a conversion into text ("or explicit error… if
   the engine cannot write these keys as text"). Decision: behavior of the engines kept,
   gap documented (T041, T051), tested by T017 and T043 (written as text keys, read back).
+- **E14: Untyped targets and sections (FR-011, rule S1).** The `Object` adapter of Gson is one of
+  its built-in factories, added before the factories a module can register, so no
+  `TypeAdapterFactory` can replace it: a `Map<String, Object>`, an `Object` field, or a list of them,
+  holding a section, read as a dictionary of Gson's own package
+  (`com.google.gson.internal.LinkedTreeMap`), which the fork must not hand to a user and which the
+  named module of Gson does not export (R18). Decision: the graph read by Gson is converted after
+  the read, guided by the declared types (`UntypedValues`): a value declared `Object` becomes
+  `Config.inMemory()` (or a `List` of them), the values of a declared dictionary, collection or array
+  are converted in place. Two limits remain, documented in T041: a target declared as a `Map` keeps
+  the map class Gson chose (its values are configurations), and a value held by a final field, a
+  record component for example, cannot be replaced. A configuration obtained this way is in memory:
+  the format of the file is not reachable from an adapter, which Gson builds once for the whole
+  instance. Tested by T017 (`anUntypedSectionIsAConfigurationAndNotAnEngineClass`,
+  `anUntypedValueOfADictionaryIsAConfigurationToo`, `anUntypedListOfSectionsIsAListOfConfigurations`,
+  `anUntypedArrayIsConvertedToo`, `anUntypedValueOfAPrivateFieldIsAConfigurationToo`).
+- **E15: `NaN` and infinity.** The default engine writes `NaN` to TOML (its `supportsType` accepts a
+  `double`); Gson refuses a special floating point value unless the instance is built with
+  `serializeSpecialFloatingPointValues()`, which FR-004 forbids adding (it would change what the
+  `Gson` of the user writes). Decision: the behaviour of Gson is kept and the gap is documented
+  (T041), proven by T017: `theNumbersThatJsonCannotCarryAreAnError` gets a `SerdeException` at
+  `["value"]`, with the exception of Gson as cause.
+- **E16: Decimal towards `float`.** E10 settles the decimals towards the integral types. Towards a
+  `float` field, Gson accepts `0.1` and stores the rounded `float`, whereas the default engine
+  refuses a lossy conversion. Decision: the behaviour of Gson is kept and the gap is documented
+  (T041), proven by T017: `aDecimalTowardsAFloatIsAcceptedByGson` reads `0.1f`.
+- **E17: Local and anonymous classes.** Gson writes a local class silently: `toJsonTree` returns a
+  `null` tree, and the fields of the class are lost. Rule D1 forbids a silent loss. Decision: the
+  engine refuses a local, anonymous or synthetic class with a `SerdeException` that names the class,
+  before Gson is called (`GsonSerdeEngine.toTree`, T020), proven by T017:
+  `aLocalOrAnonymousClassIsAnExplicitError`, on `serialize` and on `serializeFields`.
 
 ---
 
@@ -666,6 +696,9 @@ each engine writes and reads.
 
   **Expected red**: `./gradlew :serde-gson:compileTestJava` fails (`GsonSerdeEngine` is not a
   `ConfigKeyDescriber`). Depends on T031.
+  **Coverage**: `GsonFieldProbe` had no test before T032 (0 lines of 55, the probe is only reached by
+  key access); T032 covers it entirely, the write pass, the read pass and the two limits of R12
+  included.
 - [ ] T033 [US3] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonKeyDescriber.java`
   (package-private, research R12; contract key-access K1 to K3, K5, K7; data-model `GsonSerdeEngine.keys`):
   fields and keys by `GsonFields`, exclusions and write order by `GsonFieldProbe` (T025),
@@ -1044,4 +1077,99 @@ reason. None of them weakens an expectation on an engine.
   edge case E2). The other six cases carry a Gson exception as cause.
 - **T025, `GsonFields.Candidate` also exposes `javaName()`**: T033 needs the Java name of a field
   to fill `KeyEntry.javaName`.
+
+### Expected reds observed, T010 to T025
+
+Red first, then code, in the same commit: this log records what failed and how. A task without a test
+of its own (a foundation task) says so; its red is the one of the test that consumes it.
+
+- **T010**: `./gradlew :core:compileTestJava` failed with two errors: the constructor
+  `SerdeException(String, Throwable, List)` and the method `getConfigPath()` did not exist.
+- **T011**: no test of its own. Green: `:core:test` and `japicmp`; the red it fixes is the one of
+  T010.
+- **T012**: `./gradlew :test-serde:test` failed at compilation: `ConfigAssertions` and `Formats` did
+  not exist.
+- **T013**: no test of its own; the green of `:test-serde:test` is the proof.
+- **T014**: no test of its own: the models are consumed by T015. Green: `:test-serde:build`.
+- **T015**: no test of its own either, but the mechanics of the suite are proven by
+  `DefaultEngineEquivalenceTest`, which passed on the first run against the default engine.
+- **T016**: `./gradlew :serde-gson:compileTestJava` failed: `GsonSerdeEngine` did not exist.
+- **T017**: same compile failure, same missing class.
+- **T018 / T019**: no test (foundation); the red they fix is the one of T017, and their green is
+  `:serde-gson:compileJava`.
+- **T020**: `:serde-gson:test --tests '*GsonConversionTest*'` passed; the red it fixes is the compile
+  failure of T017.
+- **T021**: `:serde-gson:test --tests '*GsonExistingObjectTest*'` failed on every case with
+  `UnsupportedOperationException`, raised by the `deserializeFields` of T020.
+- **T022**: green of `*GsonExistingObjectTest*` and `*GsonEquivalenceTest*`.
+- **T023**: three reds, as the task expected: `getConfigPath()` was empty (`[]` instead of
+  `["section", "port"]`, `["servers", 1, "port"]` and `["inner"]`), an unknown constant was read as
+  `null` instead of raising an error, and a class without a usable no-argument constructor was built
+  by `Unsafe` with `0` in its fields instead of an error.
+- **T024**: no test of its own: the unknown constant case of T023 stayed red until `StrictEnums`
+  existed.
+- **T025**: the two other reds of T023 (the paths) stayed red until `GsonErrorLocator` existed; the
+  paths then came out as written in the task.
+
+### Reds observed while fixing the review of T001 to T027
+
+Each of these failed before the corresponding fix, in a `fix(serde-gson)` or `test(...)` commit:
+
+- `theNumbersOfAJsonElementFieldKeepTheirType`: `"5"` and `"1.5"` instead of `5` and `1.5` (the
+  numbers of a `JsonElement` field went through `BigDecimal`, hence the "big number as text" rule).
+- `theJavaNameOfARenamedConstantIsRefused`: `"LOW"` read as `LOW`, no error, while the message listed
+  `low, HIGH` (Gson also matches the `toString()` of a constant).
+- `anAdaptedFieldDoesNotStealThePath` and `aTransientFieldDoesNotStealThePath`: path `[color]` and
+  `[cache]`, because the descent re-read every member with its declared type.
+- `anErrorInAMapCarriesTheKey` and `anErrorInAnArrayCarriesTheIndex`: path `[servers]`, the descent
+  stopping at the dictionary and at the array.
+- `aNestedInstanceComesFromTheInstanceCreatorOfTheDeveloper`: `SerdeException` "no usable
+  no-argument constructor" for the nested `NodeWithConstructor`, whose `InstanceCreator` was
+  bypassed.
+- `aForeignDictionaryInsideAListFails`: nothing thrown, the class of a container was never checked.
+- `anUntypedSectionIsAConfigurationAndNotAnEngineClass`: the value was Gson's `LinkedTreeMap`, not a
+  configuration.
+
+### Deviations recorded while fixing the review of T001 to T027
+
+- **`UntypedValues` (E14)**: Gson's `Object` adapter cannot be overridden (verified in the sources of
+  Gson 2.10.1: its `JSON_ELEMENT_FACTORY` and `ObjectTypeAdapter` are registered before the factories
+  of a module), so the untyped values are converted after the read, guided by the declared types. The
+  two remaining limits are in E14 and go to the README with T041. Arrays are converted like lists:
+  the review did not list it, the same rule covers it.
+- **Gaps E14 to E17 added** to the list, since FR-033 and R17 require such gaps to be listed with a
+  pinned test and a line in the README (T041).
+- **`CONTRIBUTING.md` now carries the section "Raising the supported Gson version"**, which T041
+  asks for, because `.github/renovate.json5` already points to it and the pointer was dangling. T041
+  keeps the section and only adds the README part.
+- **Tests of the feature extended, none weakened**: causes of the errors pinned one by one (the enum
+  case now asserts `JsonSyntaxException` and the name it refused, the adapter case its
+  `IllegalStateException`), paths asserted (`[text]`, `[level]`), the write side of the locator
+  covered (map, list, array), the number strategy covered directly, and the messages of a record
+  destination and of a destination written as a single value asserted. `GsonFieldProbe` stays at 0
+  lines covered by design: T032 covers it.
+- **HOCON empty string**: the models keep their workaround (T014), and
+  `anEmptyStringSurvivesEveryFormatThatAcceptsIt` proves JSON, TOML and YAML only, with the reason in
+  a comment. The issue to file is below.
+
+---
+
+## Left open
+
+### The HOCON writer and the empty string (issue to file)
+
+`HoconWriter.canBeUnquoted("")` answers `true`, so the writer emits an empty value for an empty
+`String` and the parser of the fork then refuses the text the writer produced. The defect is in the
+HOCON writer, not in a conversion engine: it concerns every user of
+`HoconFormat.instance().createWriter()`.
+
+- **Title**: `fix(hocon): quote an empty string, the parser refuses the text the writer produces`
+- **Body**: `HoconWriter.canBeUnquoted("")` returns `true`. A configuration holding `text = ""` is
+  therefore written with an empty value, and `HoconFormat.instance().createParser().parse(...)` on
+  that text fails: the empty value of the writer is not a value for its own parser. Expected: an
+  empty `String` is written `""`, and the text round trips. Test: a writer/parser round trip on an
+  empty string, in the `hocon` module.
+- **Until then**: the models of `test-serde` hold no empty string (T014), and the Gson suite proves
+  the empty string for JSON, TOML and YAML only
+  (`GsonConversionTest.anEmptyStringSurvivesEveryFormatThatAcceptsIt`).
 

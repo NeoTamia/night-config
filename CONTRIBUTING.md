@@ -77,6 +77,23 @@ Execution failed for task ':japicmp'.
      See failure report at file:///home/guillaume/Documents/Projets/night-config/build/reports/japicmp.html
 ```
 
+## Raising the supported Gson version
+
+The `serde-gson` module is compiled against a lower bound of Gson and tested against an upper bound,
+and neither bound follows the latest release: they follow the Gson of the Minecraft versions the
+fork supports. Both live in [`gradle/libs.versions.toml`](./gradle/libs.versions.toml) (`gson` and
+`gsonUpperBound`), because Renovate must not bump them on its own; see
+[`.github/renovate.json5`](./.github/renovate.json5).
+
+To raise a bound:
+
+1. change `gson` (or `gsonUpperBound`) in `gradle/libs.versions.toml`, and keep the other bound
+   above it;
+2. run `./gradlew :serde-gson:check`, which runs the tests twice: against the lower bound (`test`)
+   and against the upper bound (`gsonUpperBound`);
+3. if a test fails at the upper bound only, the behaviour of Gson changed: adapt the module, and not
+   the bounds.
+
 ## Multi-module test suite
 
 The Gradle module `test-multiple` implements tests that require multiple NightConfig modules.

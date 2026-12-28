@@ -523,6 +523,59 @@ class GsonConversionTest {
                 }, JsonFormat.fancyInstance()::createConfig));
     }
 
+    /** An enum whose constants have a body: the constant is an anonymous subclass of the enum. */
+    enum WithBody {
+        LOW,
+        HIGH {
+            @Override
+            int weight() {
+                return 2;
+            }
+        };
+
+        int weight() {
+            return 1;
+        }
+    }
+
+    /** A named class that holds an anonymous class in a field of type {@code Object}. */
+    static class HoldsAnonymous {
+        Object anything = new Object() {
+            @Override
+            public String toString() {
+                return "anonymous";
+            }
+        };
+    }
+
+    /**
+     * The gap E17: Gson answers a nested anonymous class with its own {@code Excluder} before any
+     * factory of the module, so the refusal covers the root value only. The behaviour is pinned
+     * rather than left silent, and documented in the README.
+     */
+    @Test
+    void aNestedAnonymousClassIsLostAndTheLimitIsDocumented() {
+        Config config = engine().serializeFields(new HoldsAnonymous(),
+                JsonFormat.fancyInstance()::createConfig);
+
+        assertNull(config.get("anything"));
+    }
+
+    @Test
+    void anEnumConstantWithABodyIsWrittenUnderItsName() {
+        assertEquals("HIGH", engine().serialize(WithBody.HIGH,
+                JsonFormat.fancyInstance()::createConfig));
+        assertEquals("LOW", engine().serialize(WithBody.LOW,
+                JsonFormat.fancyInstance()::createConfig));
+
+        Config config = JsonFormat.fancyInstance().createConfig();
+        config.setSerdeContext(engine().serdeContext());
+        config.setTyped("level", WithBody.HIGH);
+
+        assertEquals("HIGH", config.get("level"));
+        assertEquals(WithBody.HIGH, config.getTyped("level", WithBody.class));
+    }
+
     @Test
     void theNumberStrategyGivesBackANumberOfAKnownClass() {
         assertEquals(5, ExactNumberStrategy.exact(5));

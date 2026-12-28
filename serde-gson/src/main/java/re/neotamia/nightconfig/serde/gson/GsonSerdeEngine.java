@@ -192,10 +192,8 @@ public final class GsonSerdeEngine
 
     private JsonElement toTree(Object value) {
         Class<?> type = value.getClass();
-        if (type.isAnonymousClass() || type.isLocalClass() || type.isSynthetic()) {
-            throw new SerdeException("Gson cannot convert a local, anonymous or synthetic class: "
-                    + type.getName() + ". Convert an instance of a named class instead", null,
-                    List.of());
+        if (UnnamedClasses.refuses(type)) {
+            throw UnnamedClasses.refusal(type, List.of());
         }
         try {
             return gson.toJsonTree(value, value.getClass());

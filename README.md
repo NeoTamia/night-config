@@ -870,6 +870,12 @@ use: `getSerializer()`, `getDeserializer()` and `registerTypeAdapter(...)` throw
 its own configuration (`GsonBuilder`, `ObjectMapper`, ...). Mixing the engines is allowed: writing
 with the default engine and reading with an external one is a valid setup.
 
+The Gson engine refuses a local, anonymous or synthetic class instead of writing it as nothing, but
+only for the value it is given: a field of type `Object` that holds an anonymous class, inside a
+named class, is written as a `null` entry, because the exclusions of Gson answer before any factory
+of the module. An enum constant that has a body is not concerned, it is written under the name of
+its constant.
+
 ---
 
 ## Concurrent Configurations

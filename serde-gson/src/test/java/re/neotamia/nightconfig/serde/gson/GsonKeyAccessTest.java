@@ -60,6 +60,21 @@ class GsonKeyAccessTest {
         static int counter = 0;
     }
 
+    /** An enum whose second constant has a body: the body is an anonymous subclass of the enum. */
+    enum WithBody {
+        LOW,
+        HIGH {
+            @Override
+            int weight() {
+                return 2;
+            }
+        };
+
+        int weight() {
+            return 1;
+        }
+    }
+
     static class Renamed {
         @SerializedName(value = "a", alternate = {"b", "c"})
         String name = "n";
@@ -407,6 +422,15 @@ class GsonKeyAccessTest {
         assertThrows(SerdeException.class, () -> engine.deserialize(source, StaticHolder.class));
 
         assertEquals("kept", StaticHolder.shared);
+    }
+
+    @Test
+    void theBodyOfAnEnumConstantIsDescribedAsItsEnum() {
+        TypeKeys keys = engine().describe(WithBody.HIGH.getClass());
+
+        TypeKeys.EnumConstants constants = assertInstanceOf(TypeKeys.EnumConstants.class, keys);
+        assertEquals("HIGH", constants.writtenNames().get(WithBody.HIGH));
+        assertEquals("LOW", constants.writtenNames().get(WithBody.LOW));
     }
 
     @Test

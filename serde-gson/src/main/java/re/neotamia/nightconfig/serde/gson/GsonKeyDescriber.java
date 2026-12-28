@@ -37,6 +37,12 @@ import java.util.Set;
  * The limits are the ones of the probe (research R12): a class Gson cannot instantiate, or whose
  * constructor refuses the default values, cannot be described, and the {@link SerdeException} names
  * the class and the limit.
+ * <p>
+ * A dynamic type ({@link JsonElement}, {@code Object}) is described as a
+ * {@link TypeKeys.Value.Reason#SCALAR single value}, which reads as "not described key by key": Gson
+ * writes such a value by its runtime class, as a section when the value is an object or a
+ * dictionary, and no description can name its keys before the value exists. An integrator treats it
+ * as opaque, and the limit is in the contract and in E14.
  */
 final class GsonKeyDescriber {
 
@@ -76,7 +82,9 @@ final class GsonKeyDescriber {
     }
 
     private TypeKeys describeSafely(Type type) {
-        Class<?> raw = rawType(type);
+        // the body of an enum constant is an anonymous subclass of the enum: its constants are
+        // those of the enum, and Gson writes them as such
+        Class<?> raw = UnnamedClasses.enumDeclaration(rawType(type));
         TypeAdapter<?> actual = gson.getAdapter(TypeToken.get(type));
         if (raw.isEnum()) {
             return isBuiltIn(type, actual)

@@ -79,7 +79,7 @@ final class DefaultKeyDescriber implements ConfigKeyDescriber {
     @Override
     public @NotNull TypeKeys describe(@NotNull Type type) {
         Objects.requireNonNull(type, "type");
-        Class<?> raw = rawType(type);
+        Class<?> raw = declaredEnum(rawType(type));
         if (serializer != null) {
             return describeWithSerializer(type, raw);
         }
@@ -139,6 +139,14 @@ final class DefaultKeyDescriber implements ConfigKeyDescriber {
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.COLLECTION);
         }
         return new TypeKeys.Section(type, entriesOf(type, raw));
+    }
+
+    /**
+     * @param raw a class, possibly the body of an enum constant, which is an anonymous subclass
+     * @return the enum type that declares the constants, or the class itself
+     */
+    private static Class<?> declaredEnum(Class<?> raw) {
+        return Enum.class.isAssignableFrom(raw) && !raw.isEnum() ? raw.getSuperclass() : raw;
     }
 
     private List<KeyEntry> entriesOf(Type type, Class<?> raw) {

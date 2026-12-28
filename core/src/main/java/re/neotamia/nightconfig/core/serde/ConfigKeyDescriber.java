@@ -44,6 +44,15 @@ public interface ConfigKeyDescriber {
      * {@link ObjectDeserializer} is an instance of the default engine: it is described by the rules
      * of the default engine, read from its current state (rule K7). Any other engine, which
      * implements only the conversion contracts, gives no description.
+     * <p>
+     * The description of a deserializer alone reads the shape of a type from its class, because a
+     * deserializer is looked up with a value rather than with a class: a type handled by a
+     * serializer, an adapter or a deserializer the developer registered is then described by its
+     * class, and {@link TypeKeys.Value.Reason#ADAPTER} is never answered. An adapter registered
+     * with {@code registerTypeAdapter}, which the engine keeps among its general providers, could
+     * be found that way; a deserializer registered with {@code registerDeserializerForClass} cannot,
+     * so the whole branch stays on the class, and an integrator that needs the exact shape of the
+     * read side takes the describer of the serializer of its {@link SerdeContext}.
      *
      * @param engine the engine object, a {@link ConfigSerializer} or a {@link ConfigDeserializer}
      * @return the describer of the engine, or an empty optional if the engine has none

@@ -129,6 +129,10 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
         String plain = "plain";
     }
 
+    /** A record: its components are the keys, and it has no no-argument constructor. */
+    record Recorder(int count, String label) {
+    }
+
     /** A field without {@code @SerializedName}: the strategy of the developer gives it an alias. */
     static class Aliased {
         String userName = "u";
@@ -171,7 +175,8 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
 
     @Override
     protected List<Object> extraSamples() {
-        return List.of(new Renamed(), new Exposed(), new Labelled());
+        return List.of(new Renamed(), new Exposed(), new Labelled(),
+                new Recorder(7, "record value"));
     }
 
     private static GsonSerdeEngine engine() {
@@ -244,13 +249,18 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
                 .create());
     }
 
-    /** Skips the dictionaries, and the field named {@code skipped}. */
+    /** Skips the field named {@code skipped} and the dictionary of {@link Excluded}. */
     static class SkipDictionaries implements ExclusionStrategy {
 
         @Override
         public boolean shouldSkipField(FieldAttributes field) {
-            return field.getName().equals("skipped")
-                    || field.getDeclaredType() == Map.class;
+            if (field.getName().equals("skipped")) {
+                return true;
+            }
+            // a declared dictionary is a parameterized type: its class is what a strategy sees,
+            // and what it excludes is the dictionary of the sample, not the ones of the suite
+            return field.getDeclaringClass() == Excluded.class
+                    && Map.class.isAssignableFrom(field.getDeclaredClass());
         }
 
         @Override

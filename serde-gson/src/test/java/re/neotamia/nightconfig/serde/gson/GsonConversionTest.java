@@ -772,6 +772,16 @@ class GsonConversionTest {
     }
 
     @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void theBodyOfAnEnumConstantIsReadAsItsEnum() {
+        Class body = WithBody.HIGH.getClass();
+
+        Object read = engine().deserialize("HIGH", body);
+
+        assertEquals(WithBody.HIGH, read);
+    }
+
+    @Test
     void theNumberStrategyGivesBackANumberOfAKnownClass() {
         assertEquals(5, ExactNumberStrategy.exact(5));
         assertEquals(5L, ExactNumberStrategy.exact(5L));

@@ -63,7 +63,10 @@ final class StrictEnums implements TypeAdapterFactory {
         if (delegate.getClass() != BUILT_IN_ADAPTER) {
             return null;
         }
-        return (TypeAdapter<T>) new StrictEnumAdapter<>(raw, delegate);
+        // the body of an enum constant is an anonymous subclass of the enum, whose constants are
+        // the ones of the enum: the declaration gives them
+        return (TypeAdapter<T>) new StrictEnumAdapter<>(UnnamedClasses.enumDeclaration(raw),
+                delegate);
     }
 
     /**

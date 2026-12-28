@@ -182,11 +182,15 @@ public abstract class AbstractKeyConformanceTest {
      */
     private void assertReadKeyIsRead(Object sample) {
         TypeKeys.Section section = sectionOf(sample);
-        assumeFalse(sample.getClass().isRecord(), "a record has final components");
         Config written = write(sample);
-        Object destination = Models.blank(sample.getClass());
-
-        engineDeserializer().deserializeFields(written, destination);
+        Object destination;
+        if (sample.getClass().isRecord()) {
+            // a record has no no-argument constructor: it is read as a whole, by its components
+            destination = engineDeserializer().deserialize(written, sample.getClass());
+        } else {
+            destination = Models.blank(sample.getClass());
+            engineDeserializer().deserializeFields(written, destination);
+        }
 
         for (KeyEntry entry : section.entries()) {
             if (entry.readSkip() != KeyEntry.Skip.NEVER
@@ -219,8 +223,12 @@ public abstract class AbstractKeyConformanceTest {
                         subject + " holds the name of a constant, not a section");
             } else if (keys instanceof TypeKeys.Value described) {
                 switch (described.reason()) {
-                    case SCALAR, ADAPTER -> assertFalse(value instanceof UnmodifiableConfig,
-                            subject + " holds a single value, not a section");
+                    case SCALAR, ADAPTER -> {
+                        assertFalse(value instanceof UnmodifiableConfig,
+                                subject + " holds a single value, not a section");
+                        assertFalse(value instanceof List,
+                                subject + " holds a single value, not a collection");
+                    }
                     case COLLECTION -> assertInstanceOf(List.class, value,
                             subject + " holds a collection");
                     case MAP -> assertInstanceOf(UnmodifiableConfig.class, value,

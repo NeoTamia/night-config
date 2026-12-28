@@ -73,11 +73,15 @@ public final class GsonSerdeEngine
     private final Gson gson;
     private final JsonTreeConverter converter = new JsonTreeConverter();
     private final GsonKeyDescriber keyDescriber;
+    private final GsonErrorLocator locator;
     private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
 
     private GsonSerdeEngine(@NotNull Gson supplied) {
         this.gson = derive(supplied);
         this.keyDescriber = new GsonKeyDescriber(gson);
+        // one locator per engine: it keeps the description of every class it descends, and one
+        // default Gson for the comparisons of adapters
+        this.locator = new GsonErrorLocator(gson);
     }
 
     /**
@@ -164,7 +168,7 @@ public final class GsonSerdeEngine
             throw exception;
         } catch (RuntimeException exception) {
             throw conversionError("read " + targetType.getTypeName(), exception,
-                    new GsonErrorLocator(gson).forRead(tree, targetType));
+                    locator.forRead(tree, targetType));
         }
     }
 
@@ -177,7 +181,7 @@ public final class GsonSerdeEngine
             throw exception;
         } catch (RuntimeException exception) {
             throw conversionError("read into an existing " + destination.getClass().getName(),
-                    exception, new GsonErrorLocator(gson).forRead(tree, destination.getClass()));
+                    exception, locator.forRead(tree, destination.getClass()));
         }
     }
 
@@ -202,7 +206,7 @@ public final class GsonSerdeEngine
             throw exception;
         } catch (RuntimeException exception) {
             throw conversionError("write " + value.getClass().getName(), exception,
-                    new GsonErrorLocator(gson).forWrite(value));
+                    locator.forWrite(value));
         }
     }
 

@@ -31,6 +31,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -61,6 +62,21 @@ class DefaultKeyDescriberTest {
         transient String cache = "x";
 
         static int counter = 0;
+    }
+
+    /** An enum whose second constant has a body: the body is an anonymous subclass of the enum. */
+    enum WithBody {
+        LOW,
+        HIGH {
+            @Override
+            int weight() {
+                return 2;
+            }
+        };
+
+        int weight() {
+            return 1;
+        }
     }
 
     static class Base {
@@ -290,6 +306,16 @@ class DefaultKeyDescriberTest {
 
             assertEquals(TypeKeys.Value.Reason.SCALAR, value.reason(), type.getName());
         }
+    }
+
+    @Test
+    void theBodyOfAnEnumConstantIsDescribedAsItsEnum() {
+        TypeKeys keys = describer().describe(WithBody.HIGH.getClass());
+
+        TypeKeys.EnumConstants constants =
+                assertInstanceOf(TypeKeys.EnumConstants.class, keys);
+        assertEquals("HIGH", constants.writtenNames().get(WithBody.HIGH));
+        assertEquals("LOW", constants.writtenNames().get(WithBody.LOW));
     }
 
     @Test

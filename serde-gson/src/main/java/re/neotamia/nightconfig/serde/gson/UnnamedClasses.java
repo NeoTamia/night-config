@@ -26,6 +26,14 @@ final class UnnamedClasses {
     }
 
     /**
+     * @param type a class, possibly the body of an enum constant, which is an anonymous subclass
+     * @return the enum type that declares the constants, or the class itself
+     */
+    static @NotNull Class<?> enumDeclaration(@NotNull Class<?> type) {
+        return Enum.class.isAssignableFrom(type) && !type.isEnum() ? type.getSuperclass() : type;
+    }
+
+    /**
      * @param type the class of a value the engine is about to write
      * @return true if Gson would write the value as nothing, and the engine refuses it
      */

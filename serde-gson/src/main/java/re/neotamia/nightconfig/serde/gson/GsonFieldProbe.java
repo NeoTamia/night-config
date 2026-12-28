@@ -7,6 +7,7 @@ import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
 import org.jetbrains.annotations.NotNull;
 import re.neotamia.nightconfig.core.serde.SerdeException;
@@ -33,15 +34,19 @@ import java.util.Set;
  * adapters write {@code null}, so as not to descend into the values; the keys of the object
  * obtained are the written keys, in order;</li>
  * <li>on read, for each candidate key, the text {@code {"key": null}} is read with a reader that
- * notes the path of each {@code skipValue()} call: a key whose path is skipped is a key Gson does
- * not read. The read runs with a copy of the derived instance whose field adapters refuse every
- * value, so that a key Gson reads fails before the field is set: nothing is written, not even into
- * a static field, and the description is safe for several threads (rule K7).</li>
+ * refuses every value of a member and notes the path of each {@code skipValue()} call: a key whose
+ * path is skipped is a key Gson does not read, and a key Gson reads fails in the reader before the
+ * field is set, so nothing is written, not even into a static field, and the description is safe
+ * for several threads (rule K7).</li>
  * </ul>
- * Two limits are documented (README): the write probe needs a fresh instance, so a class that Gson
- * cannot construct, or whose constructor refuses the default values, cannot be described; the probe
- * raises a {@link SerdeException} that names the class and the limit, with the original exception
- * as cause.
+ * Three limits are documented (README). The write probe needs a fresh instance, so a class that
+ * Gson cannot construct, or whose constructor refuses the default values, cannot be described; the
+ * probe raises a {@link SerdeException} that names the class and the limit, with the original
+ * exception as cause. An adapter of the developer that builds its value without asking the reader
+ * for one, or that only skips the value, cannot be refused by the reader, and Gson then assigns the
+ * field: such a key is described as read, whatever the exclusions of the instance say. An adapter
+ * of that shape cannot read the input of Gson either, since the value of the key would stay in the
+ * reader.
  */
 final class GsonFieldProbe {
 
@@ -89,18 +94,14 @@ final class GsonFieldProbe {
      */
     @NotNull
     Set<String> skippedOnRead(@NotNull Type type, @NotNull Collection<String> candidates) {
-        Class<?> raw = rawType(type);
-        Gson probe = gson.newBuilder()
-                .registerTypeAdapterFactory(new ThrowingFieldReads(raw))
-                .create();
         Set<String> skipped = new HashSet<>();
         for (String key : candidates) {
             PathNotingReader reader = new PathNotingReader(singleKeyText(key));
             try {
-                probe.fromJson(reader, type);
+                gson.fromJson(reader, type);
             } catch (RuntimeException ignored) {
-                // a key Gson reads reaches the adapter that refuses the null of the probe, before
-                // the field is set; a key it skips never reaches one
+                // a key Gson reads is refused by the reader, before the field is set; a key it
+                // skips is skipped before any value is read
             }
             if (reader.skipped.contains("$." + key)) {
                 skipped.add(key);
@@ -180,73 +181,21 @@ final class GsonFieldProbe {
     }
 
     /**
-     * Refuses to read any value, so that the read probe cannot write into the object it reads: a
-     * key Gson reads asks for the value of the field and fails before the field is set, and a key
-     * it skips is skipped before any adapter runs.
+     * Refuses to read the value of a member, and notes the path of every value it skips.
+     * <p>
+     * Every adapter reads a value through the reader before it returns one: it peeks the token, or
+     * asks for a string, a number, a boolean or a nested container. Refusing there, and not in an
+     * adapter, covers the types whose adapter Gson places before any factory of the developer
+     * ({@code Object}, {@code JsonElement}) and the adapters of {@code @JsonAdapter}, which no
+     * other module can wrap: a key Gson reads fails in the reader, before the field is set, so
+     * nothing is written, not even into a static field.
      */
-    private static final class ThrowingFieldReads implements TypeAdapterFactory {
-
-        private final Class<?> root;
-
-        private ThrowingFieldReads(Class<?> root) {
-            this.root = root;
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
-            if (type.getRawType() == root) {
-                // the class as the type of one of its own fields, a singleton for example: it
-                // reads at the root, and refuses to read anywhere else
-                return (TypeAdapter<T>) new RootRead<>(gson.getDelegateAdapter(this, type));
-            }
-            return (TypeAdapter<T>) new ReadRefusal();
-        }
-    }
-
-    /** Reads the root of the probe, and refuses to read a value of a field. */
-    private static final class RootRead<T> extends TypeAdapter<T> {
-
-        private final TypeAdapter<T> delegate;
-
-        private RootRead(TypeAdapter<T> delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public void write(JsonWriter out, T value) throws IOException {
-            delegate.write(out, value);
-        }
-
-        @Override
-        public T read(JsonReader in) throws IOException {
-            if (!"$".equals(in.getPath())) {
-                throw new IllegalStateException("The probe only reads the root of "
-                        + "a value, not the value of a field, at " + in.getPath());
-            }
-            return delegate.read(in);
-        }
-    }
-
-    /** Refuses to read, whatever the value is. */
-    private static final class ReadRefusal extends TypeAdapter<Object> {
-
-        @Override
-        public void write(JsonWriter out, Object value) throws IOException {
-            out.nullValue();
-        }
-
-        @Override
-        public Object read(JsonReader in) {
-            throw new IllegalStateException("The probe reads whether a key is skipped, "
-                    + "not the value of a field, at " + in.getPath());
-        }
-    }
-
-    /** Notes the path of every value it skips. */
     private static final class PathNotingReader extends JsonReader {
 
         private final Set<String> skipped = new HashSet<>();
+
+        /** Set inside {@link #skipValue()}, which consumes the value of a skipped key itself. */
+        private boolean skipping;
 
         private PathNotingReader(String text) {
             super(new StringReader(text));
@@ -255,7 +204,79 @@ final class GsonFieldProbe {
         @Override
         public void skipValue() throws IOException {
             skipped.add(getPath());
-            super.skipValue();
+            boolean previous = skipping;
+            skipping = true;
+            try {
+                super.skipValue();
+            } finally {
+                skipping = previous;
+            }
+        }
+
+        @Override
+        public JsonToken peek() throws IOException {
+            JsonToken token = super.peek();
+            if (token != JsonToken.NAME && token != JsonToken.END_OBJECT
+                    && token != JsonToken.END_ARRAY) {
+                refuseTheValue();
+            }
+            return token;
+        }
+
+        @Override
+        public void nextNull() throws IOException {
+            refuseTheValue();
+            super.nextNull();
+        }
+
+        @Override
+        public String nextString() throws IOException {
+            refuseTheValue();
+            return super.nextString();
+        }
+
+        @Override
+        public boolean nextBoolean() throws IOException {
+            refuseTheValue();
+            return super.nextBoolean();
+        }
+
+        @Override
+        public double nextDouble() throws IOException {
+            refuseTheValue();
+            return super.nextDouble();
+        }
+
+        @Override
+        public long nextLong() throws IOException {
+            refuseTheValue();
+            return super.nextLong();
+        }
+
+        @Override
+        public int nextInt() throws IOException {
+            refuseTheValue();
+            return super.nextInt();
+        }
+
+        @Override
+        public void beginArray() throws IOException {
+            refuseTheValue();
+            super.beginArray();
+        }
+
+        @Override
+        public void beginObject() throws IOException {
+            refuseTheValue();
+            super.beginObject();
+        }
+
+        /** The root of the probe is read; the value of a member and the values below it are not. */
+        private void refuseTheValue() {
+            if (!skipping && getPath().length() > 1) {
+                throw new IllegalStateException("The probe reads whether a key is skipped, not the"
+                        + " value of a field, at " + getPath());
+            }
         }
     }
 }

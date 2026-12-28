@@ -14,10 +14,12 @@ import re.neotamia.nightconfig.core.serde.TypeKeys;
 import re.neotamia.nightconfig.serde.testkit.model.Models;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -120,6 +122,8 @@ public abstract class AbstractKeyConformanceTest {
                     () -> assertAdapterIsSingleValue(sample)));
             tests.add(DynamicTest.dynamicTest(name + " writes a constant under its described name",
                     () -> assertEnumNames(sample)));
+            tests.add(DynamicTest.dynamicTest(name + " keeps the static fields of its class",
+                    () -> assertStaticFieldsAreKept(sample)));
         }
         return tests;
     }
@@ -271,6 +275,47 @@ public abstract class AbstractKeyConformanceTest {
             }
             assertEquals(constants.writtenNames().get(value), written.get(entry.key()),
                     "the written name of the key " + entry.key());
+        }
+    }
+
+    /**
+     * The description must not write into the class it describes: an engine that observes the keys
+     * by reading one of them into the object would assign the static fields of the class, which a
+     * description is not allowed to touch (rule K7).
+     */
+    private void assertStaticFieldsAreKept(Object sample) {
+        Map<Field, Object> before = staticFieldsOf(sample.getClass());
+        describer().describe(sample.getClass());
+        for (Map.Entry<Field, Object> expected : before.entrySet()) {
+            assertEquals(expected.getValue(), staticValue(expected.getKey()),
+                    "the description wrote into the static field " + expected.getKey().getName()
+                            + " of " + sample.getClass().getSimpleName());
+        }
+    }
+
+    private static Map<Field, Object> staticFieldsOf(Class<?> type) {
+        Map<Field, Object> values = new LinkedHashMap<>();
+        for (Class<?> current = type; current != null && current != Object.class;
+             current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                int modifiers = field.getModifiers();
+                if (field.isSynthetic() || !Modifier.isStatic(modifiers)) {
+                    continue;
+                }
+                values.put(field, staticValue(field));
+            }
+        }
+        return values;
+    }
+
+    private static Object staticValue(Field field) {
+        try {
+            if (!field.canAccess(null)) {
+                field.setAccessible(true);
+            }
+            return field.get(null);
+        } catch (ReflectiveOperationException exception) {
+            throw new AssertionError("cannot read the static field " + field, exception);
         }
     }
 

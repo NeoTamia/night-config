@@ -8,12 +8,15 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.InstanceCreator;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.TypeAdapter;
+import com.google.gson.annotations.Expose;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.Since;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
-import com.google.gson.TypeAdapter;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.InMemoryFormat;
@@ -29,10 +32,11 @@ import re.neotamia.nightconfig.serde.gson.other.AliasingStrategies;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
@@ -87,10 +91,10 @@ class GsonKeyAccessTest {
     }
 
     static class Exposed {
-        @com.google.gson.annotations.Expose(serialize = false)
+        @Expose(serialize = false)
         String hidden = "h";
 
-        @com.google.gson.annotations.Expose
+        @Expose
         String shown = "s";
     }
 
@@ -539,6 +543,153 @@ class GsonKeyAccessTest {
         assertSame(kept, AdaptedStatic.colour);
         assertEquals(List.of("colour", "value"), section.entries().stream()
                 .map(KeyEntry::key).toList());
+    }
+
+    /**
+     * Static fields of every kind, all of them keys when the exclusions of the Gson keep them: a
+     * probe that read the value of a key into the class would assign them (rule K7).
+     */
+    static class StaticFields {
+        @Expose
+        static Object any = "original";
+
+        @Expose
+        static JsonElement tree = new JsonPrimitive("original");
+
+        @Expose
+        static JsonNull nothing = JsonNull.INSTANCE;
+
+        @Expose
+        static String text = "original";
+
+        @Expose
+        static int number = 7;
+
+        @Expose
+        static List<String> values = new ArrayList<>(List.of("original"));
+
+        @Expose
+        @JsonAdapter(ColourAdapter.class)
+        static Colour colour = new Colour();
+
+        @Expose(deserialize = false)
+        @JsonAdapter(ColourAdapter.class)
+        static Colour writeOnly = new Colour();
+
+        int editable = 1;
+
+        /** Puts every static field back to a value that a description must not change. */
+        static void reset() {
+            any = "original";
+            tree = new JsonPrimitive("original");
+            nothing = JsonNull.INSTANCE;
+            text = "original";
+            number = 7;
+            values = new ArrayList<>(List.of("original"));
+            colour = new Colour();
+            writeOnly = new Colour();
+        }
+    }
+
+    /**
+     * The configurations that keep the static fields bound, with the ones of the conformance
+     * suites: none of them may make a description write into the class.
+     */
+    private static Map<String, GsonBuilder> configurationsBindingStatics() {
+        Map<String, GsonBuilder> configurations = new LinkedHashMap<>();
+        configurations.put("the plain exclusions",
+                new GsonBuilder().excludeFieldsWithModifiers(Modifier.TRANSIENT));
+        configurations.put("a naming policy", new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .setFieldNamingPolicy(FieldNamingPolicy.UPPER_CAMEL_CASE));
+        configurations.put("an adapter for the strings", new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .registerTypeAdapter(String.class, new TextAdapter()));
+        configurations.put("a version", new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT).setVersion(2.0));
+        configurations.put("a deserialization exclusion strategy", new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .addDeserializationExclusionStrategy(byName("editable")));
+        configurations.put("the expose annotation", new GsonBuilder()
+                .excludeFieldsWithoutExposeAnnotation()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT));
+        return configurations;
+    }
+
+    /** Writes a string as it is: enough for the probe, which writes the value of a field. */
+    static final class TextAdapter extends TypeAdapter<String> {
+
+        @Override
+        public void write(JsonWriter out, String value) throws IOException {
+            out.value(value);
+        }
+
+        @Override
+        public String read(JsonReader in) throws IOException {
+            return in.nextString();
+        }
+    }
+
+    private static Map<Field, Object> staticFieldsOf(Class<?> type) {
+        Map<Field, Object> values = new LinkedHashMap<>();
+        for (Class<?> current = type; current != null && current != Object.class;
+             current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (!field.isSynthetic() && Modifier.isStatic(field.getModifiers())) {
+                    values.put(field, staticValue(field));
+                }
+            }
+        }
+        return values;
+    }
+
+    private static Object staticValue(Field field) {
+        try {
+            if (!field.canAccess(null)) {
+                field.setAccessible(true);
+            }
+            return field.get(null);
+        } catch (ReflectiveOperationException exception) {
+            throw new AssertionError("cannot read the static field " + field, exception);
+        }
+    }
+
+    @Test
+    void noConfigurationWritesIntoTheStaticFieldsOfTheClass() {
+        for (Map.Entry<String, GsonBuilder> configuration
+                : configurationsBindingStatics().entrySet()) {
+            StaticFields.reset();
+            Map<Field, Object> before = staticFieldsOf(StaticFields.class);
+            GsonSerdeEngine engine = GsonSerdeEngine.of(configuration.getValue().create());
+
+            section(engine, StaticFields.class);
+
+            List<String> written = new ArrayList<>();
+            for (Map.Entry<Field, Object> expected : before.entrySet()) {
+                Object actual = staticValue(expected.getKey());
+                if (!Objects.equals(expected.getValue(), actual)) {
+                    written.add(expected.getKey().getName() + ": " + expected.getValue()
+                            + " became " + actual);
+                }
+            }
+            assertTrue(written.isEmpty(), "the description wrote into the static fields ["
+                    + String.join(", ", written) + "] with " + configuration.getKey());
+        }
+    }
+
+    @Test
+    void aStaticFieldGsonSkipsOnReadIsDescribedAsSkipped() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithoutExposeAnnotation()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+
+        TypeKeys.Section section = section(engine, StaticFields.class);
+
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "writeOnly").readSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "writeOnly").writeSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "colour").readSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "any").readSkip());
     }
 
     @Test

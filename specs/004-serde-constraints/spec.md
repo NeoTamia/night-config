@@ -181,7 +181,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 **Compatibility, upstream and documentation**
 
 - **FR-060**: The deprecated `@Spec*` annotations, `ObjectConverter`, `ObjectBinder` and `ConfigSpec` MUST NOT change. The user documentation MUST give, for each `@Spec*` annotation, its replacement in the serde, or state that there is none (`@SpecValidator`, `@SpecClassInArray`).
-- **FR-061**: No existing public signature may be removed or changed (compatibility check of the fork). The upstream files of the project are modified only where the default engine must call the check, without changing their existing lines.
+- **FR-061**: No existing public signature may be removed or changed (compatibility check of the fork). The upstream files of the project are modified only where the default engine must call the check: an added statement, or the conversion call of a `return` routed through the check, at each public entry point.
 - **FR-062**: The annotations MUST depend on nothing specific to NTConfig, NTSchema or JSON Schema, so that they can be proposed to the upstream project.
 - **FR-063**: The user documentation (README of the fork) MUST describe each annotation, the types it applies to, the comparison rules, the pattern subset, the error, the reading access and the replacements of the `@Spec*` annotations.
 

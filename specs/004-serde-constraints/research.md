@@ -1,0 +1,495 @@
+# Research: Declarative constraints on the fields of a model
+
+**Spec**: [spec.md](spec.md) · **Date**: 2026-12-28
+
+Each section gives the decision, its rationale and the alternatives considered. The decisions
+marked **(user)** were taken by the user in the session of 2026-12-28 (spec, Clarifications); the
+others are taken here, with their rationale, because they have a clear default.
+
+Sources read: `core/src/main/java/re/neotamia/nightconfig/core/serde/` on `dev` (`350d64f1`), the
+deprecated `core/.../conversion/Spec*.java`, the documents of spec 003 (`specs/003-serde-engines/`)
+and its implementation in progress (branch `feat/003-serde-engines`, `1375cb11`: `ConfigKeyDescriber`,
+`TypeKeys`, `KeyEntry`, `SerdeException.getConfigPath()`), the NTConfig spec
+`002-config-validation` and the NTSchema specs `001-schema-model-validation` and
+`002-json-schema-coverage` (pattern dialect).
+
+---
+
+## R1. Annotation set and names (user)
+
+**Decision**: eight annotations, in new files of `re.neotamia.nightconfig.core.serde.annotations`:
+
+| Annotation | Members | Meaning |
+|---|---|---|
+| `@SerdeMin` | `long value` | integer lower bound, inclusive |
+| `@SerdeMax` | `long value` | integer upper bound, inclusive |
+| `@SerdeDecimalMin` | `double value`, `boolean exclusive() default false` | decimal lower bound |
+| `@SerdeDecimalMax` | `double value`, `boolean exclusive() default false` | decimal upper bound |
+| `@SerdeLength` | `int min() default 0`, `int max() default Integer.MAX_VALUE` | text length, code points |
+| `@SerdeSize` | `int min() default 0`, `int max() default Integer.MAX_VALUE` | elements of a collection, an array or a map |
+| `@SerdePattern` | `String value` | portable pattern (R5), searched anywhere |
+| `@SerdeAllowedValues` | `String[] value` | allowed texts, case sensitive |
+
+All are `@Documented`, `@Retention(RUNTIME)`, `@Target({FIELD, RECORD_COMPONENT})`, not
+repeatable.
+
+**Rationale**: the user refused bounds written as text: a typo in `"6553S"` is seen only at the
+first use of the class, while a typed member is checked by the compiler. Two families follow:
+`long` is exact for every integer value (a `double` is not above 2^53), and `double` covers the
+decimal bounds (`0.5`, `1e-3`). The split is the one of Bean Validation (`@Min`/`@Max` on `long`,
+`@DecimalMin`/`@DecimalMax`), known to the Java developers and mapped to JSON Schema by every
+schema generator. The difference with Bean Validation (a `double` rather than a `String` for the
+decimal bounds) follows the same refusal of text. In Kotlin, `@SerdeMin(1)` compiles (an integer
+literal takes the expected type `Long`) and `@SerdeDecimalMax(1.0)` needs a decimal literal, which
+is the natural writing of a decimal bound.
+
+`exclusive` exists only on the decimal bounds: on an integer, an exclusive bound `n` is the
+inclusive bound `n + 1`, and JSON Schema (`minimum` against `exclusiveMinimum`) gives the same set
+for an integer type. `@SerdeLength` and `@SerdeSize` group the two ends, since a length or a size
+is an interval of non-negative integers with no exclusivity and no precision issue.
+
+`@SerdeAllowedValues` and not `@SerdeOneOf`: `oneOf` is a JSON Schema keyword with another meaning
+(exactly one sub-schema), which would mislead the integrator that translates it (`enum`).
+
+**Alternatives considered**: one `@SerdeRange(min = "1", max = "65535")` with decimal text (refused
+by the user); `double` members only (inexact for large `long` values, `@SerdeRange(min = 1.0)` in
+Kotlin for an integer field); members in `@SerdeConfig` (out of scope, R15).
+
+## R2. Types each annotation applies to
+
+**Decision**: checked on the declared type of the field (its erasure; a type variable or a wildcard
+is never applicable):
+
+- numeric bounds: `byte`, `short`, `int`, `long`, `float`, `double`, their wrappers, `BigInteger`,
+  `BigDecimal`;
+- `@SerdeLength`, `@SerdePattern`, `@SerdeAllowedValues`: `String` and any type assignable to
+  `CharSequence`;
+- `@SerdeSize`: any type assignable to `Collection` or `Map`, and arrays.
+
+Any other declared type (`Object`, `Number`, `Optional`, an enum, `char`, a date, a type of the
+user) is refused at the first use (R13), with the field, the annotation and the type.
+
+**Rationale**: a constraint is exported into a schema: it must apply to a value whose shape in the
+file is known (a number, a text, a list, a section). `Number` and `Object` hide this shape; an enum
+already restricts its values (`TypeKeys.EnumConstants` of spec 003 gives its written names); `char`
+is written as a `Character` by the default engine and as a string by Gson and Jackson (gap E12 of
+spec 003). A silent "not applicable" would let a developer believe that their field is checked.
+
+**Alternatives considered**: ignore an inapplicable annotation (silent, refused above); check by the
+runtime class of the value (the schema could not be exported from the declaration).
+
+## R3. Numeric comparison
+
+**Decision**: every comparison is done between `BigDecimal` values:
+
+- bound of `@SerdeMin`/`@SerdeMax`: `BigDecimal.valueOf(long)`, exact;
+- bound of `@SerdeDecimalMin`/`@SerdeDecimalMax`: `BigDecimal.valueOf(double)`, the shortest
+  decimal text of the double (`Double.toString`, shortest since JDK 19), so `0.1` is `0.1`;
+- value: `byte`/`short`/`int`/`long` and wrappers by `BigDecimal.valueOf(long)`, `BigInteger` by
+  `new BigDecimal(BigInteger)`, `BigDecimal` as is, `float` by `new BigDecimal(Float.toString(f))`,
+  `double` by `BigDecimal.valueOf(d)`;
+- NaN violates every bound; positive infinity violates every maximum and satisfies every minimum,
+  negative infinity the reverse;
+- a decimal bound that is NaN or infinite is an inconsistent declaration (R13).
+
+The described value (R10) gives the bound as a `BigDecimal`: the integrator writes it into JSON
+Schema without loss (`minimum: 0.1`).
+
+**Rationale**: an exact comparison is the only one that gives the same verdict as a JSON Schema
+validator on the decimal text of the file, and the same verdict on a `long` field and on a
+`BigInteger` field. The shortest decimal text is what the developer wrote (`@SerdeDecimalMin(0.1)`)
+and what a format writes for a `double` (`Double.toString`); with `new BigDecimal(0.1)` (exact
+binary value), a `BigDecimal` field equal to `0.1` would be below the minimum `0.1`.
+
+**Alternatives considered**: compare in `double` (inexact above 2^53, and `0.1f` against `0.1`
+depends on the widening); compare in the type of the field (four code paths, bounds wider than the
+type overflow).
+
+## R4. Text length
+
+**Decision**: `String.codePointCount(0, length())` (for a `CharSequence`,
+`Character.codePointCount(seq, 0, seq.length())`); an unpaired surrogate counts one.
+
+**Rationale**: JSON Schema counts the characters as defined by RFC 8259, that is code points; the
+editors that validate the file against the exported schema count the same way. `String.length()`
+would accept a name of 16 emoji as 32 characters long, and refuse it where the editor accepts it.
+
+**Alternatives considered**: UTF-16 units (two verdicts, refused); grapheme clusters (no JSON
+Schema validator counts them).
+
+## R5. Pattern dialect: portable subset with the ECMA-262 meaning (user)
+
+**Decision**: a pattern is written in the portable subset of [contracts/pattern-subset.md](contracts/pattern-subset.md):
+constructs of ECMA-262 (Unicode mode, no flag) that night-config can check with exactly the
+ECMA-262 meaning. A package-private class `PortablePattern` parses the pattern, refuses any
+construct outside the subset with its name and its position, and translates the accepted pattern
+into a `java.util.regex.Pattern` that has the ECMA-262 meaning:
+
+- `.` becomes `[^\n\r\u2028\u2029]` (Java's `.` also excludes `\u0085`);
+- `$` becomes `\z` (Java's `$` also matches before a final line terminator);
+- `\s` and `\S` become the explicit class of the ECMA-262 white spaces and line terminators (Java's
+  `\s` is ASCII);
+- `\v` becomes `\x0B` (Java's `\v` is a class of vertical spaces);
+- `\u{...}` becomes `\x{...}`;
+- the rest is copied: `\d`, `\w`, `\b` and their negations are ASCII in both dialects (since JDK 19,
+  Java's `\b` follows `\w`).
+
+The check is a search (`Matcher.find()`), not a whole match: JSON Schema's `pattern` is not
+anchored. The described pattern (R10) gives the text as written: the integrator exports it as is.
+
+The verdict is proven against an ECMA-262 engine by a corpus committed in the tests
+(`core/src/test/resources/.../pattern-corpus.tsv`: pattern, text, expected verdict), generated by a
+Node.js script (`scripts/pattern-corpus/generate.mjs`, run by hand when the corpus changes) from an
+input list. The tests of the fork read the committed verdicts: no JavaScript engine is needed to
+build or to test.
+
+**Rationale**: the user chose one verdict everywhere. The subset is compatible with the whitelist of
+NTSchema spec `001-schema-model-validation` (constructs common to ECMA-262 and Java), and a subset of
+what NTSchema spec `002-json-schema-coverage` accepts: every pattern accepted here is accepted by
+NTSchema and by any JSON Schema validator, with the same meaning. Refusing at the first use (R13)
+keeps an unsupported construct from reaching a file. The translation covers the few constructs that
+both dialects accept with different meanings; without it, the subset would have to drop `.`, `$` and
+`\s`, which are in most real patterns.
+
+A committed corpus rather than a JavaScript engine in the tests: GraalJS is a heavy polyglot
+dependency, Nashorn implements ECMAScript 5.1 without the Unicode mode. The generator is a few lines
+of Node.js, and the committed file makes the verdict reviewable.
+
+**Alternatives considered**: Java syntax checked by `java.util.regex` (two verdicts, refused by the
+user); a pluggable pattern checker (a public extension point, a verdict that depends on what is
+plugged in, refused by the user); the whole ECMA-262 syntax (named groups, backreferences,
+lookbehind, `\p{...}`: a full translator, the job of NTSchema spec 002, out of scope).
+
+## R6. Allowed values for text: included
+
+**Decision**: `@SerdeAllowedValues`, for text fields only, case sensitive, whole text. The list keeps
+the declaration order and refuses repeats and an empty list (R13).
+
+**Rationale**: the deprecated `@SpecStringInArray` has it, so the replacement table (R16) would
+otherwise have a hole; a "mode" or "difficulty" text is common in configurations that cannot use an
+enum (values defined by another mod, case of the file imposed); JSON Schema has `enum`, which the
+editors complete. The cost is low: one comparison. Case insensitivity (`@SpecStringInArray` has
+`ignoreCase`) is left out: JSON Schema `enum` cannot express it, and a pattern `(?i)` is outside the
+subset; two verdicts would follow.
+
+**Alternatives considered**: left out (hole in the replacement table); with an `ignoreCase` member
+(not exportable).
+
+## R7. Exclusive bounds: on the decimal bounds
+
+**Decision**: `exclusive` member on `@SerdeDecimalMin` and `@SerdeDecimalMax` (R1). An interval whose
+two ends are equal with one of them exclusive is empty and refused (R13).
+
+**Rationale**: a ratio "strictly positive" (`(0, 1]`) cannot be written otherwise with a decimal
+bound; JSON Schema has `exclusiveMinimum` and `exclusiveMaximum`, draft-07 and 2020-12. On an integer,
+it is redundant (R1).
+
+## R8. Directions, null, skipped fields, default values
+
+**Decision**:
+
+- The constraints are checked in both directions, always; no `phase` member. On read, on the value
+  obtained, after the default value is resolved and the field assigned; on write, before anything is
+  written, on the value that will be written (the default value when `@SerdeDefault` replaces a null
+  or empty value in the `SERIALIZING` phase).
+- `null` is never reported (spec, FR-013).
+- A key that the engine always skips in a direction (`KeyEntry.writeSkip` or `readSkip` equal to
+  `ALWAYS`) is not checked in this direction. A key skipped under a condition (`CONDITIONAL`) is
+  checked.
+- The default values are checked when they are applied, never up front.
+
+**Rationale**: a constraint describes the valid values of a key of the file: it is exported into the
+schema of the file, so what night-config writes must validate against it, and what it reads too. A
+phase would allow a schema that the written file does not respect. Null follows Bean Validation and
+JSON Schema (the constraint keywords ignore the values of another type), and leaves nullability to
+`@SerdeAssert(NOT_NULL)`, which already exists. A key skipped under a condition comes back on read
+with the value its condition implies (`SkippedOnSave`), which is checked anyway; checking it on
+write too keeps the two directions symmetric. A default value is supplied by a field or a method
+that may need an instance of the model (`@SerdeDefault.provider`); night-config does not create an
+instance on its own, so an up-front check is left to the integrator, who builds a default instance
+and passes it to `ConstraintValidator.validate` (User Story 2, scenario 6).
+
+**Alternatives considered**: a `phase` member like `@SerdeAssert` (refused above); check only on
+read (a program could write a file that its own schema refuses).
+
+## R9. Reporting: every violation in one error (user)
+
+**Decision**:
+
+- `SerdeConstraintException`, new public final class of `core.serde`, extends `SerdeException`;
+  public constructor `(List<ConstraintViolation>)`, non-empty; `getViolations()` returns them in
+  order; `getConfigPath()` (spec 003) returns the path of the first violation.
+- `ConstraintViolation`, public record: `path` (keys and list indexes, like
+  `SerdeException.getConfigPath()`), `field`, `constraint` (the described constraint, R10), `value`
+  (Java value found), `message`.
+- Order: depth first, in the order of the entries of the key description, a field's own constraints
+  before the constraints of its nested values; for one field, in the order of
+  `FieldConstraints.all()`.
+- Message of a violation: `<display path>: <reason>, found <value>` (formats in
+  [contracts/constraints-api.md](contracts/constraints-api.md) § 6). Message of the exception: the
+  count, then one line per violation.
+- The default engine raises it at the end of the walk of the converted value. The check that returns
+  the list without raising it is `ConstraintValidator.validate`.
+
+**Rationale**: the user chose the complete report: an administrator fixes every error in one pass,
+and NTConfig builds its report from the list (path, expected, found) without parsing a message. A
+subclass of `SerdeException` is caught by every existing `catch` of conversion errors. It cannot
+extend `SerdeAssertException`, which is `final` (upstream file), and a constraint is not an
+assertion: an integrator that distinguishes the two by type keeps doing so.
+
+**Alternatives considered**: first violation only (refused by the user); violations of one object
+only (incomplete).
+
+## R10. Reading access: a separate described value (user)
+
+**Decision**: public types of `core.serde` (signatures in
+[contracts/constraints-api.md](contracts/constraints-api.md)):
+
+- `SerdeConstraints.of(Field)` and `SerdeConstraints.of(RecordComponent)`: the `FieldConstraints` of
+  a member, checked for consistency (R13), cached per field;
+- `FieldConstraints`: immutable; typed accessors (`minimum()`, `maximum()`, `length()`, `size()`,
+  `pattern()`, `allowedValues()`, each an `Optional`), `all()` in a fixed order, `isEmpty()`,
+  `violatedBy(Object)`;
+- `FieldConstraints.Constraint`, sealed, implemented by the records `Minimum`, `Maximum`, `Length`,
+  `Size`, `Pattern` and `AllowedValues`, each with `accepts(Object)`;
+- `ConstraintValidator`, obtained by `SerdeConstraints.validator(ConfigKeyDescriber)` or
+  `SerdeConstraints.validator(SerdeContext)` (an empty `Optional` when the context has no
+  describer, FR-033): `validate(Object)` and `checkDeclarations(Type)`.
+
+The constraints do not join `KeyEntry` of spec 003: the integrator calls
+`SerdeConstraints.of(entry.field())`.
+
+The two families of numeric bounds give the same `Minimum` or `Maximum` (a `BigDecimal` and the
+exclusivity): the integrator does not need to know which annotation was used, and the export is the
+same (`minimum`, `exclusiveMinimum`).
+
+**Rationale**: the user chose a described value: it is checked once, its shape does not follow the
+annotations (a future `@SerdeConfig` member, R15, would give the same value), and it carries the
+verdict (`accepts`), so NTConfig never reimplements it (SC-002). Not joining `KeyEntry` keeps spec
+003 unchanged and keeps the constraints independent of the engine: they belong to the field, and a
+`KeyEntry` always has the field behind a member that can carry an annotation (a Jackson property
+without a field cannot carry one, since the annotations target fields and record components).
+Nested records with `Optional` accessors follow the style of `TypeKeys` (spec 003).
+
+The described record component and the field behind it give equal answers: the annotations target
+both, so Java copies them on both (JLS 8.10.3); `of(RecordComponent)` reads the component.
+
+**Alternatives considered**: a `constraints` component in `KeyEntry` (couples the two specs, changes
+a record of spec 003, refused by the user); the annotations by reflection only (each consumer
+reimplements the reading and the semantics, refused by the user).
+
+## R11. Walk of the converted value
+
+**Decision**: a package-private `ConstraintWalker` walks a value with a `ConfigKeyDescriber`
+(spec 003), like the metadata layer (rule M6 of spec 003):
+
+- for a non-null value whose runtime class is described as a `TypeKeys.Section`, for each entry in
+  order: skip it if the entry is skipped `ALWAYS` in the current direction or has no field; read the
+  value of the field (or of the record component); check the `FieldConstraints` of the field; then
+  descend into the value;
+- descent into lists, collections and arrays (path element: the index, `Integer`) and into the values
+  of maps and of configurations (path element: the key, `String`); a `TypeKeys.Value` (scalar,
+  adapter) or `EnumConstants` stops the descent;
+- the path of a violation is made of the `KeyEntry.key` of each section, the index or the map key;
+- on write, the value checked for an entry is given by a resolver: the value of the field, or its
+  default value (R8). The default engine resolves it with `ObjectSerializer.findDefaultValueSupplier`
+  (package-private, existing); the metadata layer with `WritePlan.replacement(path)` (spec 003).
+- a cycle in the object graph is not followed twice (identity set), which the converters do not
+  produce but a model object passed to `validate` may contain.
+
+**Fast path (FR-016)**: a `ClassValue<Boolean>` tells whether a class may reach a constraint: true if
+a field of the class or of its superclasses carries a constraint annotation, or if the declared type
+of a field (type arguments and component types included) is open (`Object`, an interface other than
+`Collection`, `List`, `Set`, `Map`, an abstract class, a type variable, a wildcard), or reaches such a
+class. When the root class answers false, the walk does not run. The answer depends only on the
+declarations, not on the engine, so it is cached for the lifetime of the class.
+
+**Rationale**: the key description is the only source that knows which members are keys, under which
+key and in which direction they are skipped, for the three engines; a second walk would diverge.
+Checking the Java value after conversion (on read) is the only place where the default value is
+resolved and where the value has its final type. The paths use the written key: the alternate names
+of an engine are accepted on read, but the walk sees the Java object, not the file; the written key is
+the one that the schema exports.
+
+The describer of a deserializer alone (`ConfigKeyDescriber.of(ObjectDeserializer)`) reads the shape of
+a type from its class (spec 003, K7): a type handled by a deserializer registered by the developer is
+then described as a section. The walk would check the constraint annotations of its fields, if any;
+in practice an adapted type carries none, and the case is documented.
+
+**Alternatives considered**: check inside `SerializerContext` and `DeserializerContext`, next to
+`assertField` (upstream files modified in several places, no path available without a path stack in
+the context, R12); check the raw values of the configuration before conversion (no default values, no
+final type, sizes of a `Config` against a `Map`).
+
+## R12. Calls in the default engine
+
+**Decision**: package-private `ConstraintCheck`, called at the public entry points of the default
+engine. On write the check comes before the conversion: an added statement. On read it comes before
+and after: an added statement before and after for a `void` method, and for a method that returns
+the conversion, its `return` routed through `ConstraintCheck.read(this, type, () -> conversion)`
+(the conversion expression unchanged inside the lambda):
+
+| File (upstream) | Entry point | Change |
+|---|---|---|
+| `ObjectSerializer` | `serialize(Object, Supplier)` | added first statement `ConstraintCheck.beforeWrite(this, value)` |
+| `ObjectSerializer` | `serializeFields(Object, Config)` (the other `serializeFields` delegates to it) | added first statement `ConstraintCheck.beforeWrite(this, source)` |
+| `AbstractObjectDeserializer` | `deserializeFields(UnmodifiableConfig, Object)` (the `Supplier` variant and the public overrides of `ObjectDeserializer` delegate to it) | added `ConstraintCheck.beforeRead(this, destination.getClass())` first and `ConstraintCheck.afterRead(this, destination)` last |
+| `AbstractObjectDeserializer` | `deserializeToCollection`, `deserializeToMap` | `return` routed through `ConstraintCheck.read` |
+| `ObjectDeserializer` | `deserializeToRecord`, `deserialize` | `return` routed through `ConstraintCheck.read` |
+
+`beforeWrite` checks the declarations of the class of the source then validates it with the resolver
+of R11, and raises `SerdeConstraintException` before anything is written; `beforeRead` checks the
+declarations of the target type (R13); `afterRead` validates the result. The nested conversions go
+through the contexts, never through these entry points: each conversion is walked once.
+`SerdeContext.serialize` and `deserialize` (spec 001) call these entry points: the typed access of a
+configuration is checked too.
+
+**Rationale**: constitution I: one added statement, or one routed `return`, per entry point is the
+smallest change that gives the behavior; the walk itself lives in new files. A check spread inside the contexts would modify the
+loops of two upstream files and would need a path stack there.
+
+**Alternatives considered**: a wrapper engine around `ObjectSerializer` (the default engine of a
+`SerdeContext` is the `ObjectSerializer` itself, every user would have to change their code); a
+builder option to enable the check (the annotations are new: no existing model changes behavior, and
+a constraint that is silently not checked is a trap).
+
+## R13. Inconsistent declarations
+
+**Decision**: `ConstraintReader` (package-private) builds the `FieldConstraints` of a field and refuses,
+with a `SerdeException` whose message names the declaring class, the field, the annotation(s) and the
+reason:
+
+- an annotation on a type it does not apply to (R2);
+- `@SerdeMin` and `@SerdeDecimalMin` together, or `@SerdeMax` and `@SerdeDecimalMax` together;
+- a decimal bound NaN or infinite;
+- a minimum above the maximum, or equal with one end exclusive;
+- `@SerdeLength` or `@SerdeSize` with `min < 0`, `max < 0` or `max < min`;
+- a pattern that is invalid or outside the subset (construct and position, R5);
+- `@SerdeAllowedValues` empty, with a repeated value, or with a value refused by the `@SerdeLength` or
+  `@SerdePattern` of the same field.
+
+When: the first time a field's constraints are read: by `SerdeConstraints.of`, by
+`ConstraintValidator.checkDeclarations` (all the fields of the sections reachable from a type, through
+the describer, declared types of lists, arrays and map values included), by the walk, and by the
+default engine before converting (R12: `checkDeclarations` of the target type on read, of the class of
+the source on write). A refused field is not cached: every use fails the same way. A declaration bound
+wider than the type (`@SerdeMax(1000)` on a `byte`) is accepted (spec, edge cases).
+
+**Rationale**: NTConfig requires a failure at the first use of the model, before any file read
+(NTConfig spec 002, US3-4): `checkDeclarations` gives it to NTConfig, and the default engine applies it
+before touching the destination (spec, US3-1). A `SerdeException` is enough: the error is a programming
+error, not a value error, and it is caught by the existing `catch`. Checking allowed values against the
+other text constraints of the field catches the declarations that would refuse every value they
+allow.
+
+**Alternatives considered**: a dedicated exception type (nothing to carry beyond the message); a check
+at class loading (no hook in the JVM); a cache of the refusals (an error must not depend on the order of
+the calls).
+
+## R14. Engines and order with spec 003
+
+**Decision**:
+
+- The implementation starts once spec 003 is merged into `dev`: `ConfigKeyDescriber`, `TypeKeys`,
+  `KeyEntry`, `SerdeException.getConfigPath()`, the metadata layer (`SerdeMetadata`, `WritePlan`,
+  `ReadPlan`) and the modules `serde-gson`, `serde-jackson`, `test-serde`. T001 checks it. If NTConfig
+  needs the default engine part sooner, phases 1 to 3 can be stacked on `feat/003-serde-engines`
+  after its Phase 4 (key access) instead of `dev`; the engines phase still waits for its Phase 6.
+- The Gson and Jackson engines check the constraints through the metadata layer of spec 003, with no
+  change to their modules: `SerdeMetadata.planWrite` checks the declarations and validates the source
+  with the resolver `WritePlan.replacement` (after its assertions); `ReadPlan.complete` validates the
+  result after its defaults and assertions; `SerdeMetadata.planRead` and `planReadInto` check the
+  declarations of the target first. The three are fork files of spec 003.
+- A shared suite `AbstractConstraintEquivalenceTest` in `test-serde`, run by `serde-gson` and
+  `serde-jackson`; each case runs the default engine too and compares both with its expected
+  violations, like the equivalence suites of spec 003.
+
+**Rationale**: the engines already follow the protocol of the metadata layer (contract metadata-layer
+§ 4 of spec 003) to apply `@SerdeDefault` and `@SerdeAssert`; the constraints are checked at the same
+points, after the same defaults, so the three engines give the same violations with no engine-specific
+code (FR-050). The dependency on spec 003 is real: without the key description, night-config cannot
+know the keys a Gson instance writes.
+
+**Alternatives considered**: a describer of the default engine written again in this spec (duplicate of
+spec 003); a check inside each engine module (three implementations of the same rules).
+
+## R15. Records, Kotlin, inheritance and the other serde annotations
+
+**Decision**:
+
+- **Records**: checked in both directions (constraints of the components). The default engine applies
+  neither `@SerdeDefault` nor `@SerdeAssert` when it reads a record (gap E3 of spec 003); the
+  constraints have no such limit: they need no instance nor supplier, and the walk reads the
+  component on the record built.
+- **Kotlin**: `@Target({FIELD, RECORD_COMPONENT})` and no `PARAMETER`, `METHOD` nor `TYPE_USE`. On a
+  Kotlin property (constructor or body) without use-site target, Kotlin applies an annotation to the
+  first applicable target among parameter, property and field; a Java annotation cannot target a
+  Kotlin property, and these annotations do not target parameters: they land on the backing field,
+  which the serde reads. `@field:` stays allowed. `@JvmRecord data class` gives record components.
+  The build of the fork has no Kotlin; the behavior is documented in the README, and NTConfig, whose
+  API is in Kotlin, tests it.
+- **Inheritance**: the fields of the superclasses are keys of the description (spec 003); their
+  constraints apply.
+- **`@SerdeSkip` and its variants**: through `KeyEntry.writeSkip` and `readSkip` (R8).
+- **`@SerdeDefault`**: value checked after its resolution (R8).
+- **`@SerdeAssert`**: unchanged, evaluated during the conversion (spec, edge cases).
+- **`@SerdeConfig`**: no new member (out of scope). Grouping the constraints there would need six
+  array members of six annotation types; the standalone annotations are enough.
+- **`@SerdeKey` and the naming strategy**: give `KeyEntry.key`, hence the path.
+
+**Rationale**: the annotations follow the existing `@SerdeAssert` (target `FIELD`) and add the record
+components, which the readers of a record use. Kotlin's defaulting rule (and its 2.2 variant
+`param-property`, which also falls back to the field) puts them where the serde reads them, without
+asking anything of the developer.
+
+## R16. Deprecated `@Spec*` annotations and upstream
+
+**Decision**: the `@Spec*` annotations, `ObjectConverter`, `ObjectBinder` and `AnnotationUtils` are not
+changed (upstream files, deprecated path). The README gives the replacement table:
+
+| Deprecated | Replacement in the serde |
+|---|---|
+| `@SpecIntInRange(min, max)`, `@SpecLongInRange` | `@SerdeMin(min)` and `@SerdeMax(max)` |
+| `@SpecDoubleInRange`, `@SpecFloatInRange` | `@SerdeDecimalMin` and `@SerdeDecimalMax` |
+| `@SpecStringInArray(value)` | `@SerdeAllowedValues(value)` (no `ignoreCase`) |
+| `@SpecStringInRange(min, max)` | none (lexicographic order, not exportable) |
+| `@SpecEnum` | an enum field |
+| `@SpecNotNull` | `@SerdeAssert(NOT_NULL)` |
+| `@SpecClassInArray`, `@SpecValidator` | none (`@SerdeAssert(CUSTOM)`, not exportable) |
+
+Upstream: the annotations, `FieldConstraints` and `PortablePattern` depend on nothing specific to the
+fork; the walk depends on the key description of spec 003, which is fork-specific. The registry
+`UPSTREAM-SYNC.md` lists the upstream commits ported into the fork; it is not concerned. Proposing the
+feature upstream is out of scope (spec); FR-062 keeps the annotations upstreamable.
+
+**Rationale**: mapping the `@Spec*` annotations onto the new checks would change a deprecated path that
+NTConfig does not use and that comes from upstream (constitution I); the table is enough for a
+developer who migrates.
+
+## R17. Impact on the API of `core` (japicmp)
+
+**Decision**: additions only: 8 annotations, `SerdeConstraints`, `FieldConstraints` (and its nested
+types), `ConstraintValidator`, `ConstraintViolation`, `SerdeConstraintException`. The upstream files
+`ObjectSerializer`, `AbstractObjectDeserializer` and `ObjectDeserializer` receive the calls of R12, no
+signature change. The metadata layer of spec 003 (fork files) receives calls, no
+signature change. japicmp stays green without new exclusion.
+
+## R18. Branches and stacked pull requests
+
+**Decision**: one branch and one pull request per phase of [tasks.md](tasks.md), stacked with
+`gh stack` from `dev`:
+
+```text
+gh stack init --base dev feat/004-constraint-declarations   # Phases 1 and 2
+gh stack add feat/004-portable-patterns                      # Phase 3
+gh stack add feat/004-default-engine-check                   # Phase 4
+gh stack add feat/004-engine-constraints                     # Phase 5
+gh stack add feat/004-constraints-docs                       # Phase 6
+```
+
+`gh stack submit` creates the pull requests; pushing is a decision of the user, not a task. Each branch
+builds and passes its tests on its own (`./gradlew build`), so a pull request can be merged as soon as
+the one below it is.
+
+**Rationale**: small pull requests that a reviewer reads in one sitting; the dependency order of the
+phases is the stack order.

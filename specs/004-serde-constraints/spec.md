@@ -131,7 +131,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - **`ConfigSpec`**: unchanged and unrelated.
 - **Kotlin**: a constraint written on a property of a Kotlin class (constructor parameter or body) lands on its backing field without an explicit use-site target, since the annotations apply to fields and record components only; `@field:` stays possible.
 - **Inheritance**: the constraints of a field declared in a superclass apply to the subclasses, like the key of the field.
-- **Concurrency**: the described constraints of a field are immutable and may be shared between threads.
+- **Concurrency**: the described constraints of a field are immutable and may be shared between threads; the first use of a class from several threads at once gives the same answer to each.
 
 ## Requirements *(mandatory)*
 
@@ -152,6 +152,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - **FR-013**: A null value MUST never be reported by a constraint of this spec.
 - **FR-014**: The comparisons MUST follow the edge cases: exact numeric comparison, NaN refused, length in code points, pattern searched anywhere with the ECMA-262 meaning, allowed values case sensitive.
 - **FR-015**: Models without any constraint annotation MUST convert exactly as before: same results, same errors, no new error kind.
+- **FR-016**: The declarations of a class MUST be read and checked once, then reused; a conversion whose type reaches no constraint MUST NOT walk the converted value a second time.
 
 **Patterns**
 

@@ -37,3 +37,4 @@
 - The other choices are decided with their rationale in [research.md](../research.md): both directions without phase, null never reported, length in code points, allowed values for text included, exclusive decimal bounds, records checked in both directions, Kotlin through the field target, `@Spec*` left as they are.
 - SC-007 assumes a small user test; failing that, read it again as a manual review criterion.
 - Iteration 1: all the items pass.
+- Iteration 2 (2026-12-28, `/speckit-clarify`): coverage scan of the taxonomy. The four questions of the session cover the high-impact gaps (API of the bounds, pattern dialect, reporting, reading access); no other question changes the API or the scope. Performance and concurrency were partial: FR-016 (declarations read once, no second walk for a type without constraint) and the concurrency edge case are added as decisions, without a question. All the items pass.

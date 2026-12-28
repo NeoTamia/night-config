@@ -70,15 +70,18 @@ file where `owner` is null, `motd = ""`, `slots = 3`, `port = 70000`:
 ```java
 SerdeEvaluator evaluator = SerdeConstraints.evaluator(context).orElseThrow();
 ModelEvaluation read = evaluator.evaluateRead(config, Server.class);
-read.assertionFailures();    // owner, motd, slots: three AssertionFailure, in key order
+read.assertionFailures();    // owner (NOT_NULL), motd (NOT_EMPTY), slots (CUSTOM): one per condition
 read.constraintViolations(); // port: one ConstraintViolation
 read.all();                  // the three assertion failures, then the constraint (order of a read)
 read.result();               // the Server read, with the values of the file
 ```
 
 `ObjectDeserializer.standard().deserializeFields(config, Server::new)` on the same file still raises a
-`SerdeAssertException` for `owner`, as before. A `isEven` that throws gives a failure of `slots` whose
+`SerdeAssertException` for `owner`, as before. An `isEven` that throws gives a failure of `slots` whose
 `cause()` is the exception.
+
+If the read stops on another error (a text for `slots`), `evaluateRead` raises a
+`SerdeEvaluationException` whose `getPartialEvaluation()` holds the failures found before it.
 
 Run: `./gradlew :core:test --tests '*SerdeEvaluatorTest'`.
 

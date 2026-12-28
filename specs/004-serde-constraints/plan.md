@@ -35,14 +35,14 @@ verdicts.
 
 **Project Type**: multi-module Gradle library; no new module.
 
-**Performance Goals**: no quantified goal. Declarations read once per field (cache); no walk when the root class reaches no constraint (FR-016); the walk is linear in the size of the converted value.
+**Performance Goals**: no quantified goal. Declarations read once per field (cache); no walk when the root class reaches no constraint (FR-016); outside an evaluation, one thread-local read per converted field (R19); the walk is linear in the size of the converted value.
 
-**Constraints**: no API break (japicmp); upstream files changed only by one statement per entry point (constitution I); behavior unchanged for the models without constraint (FR-015); tests first (constitution V); spec 003 merged first (research R14).
+**Constraints**: no API break (japicmp); upstream files changed only at the places of research R12 and R19 (constitution I, Complexity Tracking); behavior unchanged for the models without constraint (FR-015); tests first (constitution V); spec 003 merged first (research R14).
 
-**Scale/Scope**: 8 annotations, 9 public types (and the nested types of `FieldConstraints`), 4 package-private classes in `core.serde`; 2 upstream files changed at their public entry points (`ObjectSerializer`: 2 added statements; `ObjectDeserializer`: 2 added statements, 4 routed `return`; research R12); 2 fork files of spec 003 changed (`SerdeMetadata`, `ReadPlan`); 1 shared suite and 2 engine tests.
+**Scale/Scope**: 8 annotations, 10 public types (and the nested types of `FieldConstraints`), 7 package-private classes in `core.serde` (`ConstraintReader`, `PortablePattern`, `ConstraintWalker`, `ConstraintCheck`, `EvaluationScope`, `AssertionTest`, `EvaluationPaths`); `AnnotationProcessor` keeps the cause of an invoked method (2 changed lines, R19); 2 upstream files changed at their public entry points (`ObjectSerializer`: 2 added statements; `ObjectDeserializer`: 2 added statements, 4 routed `return`; research R12); 2 fork files of spec 003 changed (`SerdeMetadata`, `ReadPlan`); 1 shared suite and 2 engine tests.
 
-No "NEEDS CLARIFICATION" remains: the four decisions of the user are in the spec (Clarifications),
-the other choices in [research.md](research.md) (R1 to R18).
+No "NEEDS CLARIFICATION" remains: the six decisions of the user are in the spec (Clarifications),
+the other choices in [research.md](research.md) (R1 to R19).
 
 ## Constitution Check
 
@@ -50,7 +50,7 @@ the other choices in [research.md](research.md) (R1 to R18).
 
 | Principle | Verification | Before Phase 0 | After Phase 1 |
 |---|---|---|---|
-| I. Minimal divergence | Annotations, described values, walk, pattern translator, check: new files. Upstream files changed only at the public entry points of the default engine (`ObjectSerializer`: 2 added statements; `ObjectDeserializer`: 2 added statements, 4 routed `return`; `AbstractObjectDeserializer` untouched) and, for the evaluation of the assertions (R19), the condition of the `if (!assertField(...))` of `SerializerContext` and `DeserializerContext` routed through `EvaluationScope` (one changed line each), justified in "Complexity Tracking". `AnnotationProcessor` and the `@Spec*` path untouched. | ✅ | ✅ ([R12](research.md), [R16](research.md)) |
+| I. Minimal divergence | Annotations, described values, walk, pattern translator, check: new files. Upstream files changed only at the public entry points of the default engine (`ObjectSerializer`: 2 added statements; `ObjectDeserializer`: 2 added statements, 4 routed `return`; `AbstractObjectDeserializer` untouched) and, for the evaluation of the assertions (R19), the condition of the `if (!assertField(...))` of `SerializerContext` and `DeserializerContext` routed through `EvaluationScope` (one changed line each), and `AnnotationProcessor` keeps the cause of an invoked method (two changed lines), justified in "Complexity Tracking". The `@Spec*` path untouched. | ✅ | ✅ ([R12](research.md), [R16](research.md)) |
 | II. Registry kept up to date | No upstream change is ported; `UPSTREAM-SYNC.md` is not touched. The annotations stay upstreamable (FR-062). | ✅ | ✅ |
 | III. API compatibility | Additions only (R17); japicmp green without new exclusion. The public API exposes neither `ValueSerializer`, `SerializerContext`, `TypeConstraint` nor the compiled Java pattern. | ✅ | ✅ |
 | IV. Safe reading | No class is instantiated from the content of a file; the walk reads only objects already built by the engine. A pattern comes from the code (annotation), never from the file, but the text comes from the file: the subset does not bound backtracking, so `find` turns a `StackOverflowError` into a `SerdeException` (tested on a 10,000-character text, T006), and the README states that the time of a match is not bounded (contract pattern-subset § 4). | ✅ | ✅ |
@@ -66,7 +66,7 @@ the other choices in [research.md](research.md) (R1 to R18).
 specs/004-serde-constraints/
 ├── spec.md
 ├── plan.md                       # this file
-├── research.md                   # R1 to R18
+├── research.md                   # R1 to R19
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
@@ -101,7 +101,10 @@ core/src/main/java/re/neotamia/nightconfig/core/serde/
 ├── ModelEvaluation.java           # NEW (public record)
 ├── AssertionFailure.java          # NEW (public record)
 ├── FieldViolation.java            # NEW (public sealed interface)
-├── EvaluationScope.java           # NEW (package-private): collecting mode of one evaluation
+├── SerdeEvaluationException.java  # NEW (public): partial evaluation of a stopped evaluation
+├── EvaluationScope.java           # NEW (package-private): collecting mode, AssertionTest
+├── EvaluationPaths.java           # NEW (package-private): paths of the failures of the default engine
+├── AnnotationProcessor.java       # upstream: the cause of an invoked method kept, 2 changed lines (R19)
 ├── SerializerContext.java         # upstream: 1 changed line, the assertion test routed (R19)
 ├── DeserializerContext.java       # upstream: 1 changed line, the assertion test routed (R19)
 ├── ObjectSerializer.java          # upstream: 2 added statements (R12)
@@ -184,3 +187,4 @@ the declarations; the public check reuses the walk; the engines reuse the check)
 |---|---|---|
 | Calls at the public entry points of the upstream files `ObjectSerializer` (2 added statements) and `ObjectDeserializer` (2 added statements, 4 routed `return`) | The default engine must check the constraints of every conversion (FR-010); the entry points are the only places that see a whole conversion once, with the result and before anything is written | A check inside `SerializerContext` and `DeserializerContext` changes the loops of two upstream files in several places and needs a path stack there (R11); a wrapper engine forces every user to change their code (R12) |
 | One changed line in each of the upstream files `SerializerContext` and `DeserializerContext`: the condition of `if (!assertField(...))` routed through `EvaluationScope.checkAssertions` | The user chose a collecting mode of the engines (R19): only the place that tests the assertions can let the real conversion go on after a failure; outside an evaluation, the routed test behaves exactly as before | An evaluator that reads by itself from the raw configuration changes no upstream file but gives `CUSTOM` predicates another object than a normal read (not chosen by the user); a context parameter needs new constructors in both contexts |
+| Two changed lines in the upstream file `AnnotationProcessor`: `e` passed as the cause of the `SerdeException` of `supplierFromMethod` and `predicateFromMethod` | The exception of a static `CUSTOM` check is dropped today, so FR-036 cannot report it; it is an upstream bug of two tokens | Unwrapping the message text (the exception is gone, nothing to unwrap); refusing static checks (a regression for their users) |

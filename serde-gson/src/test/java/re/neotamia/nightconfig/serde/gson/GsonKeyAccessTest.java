@@ -42,7 +42,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The key access of the Gson engine, case by case (contract key-access K1, K2, K5 and K7; research
- * R12): the annotations of Gson, the exclusions the probe observes, the limits of the probe, and the
+ * R12): the annotations of Gson, the exclusions the probe observes, the limits of the probe, and
+ * the
  * contexts that mix the default engine and Gson.
  */
 class GsonKeyAccessTest {
@@ -235,7 +236,8 @@ class GsonKeyAccessTest {
                 .registerTypeAdapter(Colour.class, new ColourAdapter())
                 .create());
 
-        TypeKeys.Value value = assertInstanceOf(TypeKeys.Value.class, engine.describe(Colour.class));
+        TypeKeys.Value value =
+                assertInstanceOf(TypeKeys.Value.class, engine.describe(Colour.class));
 
         assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
     }
@@ -411,7 +413,8 @@ class GsonKeyAccessTest {
 
     @Test
     void theAlternateNamesOfTheNamingStrategyAreAcceptedKeys() {
-        assumeTrue(hasAlternateNames(), "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
+        assumeTrue(hasAlternateNames(),
+                "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
         GsonSerdeEngine engine = namingEngine();
 
         TypeKeys.Section section = section(engine, Named.class);
@@ -421,7 +424,8 @@ class GsonKeyAccessTest {
 
     @Test
     void theNamingStrategyAddsNothingToTheAlternateNamesOfSerializedName() {
-        assumeTrue(hasAlternateNames(), "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
+        assumeTrue(hasAlternateNames(),
+                "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
         GsonSerdeEngine engine = namingEngine();
         TypeKeys.Section section = section(engine, Renamed.class);
         Config source = newConfig();

@@ -612,13 +612,19 @@ class GsonConversionTest {
             int value = 1;
         }
 
-        assertThrows(SerdeException.class,
+        SerdeException onSerialize = assertThrows(SerdeException.class,
                 () -> engine().serialize(new Local(), JsonFormat.fancyInstance()::createConfig));
-        assertThrows(SerdeException.class, () -> engine().serializeFields(new Local(),
-                JsonFormat.fancyInstance()::createConfig));
-        assertThrows(SerdeException.class,
+        SerdeException onFields = assertThrows(SerdeException.class,
+                () -> engine().serializeFields(new Local(),
+                        JsonFormat.fancyInstance()::createConfig));
+        SerdeException onAnonymous = assertThrows(SerdeException.class,
                 () -> engine().serialize(new Object() {
                 }, JsonFormat.fancyInstance()::createConfig));
+
+        assertTrue(onSerialize.getMessage().contains(Local.class.getName()),
+                onSerialize.getMessage());
+        assertTrue(onFields.getMessage().contains(Local.class.getName()), onFields.getMessage());
+        assertTrue(onAnonymous.getMessage().contains("anonymous"), onAnonymous.getMessage());
     }
 
     /** An enum whose constants have a body: the constant is an anonymous subclass of the enum. */
@@ -697,7 +703,7 @@ class GsonConversionTest {
 
     @Test
     void theNumberStrategyKeepsThePrecisionOfANonStandardDecimal() {
-        // a double keeps 17 significant digits: the value below would come back as 1.2345678901234567E19
+        // a double keeps 17 significant digits: the value below comes back as 1.2345678901234567E19
         assertEquals(new BigDecimal("12345678901234567890.5"),
                 ExactNumberStrategy.exact(new TextNumber("12345678901234567890.5")));
         // a decimal beyond the range of a double would come back as an infinity

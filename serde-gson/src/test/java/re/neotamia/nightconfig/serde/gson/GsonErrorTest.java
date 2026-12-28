@@ -606,7 +606,8 @@ class GsonErrorTest {
         while (deepest.getCause() != null) {
             deepest = deepest.getCause();
         }
-        assertEquals(NumberFormatException.class, deepest.getClass(), "unexpected cause: " + deepest);
+        assertEquals(NumberFormatException.class, deepest.getClass(),
+                "unexpected cause: " + deepest);
         assertTrue(deepest.getMessage().contains(value), deepest.getMessage());
     }
 

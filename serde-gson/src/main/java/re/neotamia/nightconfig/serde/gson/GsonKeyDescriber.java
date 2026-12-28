@@ -30,7 +30,8 @@ import java.util.Set;
  * The keys come from the candidate fields of {@link GsonFields}, and the exclusions come from what
  * Gson does rather than from a recomputation of its rules: {@link GsonFieldProbe} observes the keys
  * Gson writes for a fresh instance, and the keys it skips on read. A type is a section when its
- * adapter is the built-in one, which a throwaway {@link Gson} gives; a type whose adapter is another
+ * adapter is the built-in one, which a throwaway {@link Gson} gives; a type whose adapter is
+ * another
  * one belongs to the developer, and is an {@link TypeKeys.Value.Reason#ADAPTER opaque value}.
  * <p>
  * The limits are the ones of the probe (research R12): a class Gson cannot instantiate, or whose

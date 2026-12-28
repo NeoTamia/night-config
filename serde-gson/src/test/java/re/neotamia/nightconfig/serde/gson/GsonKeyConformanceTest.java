@@ -32,9 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /**
- * The key access of the Gson engine, confronted with what Gson writes and reads (contract key-access
- * K3, research R12): the models of the equivalence suite, plus the renames, the alternate names, the
- * exclusions and the adapters that only Gson expresses.
+ * The key access of the Gson engine, confronted with what Gson writes and reads (contract
+ * key-access K3, research R12): the models of the equivalence suite, plus the renames, the
+ * alternate names, the exclusions and the adapters that only Gson expresses.
  */
 class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
 
@@ -275,8 +275,8 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
     }
 
     /**
-     * The conformance of {@code excludeFieldsWithoutExposeAnnotation()}: the models of the suite carry
-     * no {@code @Expose} field, so only the samples of the configuration are checked.
+     * The conformance of {@code excludeFieldsWithoutExposeAnnotation()}: the models of the suite
+     * carry no {@code @Expose} field, so only the samples of the configuration are checked.
      */
     @Nested
     class WhenTheExposeAnnotationIsRequired extends AbstractKeyConformanceTest {
@@ -362,7 +362,7 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
         }
     }
 
-    /** The conformance of a naming strategy, alternates included when the bound of Gson has them. */
+    /** The conformance of a naming strategy, with the alternates the bound of Gson declares. */
     @Nested
     class WithANamingStrategy extends AbstractKeyConformanceTest {
 

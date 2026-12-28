@@ -281,7 +281,8 @@ final class GsonErrorLocator {
 
     /**
      * @param field the field of a member described as a key
-     * @return true if the descent can read or write the field with its declared type: the adapter of
+     * @return true if the descent can read or write the field with its declared type: the adapter
+     *         of
      *         {@code @JsonAdapter} applies to the field alone, so another type is opaque
      */
     private static boolean bindable(@Nullable Field field) {

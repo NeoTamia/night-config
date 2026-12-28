@@ -179,13 +179,21 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   named module of Gson does not export (R18). Decision: the graph read by Gson is converted after
   the read, guided by the declared types (`UntypedValues`): a value declared `Object` becomes
   `Config.inMemory()` (or a `List` of them), the values of a declared dictionary, collection or array
-  are converted in place. Two limits remain, documented in T041: a target declared as a `Map` keeps
-  the map class Gson chose (its values are configurations), and a value held by a final field, a
-  record component for example, cannot be replaced. A configuration obtained this way is in memory:
+  are converted in place. A target whose type says nothing about its values holds values of
+  `Object`: a wildcard (`List<?>`, `Map<String, ?>`), a dictionary or a collection declared raw, and
+  a type variable, resolved against the declaration it is read with (`Box<T>` read as
+  `Box<Object>`). Three limits remain, documented in T041: a target declared as a `Map` keeps the
+  map class Gson chose (its values are configurations); only the dictionary Gson builds for an
+  untyped target is converted, so a map an adapter of the developer produced stays as it is; and a
+  value held by a final field, a record component for example, cannot be replaced. A configuration
+  obtained this way is in memory:
   the format of the file is not reachable from an adapter, which Gson builds once for the whole
   instance. Tested by T017 (`anUntypedSectionIsAConfigurationAndNotAnEngineClass`,
   `anUntypedValueOfADictionaryIsAConfigurationToo`, `anUntypedListOfSectionsIsAListOfConfigurations`,
-  `anUntypedArrayIsConvertedToo`, `anUntypedValueOfAPrivateFieldIsAConfigurationToo`).
+  `anUntypedArrayIsConvertedToo`, `anUntypedValueOfAPrivateFieldIsAConfigurationToo`,
+  `aWildcardDictionaryHoldsConfigurations`, `aWildcardListHoldsConfigurations`,
+  `aRawDictionaryHoldsConfigurations`, `aRawCollectionHoldsConfigurations`, and
+  `aTypeVariableIsResolvedAgainstTheDeclaration`).
 - **E15: `NaN` and infinity.** The default engine writes `NaN` to TOML (its `supportsType` accepts a
   `double`); Gson refuses a special floating point value unless the instance is built with
   `serializeSpecialFloatingPointValues()`, which FR-004 forbids adding (it would change what the
@@ -200,7 +208,11 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `null` tree, and the fields of the class are lost. Rule D1 forbids a silent loss. Decision: the
   engine refuses a local, anonymous or synthetic class with a `SerdeException` that names the class,
   before Gson is called (`GsonSerdeEngine.toTree`, T020), proven by T017:
-  `aLocalOrAnonymousClassIsAnExplicitError`, on `serialize` and on `serializeFields`.
+  `aLocalOrAnonymousClassIsAnExplicitError`, on `serialize` and on `serializeFields`. The refusal
+  covers the value the engine is given, not the members of a named class: a field of type `Object`
+  that holds an anonymous class is written as `null` by Gson, whose exclusions answer before any
+  factory of the module, and the loss is documented here, in the README and in the Javadoc of
+  `UnnamedClasses`, with `aNestedAnonymousClassIsLostAndTheLimitIsDocumented` pinning it (T041).
 
 ---
 
@@ -649,8 +661,8 @@ each engine writes and reads.
   `japicmp` reports no break. The describer of a deserializer alone classifies the shape of a type from its
   class (an enum, a collection, a dictionary, an array, a scalar, otherwise a section), because a
   deserializer is looked up with a value rather than with a class (deviation below). The exactness
-  case writes into a `LinkedHashMap`-backed configuration: `Config.inMemory()` is hash ordered, and
-  the rule of K1 is the write order, not a hash order.
+  case writes into a `LinkedHashMap`-backed configuration: the rule of K1 is the write order, and
+  the dictionary of the suite must not depend on `nightconfig.preserveInsertionOrder`.
 - [X] T031 [US3] Create
   `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/AbstractKeyConformanceTest.java`
   (K3, FR-023, SC-004): abstract methods `ConfigSerializer engineSerializer()`,
@@ -819,6 +831,10 @@ with their equivalent.
   § 4, Gson column; key-access K5: path `[key of the field]`).
   **Done when**: `./gradlew :serde-gson:test --tests '*GsonForbiddenAnnotationsTest*'` succeeds
   for the `describe` cases (lower bound; both bounds in T040). Depends on T038.
+  **Carried from the second review**: an error of the probe carries an empty `getConfigPath()` even
+  when one member is to blame (`GsonKeyAccessTest.BrokenHolder`: a field adapter that refuses to
+  write). The probe has the candidate key when it fails on read, and could give the path; this task
+  adds the paths of the annotations, so it adds that one too, with a test.
 - [ ] T040 [US2] Integrate the layer in `GsonSerdeEngine` (contract metadata-layer § 4, G7;
   data-model `GsonSerdeEngine.metadata`): `planWrite`, replacement in place in
   `JsonTreeConverter` (the replacement is converted by `serialize` of the engine with the declared type of the
@@ -1099,8 +1115,9 @@ reason. None of them weakens an expectation on an engine.
   to fill `KeyEntry.javaName`.
 
 - **T031, the suite writes into a `LinkedHashMap`-backed configuration** (K1: the order is the write
-  order, and `Config.inMemory()` is hash ordered), and `Models.blank` makes the no-argument
-  constructor accessible, because a model of an engine module may be package-private.
+  order, and the suite must not depend on `nightconfig.preserveInsertionOrder`, which decides the
+  dictionary of `Config.inMemory()`), and `Models.blank` makes the no-argument constructor
+  accessible, because a model of an engine module may be package-private.
 - **T032, a class of the JDK reacts differently at the two bounds**: Gson 2.10.1 fails while building
   the adapter of `java.time.LocalDate`, and 2.15.0 blocks the reflection and writes it as a single
   value. The case therefore pins both outcomes (an error that names the class, or an opaque value),
@@ -1184,13 +1201,77 @@ Each of these failed before the corresponding fix, in a `fix(serde-gson)` or `te
   lines covered by design: T032 covers it.
 - **HOCON empty string**: the models keep their workaround (T014), and
   `anEmptyStringSurvivesEveryFormatThatAcceptsIt` proves JSON, TOML and YAML only, with the reason in
-  a comment. The issue to file is below.
+  a comment. The issue is filed, see "Left open".
+
+### Reds observed while fixing the second review (T001 to T033)
+
+Each case failed before its fix, in the `fix(...)` commit named beside it:
+
+- `theNumbersOfAJsonElementFieldKeepTheirType` (the E14 correction of the second review): `a` and
+  `b` written `"5"` and `"1.5"`, because a number of a `JsonElement` field went through
+  `BigDecimal`, hence the "big number as text" rule.
+- `aFieldExcludedOnReadDoesNotStealThePath` (`[ignored]` instead of `[section, port]`),
+  `aFieldSkippedByAnExclusionStrategyDoesNotStealThePath` (`[excluded]`),
+  `aFieldOutOfTheVersionDoesNotStealThePath` (`[legacy]`), `aFieldExcludedOnWriteDoesNotStealThePath`
+  (`[ignored]` instead of `[written]`) and `aTransientFieldGsonReadsIsAKey` (no path at all: `[]`):
+  the locator recomputed the exclusions of Gson instead of asking the description.
+- `aWildcardDictionaryHoldsConfigurations`, `aWildcardListHoldsConfigurations`,
+  `aRawDictionaryHoldsConfigurations`, `aRawCollectionHoldsConfigurations` and
+  `aTypeVariableIsResolvedAgainstTheDeclaration`: `com.google.gson.internal.LinkedTreeMap` reached
+  the user, the declared type carrying no type argument to guide the conversion.
+- `aLocalOrAnonymousClassIsAnExplicitError` (the blocking item): `SerializationException`
+  "Gson cannot convert a local, anonymous or synthetic class" for `Level.HIGH` of an enum whose
+  constant has a body, since such a constant is an anonymous subclass.
+- `GsonKeyConformanceTest` `Exposed (8) reads a key it does not skip` and
+  `Exposed (8) writes each key in the shape it describes`: the sample compared two `Colour` without
+  `equals`, and the shape check read the described *type* of a field whose `@JsonAdapter` makes the
+  key a single value.
+- `anIntegralNumberIsAScalarAndNotAnAdapter`: `int` described `Value(ADAPTER)`, since the wrapper of
+  `IntegralNumbers` was not unwrapped as the one of `StrictEnums` was.
+- `theNamingStrategyAddsNothingToTheAlternateNamesOfSerializedName`: `[b, c, other]` listed for a
+  `@SerializedName` field, a name Gson does not accept at 2.15.0.
+- `aStaticFieldGsonWritesIsAKey`: `[userName, cache]` where Gson writes `[userName, counter]`.
+- `theNumberStrategyKeepsThePrecisionOfANonStandardDecimal`: `1.2345678901234567E19` for
+  `12345678901234567890.5`.
+
+### Deviations recorded while fixing the second review
+
+- **A deserializer-only describer does not report an adapter of the developer**: the review asked
+  that an adapter registered on the deserializer never give `ADAPTER`. A deserializer is looked up
+  with a *value*, not with a class, so the describer of an `ObjectDeserializer` alone cannot tell
+  whether a value would find an adapter without one; reporting `ADAPTER` for every value of a type
+  would be wrong the other way. The shape of such a type is therefore read from its class, and
+  `ADAPTER` stays out of that branch (see the deviation of T028). A hook in
+  `ObjectDeserializer.findValueDeserializer` would be needed to do better, which the contract does
+  not allow at this stage.
+- **`Object.class` is a section for the default engine, a single value for Gson**: rule K6 says a
+  class without field gives a section without entry, which `Object` is for the default engine (it
+  chooses a serializer from the class it is given). Gson writes an untyped value as a single value.
+  Each engine describes what it does, the divergence is documented in the Javadoc of
+  `DefaultKeyDescriber` and pinned by `anUntypedTargetIsAnEmptySection`.
+- **The shape check of the conformance skips the fields with a field-level adapter**:
+  `hasShapeOfItsType(KeyEntry)` is a hook of the suite, which the Gson module overrides for
+  `@JsonAdapter`: the adapter of the annotation applies to the field alone, so the *type* of the
+  field is described as the engine writes it elsewhere. The key stays checked by the other concerns.
+- **The conformance of a configuration that renames every field leaves the models out**:
+  `models()` is a hook of the suite; the naming strategy of the sample gives every field of the suite
+  an alias, which `assertAlternateKeys` cannot confront field by field (Gson reads the first field
+  that accepts the name). That conformance runs on its own samples only.
+- **The error locator takes its keys from the description**, and falls back on
+  `GsonFields.isKey` when the describer refuses the class: the description already observes every
+  exclusion of Gson through the probe, and a field carrying `@JsonAdapter` stays opaque, since the
+  descent would read the declared type with another adapter than the field.
+- **Only the dictionary of Gson is converted (E14)**: `UntypedValues` compares the class of a value
+  with the class a default `Gson` gives `{}`, so a map an adapter of the developer produced is left
+  as it is. A type variable the declaration does not bind falls back on its bound when that bound is
+  a class, on `Object` otherwise, which keeps a self-referential bound (`T extends Comparable<T>`)
+  from looping.
 
 ---
 
 ## Left open
 
-### The HOCON writer and the empty string (issue to file)
+### The HOCON writer and the empty string (filed as https://github.com/NeoTamia/night-config/issues/56)
 
 `HoconWriter.canBeUnquoted("")` answers `true`, so the writer emits an empty value for an empty
 `String` and the parser of the fork then refuses the text the writer produced. The defect is in the

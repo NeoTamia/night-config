@@ -54,8 +54,8 @@ import java.util.Set;
 final class UntypedValues {
 
     /**
-     * The class of the dictionary Gson builds for an untyped target, probed once: only that class is
-     * converted, so that a map of the developer is never replaced.
+     * The class of the dictionary Gson builds for an untyped target, probed once: only that class
+     * is converted, so that a map of the developer is never replaced.
      */
     private static final Class<?> UNTYPED_MAP = new Gson().fromJson("{}", Object.class).getClass();
 
@@ -132,8 +132,8 @@ final class UntypedValues {
     }
 
     /**
-     * Replaces the type variables and the wildcards of a declared type by what the declaration says,
-     * so that a value of a wildcard, of a raw container or of a variable is a value of
+     * Replaces the type variables and the wildcards of a declared type by what the declaration
+     * says, so that a value of a wildcard, of a raw container or of a variable is a value of
      * {@code Object}.
      *
      * @param type      the declared type
@@ -226,7 +226,8 @@ final class UntypedValues {
     }
 
     private static void convertMapValues(Object value, Type valueType,
-                                         Map<TypeVariable<?>, Type> variables, Set<Object> visited) {
+                                         Map<TypeVariable<?>, Type> variables,
+                                         Set<Object> visited) {
         if (!(value instanceof Map<?, ?> map)) {
             return;
         }
@@ -244,7 +245,8 @@ final class UntypedValues {
     }
 
     private static void convertElements(Object value, Type elementType,
-                                        Map<TypeVariable<?>, Type> variables, Set<Object> visited) {
+                                        Map<TypeVariable<?>, Type> variables,
+                                        Set<Object> visited) {
         if (value instanceof List<?> list) {
             for (int i = 0; i < list.size(); i++) {
                 Object converted = convert(list.get(i), elementType, variables, visited);

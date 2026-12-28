@@ -84,7 +84,8 @@ public final class GsonSerdeEngine
      * Describes the keys Gson writes and reads for a type (contract key-access K1 to K3).
      * <p>
      * The description is computed once per type and kept: the derived instance is immutable, so the
-     * answer cannot age (rule K7). The cost of a first call is the cost of the probe, which builds a
+     * answer cannot age (rule K7). The cost of a first call is the cost of the probe, which builds
+     * a
      * fresh instance and writes it, then reads one key at a time.
      *
      * @param type the type to describe, generic parameters included

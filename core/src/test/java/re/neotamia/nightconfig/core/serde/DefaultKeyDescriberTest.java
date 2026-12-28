@@ -37,7 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The key access of the default engine (contract key-access K1, K2, K4, K6, K7; data-model
- * {@code TypeKeys} and {@code KeyEntry}): the key a field takes, the order of the entries, the skips
+ * {@code TypeKeys} and {@code KeyEntry}): the key a field takes, the order of the entries, the
+ * skips
  * of the fork, and the shape of each described type.
  * <p>
  * The descriptions are confronted with what {@link ObjectSerializer} writes (K3), so that the
@@ -313,7 +314,8 @@ class DefaultKeyDescriberTest {
                 .orElseThrow(() -> new AssertionError("no describer"));
 
         for (Class<?> type : List.of(Renamed.class, Derived.class, Skipped.class)) {
-            // a dictionary that keeps the write order: Config.inMemory() is hash ordered
+            // a dictionary that keeps the write order, whatever nightconfig.preserveInsertionOrder
+            // says: the suite must not depend on a system property
             Config written = serializer.serializeFields(blank(type),
                     () -> Config.of(LinkedHashMap::new, InMemoryFormat.defaultInstance()));
 

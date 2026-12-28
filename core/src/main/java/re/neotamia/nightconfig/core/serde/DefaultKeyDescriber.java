@@ -48,6 +48,11 @@ import java.util.UUID;
  * Nothing is cached: an {@link ObjectSerializer} stays modifiable ({@code setNamingStrategy},
  * {@code registerTypeAdapter}), so every call reads its current state (rule K7). The describer is
  * therefore immutable and safe under concurrent access, since it only holds the engine.
+ * <p>
+ * A type without field is a section without entry (rule K6), {@code Object} included: the default
+ * engine chooses a serializer from the class it is given, and {@code Object} has no field. An
+ * engine that writes {@code Object} as a single value describes it as such, and each engine says
+ * what it does.
  */
 final class DefaultKeyDescriber implements ConfigKeyDescriber {
 
@@ -195,7 +200,8 @@ final class DefaultKeyDescriber implements ConfigKeyDescriber {
     /**
      * The classes a standard deserializer of the default engine reads as a single value: a
      * deserializer is looked up with a value rather than with a class, so the list of its provider
-     * is mirrored here, and it comes before the {@link Iterable} test because a {@link Path} is one.
+     * is mirrored here, and it comes before the {@link Iterable} test, because a {@link Path} is
+     * one.
      *
      * @param raw a class
      * @return true if the default engine reads the type as a single value

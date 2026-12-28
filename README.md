@@ -876,6 +876,14 @@ named class, is written as a `null` entry, because the exclusions of Gson answer
 of the module. An enum constant that has a body is not concerned, it is written under the name of
 its constant.
 
+A value of a type that says nothing about its contents comes back as a configuration, not as a
+dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard (`List<?>`,
+`Map<String, ?>`), a dictionary or a collection declared raw, and a type variable read through its
+declaration (`Box<T>` read as `Box<Object>`). Three limits remain. A target declared as a `Map`
+keeps the map class Gson chose, and only its values become configurations. A map produced by an
+adapter of your own is left as it is. A value held by a final field, a record component for
+example, cannot be replaced.
+
 ---
 
 ## Concurrent Configurations

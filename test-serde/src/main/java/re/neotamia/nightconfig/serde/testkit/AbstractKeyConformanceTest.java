@@ -33,8 +33,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * FR-023, SC-004): each answer of the describer is confronted with what the engine actually writes
  * and reads, on the models of the equivalence suite and on the samples the engine adds.
  * <p>
- * The suite is an abstract class: an engine module extends it with its engine and its describer, and
- * adds the samples that only its engine can express (renames, alternate names, exclusions,
+ * The suite is an abstract class: an engine module extends it with its engine and its describer,
+ * and adds the samples that only its engine can express (renames, alternate names, exclusions,
  * adapters). A failure names the sample and the concern.
  */
 public abstract class AbstractKeyConformanceTest {
@@ -55,8 +55,8 @@ public abstract class AbstractKeyConformanceTest {
     protected abstract ConfigKeyDescriber describer();
 
     /**
-     * Instances specific to the engine under test: renames, alternate names, exclusions, types taken
-     * by an adapter.
+     * Instances specific to the engine under test: renames, alternate names, exclusions, types
+     * taken by an adapter.
      *
      * @return the extra samples, empty by default
      */
@@ -176,9 +176,9 @@ public abstract class AbstractKeyConformanceTest {
     }
 
     /**
-     * The converse of {@link #assertSkippedKeyIsNotRead}: a key the description does not skip on read
-     * is read, and gives the value of the sample back. The whole sample is read, since an engine may
-     * require a key that it always reads (the default engine refuses a missing entry).
+     * The converse of {@link #assertSkippedKeyIsNotRead}: a key the description does not skip on
+     * read is read, and gives the value of the sample back. The whole sample is read, since an
+     * engine may require a key that it always reads (the default engine refuses a missing entry).
      */
     private void assertReadKeyIsRead(Object sample) {
         TypeKeys.Section section = sectionOf(sample);

@@ -29,14 +29,20 @@ import re.neotamia.nightconfig.serde.gson.other.AliasingStrategies;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -393,6 +399,23 @@ class GsonKeyAccessTest {
     static class StaticHolder {
         static String shared = "s";
 
+        static int bumps = 0;
+
+        int value = 1;
+    }
+
+    /** A singleton: its static field is of the class itself. */
+    static class Singleton {
+        static Singleton instance = new Singleton();
+
+        int value = 1;
+    }
+
+    /** A static field with an adapter of its own. */
+    static class AdaptedStatic {
+        @JsonAdapter(ColourAdapter.class)
+        static Colour colour = new Colour();
+
         int value = 1;
     }
 
@@ -422,6 +445,100 @@ class GsonKeyAccessTest {
         assertThrows(SerdeException.class, () -> engine.deserialize(source, StaticHolder.class));
 
         assertEquals("kept", StaticHolder.shared);
+    }
+
+    @Test
+    void aStaticFieldIsNotNullWhileTheDescriptionRuns() throws Exception {
+        StaticHolder.shared = "kept";
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+        AtomicInteger nulls = new AtomicInteger();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> describing = pool.submit(() -> {
+                for (int i = 0; i < 400; i++) {
+                    engine.describe(StaticHolder.class);
+                }
+                return null;
+            });
+            while (!describing.isDone()) {
+                if (StaticHolder.shared == null) {
+                    nulls.incrementAndGet();
+                }
+            }
+            describing.get();
+        } finally {
+            pool.shutdown();
+        }
+
+        assertEquals(0, nulls.get(), "a static field was null while the class was described");
+        assertEquals("kept", StaticHolder.shared);
+    }
+
+    @Test
+    void aStaticCounterIncrementedDuringTheDescriptionKeepsItsValue() throws Exception {
+        StaticHolder.bumps = 0;
+        int increments = 200_000;
+        ExecutorService pool = Executors.newFixedThreadPool(5);
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int thread = 0; thread < 4; thread++) {
+                futures.add(pool.submit(() -> {
+                    for (int i = 0; i < 400; i++) {
+                        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                                .create());
+                        engine.describe(StaticHolder.class);
+                    }
+                    return null;
+                }));
+            }
+            Future<?> bumping = pool.submit(() -> {
+                for (int i = 0; i < increments; i++) {
+                    StaticHolder.bumps++;
+                }
+                return null;
+            });
+            for (Future<?> future : futures) {
+                future.get();
+            }
+            bumping.get();
+        } finally {
+            pool.shutdown();
+        }
+
+        assertEquals(increments, StaticHolder.bumps,
+                "the description rolled a concurrent write back");
+    }
+
+    @Test
+    void aStaticFieldOfItsOwnClassKeepsItsValue() {
+        Singleton.instance = new Singleton();
+        Singleton kept = Singleton.instance;
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+
+        TypeKeys.Section section = section(engine, Singleton.class);
+
+        assertSame(kept, Singleton.instance);
+        assertEquals(List.of("instance", "value"), section.entries().stream()
+                .map(KeyEntry::key).toList());
+    }
+
+    @Test
+    void aStaticFieldWithAFieldAdapterKeepsItsValue() {
+        Colour kept = AdaptedStatic.colour;
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+
+        TypeKeys.Section section = section(engine, AdaptedStatic.class);
+
+        assertSame(kept, AdaptedStatic.colour);
+        assertEquals(List.of("colour", "value"), section.entries().stream()
+                .map(KeyEntry::key).toList());
     }
 
     @Test

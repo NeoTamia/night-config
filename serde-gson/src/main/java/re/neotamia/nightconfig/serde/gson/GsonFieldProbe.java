@@ -14,14 +14,10 @@ import re.neotamia.nightconfig.core.serde.SerdeException;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -38,10 +34,9 @@ import java.util.Set;
  * obtained are the written keys, in order;</li>
  * <li>on read, for each candidate key, the text {@code {"key": null}} is read with a reader that
  * notes the path of each {@code skipValue()} call: a key whose path is skipped is a key Gson does
- * not read. A static field is a key when the exclusions of the instance keep the static modifiers,
- * and Gson then writes the null of the probe into it: the static fields of the class are saved
- * before each read and restored after it, so that describing a type never changes the state of the
- * program.</li>
+ * not read. The read runs with a copy of the derived instance whose field adapters refuse every
+ * value, so that a key Gson reads fails before the field is set: nothing is written, not even into
+ * a static field, and the description is safe for several threads (rule K7).</li>
  * </ul>
  * Two limits are documented (README): the write probe needs a fresh instance, so a class that Gson
  * cannot construct, or whose constructor refuses the default values, cannot be described; the probe
@@ -94,60 +89,24 @@ final class GsonFieldProbe {
      */
     @NotNull
     Set<String> skippedOnRead(@NotNull Type type, @NotNull Collection<String> candidates) {
+        Class<?> raw = rawType(type);
+        Gson probe = gson.newBuilder()
+                .registerTypeAdapterFactory(new ThrowingFieldReads(raw))
+                .create();
         Set<String> skipped = new HashSet<>();
-        Map<Field, Object> statics = staticFields(rawType(type));
         for (String key : candidates) {
             PathNotingReader reader = new PathNotingReader(singleKeyText(key));
             try {
-                gson.fromJson(reader, type);
+                probe.fromJson(reader, type);
             } catch (RuntimeException ignored) {
-                // the adapter of the key may refuse a null value: the skip is already noted
-            } finally {
-                restore(statics);
+                // a key Gson reads reaches the adapter that refuses the null of the probe, before
+                // the field is set; a key it skips never reaches one
             }
             if (reader.skipped.contains("$." + key)) {
                 skipped.add(key);
             }
         }
         return skipped;
-    }
-
-    /**
-     * @param raw the class the probe reads
-     * @return the value of each static field of the class and of its superclasses, by field
-     */
-    private static Map<Field, Object> staticFields(Class<?> raw) {
-        Map<Field, Object> values = new LinkedHashMap<>();
-        for (Class<?> current = raw; current != null && current != Object.class;
-             current = current.getSuperclass()) {
-            for (Field field : current.getDeclaredFields()) {
-                int modifiers = field.getModifiers();
-                if (!Modifier.isStatic(modifiers) || Modifier.isFinal(modifiers)
-                        || field.isSynthetic()) {
-                    continue;
-                }
-                try {
-                    field.setAccessible(true);
-                    values.put(field, field.get(null));
-                } catch (ReflectiveOperationException | RuntimeException ignored) {
-                    // a static field the probe cannot reach keeps the value Gson gives it
-                }
-            }
-        }
-        return values;
-    }
-
-    /**
-     * @param values the value of each static field, as {@link #staticFields(Class)} read them
-     */
-    private static void restore(Map<Field, Object> values) {
-        for (Map.Entry<Field, Object> entry : values.entrySet()) {
-            try {
-                entry.getKey().set(null, entry.getValue());
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // a static field the probe cannot write keeps the value Gson gave it
-            }
-        }
     }
 
     private Object freshInstance(Class<?> raw, Type type) {
@@ -217,6 +176,70 @@ final class GsonFieldProbe {
         @Override
         public Object read(JsonReader in) {
             throw new UnsupportedOperationException("The probe only writes");
+        }
+    }
+
+    /**
+     * Refuses to read any value, so that the read probe cannot write into the object it reads: a
+     * key Gson reads asks for the value of the field and fails before the field is set, and a key
+     * it skips is skipped before any adapter runs.
+     */
+    private static final class ThrowingFieldReads implements TypeAdapterFactory {
+
+        private final Class<?> root;
+
+        private ThrowingFieldReads(Class<?> root) {
+            this.root = root;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+            if (type.getRawType() == root) {
+                // the class as the type of one of its own fields, a singleton for example: it
+                // reads at the root, and refuses to read anywhere else
+                return (TypeAdapter<T>) new RootRead<>(gson.getDelegateAdapter(this, type));
+            }
+            return (TypeAdapter<T>) new ReadRefusal();
+        }
+    }
+
+    /** Reads the root of the probe, and refuses to read a value of a field. */
+    private static final class RootRead<T> extends TypeAdapter<T> {
+
+        private final TypeAdapter<T> delegate;
+
+        private RootRead(TypeAdapter<T> delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void write(JsonWriter out, T value) throws IOException {
+            delegate.write(out, value);
+        }
+
+        @Override
+        public T read(JsonReader in) throws IOException {
+            if (!"$".equals(in.getPath())) {
+                throw new IllegalStateException("The probe only reads the root of "
+                        + "a value, not the value of a field, at " + in.getPath());
+            }
+            return delegate.read(in);
+        }
+    }
+
+    /** Refuses to read, whatever the value is. */
+    private static final class ReadRefusal extends TypeAdapter<Object> {
+
+        @Override
+        public void write(JsonWriter out, Object value) throws IOException {
+            out.nullValue();
+        }
+
+        @Override
+        public Object read(JsonReader in) {
+            throw new IllegalStateException("The probe reads whether a key is skipped, "
+                    + "not the value of a field, at " + in.getPath());
         }
     }
 

@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.FieldNamingStrategy;
 import com.google.gson.Gson;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.JsonElement;
 import com.google.gson.TypeAdapter;
 import com.google.gson.annotations.SerializedName;
@@ -125,8 +126,9 @@ final class GsonKeyDescriber {
                 candidates.add(candidate);
             }
         }
-        Set<String> skipped = probe.skippedOnRead(type,
-                candidates.stream().map(GsonFields.Candidate::key).toList());
+        Set<String> skipped = probe.skippedOnRead(type, candidates.stream()
+                .filter(candidate -> probeable(candidate.field()))
+                .map(GsonFields.Candidate::key).toList());
         List<KeyEntry> entries = new ArrayList<>(candidates.size());
         for (GsonFields.Candidate candidate : candidates) {
             entries.add(new KeyEntry(candidate.javaName(), kindOf(raw), candidate.key(),
@@ -136,6 +138,17 @@ final class GsonKeyDescriber {
                     candidate.field()));
         }
         return entries;
+    }
+
+    /**
+     * @param field a candidate field
+     * @return true if the read probe can try the key: a static field that carries an adapter of its
+     *         own is written by Gson without entering the adapter (the adapter of
+     *         {@code @JsonAdapter} is null-safe), so the probe would set the static to null
+     */
+    private static boolean probeable(Field field) {
+        return !Modifier.isStatic(field.getModifiers())
+                || field.getAnnotation(JsonAdapter.class) == null;
     }
 
     private static KeyEntry.Kind kindOf(Class<?> raw) {

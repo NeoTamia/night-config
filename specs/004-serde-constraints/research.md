@@ -132,9 +132,20 @@ into a `java.util.regex.Pattern` that has the ECMA-262 meaning:
 - `\s` and `\S` become the explicit class of the ECMA-262 white spaces and line terminators (Java's
   `\s` is ASCII);
 - `\v` becomes `\x0B` (Java's `\v` is a class of vertical spaces);
-- `\u{...}` becomes `\x{...}`;
-- the rest is copied: `\d`, `\w`, `\b` and their negations are ASCII in both dialects (since JDK 19,
-  Java's `\b` follows `\w`).
+- `\b` and `\B` become lookarounds over `[A-Za-z0-9_]` (`(?:(?<=W)(?!W)|(?<!W)(?=W))` and its
+  negation): since JDK 19 Java's `\b` is ASCII, but it still counts a non-spacing mark after a word
+  character as a word character (`a\b` does not match `"a\u0301"` in Java, it does in ECMA-262);
+- the rest is copied: `\d`, `\w` and their negations are ASCII in both dialects.
+
+`\u{...}` is refused (`code point escape`): an engine without the flag `u` reads it as `u{...}`, the
+whitelist of NTSchema 001 refuses it, and the character itself means the same. The escapes that Java
+accepts and ECMA-262 `u` refuses (`\-` outside a class, `\,`, `\:`...) and the quantifier bounds above
+`2147483647` are refused with a name (contract pattern-subset § 3).
+
+**Cost**: the subset does not bound backtracking. A repeated group over 2,000 characters exhausts the
+stack of `java.util.regex`; `find` catches `StackOverflowError` and raises a `SerdeException`
+(contract pattern-subset § 4), so that a long value in a file never escapes as an `Error` past every
+`catch (Exception)`. The time of a match stays unbounded: the README gives the patterns to avoid.
 
 The check is a search (`Matcher.find()`), not a whole match: JSON Schema's `pattern` is not
 anchored. The described pattern (R10) gives the text as written: the integrator exports it as is.
@@ -148,9 +159,8 @@ build or to test.
 **Rationale**: the user chose one verdict everywhere. The subset is part of the ECMA-262 syntax, and of
 what NTSchema spec `002-json-schema-coverage` accepts: every pattern accepted here is accepted by any
 JSON Schema validator and by NTSchema 002, with the same meaning. It is close to the whitelist of
-NTSchema spec `001-schema-model-validation` (constructs common to ECMA-262 and Java), which may still
-refuse a construct of the subset (`\u{...}`, translated here); NTConfig, which depends on both, runs the
-corpus of this spec against NTSchema. Refusing at the first use (R13)
+NTSchema spec `001-schema-model-validation` (constructs common to ECMA-262 and Java); NTConfig, which
+depends on both, runs the corpus of this spec against NTSchema to confirm it. Refusing at the first use (R13)
 keeps an unsupported construct from reaching a file. The translation covers the few constructs that
 both dialects accept with different meanings; without it, the subset would have to drop `.`, `$` and
 `\s`, which are in most real patterns.

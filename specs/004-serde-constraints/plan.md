@@ -53,7 +53,7 @@ the other choices in [research.md](research.md) (R1 to R18).
 | I. Minimal divergence | Annotations, described values, walk, pattern translator, check: new files. Upstream files changed only at the public entry points of the default engine (`ObjectSerializer`: 2 added statements; `AbstractObjectDeserializer`: 2 added statements, 2 routed `return`; `ObjectDeserializer`: 2 routed `return`), justified in "Complexity Tracking". `AnnotationProcessor`, `SerializerContext`, `DeserializerContext` and the `@Spec*` path untouched. | ✅ | ✅ ([R12](research.md), [R16](research.md)) |
 | II. Registry kept up to date | No upstream change is ported; `UPSTREAM-SYNC.md` is not touched. The annotations stay upstreamable (FR-062). | ✅ | ✅ |
 | III. API compatibility | Additions only (R17); japicmp green without new exclusion. The public API exposes neither `ValueSerializer`, `SerializerContext`, `TypeConstraint` nor the compiled Java pattern. | ✅ | ✅ |
-| IV. Safe reading | No class is instantiated from the content of a file; the walk reads only objects already built by the engine. A pattern comes from the code (annotation), never from the file; the subset has no backreference nor lookbehind, which bounds the cost of a match to what `java.util.regex` gives a plain pattern. | ✅ | ✅ |
+| IV. Safe reading | No class is instantiated from the content of a file; the walk reads only objects already built by the engine. A pattern comes from the code (annotation), never from the file, but the text comes from the file: the subset does not bound backtracking, so `find` turns a `StackOverflowError` into a `SerdeException` (tested on a 10,000-character text, T006), and the README states that the time of a match is not bounded (contract pattern-subset § 4). | ✅ | ✅ |
 | V. Tests first | Every task of code starts with a red test; the pattern verdicts are proven by the committed ECMA-262 corpus; the engines by the shared suite. | ✅ | ✅ |
 | Technical constraints | Java 21 unchanged; no new dependency (Node.js only for the corpus generator, by hand); Javadoc and JetBrains annotations on every public API; 100-character lines. | ✅ | ✅ |
 | Flow | Branches from `dev`, one per phase, stacked (R18); conventional commits; release-please. | ✅ | ✅ |
@@ -110,9 +110,10 @@ core/src/test/java/re/neotamia/nightconfig/core/serde/
 └── constraints/                   # separate package: models used through the public API only
     └── ConstraintModels.java
 core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-corpus.tsv   # generated, committed
+core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv  # refused constructs
 
 scripts/pattern-corpus/
-├── input.tsv, refused.tsv
+├── input.tsv
 └── generate.mjs
 
 test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/

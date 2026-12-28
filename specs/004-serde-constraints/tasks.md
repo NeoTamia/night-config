@@ -85,18 +85,20 @@ FR-022, SC-003).
 
 **Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.PortablePatternTest'`.
 
-- [ ] T004 Create `scripts/pattern-corpus/input.tsv` and `scripts/pattern-corpus/refused.tsv`
-  (contract pattern-subset § 4): in `input.tsv`, at least a match and a non-match for each row P1 to P16
+- [ ] T004 Create `scripts/pattern-corpus/input.tsv` and `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv`
+  (contract pattern-subset § 5): in `input.tsv`, at least a match and a non-match for each row P1 to P16
   of § 1; both sides of each row of § 2 (`.` and `\u0085`, `abc$` and `"abc\n"`, `\s` and `\u00A0`,
-  `\u2003`, `\uFEFF`, `\v` and `\u000B` against `\n`, `\u{1F600}`); supplementary characters with `.`,
-  a class, a negated class and `{2}`; `\d` against `\u0663`, `\w` and `\b` against `é`; anchoring (`^`,
-  `$`, a match in the middle of the text). In `refused.tsv`, one line or more per row of § 3, with the
+  `\u2003`, `\uFEFF`, `\v` and `\u000B` against `\n`); supplementary characters with `.`,
+  a class, a negated class and `{2}`; `\d` against `\u0663`, `\w` and `\b` against `é`; `a\b`,
+  `\b\u0301` and `x\B` against `a\u0301` and `x\u0301` (combining marks, P12); `[{}]` and `[a-b-c]`
+  (P8, P9); anchoring (`^`,
+  `$`, a match in the middle of the text). In `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv`, one line or more per row of § 3, with the
   name and the 0-based position.
   **Done when**:
   `awk -F'\t' '!/^#/ && NF!=2' scripts/pattern-corpus/input.tsv | wc -l` and
-  `awk -F'\t' '!/^#/ && NF!=3' scripts/pattern-corpus/refused.tsv | wc -l` both print `0`, and
+  `awk -F'\t' '!/^#/ && NF!=3' core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv | wc -l` both print `0`, and
   `grep -vc '^#' scripts/pattern-corpus/input.tsv` prints at least `60`.
-- [ ] T005 Create `scripts/pattern-corpus/generate.mjs` (contract pattern-subset § 4; Node.js 20+, no
+- [ ] T005 Create `scripts/pattern-corpus/generate.mjs` (contract pattern-subset § 5; Node.js 20+, no
   dependency): reads `input.tsv`, decodes the escapes (`\t`, `\n`, `\r`, `\\`, `\uXXXX`), computes
   `new RegExp(pattern, 'u').test(text)`, writes
   `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-corpus.tsv` with the same
@@ -105,22 +107,26 @@ FR-022, SC-003).
   **Done when**: `node scripts/pattern-corpus/generate.mjs --check` exits `0`.
   Depends on T004.
 - [ ] T006 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/PortablePatternTest.java`
-  (contract pattern-subset § 1 to § 4):
+  (contract pattern-subset § 1 to § 5):
   - parameterised on `pattern-corpus.tsv` (read from the classpath, escapes decoded):
     `PortablePattern.compile(pattern).find(text)` equals the committed verdict (SC-003);
-  - parameterised on `scripts/pattern-corpus/refused.tsv` (read through the path
-    `../scripts/pattern-corpus/refused.tsv` from the working directory of the `core` tests):
+  - parameterised on `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv`
+    (read from the classpath):
     `compile` raises `PortablePattern.RefusedException` whose `construct()` and `position()` are those
     of the line;
   - the translation of each row of § 2 (`javaPattern()`, package-private) is the one of the table;
-  - `compile` returns an equal object for the same source, and `find` is safe from several threads.
+  - `compile` returns an equal object for the same source, and `find` is safe from several threads;
+  - `^(?:a|b)*$` on a 10,000-character text, on the test thread: `find` raises `SerdeException` (message
+    with the pattern and the length), never `StackOverflowError`; `^[ab]*$` on 1,000,000 characters
+    matches (contract pattern-subset § 4, constitution IV).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`PortablePattern` absent).
   Depends on T005.
 - [ ] T007 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/PortablePattern.java`
   (package-private, final; R5; data-model § 6): recursive descent parser of the subset (§ 1), refusals
   of § 3 as `RefusedException` (nested, extends `IllegalArgumentException`, `construct()`, `position()`
   in UTF-16 units), translation of § 2 into a `java.util.regex.Pattern` compiled once without flag,
-  `find(CharSequence)` by `Matcher.find()`, `source()`, `javaPattern()`.
+  `find(CharSequence)` by `Matcher.find()`, which turns a `StackOverflowError` into a `SerdeException`
+  (contract pattern-subset § 4), `source()`, `javaPattern()`.
   **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.PortablePatternTest'`.
   Depends on T006.
 

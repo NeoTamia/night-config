@@ -174,6 +174,10 @@ Example:
   - servers: must have at most 5 elements, found 6 elements
 ```
 
+A pattern whose matching exhausts the stack (contract pattern-subset § 4) is not a violation: the
+check raises a `SerdeException` whose path is the path of the entry and whose message is
+`<display path>: the pattern "<p>" exhausted the stack on a text of <n> characters`.
+
 ## 7. Inconsistent declarations
 
 `SerdeException` with the message `Invalid constraint on field <Class>.<field>: <reason>`, where

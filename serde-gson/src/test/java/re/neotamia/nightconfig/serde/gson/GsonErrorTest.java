@@ -23,13 +23,12 @@ import java.io.IOException;
 import java.lang.reflect.Modifier;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -422,25 +421,28 @@ class GsonErrorTest {
         int threads = 16;
         int rounds = 150;
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        List<Future<?>> futures = new ArrayList<>();
-        for (int thread = 0; thread < threads; thread++) {
-            int offset = thread;
-            futures.add(pool.submit(() -> {
-                for (int round = 0; round < rounds; round++) {
-                    BadRead read = reads.get((offset + round) % reads.size());
-                    SerdeException error = assertThrows(SerdeException.class,
-                            () -> engine.deserialize(read.source(), read.type()));
-                    assertEquals(read.path(), error.getConfigPath(),
-                            "the path of " + read.type().getSimpleName() + " found by thread "
-                                    + offset);
-                }
-                return null;
-            }));
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int thread = 0; thread < threads; thread++) {
+                int offset = thread;
+                futures.add(pool.submit(() -> {
+                    for (int round = 0; round < rounds; round++) {
+                        BadRead read = reads.get((offset + round) % reads.size());
+                        SerdeException error = assertThrows(SerdeException.class,
+                                () -> engine.deserialize(read.source(), read.type()));
+                        assertEquals(read.path(), error.getConfigPath(),
+                                "the path of " + read.type().getSimpleName() + " found by thread "
+                                        + offset);
+                    }
+                    return null;
+                }));
+            }
+            for (Future<?> future : futures) {
+                future.get();
+            }
+        } finally {
+            pool.shutdown();
         }
-        for (Future<?> future : futures) {
-            future.get();
-        }
-        pool.shutdown();
     }
 
     @Test

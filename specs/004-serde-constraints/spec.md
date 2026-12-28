@@ -1,0 +1,224 @@
+# Feature Specification: Declarative constraints on the fields of a model
+
+**Feature Branch**: `spec/004-serde-constraints` (from `dev`)
+
+**Created**: 2026-12-28
+
+**Status**: Draft
+
+**Input**: User description: declarative constraints on the fields of a model, in the serde layer of the fork, so that any user of night-config gets them, and NTConfig (a library built on this fork) can read them to export them into a JSON Schema (through NTSchema; the translation lives in NTConfig, never here) and to build a complete validation report. Today the constraint annotations of the fork (`@SpecIntInRange`, `@SpecStringInArray`, `@SpecNotNull`...) are checked only by the deprecated `ObjectConverter` / `ObjectBinder`; the serde (`ObjectSerializer` / `ObjectDeserializer`), which NTConfig uses, offers only `@SerdeAssert` (`NOT_NULL`, `NOT_EMPTY`, or a custom Java method that no schema can express). Needed at least: numeric bounds, text pattern, minimum and maximum text length, minimum and maximum size of a collection or a map. The programmatic `ConfigSpec` is out of scope.
+
+## Role of this spec in the whole
+
+- **Depends on** spec 003 `003-serde-engines` (implementation in progress, merged into `dev` before this one, see Assumptions): the key access (User Story 3 of spec 003) tells which members of a type are keys and under which name, the error path (FR-012 of spec 003) carries the location of an error, and the metadata layer (User Story 2 of spec 003) is the place where the Gson and Jackson engines apply the annotations of the fork.
+- **Unblocks** the NTConfig spec `002-config-validation`, User Story 3 (declarative constraints applied everywhere, FR-030 to FR-032): NTConfig reads the declared constraints through the reading access of this spec, exports them into the schema of its spec `001-editor-schema`, and gets the same verdict as night-config for every value.
+
+## Clarifications
+
+### Session 2026-12-28
+
+- Q: How are numeric bounds written in an annotation: decimal text, `double` members, or separate typed annotations? → A: Separate typed annotations. A bound written as text would be checked only at the first use of the class, a syntax error in it is too easy to make. Integer bounds and decimal bounds are two families of annotations with typed members, checked by the compiler.
+- Q: Which syntax does a text pattern use, given that NTConfig exports it as is into JSON Schema (ECMA-262, Unicode mode) while night-config checks it in Java? → A: A documented portable subset of ECMA-262. night-config accepts only the constructs that it can check with exactly the ECMA-262 meaning, refuses any other construct at the first use of the class with the name of the construct, and searches the pattern anywhere in the text (not anchored), as JSON Schema does. The same pattern gives the same verdict in night-config and in a JSON Schema validator.
+- Q: When a conversion meets values that violate their constraints, is the first violation reported, or all of them? → A: All of them. The whole converted value is checked, nested sections included, and a single constraint error lists every violation (path, constraint, value, message). A public check returns the same list without raising an error.
+- Q: How does another library read the constraints declared on a field: the annotations by reflection, a described value joined to the key description of spec 003, or a separate described value? → A: A separate public described value, already checked for consistency, read from a field or a record component. It does not join the key description of spec 003: an integrator pairs the two through the field of the key entry.
+
+## Actors
+
+- **Developer of a model** (mod, plugin or application author): declares on the fields of their configuration class the values they accept, once, and expects night-config to refuse the others, whatever the engine and the format.
+- **Integrator** (NTConfig first of all): reads the declared constraints of each key to export them into a schema, and wants the same verdict as night-config for a value, to build a complete report.
+- **Server administrator**: reads the error message when their file is refused; often their only feedback.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Declare constraints and have them checked by the default engine (Priority: P1)
+
+A developer annotates the fields of their model: a port between 1 and 65535, a ratio strictly greater than 0 and at most 1, a name of 1 to 16 characters that matches a pattern, a mode among a few allowed texts, a list of 1 to 5 servers. When a configuration is read into this model, or the model is written into a configuration, with the default engine, every value that violates its constraint is refused: a single error lists each violation with the path of the key in the configuration, the constraint and the value found. The values that respect their constraints convert exactly as before.
+
+**Why this priority**: this is the value of the feature for any user of night-config, and the base of the other stories: without checking, there is nothing to read nor to export.
+
+**Independent Test**: On a model that combines all the constraint kinds, nested sections, lists of sections and a record, read configurations that respect then violate each constraint (one at a time, then several at once at different depths), in every format of the fork; write objects that respect then violate them; compare the errors obtained (list, paths, constraints, values) with the expected ones.
+
+**Acceptance Scenarios**:
+
+1. **Given** a field bounded between 1 and 65535, **When** a configuration that contains `70000` for it is read, **Then** the read fails with a constraint error whose single violation names the path of the key, the maximum `65535` and the value `70000`.
+2. **Given** a decimal field whose lower bound is exclusive, **When** the configuration contains exactly the bound, **Then** the read fails; **And When** it contains a value just above, **Then** the read succeeds.
+3. **Given** a text field with a length of 1 to 16, **When** the value contains 16 characters outside the basic multilingual plane (emoji), **Then** the read succeeds: the length counts characters (code points), not UTF-16 units.
+4. **Given** a text field with a pattern, **When** the value does not contain a match of the pattern, **Then** the read fails with a violation that names the pattern; **And When** the value contains a match anywhere, **Then** the read succeeds (the pattern is not anchored unless it says so).
+5. **Given** a text field with allowed values `survival` and `creative`, **When** the value is `Survival`, **Then** the read fails (comparison is case sensitive) and the violation lists the allowed values.
+6. **Given** a list field of size 1 to 5 and a map field of size at most 3, **When** the configuration contains 6 list items and 4 map entries, **Then** the error lists both violations.
+7. **Given** a configuration that violates three constraints, at the top level, in a nested section and in the second item of a list of sections, **When** it is read, **Then** a single constraint error lists the three violations, each with its full path (keys and list index), in the order of the keys.
+8. **Given** an object whose fields violate their constraints, **When** it is written into a configuration, **Then** the write fails with the same kind of error, before anything is written into the configuration.
+9. **Given** a field with a default value applied because its key is missing, **When** the default value violates the constraint, **Then** the read fails with a violation at the path of the key.
+10. **Given** a record whose components carry constraints, **When** a configuration is read into the record or the record is written, **Then** the constraints are checked in both directions.
+11. **Given** a field whose value is null, **When** it is read or written, **Then** no constraint of this spec reports it: null is the domain of `@SerdeAssert(NOT_NULL)`.
+
+---
+
+### User Story 2 - Read the declared constraints of a field (Priority: P1)
+
+An integrator who generates a schema asks, for a field or a record component, which constraints are declared on it: numeric bounds (value, inclusive or exclusive), text length, size, pattern, allowed values. The answer is a described value, not the annotations: it is already checked for consistency, and its form does not change when the annotations evolve. The same described value can check a value, so the integrator obtains exactly the verdict of night-config.
+
+**Why this priority**: it is the need of NTConfig (export to the schema and complete report from a single declaration, NTConfig spec `002-config-validation`, FR-031, SC-002). Without it, NTConfig would reimplement the reading and the semantics of each annotation, and the two verdicts could diverge.
+
+**Independent Test**: For every field of the test models, compare the described constraints with the annotations declared; for a corpus of values, compare the verdict of the described value with the verdict of a conversion.
+
+**Acceptance Scenarios**:
+
+1. **Given** a field annotated with an integer lower bound of 1 and an integer upper bound of 65535, **When** its constraints are read, **Then** the answer contains a minimum 1 inclusive and a maximum 65535 inclusive, and nothing else.
+2. **Given** a field with an exclusive decimal lower bound of 0 and an inclusive decimal upper bound of 1, **When** its constraints are read, **Then** the answer gives the exact decimal values `0` and `1` and the exclusivity of each.
+3. **Given** a field without any constraint, **When** its constraints are read, **Then** the answer is the empty set of constraints, distinct from an error.
+4. **Given** a record component, **When** its constraints are read from the component or from the field behind it, **Then** the two answers are equal.
+5. **Given** a value and the described constraints of a field, **When** the integrator asks whether the value is accepted, **Then** the answer is the one a conversion of this value would give, for 100% of the values of the test corpus.
+6. **Given** a model object, **When** the integrator asks for all its violations without converting it, **Then** they obtain the same list (paths, constraints, values) as the error of a conversion, or an empty list, and no error is raised.
+7. **Given** a key of the key description of spec 003, **When** the integrator reads the constraints of the field of this key entry, **Then** they obtain the constraints of the key, with no further lookup.
+
+---
+
+### User Story 3 - Inconsistent declarations refused early (Priority: P2)
+
+A developer makes a mistake in a declaration: a minimum above the maximum, an empty interval, a pattern outside the portable subset or invalid, a negative length, an empty list of allowed values, an allowed value that its own pattern refuses, a text length on a number, two lower bounds on the same field. night-config refuses the class at its first use, before any value of it is converted, with a message that names the field, the annotation and the reason. An integrator can trigger the same check up front for a whole model, before reading any file.
+
+**Why this priority**: an inconsistent declaration would make the schema and the checks unpredictable; NTConfig requires it to fail at the first use of the model (NTConfig spec `002-config-validation`, US3-4, FR-032). Lower than the checking itself, which is needed first.
+
+**Independent Test**: For each kind of inconsistency, a model that contains it: check that reading, writing, reading the constraints and the up-front check of the model all fail with the expected message, and that no field of the destination object has been modified.
+
+**Acceptance Scenarios**:
+
+1. **Given** a field whose integer minimum is above its integer maximum, **When** the class is used for the first time (read, write, reading of its constraints or up-front check), **Then** an error names the field, both annotations and the two values, and no field of the destination is modified.
+2. **Given** a pattern that uses a construct outside the portable subset (a lookbehind, a possessive quantifier, an inline flag), **When** the class is used for the first time, **Then** the error names the field, the construct and its position in the pattern.
+3. **Given** a length constraint on a numeric field, or a numeric bound on a text field, **When** the class is used for the first time, **Then** the error names the field, the annotation and the declared type.
+4. **Given** a model whose nested section contains an inconsistent field, **When** the integrator runs the up-front check on the model, **Then** the error names the nested field, before any file is read.
+5. **Given** a decimal bound that is not a finite number (NaN, infinity), **When** the class is used for the first time, **Then** the error names the field and the bound.
+
+---
+
+### User Story 4 - Same constraints with the Gson and Jackson engines (Priority: P2)
+
+A developer who switches from the default engine to the Gson or Jackson engine of spec 003 keeps their constraint annotations and gets the same checks: the same values are refused, with the same violations and paths. The reading access and the up-front check give the same answers whatever the engine, since the constraints belong to the model, not to the engine.
+
+**Why this priority**: NTConfig lets its users choose the engine (NTConfig spec `003-serialization-engines`); without this story, switching engine would silently drop the checks. It comes after the default engine because it reuses its rules and its test suite.
+
+**Independent Test**: Run the constraint suite of User Story 1 with Gson then with Jackson, through the metadata layer of spec 003; compare the errors with those of the default engine.
+
+**Acceptance Scenarios**:
+
+1. **Given** the constraint model of User Story 1 and the Gson engine, **When** each configuration of the suite is read and each object written, **Then** the violations (paths, constraints, values, order) are the same as with the default engine.
+2. **Given** the same model and the Jackson engine, **When** the suite runs, **Then** the result is the same as with the default engine.
+3. **Given** a field renamed by the engine (Gson or Jackson rename), **When** its constraint is violated, **Then** the path of the violation uses the key the engine writes.
+4. **Given** an external engine that implements only the conversion contracts of spec 001, **When** the integrator asks for the violations of an object, **Then** night-config states explicitly that it cannot locate the keys of this engine, instead of guessing them.
+
+---
+
+### Edge Cases
+
+- **Null value**: no constraint of this spec applies to `null`; `@SerdeAssert(NOT_NULL)` refuses it. A primitive field cannot be null.
+- **NaN**: a NaN decimal value violates any numeric bound; infinities are compared like any other value (negative infinity is below every finite minimum).
+- **Exact comparison**: an integer bound compares exactly with any numeric value, `long` values above 2^53 and arbitrary precision numbers included. A decimal bound is the decimal number that the compiler shows for it (`0.1` is `0.1`, not its binary approximation); a `float` or `double` value is compared by its shortest decimal text, so that a `double` field equal to the bound is on the bound.
+- **Bound wider than the type** (an upper bound of 1000 on a `byte` field): accepted; the type limits the value anyway. The described value gives the declared bound; the intersection with the capacity of the type is the business of the integrator (NTConfig spec `002-config-validation`, US3-6).
+- **Decimal bound on an integer field** (`0.5` as lower bound of an `int`): accepted and compared exactly (1 is the smallest accepted value).
+- **Text length**: counted in Unicode code points; an unpaired surrogate counts as one.
+- **Pattern**: searched anywhere in the text, with the ECMA-262 meaning (Unicode mode): `.` does not match a line terminator, `$` matches only at the very end of the text, `\s` matches the Unicode spaces of ECMA-262, `\d` and `\w` are ASCII. A pattern written for an anchored match writes `^` and `$`.
+- **Allowed values**: case sensitive, compared to the whole text; applies to text fields only (an enum already restricts its values, and its names come from the key description of spec 003).
+- **Constraint on a field of a declared type that it does not apply to** (`Object`, a type variable, `Optional`, an enum, a type converted by an adapter): refused at the first use of the class (User Story 3), not ignored.
+- **Fields skipped by the engine**: a field always skipped in a direction is not checked in this direction (its value is not read from the file nor written). A field skipped only under a condition is checked: on read, a key missing because of this condition gives back the value the condition implies, which is checked like any value.
+- **Default values** (`@SerdeDefault`): checked after the default value is resolved, in the phase where it applies: on read for a missing, null or empty key, on write for a null or empty field. night-config cannot evaluate a default value without an instance of the model, so it does not check the default values up front; an integrator that builds a default instance checks it with the public check (User Story 2, scenario 6).
+- **Assertions and constraints on the same field**: the assertions (`@SerdeAssert`) keep their current behavior, first failure raised during the conversion; the constraints are checked on the result of the conversion (on read) or before it (on write). On read, a failed assertion is therefore raised before the constraints are checked; on write, a constraint violation is raised before any assertion is evaluated.
+- **Read into an existing object**: as for any conversion error today, the fields of the destination may already be assigned when the constraint error is raised. An inconsistent declaration, checked before the conversion, leaves the destination untouched.
+- **Sections in lists, arrays and map values**: checked at any depth, the path carrying the list index or the map key.
+- **Map field**: the size counts its entries; a constraint on a map applies to the map, not to its values.
+- **Arrays**: the size of an array field counts its elements, like a list.
+- **Deprecated `@Spec*` annotations**: unchanged, still checked only by `ObjectConverter` and `ObjectBinder`; neither read nor checked by the serde. The documentation gives the replacement of each one.
+- **`ConfigSpec`**: unchanged and unrelated.
+- **Kotlin**: a constraint written on a property of a Kotlin class (constructor parameter or body) lands on its backing field without an explicit use-site target, since the annotations apply to fields and record components only; `@field:` stays possible.
+- **Inheritance**: the constraints of a field declared in a superclass apply to the subclasses, like the key of the field.
+- **Concurrency**: the described constraints of a field are immutable and may be shared between threads.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**Declaration**
+
+- **FR-001**: `core` MUST offer annotations to declare, on a field or a record component of a model: an integer lower bound, an integer upper bound, a decimal lower bound and a decimal upper bound (each decimal bound inclusive by default, exclusive on request), a minimum and maximum text length, a minimum and maximum size of a collection, a map or an array, a text pattern, and a list of allowed texts.
+- **FR-002**: The numeric bounds MUST be written with typed members, checked by the compiler, in two families: integer bounds (exact for every integer value) and decimal bounds. No bound is written as text.
+- **FR-003**: The annotations MUST be readable at run time, MUST apply to fields and record components, and MUST be placed on the backing field when written without a use-site target on a Kotlin property.
+- **FR-004**: Each annotation MUST apply only to the declared types it makes sense for: numeric bounds to the primitive numeric types, their wrappers and the arbitrary precision numbers; length, pattern and allowed values to text; size to collections, maps and arrays.
+
+**Checking**
+
+- **FR-010**: The default engine MUST check the constraints of every field it reads, after the value is converted and the default value resolved, and of every field it writes, after the default value is resolved and before anything is written, at any depth (nested sections, sections in lists, arrays and map values, records).
+- **FR-011**: A conversion that meets one or more violations MUST fail with a single constraint error, a kind of conversion error of the fork, that lists every violation of the converted value in the order of the keys (depth first). Each violation MUST carry the path of the key (configuration keys and list indexes, usable without parsing a message), the field, the violated constraint, the value found and a readable message that states what was expected.
+- **FR-012**: The constraints apply in both directions, always; there is no phase setting. A field always skipped by the engine in a direction is not checked in this direction.
+- **FR-013**: A null value MUST never be reported by a constraint of this spec.
+- **FR-014**: The comparisons MUST follow the edge cases: exact numeric comparison, NaN refused, length in code points, pattern searched anywhere with the ECMA-262 meaning, allowed values case sensitive.
+- **FR-015**: Models without any constraint annotation MUST convert exactly as before: same results, same errors, no new error kind.
+
+**Patterns**
+
+- **FR-020**: A pattern MUST be written in a documented portable subset of the ECMA-262 syntax (Unicode mode) that night-config checks with exactly the ECMA-262 meaning. The subset MUST be listed construct by construct in the documentation.
+- **FR-021**: A pattern that is not valid, or that uses a construct outside the subset, MUST be refused at the first use of the class, with the name of the field, the construct and its position in the pattern.
+- **FR-022**: The same pattern and the same text MUST give the same verdict in night-config and in an ECMA-262 engine, for 100% of a test corpus that covers every construct of the subset and the known differences between the two dialects.
+
+**Reading**
+
+- **FR-030**: `core` MUST offer a public, stable access that returns, for a field or a record component, the described constraints declared on it: for each bound its exact value and whether it is exclusive, the length and size ranges, the pattern as written, the allowed values in declaration order. A field without constraint gives an empty description.
+- **FR-031**: The described constraints MUST be checked for consistency before they are returned (FR-040), MUST be immutable, and MUST be able to check a value with the same verdict as a conversion.
+- **FR-032**: `core` MUST offer a public check that returns every violation of a model object (same list as the error of FR-011), without raising it, for an engine that describes its keys (key access of spec 003).
+- **FR-033**: For an engine that does not describe its keys, this check MUST answer explicitly that it is not available, instead of guessing the keys.
+- **FR-034**: The reading access MUST NOT change the key description of spec 003; an integrator pairs a key entry with its constraints through the field of the entry.
+
+**Inconsistent declarations**
+
+- **FR-040**: An inconsistent declaration MUST be refused with an error that names the field, the annotation or annotations, and the reason: a minimum above the maximum or an empty interval, two lower bounds or two upper bounds on the same field, a decimal bound that is not finite, a negative length or size, a maximum below the minimum, an invalid pattern or a pattern outside the subset, an empty list of allowed values or a repeated allowed value, an allowed value refused by the other text constraints of the same field, an annotation on a type it does not apply to (FR-004).
+- **FR-041**: The refusal MUST occur at the first use of the class by a conversion, before any value of it is converted, and at any reading of its constraints. `core` MUST also offer an up-front check of a whole model (the sections it reaches included), for a given engine, without any value.
+
+**Engines**
+
+- **FR-050**: The Gson and Jackson engines of spec 003 MUST check the constraints with the same rules, the same errors and the same violations as the default engine, through the metadata layer of spec 003. The behavior of the default engine MUST NOT depend on these modules.
+- **FR-051**: The paths of the violations MUST use the keys that the engine in use writes and reads.
+
+**Compatibility, upstream and documentation**
+
+- **FR-060**: The deprecated `@Spec*` annotations, `ObjectConverter`, `ObjectBinder` and `ConfigSpec` MUST NOT change. The user documentation MUST give, for each `@Spec*` annotation, its replacement in the serde, or state that there is none (`@SpecValidator`, `@SpecClassInArray`).
+- **FR-061**: No existing public signature may be removed or changed (compatibility check of the fork). The upstream files of the project are modified only where the default engine must call the check, without changing their existing lines.
+- **FR-062**: The annotations MUST depend on nothing specific to NTConfig, NTSchema or JSON Schema, so that they can be proposed to the upstream project.
+- **FR-063**: The user documentation (README of the fork) MUST describe each annotation, the types it applies to, the comparison rules, the pattern subset, the error, the reading access and the replacements of the `@Spec*` annotations.
+
+### Key Entities
+
+- **Constraint annotation**: declaration on a field or a record component of the values it accepts; one of: integer minimum, integer maximum, decimal minimum, decimal maximum, length, size, pattern, allowed values.
+- **Described constraint**: immutable value read from the annotations: kind, exact value or range, exclusivity, pattern text, allowed values; can tell whether a value is accepted.
+- **Field constraints**: the set of described constraints of one field or record component, empty when none is declared; checked for consistency.
+- **Violation**: one value that violates one constraint: path of the key, field, constraint, value found, message.
+- **Constraint error**: the error raised by a conversion that met at least one violation; carries all of them.
+- **Portable pattern subset**: the constructs of ECMA-262 (Unicode mode) that night-config accepts and checks with the ECMA-262 meaning.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: For 100% of the cases of the constraint suite (every constraint kind, on both sides of each bound, at every depth, in every format of the fork), the default engine accepts the valid values and reports exactly the expected violations, with their paths.
+- **SC-002**: For 100% of the fields of the test models, the described constraints match the declared annotations, and for 100% of the values of the corpus the verdict of the described constraint equals the verdict of a conversion.
+- **SC-003**: For 100% of the patterns of the corpus, night-config and an ECMA-262 engine give the same verdict on every text of the corpus; 100% of the constructs outside the subset are refused with their name and position.
+- **SC-004**: 100% of the kinds of inconsistent declaration listed by FR-040 are refused at the first use, with a message that names the field, and leave the destination unmodified.
+- **SC-005**: With Gson and with Jackson, 100% of the cases of the constraint suite give the same violations as the default engine.
+- **SC-006**: 100% of the existing test suite of the fork passes unmodified, and the API compatibility check reports no break.
+- **SC-007**: A developer who knows the deprecated `@Spec*` annotations or Bean Validation declares the constraints of a model of 10 fields in less than 10 minutes from the documentation.
+
+## Assumptions
+
+- **Order with spec 003**: the implementation of this spec starts once the implementation of spec 003 (Gson and Jackson engines, key access, error path, metadata layer) is merged into `dev`. This spec relies on its key access to know which members are keys and their names, on its error path for the location of the constraint error, and on its metadata layer for the two engines. If NTConfig needs the constraints of the default engine sooner, the first phases may be stacked on the branch of spec 003 instead; the plan says how.
+- The constraint annotations live in the package of the serde annotations of the fork (`re.neotamia.nightconfig.core.serde.annotations`), in new files; the described values, the check and the error are added to `core` in new files, except the minimal calls in the default engine (constitution, principle I).
+- The pattern subset is kept compatible with the whitelist of NTSchema spec `001-schema-model-validation` (constructs common to ECMA-262 and Java): every pattern accepted here is accepted by NTSchema, with the same meaning.
+- NTConfig, not this spec, translates the described constraints into JSON Schema keywords (`minimum`, `exclusiveMinimum`, `maxLength`, `pattern`, `minItems`, `maxProperties`, `enum`...) and builds the validation report.
+- The constraints apply to the Java value of the field; for the types they apply to (numbers, text, collections, maps, arrays), it is the value of the configuration.
+
+### Out of scope
+
+- Constraints on the elements of a collection or the values of a map (`List<@Max(10) Integer>`), and conditional constraints between fields.
+- Groups, payloads, custom messages and custom constraint kinds (Bean Validation features).
+- A `constraints` member in `@SerdeConfig`.
+- Any change to `ConfigSpec`, to the deprecated `@Spec*` annotations and to the behavior of `@SerdeAssert`.
+- Translating the constraints into JSON Schema, and validating a configuration without a model (NTConfig and NTSchema).
+- Patterns outside the portable subset (named groups, backreferences, lookbehind, Unicode property classes, inline flags).
+- Proposing the annotations to the upstream project within this spec (FR-062 keeps it possible).

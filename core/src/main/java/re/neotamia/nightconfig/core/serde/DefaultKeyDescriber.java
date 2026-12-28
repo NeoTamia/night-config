@@ -4,6 +4,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.InMemoryFormat;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeConfig;
 import re.neotamia.nightconfig.core.serde.annotations.SerdePhase;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeSkip;
@@ -18,13 +19,21 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
+import java.io.File;
 import java.lang.reflect.WildcardType;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.net.URI;
+import java.net.URL;
+import java.nio.file.Path;
+import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * The key access of the default engine (contract key-access K1, K2, K4 and K7).
@@ -92,7 +101,11 @@ final class DefaultKeyDescriber implements ConfigKeyDescriber {
         if (valueSerializer instanceof StandardSerializers.MapSerializer) {
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.MAP);
         }
-        if (valueSerializer instanceof StandardSerializers.TrivialSerializer) {
+        if (valueSerializer instanceof StandardSerializers.TrivialSerializer
+                || valueSerializer instanceof StandardSerializers.UuidSerializer
+                || valueSerializer instanceof StandardSerializers.ToStringSerializer) {
+            // a value the format stores as is, or that a provider of the engine writes as text:
+            // rule K4 keeps ADAPTER for the adapters the developer registers
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.SCALAR);
         }
         return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
@@ -110,15 +123,15 @@ final class DefaultKeyDescriber implements ConfigKeyDescriber {
         if (raw.isEnum()) {
             return new TypeKeys.EnumConstants(type, writtenNamesOf(raw));
         }
+        if (isScalarClass(raw) || isStandardProviderClass(raw)) {
+            return new TypeKeys.Value(type, TypeKeys.Value.Reason.SCALAR);
+        }
         if (Map.class.isAssignableFrom(raw)) {
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.MAP);
         }
         if (Collection.class.isAssignableFrom(raw) || Iterable.class.isAssignableFrom(raw)
                 || raw.isArray()) {
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.COLLECTION);
-        }
-        if (isScalarClass(raw)) {
-            return new TypeKeys.Value(type, TypeKeys.Value.Reason.SCALAR);
         }
         return new TypeKeys.Section(type, entriesOf(type, raw));
     }
@@ -177,6 +190,26 @@ final class DefaultKeyDescriber implements ConfigKeyDescriber {
         return !field.isSynthetic()
                 && !Modifier.isStatic(modifiers)
                 && !(applyTransient && Modifier.isTransient(modifiers));
+    }
+
+    /**
+     * The classes a standard deserializer of the default engine reads as a single value: a
+     * deserializer is looked up with a value rather than with a class, so the list of its provider
+     * is mirrored here, and it comes before the {@link Iterable} test because a {@link Path} is one.
+     *
+     * @param raw a class
+     * @return true if the default engine reads the type as a single value
+     */
+    private static boolean isStandardProviderClass(Class<?> raw) {
+        return raw == UUID.class
+                || raw == BigInteger.class
+                || raw == BigDecimal.class
+                || Temporal.class.isAssignableFrom(raw)
+                || raw == File.class
+                || Path.class.isAssignableFrom(raw)
+                || raw == URL.class
+                || raw == URI.class
+                || UnmodifiableConfig.class.isAssignableFrom(raw);
     }
 
     private static boolean isScalarClass(Class<?> raw) {

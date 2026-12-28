@@ -11,15 +11,23 @@ import re.neotamia.nightconfig.core.serde.annotations.SerdeSkip;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipDeserializingIf;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipSerializingIf;
 
+import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.net.URI;
+import java.net.URL;
+import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -252,8 +260,48 @@ class DefaultKeyDescriberTest {
     }
 
     @Test
+    void aClassOfTheJdkWrittenByAProviderIsAScalar() {
+        for (Class<?> type : List.of(UUID.class, BigInteger.class, BigDecimal.class,
+                LocalDate.class, File.class, Path.class, URL.class, URI.class, String.class)) {
+            TypeKeys.Value value = asInstance(TypeKeys.Value.class, describer().describe(type));
+
+            assertEquals(TypeKeys.Value.Reason.SCALAR, value.reason(), type.getName());
+        }
+    }
+
+    @Test
+    void aConfigurationValueIsAScalarToo() {
+        TypeKeys.Value value = asInstance(TypeKeys.Value.class,
+                describer().describe(UnmodifiableConfig.class));
+
+        assertEquals(TypeKeys.Value.Reason.SCALAR, value.reason());
+    }
+
+    @Test
+    void theDescriberOfTheDeserializerAloneGivesTheSameShapes() {
+        ConfigKeyDescriber readSide = ConfigKeyDescriber.of(ObjectDeserializer.standard())
+                .orElseThrow(() -> new AssertionError("no describer"));
+
+        for (Class<?> type : List.of(UUID.class, BigInteger.class, BigDecimal.class,
+                LocalDate.class, File.class, Path.class, URL.class, URI.class, String.class,
+                UnmodifiableConfig.class)) {
+            TypeKeys.Value value = asInstance(TypeKeys.Value.class, readSide.describe(type));
+
+            assertEquals(TypeKeys.Value.Reason.SCALAR, value.reason(), type.getName());
+        }
+    }
+
+    @Test
     void aClassWithoutFieldIsAnEmptySection() {
         TypeKeys.Section section = sectionOf(Empty.class);
+
+        assertTrue(section.entries().isEmpty());
+    }
+
+    @Test
+    void anUntypedTargetIsAnEmptySection() {
+        // rule K6: a class without field gives a section, and Object is the class without field
+        TypeKeys.Section section = sectionOf(Object.class);
 
         assertTrue(section.entries().isEmpty());
     }
@@ -324,13 +372,15 @@ class DefaultKeyDescriberTest {
 
     @Test
     void theDescriberSeesAnAdapterRegisteredAfterItsCreation() {
-        ObjectSerializer serializer = kebabSerializer();
-        ConfigKeyDescriber describer = ConfigKeyDescriber.of(serializer)
+        SerdeContext context = SerdeContext.builder().build();
+        ConfigKeyDescriber describer = context.keyDescriber()
                 .orElseThrow(() -> new AssertionError("no describer"));
+        assertEquals(TypeKeys.Section.class, describer.describe(Opaque.class).getClass());
 
-        serializer.registerTypeAdapter(new Adapter());
+        context.registerTypeAdapter(new Adapter());
 
-        assertTrue(describer.describe(Opaque.class) instanceof TypeKeys.Value);
+        TypeKeys.Value value = asInstance(TypeKeys.Value.class, describer.describe(Opaque.class));
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
     }
 
     @Test

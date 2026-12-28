@@ -408,7 +408,7 @@ Message of an `AssertionFailure`: `<display path>: fails <condition> of @SerdeAs
 - `FieldConstraintsTest`, `ConstraintReaderTest` (reading and § 7), `PortablePatternTest` (subset and
   corpus), `ConstraintValidatorTest` (walk, paths, order), `DefaultEngineConstraintTest` (C1 to C6, every
   entry point), `SerdeConstraintExceptionTest` (§ 5, § 6).
-- `SerdeEvaluatorTest` (E1 to E10 with the default engine), and the evaluation cases of the shared suite
+- `SerdeEvaluatorTest` (E1 to E11 with the default engine), and the evaluation cases of the shared suite
   (`AbstractConstraintEquivalenceTest`) for Gson and Jackson (SC-008).
 - Shared suite `AbstractConstraintEquivalenceTest` (`test-serde`), run by `serde-gson` and
   `serde-jackson`: each case runs the default engine and the tested engine, and compares both with the

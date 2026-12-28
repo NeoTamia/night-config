@@ -586,9 +586,11 @@ developer who migrates.
 
 **Decision**: additions only: 8 annotations, `SerdeConstraints`, `FieldConstraints` (and its nested
 types), `ConstraintValidator`, `ConstraintViolation`, `SerdeConstraintException`, and for R19
-`SerdeEvaluator`, `ModelEvaluation`, `AssertionFailure`, `FieldViolation`. The upstream files
+`SerdeEvaluator`, `ModelEvaluation`, `AssertionFailure`, `FieldViolation`, `SerdeEvaluationException`.
+The upstream files
 `ObjectSerializer` and `ObjectDeserializer` receive the calls of R12 (`AbstractObjectDeserializer` is
-not touched), `SerializerContext` and `DeserializerContext` the routed condition of R19, no
+not touched), `SerializerContext` and `DeserializerContext` the routed condition of R19, `AnnotationProcessor` the
+kept cause of R19, no
 signature change. The metadata layer of spec 003 (fork files) receives calls, no
 signature change. japicmp stays green without new exclusion.
 

@@ -25,6 +25,7 @@
 - Q: When a conversion meets values that violate their constraints, is the first violation reported, or all of them? → A: All of them. The whole converted value is checked, nested sections included, and a single constraint error lists every violation (path, constraint, value, message). A public check returns the same list without raising an error.
 - Q: How does another library read the constraints declared on a field: the annotations by reflection, a described value joined to the key description of spec 003, or a separate described value? → A: A separate public described value, already checked for consistency, read from a field or a record component. It does not join the key description of spec 003: an integrator pairs the two through the field of the key entry.
 - Q: When a read into an existing object (the reload path of NTConfig) meets a constraint violation, does the object stay as it was? → A: Yes, for the constraint errors only: the values of its fields before the read are restored before the error is raised. The other conversion errors keep their current behavior, so the models without constraint do not change.
+- Q: How does another library get every failed `@SerdeAssert` of a file, when the conversion still raises at the first failure? → A: Through a collecting mode of the engines themselves: the real conversion goes on after a failed assertion and returns every failure. `@SerdeAssert` itself does not change: outside this mode, the first failure still raises an error, as today.
 
 ## Actors
 
@@ -75,6 +76,8 @@ An integrator who generates a schema asks, for a field or a record component, wh
 5. **Given** a value and the described constraints of a field, **When** the integrator asks whether the value is accepted, **Then** the answer is the one a conversion of this value would give, for 100% of the values of the test corpus.
 6. **Given** a model object, **When** the integrator asks for all its violations without converting it, **Then** they obtain the same list (paths, constraints, values) as the error of a write of this object, or an empty list, and no error is raised.
 7. **Given** a key of the key description of spec 003, **When** the integrator reads the constraints of the field of this key entry, **Then** they obtain the constraints of the key, with no further lookup.
+8. **Given** a configuration where three fields fail their `@SerdeAssert` (a `NOT_NULL`, a `NOT_EMPTY` and a `CUSTOM` check) and one field violates a constraint, **When** the integrator evaluates the read of this configuration, **Then** they obtain the four failures with their paths, the assertions first then the constraint (the order of a read), and the object read, and no error is raised; **And When** the same model is read normally, **Then** the first failed assertion raises an error, as today.
+9. **Given** a `CUSTOM` check that throws an exception, **When** the integrator evaluates a read or a write, **Then** the failure of this field carries the exception as its cause, and the other fields are still evaluated.
 
 ---
 
@@ -127,6 +130,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - **Constraint on a field of a declared type that it does not apply to** (`Object`, `Number`, a type variable, `Optional`, an enum, `char`, a date, a type of the developer): refused at the first use of the class (User Story 3), not ignored. A constraint on a type that it applies to is checked on the Java value even when an adapter converts it.
 - **Fields skipped by the engine**: a field always skipped in a direction is not checked in this direction (its value is not read from the file nor written). A field skipped on write under a condition is checked only when it is written; on read, its key missing from the file (without a default value for a missing key) is not checked, since the value comes from the condition, not from the file. JSON Schema accepts the absent key the same way.
 - **Default values** (`@SerdeDefault`): checked after the default value is resolved, in the phase where it applies: on read for a missing, null or empty key, on write for a null or empty field. night-config cannot evaluate a default value without an instance of the model, so it does not check the default values up front; an integrator that builds a default instance checks it with the public check (User Story 2, scenario 6).
+- **Evaluation of the assertions**: the evaluation of a read or a write runs the real conversion of the engine in a collecting mode: a failed assertion keeps its value (assigned on read, written into a scratch configuration on write) and the conversion goes on; a `CUSTOM` check that throws is a failure whose cause is the exception. A conversion error that is not an assertion (wrong type, missing key without default value) still stops the evaluation with its error. An engine that applies the assertions neither itself (default engine) nor through the metadata layer of spec 003 reports no assertion failure.
 - **Assertions and constraints on the same field**: the assertions (`@SerdeAssert`) keep their current behavior, first failure raised during the conversion; the constraints are checked on the result of the conversion (on read) or before it (on write). On read, a failed assertion is therefore raised before the constraints are checked; on write, a constraint violation is raised before any assertion is evaluated.
 - **Read into an existing object**: a read that ends with a constraint error, or with an inconsistent declaration found during the conversion (a class reached only through an open type), leaves the destination with the values it had before the read. Any other conversion error keeps its current behavior (the destination may be partly assigned).
 - **Sections in lists, arrays and map values**: checked at any depth, the path carrying the list index or the map key.
@@ -172,6 +176,8 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - **FR-031**: The described constraints MUST be checked for consistency before they are returned (FR-040), MUST be immutable, and MUST be able to check a value with the same verdict as a conversion.
 - **FR-032**: `core` MUST offer a public check that returns every violation of a model object, without raising it, for an engine that describes its keys (key access of spec 003): the list that a write of the object would raise (default values of the write applied).
 - **FR-033**: For an engine that does not describe its keys, this check MUST answer explicitly that it is not available, instead of guessing the keys.
+- **FR-035**: `core` MUST offer a public evaluator, obtained for the engines of a conversion context, that evaluates the read of a configuration value into a type, or the write of an object, without raising for a failed constraint or a failed assertion, and returns: every failed `@SerdeAssert` (conditions `NOT_NULL`, `NOT_EMPTY`, `CUSTOM`, in the phase of the direction or `BOTH`, `@SerdeConfig.asserts` included) and every constraint violation, each with its path, the result of the read, in the order of the direction (on read the assertions then the constraints, on write the constraints then the assertions, as the conversion raises them). It MUST use the collecting mode of the engine (the real conversion goes on after a failure), with the default engine and with the engines that apply the assertions through the metadata layer of spec 003, and answer explicitly "not available" for a context without key description.
+- **FR-036**: A `CUSTOM` check that throws MUST be reported as a failure of its field whose cause is the exception, and the evaluation MUST go on with the other fields. Outside the evaluation, the behavior of `@SerdeAssert` MUST NOT change (first failure raised, as today).
 - **FR-034**: The reading access MUST NOT change the key description of spec 003; an integrator pairs a key entry with its constraints through the field of the entry.
 
 **Inconsistent declarations**
@@ -187,7 +193,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 **Compatibility, upstream and documentation**
 
 - **FR-060**: The deprecated `@Spec*` annotations, `ObjectConverter`, `ObjectBinder` and `ConfigSpec` MUST NOT change. The user documentation MUST give, for each `@Spec*` annotation, its replacement in the serde, or state that there is none (`@SpecValidator`, `@SpecClassInArray`).
-- **FR-061**: No existing public signature may be removed or changed (compatibility check of the fork). The upstream files of the project are modified only where the default engine must call the check: an added statement, or the conversion call of a `return` routed through the check, at each public entry point.
+- **FR-061**: No existing public signature may be removed or changed (compatibility check of the fork). The upstream files of the project are modified only where the default engine must call the check (an added statement, or the conversion call of a `return` routed through the check, at each public entry point) and, for the collecting mode (FR-035), at the single place where each of `SerializerContext` and `DeserializerContext` tests the assertions of a field.
 - **FR-062**: The annotations MUST depend on nothing specific to NTConfig, NTSchema or JSON Schema, so that they can be proposed to the upstream project.
 - **FR-063**: The user documentation (README of the fork) MUST describe each annotation, the types it applies to, the comparison rules, the pattern subset, the error, the reading access and the replacements of the `@Spec*` annotations.
 
@@ -198,6 +204,8 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - **Field constraints**: the set of described constraints of one field or record component, empty when none is declared; checked for consistency.
 - **Violation**: one value that violates one constraint: path of the key, field, constraint, value found, message.
 - **Constraint error**: the error raised by a conversion that met at least one violation; carries all of them.
+- **Assertion failure**: one value refused by the `@SerdeAssert` annotations of its field during an evaluation: path, field, failed annotations, direction, value (possibly null), cause when a `CUSTOM` check threw, message.
+- **Evaluation**: the result of an evaluated read or write: the object read, the assertion failures and the constraint violations.
 - **Portable pattern subset**: the constructs of ECMA-262 (Unicode mode) that night-config accepts and checks with the ECMA-262 meaning.
 
 ## Success Criteria *(mandatory)*
@@ -211,6 +219,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - **SC-005**: With Gson and with Jackson, 100% of the cases of the constraint suite give the same violations as the default engine.
 - **SC-006**: 100% of the existing test suite of the fork passes unmodified, and the API compatibility check reports no break.
 - **SC-007**: A developer who knows the deprecated `@Spec*` annotations or Bean Validation declares the constraints of a model of 10 fields in less than 10 minutes from the documentation.
+- **SC-008**: For 100% of the evaluation cases (every assertion condition, both phases, a throwing `CUSTOM` check, nested sections and lists, with the default engine, Gson and Jackson), the evaluation reports every failure with its path, and a normal conversion of the same value still raises the first failed assertion.
 
 ## Assumptions
 

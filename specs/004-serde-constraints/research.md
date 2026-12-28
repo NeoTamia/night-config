@@ -208,23 +208,64 @@ it is redundant (R1).
   or empty value in the `SERIALIZING` phase).
 - `null` is never reported (spec, FR-013).
 - A key that the engine always skips in a direction (`KeyEntry.writeSkip` or `readSkip` equal to
-  `ALWAYS`) is not checked in this direction. A key skipped under a condition (`CONDITIONAL`) is
-  checked.
+  `ALWAYS`) is not checked in this direction.
+- A key skipped on write under a condition (`writeSkip` equal to `CONDITIONAL`) is checked only when
+  it is written:
+  - on write, the default engine evaluates the skip predicates of the field
+    (`AnnotationProcessor.resolveSkipSerializingIfPredicate`, `resolveSkipPredicate` and the
+    `SerdeConfig` variants, package-private, read-only use) on the resolved value; when the field is
+    skipped, it is not checked. Through the metadata layer, whose describer gives only `CONDITIONAL`,
+    a conditional entry whose value is null or empty (`Util.isEmpty`) is not checked: this covers the
+    conditions of Jackson (`@JsonInclude` `NON_NULL`, `NON_ABSENT`, `NON_EMPTY`); another condition
+    (`NON_DEFAULT`, a custom filter) is checked, documented gap;
+  - on read, an entry whose key (and every alternate name) is absent from the source, whose
+    `writeSkip` is `CONDITIONAL` and which has no `@SerdeDefault` applicable to a missing key, is not
+    checked: its value is the one implied by the skip (`SkippedOnSave`) or the one the object already
+    had, not a value of the file.
 - The default values are checked when they are applied, never up front.
+- `ConstraintValidator.validate(object)` gives the verdict of a write of the object: it resolves the
+  `SERIALIZING` defaults (rules M2 of the metadata layer, which are those of the default engine) and
+  applies the write skips above. The verdict of a read is the one of the read itself.
 
 **Rationale**: a constraint describes the valid values of a key of the file: it is exported into the
 schema of the file, so what night-config writes must validate against it, and what it reads too. A
 phase would allow a schema that the written file does not respect. Null follows Bean Validation and
 JSON Schema (the constraint keywords ignore the values of another type), and leaves nullability to
-`@SerdeAssert(NOT_NULL)`, which already exists. A key skipped under a condition comes back on read
-with the value its condition implies (`SkippedOnSave`), which is checked anyway; checking it on
-write too keeps the two directions symmetric. A default value is supplied by a field or a method
+`@SerdeAssert(NOT_NULL)`, which already exists. A key that is not written is absent from the file,
+and JSON Schema accepts an absent key: checking `@SerdeSkipSerializingIf(IS_EMPTY) @SerdeSize(min = 1)
+List<String> tags = List.of()` would refuse a write that writes nothing, and a read of the absent key
+that gives back the implied empty list, where the schema exported by NTConfig accepts the file (two
+verdicts, against SC-002 of NTConfig 002). `validate` takes the write verdict because its main use is
+the default instance of a model (NTConfig 002, US3-5), whose defaults are written into the file. A default value is supplied by a field or a method
 that may need an instance of the model (`@SerdeDefault.provider`); night-config does not create an
 instance on its own, so an up-front check is left to the integrator, who builds a default instance
-and passes it to `ConstraintValidator.validate` (User Story 2, scenario 6).
+and passes it to `ConstraintValidator.validate` (User Story 2, scenario 6), which gives the verdict
+of writing it.
 
 **Alternatives considered**: a `phase` member like `@SerdeAssert` (refused above); check only on
-read (a program could write a file that its own schema refuses).
+read (a program could write a file that its own schema refuses); check the conditional keys always
+(false positives above); a `validate(Object, Direction)` (the read verdict needs the raw source, which
+an object alone does not have).
+
+## R8b. Read into an existing object: restored on a constraint error (user)
+
+**Decision**: when a read into an existing object (`deserializeFields(source, destination)`,
+`ReadPlan.complete` after `planReadInto`) ends with a `SerdeConstraintException`, or with a
+`SerdeException` of an inconsistent declaration found by the walk (R13, open types), the destination
+is restored: `ConstraintCheck` (and `SerdeMetadata.planReadInto`) takes a snapshot of the values of the
+non-static fields of the class of the destination and of its superclasses before the conversion, and
+writes them back before raising the error. A shallow snapshot is enough: the default engine and the
+engines of spec 003 assign new values to the fields of the destination (new sub-objects), they do not
+modify the old ones in place. Any other conversion error keeps its current behavior (the destination
+may be partly assigned). Nothing is copied when the root cannot reach a constraint (fast path).
+
+**Rationale**: the user chose atomicity for the constraints: the reload of NTConfig
+(`loadAndUpdate`) reads into the live object, and a refused file must not leave `port = 70000` in it.
+Limiting it to the constraint errors keeps the behavior of the models without constraint unchanged
+(FR-015). A final field the engine assigned by reflection is restored the same way.
+
+**Alternatives considered**: atomic for every conversion error (changes the existing behavior, refused
+by the user); not atomic (the live object keeps the refused values, refused by the user).
 
 ## R9. Reporting: every violation in one error (user)
 

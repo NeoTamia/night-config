@@ -107,8 +107,8 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 |---|---|---|
 | `describer` | `ConfigKeyDescriber` | non-null; the one given to `SerdeConstraints.validator` |
 
-- `validate(value)`: walk of R11 in the write direction without default resolution (the object as
-  is); returns the violations, never raises `SerdeConstraintException`; raises `SerdeException` for an
+- `validate(value)`: walk of R11 in the write direction, `SERIALIZING` defaults resolved and write
+  skips applied (R8): the verdict of a write; returns the violations, never raises `SerdeConstraintException`; raises `SerdeException` for an
   inconsistent declaration (R13) or an error of `describe` (K5 of spec 003).
 - `checkDeclarations(type)`: reads the `FieldConstraints` of every field of every section reachable
   from `type` (declared types of fields, type arguments of collections and maps, component types);
@@ -122,7 +122,7 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | `ConstraintReader` | annotations to `FieldConstraints`, consistency rules of R13, cache |
 | `PortablePattern` | parse, refuse (construct and 0-based position in UTF-16 units of the pattern), translate to Java, `find` |
 | `ConstraintWalker` | walk of R11: direction, resolver of the value written, identity set, path |
-| `ConstraintCheck` | calls of the default engine (R12): `beforeWrite`, `beforeRead`, `afterRead`; `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, R11) |
+| `ConstraintCheck` | calls of the default engine (R12): `beforeWrite`, `beforeRead`, `afterRead`; snapshot and restore of a destination (R8b); `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, R11) |
 
 ### 6.1 `ConstraintWalker` state per walk
 

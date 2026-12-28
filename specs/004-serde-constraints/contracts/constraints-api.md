@@ -97,8 +97,9 @@ only from a valid declaration. `equals`, `hashCode` and `toString` by value (the
 public final class ConstraintValidator {
 
     /**
-     * Every violation of value and of the sections reachable from it (R11), in walk order; the
-     * object is checked as is, without default value. Empty if none.
+     * Every violation that a write of value would raise (R8): sections reachable from it (R11), in
+     * walk order, the SERIALIZING default values resolved, the keys skipped on write not checked.
+     * Empty if none.
      * @throws SerdeException if a declaration is inconsistent (§ 7), or if describe fails
      */
     public @NotNull List<ConstraintViolation> validate(@Nullable Object value);
@@ -204,25 +205,33 @@ Rules (research R8, R11, R12):
   source)`, then the walk in the write direction, the value of an entry being its `SERIALIZING`
   default value when `@SerdeDefault` applies; violations → `SerdeConstraintException` before anything
   is written.
-- C3. **Skip**: an entry skipped `ALWAYS` in the direction is not checked; `CONDITIONAL` is checked.
+- C3. **Skip**: an entry skipped `ALWAYS` in the direction is not checked; a `CONDITIONAL` write skip
+  is not checked on write when its predicate holds for the resolved value, nor on read when its key is
+  absent from the source and no default applies to a missing key (R8).
 - C4. **Fast path**: no declaration check and no walk when the root reaches no constraint and no open
   type; the walk never descends into a class that cannot reach a constraint nor into a JDK module, and
   stops without error at a field it cannot make accessible (R11).
 - C5. **Assertions**: unchanged; on read, a `SerdeAssertException` raised by the conversion comes before
   the walk.
-- C6. **Equality of the verdicts**: for every value, `ConstraintValidator.validate` on the object
-  returned by a read gives the same violations as the exception of the read, the default values being
-  already in the object.
+- C6. **Equality of the verdicts**: for every object, `ConstraintValidator.validate(object)` gives the
+  same violations as the exception of a write of the object (`serializeFields`), or none when the write
+  succeeds.
+- C7. **Restore**: a read into an existing object that ends with a `SerdeConstraintException` (or a
+  `SerdeException` of a declaration found by the walk) restores the values of the non-static fields of
+  the destination before raising it (R8b).
 
 ## 9. Checking through the metadata layer (spec 003)
 
-- M10. `SerdeMetadata.planWrite(source)`: after the defaults and the assertions of the `SERIALIZING`
-  phase, `checkDeclarations` then the walk in the write direction, the value of an entry being
+- M10. `SerdeMetadata.planWrite(source)`: after the defaults of the `SERIALIZING` phase and **before**
+  its assertions (same order as the default engine, whose constraints come before the assertions on
+  write), `checkDeclarations` then the walk in the write direction, the value of an entry being
   `plan.replacement(path)` when `plan.replaces(path)`; violations → `SerdeConstraintException`, before
   any conversion.
-- M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first.
-- M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction;
-  violations → `SerdeConstraintException`.
+- M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first; `planReadInto`
+  also takes the snapshot of the destination (R8b).
+- M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction
+  with the source kept by the plan (R8, C3); violations → the destination of `planReadInto` restored,
+  then `SerdeConstraintException`.
 - M13. **Equivalence**: for the same configuration or object, an engine that follows the protocol of the
   metadata layer gives the same violations as the default engine (same paths, constraints, values, order),
   the keys being those of its describer.

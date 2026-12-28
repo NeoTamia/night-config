@@ -275,8 +275,16 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     (US1-10); null values not reported (US1-11); the field of `Base` (inheritance);
   - write: same object refused before anything is written, destination still empty (US1-8); the
     `SERIALIZING` default checked in place of the empty text (R8);
-  - skip (C3): the field skipped always is never reported in this direction; the field skipped under a
-    condition is reported;
+  - skip (C3): the field skipped always is never reported in this direction; on write,
+    `@SerdeSkipSerializingIf(IS_EMPTY) @SerdeSize(min = 1) List<String> tags = List.of()` is not
+    reported (nothing written), while `tags = List.of("a")` under `@SerdeSize(min = 2)` is written and
+    reported; on read, the `tags` key
+    absent from the configuration is not reported (implied value), present with `[]` it is;
+  - restore (C7, FR-017, R8b): a read into an existing `ServerConfig` with three violations leaves every
+    field (`port`, `limits`, `backups`) at its value before the read; a read with a type error (not a
+    constraint) keeps the current behavior;
+  - order on write: an object that violates a constraint and a `@SerdeAssert(NOT_NULL)` raises
+    `SerdeConstraintException` (constraints before assertions on write, C5);
   - every entry point of R12: `serialize`, both `serializeFields`, both `deserializeFields`,
     `deserializeToRecord`, `deserialize` with a `Class` and with a `ParameterizedType`
     (`List<Backup>`), `deserializeToCollection`, `deserializeToMap`, and the typed access of a
@@ -325,7 +333,9 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   `findDefaultValueSupplier(fieldValue, field, instance)` of `ObjectSerializer`, then
   `SerdeConstraintException`), `beforeRead(AbstractObjectDeserializer, Type)` (declarations through the
   describer `ConfigKeyDescriber.of(deserializer)`), `afterRead(AbstractObjectDeserializer, Object)` (walk
-  in the read direction), `read(deserializer, type, Supplier<T>)` (the three in order). The declaration
+  in the read direction, with the raw source of the read, R8), `read(deserializer, type, source,
+  Supplier<T>)` (the three in order), the snapshot and restore of a destination (R8b) and the write
+  skip predicates read through `AnnotationProcessor` (R8, read-only use). The declaration
   check of a type walks the declared types (data-model `ConstraintValidator.checkDeclarations`) and is
   shared with T028.
   **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintCheckTest'`.
@@ -363,8 +373,9 @@ US2-7) and the up-front check of a whole model (US3-4); `SerdeConstraints.valida
   (contract constraints-api § 1 and § 3, C6; data-model `ConstraintValidator.describer`; US2-5 to US2-7,
   US3-4, US4-4):
   - `validate` of a valid `ServerConfig` gives `[]`; of an invalid one, the same violations (paths,
-    constraints, values, order) as the `SerdeConstraintException` of the read of the same values
-    (C6); never raises it; a cycle (`a.next = a`) terminates;
+    constraints, values, order) as the `SerdeConstraintException` of `serializeFields` of the same
+    object (C6); never raises it; `WithDefault` (an empty text replaced by its `SERIALIZING` default)
+    and `WithSkip` give the write verdict; a cycle (`a.next = a`) terminates;
   - for 100% of a corpus of values per constraint kind, `FieldConstraints.violatedBy` agrees with the
     read of a configuration that holds the value (US2-5, SC-002);
   - `checkDeclarations(ServerConfigWithBadNested.class)` (an inconsistent field in a section reached
@@ -407,7 +418,9 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   constrained field is renamed by the engine, with its expected key); parameterised on `Formats.all()`
   and on a list of cases (configuration or object, expected violations as `path`, constraint and value):
   read and write by the default engine and by the tested engine; both raise
-  `SerdeConstraintException` with the expected violations, in order, or both succeed; the renamed field
+  `SerdeConstraintException` with the expected violations, in order, or both succeed; a mixed case (an
+  object that violates a constraint and a `@SerdeAssert`) gives `SerdeConstraintException` on write
+  with both engines (M10); a read into an existing object restores it with both engines (M12); the renamed field
   is reported under the key of the engine (US4-3, FR-051). Add
   `test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/DefaultEngineConstraintEquivalenceTest.java`,
   which runs the suite with the default engine as the tested engine (`@SerdeKey` for the rename).
@@ -425,10 +438,12 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   Depends on T030.
 - [ ] T033 [US4] Modify the fork files of spec 003 (contract constraints-api § 9):
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeMetadata.java` (M10: in `planWrite`, after
-  the defaults and the assertions, `checkDeclarations` of the class of the source and the walk in the
-  write direction with the resolver `replaces`/`replacement`; M11: `checkDeclarations(target)` first in
-  `planRead` and `planReadInto`) and `core/src/main/java/re/neotamia/nightconfig/core/serde/ReadPlan.java`
-  (M12: walk in the read direction at the end of `complete`). No change in `serde-gson` nor
+  the defaults and before the assertions, `checkDeclarations` of the class of the source and the walk in
+  the write direction with the resolver `replaces`/`replacement`; M11: `checkDeclarations(target)` first
+  in `planRead` and `planReadInto`, and the snapshot of the destination in `planReadInto`) and
+  `core/src/main/java/re/neotamia/nightconfig/core/serde/ReadPlan.java` (M12: walk in the read direction
+  at the end of `complete`, with the source kept by the plan; restore of the destination on a
+  violation). No change in `serde-gson` nor
   `serde-jackson`.
   **Done when**: `./gradlew :core:test :test-serde:test :serde-gson:check :serde-jackson:test` (the tests
   of the metadata layer of spec 003 unchanged and green).

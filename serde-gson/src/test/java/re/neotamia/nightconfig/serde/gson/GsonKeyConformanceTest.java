@@ -1,13 +1,19 @@
 package re.neotamia.nightconfig.serde.gson;
 
+import com.google.gson.ExclusionStrategy;
+import com.google.gson.FieldAttributes;
+import com.google.gson.FieldNamingStrategy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.TypeAdapter;
 import com.google.gson.annotations.Expose;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.annotations.Since;
+import com.google.gson.annotations.Until;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
 import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
@@ -17,7 +23,10 @@ import re.neotamia.nightconfig.core.serde.TypeKeys;
 import re.neotamia.nightconfig.serde.testkit.AbstractKeyConformanceTest;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -60,6 +69,16 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
     /** A type Gson writes as a single value through an adapter. */
     static class Colour {
         int value = 1;
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Colour colour && colour.value == value;
+        }
+
+        @Override
+        public int hashCode() {
+            return Integer.hashCode(value);
+        }
     }
 
     static final class ColourAdapter extends TypeAdapter<Colour> {
@@ -79,6 +98,60 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
 
     static class Labelled {
         Level level = Level.LOW;
+    }
+
+    /** A field written with {@code @Expose} but not read, and a field read and written. */
+    static class ExposedForReading {
+        @Expose(deserialize = false)
+        String hidden = "h";
+
+        @Expose
+        String text = "t";
+    }
+
+    /** A dictionary and a field the exclusion strategy of the developer skips. */
+    static class Excluded {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+
+        String skipped = "s";
+
+        int kept = 1;
+    }
+
+    /** A field added in 2.0, a field removed in 1.0, and a field without a version. */
+    static class Versioned {
+        @Since(2.0)
+        String fresh = "fresh";
+
+        @Until(1.0)
+        String legacy = "legacy";
+
+        String plain = "plain";
+    }
+
+    /** A field without {@code @SerializedName}: the strategy of the developer gives it an alias. */
+    static class Aliased {
+        String userName = "u";
+    }
+
+    /** A renamed field: the strategy of the developer adds no alias to it. */
+    static class AliasedRenamed {
+        @SerializedName("label")
+        String name = "n";
+    }
+
+    /** A naming strategy that declares the method added in Gson 2.13.1, without overriding it. */
+    static class AliasingStrategy implements FieldNamingStrategy {
+
+        @Override
+        public String translateName(Field field) {
+            return field.getName();
+        }
+
+        @SuppressWarnings("unused")
+        public List<String> alternateNames(Field field) {
+            return List.of("other");
+        }
     }
 
     @Override
@@ -146,6 +219,185 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
 
         assertEquals("low", constants.writtenNames().get(Level.LOW));
         assertEquals("HIGH", constants.writtenNames().get(Level.HIGH));
+    }
+
+    private static GsonSerdeEngine exposedEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithoutExposeAnnotation()
+                .create());
+    }
+
+    private static GsonSerdeEngine excludedEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .addSerializationExclusionStrategy(new SkipDictionaries())
+                .addDeserializationExclusionStrategy(new SkipDictionaries())
+                .create());
+    }
+
+    private static GsonSerdeEngine versionedEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder().setVersion(2.0).create());
+    }
+
+    private static GsonSerdeEngine aliasingEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .setFieldNamingStrategy(new AliasingStrategy())
+                .create());
+    }
+
+    /** Skips the dictionaries, and the field named {@code skipped}. */
+    static class SkipDictionaries implements ExclusionStrategy {
+
+        @Override
+        public boolean shouldSkipField(FieldAttributes field) {
+            return field.getName().equals("skipped")
+                    || field.getDeclaredType() == Map.class;
+        }
+
+        @Override
+        public boolean shouldSkipClass(Class<?> type) {
+            return false;
+        }
+    }
+
+    private static Excluded excludedSample() {
+        Excluded sample = new Excluded();
+        sample.counts.put("a", 1);
+        sample.skipped = "sample";
+        sample.kept = 7;
+        return sample;
+    }
+
+    private static ExposedForReading exposedForReading() {
+        ExposedForReading sample = new ExposedForReading();
+        sample.hidden = "hidden";
+        sample.text = "read me";
+        return sample;
+    }
+
+    /**
+     * The conformance of {@code excludeFieldsWithoutExposeAnnotation()}: the models of the suite carry
+     * no {@code @Expose} field, so only the samples of the configuration are checked.
+     */
+    @Nested
+    class WhenTheExposeAnnotationIsRequired extends AbstractKeyConformanceTest {
+
+        @Override
+        protected ConfigSerializer engineSerializer() {
+            return exposedEngine();
+        }
+
+        @Override
+        protected ConfigDeserializer engineDeserializer() {
+            return exposedEngine();
+        }
+
+        @Override
+        protected ConfigKeyDescriber describer() {
+            return exposedEngine();
+        }
+
+        @Override
+        protected List<Object> models() {
+            return List.of();
+        }
+
+        @Override
+        protected List<Object> extraSamples() {
+            return List.of(new Exposed(), exposedForReading());
+        }
+
+        @Override
+        protected boolean hasShapeOfItsType(KeyEntry entry) {
+            return GsonKeyConformanceTest.this.hasShapeOfItsType(entry);
+        }
+    }
+
+    /** The conformance of an exclusion strategy of the developer. */
+    @Nested
+    class WithAnExclusionStrategy extends AbstractKeyConformanceTest {
+
+        @Override
+        protected ConfigSerializer engineSerializer() {
+            return excludedEngine();
+        }
+
+        @Override
+        protected ConfigDeserializer engineDeserializer() {
+            return excludedEngine();
+        }
+
+        @Override
+        protected ConfigKeyDescriber describer() {
+            return excludedEngine();
+        }
+
+        @Override
+        protected List<Object> extraSamples() {
+            return List.of(excludedSample());
+        }
+    }
+
+    /** The conformance of a version, which {@code @Since} and {@code @Until} follow. */
+    @Nested
+    class WithAVersion extends AbstractKeyConformanceTest {
+
+        @Override
+        protected ConfigSerializer engineSerializer() {
+            return versionedEngine();
+        }
+
+        @Override
+        protected ConfigDeserializer engineDeserializer() {
+            return versionedEngine();
+        }
+
+        @Override
+        protected ConfigKeyDescriber describer() {
+            return versionedEngine();
+        }
+
+        @Override
+        protected List<Object> extraSamples() {
+            return List.of(new Versioned());
+        }
+    }
+
+    /** The conformance of a naming strategy, alternates included when the bound of Gson has them. */
+    @Nested
+    class WithANamingStrategy extends AbstractKeyConformanceTest {
+
+        @Override
+        protected ConfigSerializer engineSerializer() {
+            return aliasingEngine();
+        }
+
+        @Override
+        protected ConfigDeserializer engineDeserializer() {
+            return aliasingEngine();
+        }
+
+        @Override
+        protected ConfigKeyDescriber describer() {
+            return aliasingEngine();
+        }
+
+        @Override
+        protected List<Object> models() {
+            // the strategy gives every field of the suite an alias named other
+            return List.of();
+        }
+
+        @Override
+        protected List<Object> extraSamples() {
+            return List.of(new Aliased(), new AliasedRenamed());
+        }
+    }
+
+    @Override
+    protected boolean hasShapeOfItsType(KeyEntry entry) {
+        // the adapter of an annotation applies to the field alone: the type of the field is
+        // described as Gson writes it elsewhere
+        return entry.field() == null || entry.field().getAnnotation(JsonAdapter.class) == null;
     }
 
     private static KeyEntry entry(TypeKeys.Section section, String key) {

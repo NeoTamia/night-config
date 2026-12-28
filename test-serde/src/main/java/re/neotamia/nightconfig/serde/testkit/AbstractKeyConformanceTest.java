@@ -22,6 +22,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -63,8 +64,32 @@ public abstract class AbstractKeyConformanceTest {
         return List.of();
     }
 
+    /**
+     * The samples of the suite the configuration of the engine applies to. An engine whose
+     * configuration names or excludes fields by their own name cannot use the models of the suite,
+     * whose fields it would rename or exclude: it overrides this method with the models it can
+     * express.
+     *
+     * @return the models of the equivalence suite, by default
+     */
+    protected List<Object> models() {
+        return Models.all();
+    }
+
+    /**
+     * Whether the shape check applies to a key. An engine whose field carries its own adapter
+     * overrides this: the type of such a field is described as the engine writes it elsewhere,
+     * while the key holds the single value of the adapter of the field.
+     *
+     * @param entry a key of a sample
+     * @return true, by default
+     */
+    protected boolean hasShapeOfItsType(KeyEntry entry) {
+        return true;
+    }
+
     private List<Object> samples() {
-        return Stream.concat(Models.all().stream(), extraSamples().stream()).toList();
+        return Stream.concat(models().stream(), extraSamples().stream()).toList();
     }
 
     /**
@@ -83,6 +108,10 @@ public abstract class AbstractKeyConformanceTest {
                     () -> assertAlternateKeys(sample)));
             tests.add(DynamicTest.dynamicTest(name + " does not read a skipped key",
                     () -> assertSkippedKeyIsNotRead(sample)));
+            tests.add(DynamicTest.dynamicTest(name + " reads a key it does not skip",
+                    () -> assertReadKeyIsRead(sample)));
+            tests.add(DynamicTest.dynamicTest(name + " writes each key in the shape it describes",
+                    () -> assertShapeOfEachValue(sample)));
             tests.add(DynamicTest.dynamicTest(name + " writes an opaque value as a single value",
                     () -> assertAdapterIsSingleValue(sample)));
             tests.add(DynamicTest.dynamicTest(name + " writes a constant under its described name",
@@ -146,6 +175,61 @@ public abstract class AbstractKeyConformanceTest {
         }
     }
 
+    /**
+     * The converse of {@link #assertSkippedKeyIsNotRead}: a key the description does not skip on read
+     * is read, and gives the value of the sample back. The whole sample is read, since an engine may
+     * require a key that it always reads (the default engine refuses a missing entry).
+     */
+    private void assertReadKeyIsRead(Object sample) {
+        TypeKeys.Section section = sectionOf(sample);
+        assumeFalse(sample.getClass().isRecord(), "a record has final components");
+        Config written = write(sample);
+        Object destination = Models.blank(sample.getClass());
+
+        engineDeserializer().deserializeFields(written, destination);
+
+        for (KeyEntry entry : section.entries()) {
+            if (entry.readSkip() != KeyEntry.Skip.NEVER
+                    || entry.writeSkip() == KeyEntry.Skip.ALWAYS) {
+                continue;
+            }
+            assertEquals(fieldValue(entry, sample), fieldValue(entry, destination),
+                    "the field " + entry.javaName() + " read under the key " + entry.key());
+        }
+    }
+
+    /**
+     * Each key is written in the shape its type is described with: a section is a configuration, a
+     * collection a list, a dictionary a configuration, and a single value neither of them.
+     */
+    private void assertShapeOfEachValue(Object sample) {
+        TypeKeys.Section section = sectionOf(sample);
+        Config written = write(sample);
+        for (KeyEntry entry : section.entries()) {
+            Object value = written.get(entry.key());
+            if (value == null || !hasShapeOfItsType(entry)) {
+                continue;
+            }
+            TypeKeys keys = describer().describe(entry.valueType());
+            String subject = "the key " + entry.key();
+            if (keys instanceof TypeKeys.Section) {
+                assertInstanceOf(UnmodifiableConfig.class, value, subject + " holds a section");
+            } else if (keys instanceof TypeKeys.EnumConstants) {
+                assertFalse(value instanceof UnmodifiableConfig,
+                        subject + " holds the name of a constant, not a section");
+            } else if (keys instanceof TypeKeys.Value described) {
+                switch (described.reason()) {
+                    case SCALAR, ADAPTER -> assertFalse(value instanceof UnmodifiableConfig,
+                            subject + " holds a single value, not a section");
+                    case COLLECTION -> assertInstanceOf(List.class, value,
+                            subject + " holds a collection");
+                    case MAP -> assertInstanceOf(UnmodifiableConfig.class, value,
+                            subject + " holds a dictionary");
+                }
+            }
+        }
+    }
+
     private void assertAdapterIsSingleValue(Object sample) {
         TypeKeys.Section section = sectionOf(sample);
         Config written = write(sample);
@@ -186,7 +270,8 @@ public abstract class AbstractKeyConformanceTest {
 
     /**
      * @return an empty configuration that keeps the order of the keys, which the contract requires
-     *         (K1): the dictionary of {@code Config.inMemory()} is hash ordered
+     *         (K1). The dictionary is explicit so that the suite does not depend on
+     *         {@code nightconfig.preserveInsertionOrder}
      */
     private static Config newConfig() {
         return Config.of(LinkedHashMap::new, InMemoryFormat.defaultInstance());

@@ -131,17 +131,19 @@ annotations join the other serde annotations. No new module.
 
 ## Implementation order (indicative for `/speckit-tasks`)
 
-1. **Setup**: prerequisite (spec 003 in `dev`), baseline.
-2. **Declarations** (US2 reading, US3 rules without pattern): annotations, `FieldConstraints`,
-   `ConstraintReader`, `SerdeConstraints.of`.
-3. **Patterns** (FR-020 to FR-022): corpus and generator, `PortablePattern`, `@SerdePattern` read.
-4. **Default engine** (US1, US2 check, US3 up front): `ConstraintViolation`,
-   `SerdeConstraintException`, `ConstraintWalker`, `ConstraintValidator`, `ConstraintCheck`, the calls
-   in the three upstream files.
-5. **Engines** (US4): metadata layer, shared suite, Gson and Jackson tests.
-6. **Documentation and polish**: README, `@Spec*` table, final verification.
+1. **Setup**: prerequisite (spec 003 in `dev`), baseline, stack.
+2. **Patterns** (FR-020 to FR-022): corpus and generator, `PortablePattern`.
+3. **Declarations** (US2 reading, US3 rules): annotations, `FieldConstraints`, `ConstraintReader`,
+   `SerdeConstraints.of`.
+4. **Default engine** (US1): `ConstraintViolation`, `SerdeConstraintException`, `ConstraintWalker`,
+   `ConstraintCheck`, the calls in the three upstream files.
+5. **Check without conversion** (US2, up-front check of US3): `ConstraintValidator`,
+   `SerdeConstraints.validator`.
+6. **Engines** (US4): metadata layer, shared suite, Gson and Jackson tests.
+7. **Documentation and polish**: README, `@Spec*` table, final verification.
 
-Phases 2 and 3 are independent of the default engine; phase 4 needs both; phase 5 needs phase 4.
+Each step needs the previous one (`FieldConstraints.Pattern` needs `PortablePattern`; the walk needs
+the declarations; the public check reuses the walk; the engines reuse the check).
 
 ## Decisions taken (2026-12-28)
 

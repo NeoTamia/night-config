@@ -480,11 +480,12 @@ signature change. japicmp stays green without new exclusion.
 `gh stack` from `dev`:
 
 ```text
-gh stack init --base dev feat/004-constraint-declarations   # Phases 1 and 2
-gh stack add feat/004-portable-patterns                      # Phase 3
-gh stack add feat/004-default-engine-check                   # Phase 4
-gh stack add feat/004-engine-constraints                     # Phase 5
-gh stack add feat/004-constraints-docs                       # Phase 6
+gh stack init --base dev feat/004-portable-patterns   # Phases 1 (no file change) and 2
+gh stack add feat/004-constraint-declarations         # Phase 3
+gh stack add feat/004-default-engine-check            # Phase 4 (User Story 1)
+gh stack add feat/004-constraint-validator            # Phase 5 (User Story 2, up-front check of US3)
+gh stack add feat/004-engine-constraints              # Phase 6 (User Story 4)
+gh stack add feat/004-constraints-docs                # Phase 7
 ```
 
 `gh stack submit` creates the pull requests; pushing is a decision of the user, not a task. Each branch

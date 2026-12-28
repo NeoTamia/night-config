@@ -1,0 +1,505 @@
+---
+
+description: "Task list: Declarative constraints on the fields of a model"
+---
+
+# Tasks: Declarative constraints on the fields of a model
+
+**Input**: documents of `specs/004-serde-constraints/`
+
+**Prerequisites**: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md),
+[data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md)
+
+**Tests**: mandatory. The constitution (principle V, non-negotiable) imposes a failing test before
+each new behavior; FR-022 and SC-003 require a corpus of ECMA-262 verdicts, SC-005 a shared suite
+run by the three engines.
+
+**Organization**: two foundational phases (portable patterns, then declarations), then one phase per
+user story in dependency order: US1 (checked by the default engine), US2 (reading and check without
+conversion, with the up-front check of US3), US4 (Gson and Jackson), then the documentation. The rules
+of US3 (inconsistent declarations) are foundational: they are part of the reading of a declaration
+(Phase 3); its up-front check comes with the public check (Phase 5).
+
+## Conventions (read before any task)
+
+- **Prerequisite**: spec 003 is merged into `dev` (research R14). T001 checks it; if it fails, stop.
+- **Branches and pull requests**: one branch and one pull request per phase, stacked with `gh stack`
+  from `dev` (research R18). Phase 1 changes no file: its tasks run on the branch of Phase 2, which
+  opens the stack. Each later phase starts with its `gh stack add` task. Never push nor submit: `gh
+  stack submit` is a decision of the user, after the review.
+- **JDK**: any JDK that runs the Gradle wrapper; the modules compile with the toolchain 21. Add
+  `--console=plain` for readable logs.
+- **Red / green**: "Expected red" gives a command that MUST fail with the stated symptom before the
+  implementation; a compilation error due to a missing symbol counts as red. "Done when" gives the
+  command that MUST succeed at the end of the task.
+- **Do not modify** the existing tests (SC-006), those of spec 003 included.
+- **Upstream files**: only the changes of T024 in `ObjectSerializer.java`, `AbstractObjectDeserializer.java`
+  and `ObjectDeserializer.java` (research R12), without reformatting nor touching other lines
+  (constitution I). Do not modify `AnnotationProcessor.java`, `SerializerContext.java`,
+  `DeserializerContext.java`, the `conversion/Spec*.java` annotations, `ObjectConverter`, `ObjectBinder`
+  nor `ConfigSpec` (FR-060).
+- **Style**: new files in 4 spaces, like the fork files of `core.serde` (`ConfigSerializer.java`,
+  `SerdeContext.java`); lines of 100 characters at most; code, Javadoc and messages in English, without
+  the character U+2014. `org.jetbrains.annotations.NotNull` / `Nullable` and Javadoc on every added
+  public API; `final` on the classes that are not made to be extended.
+- **Source sets**: a test class that does not compile blocks all the `--tests` of its module; the code
+  tasks of one source set chain in the order of the numbers. `[P]` marks only documents, scripts or
+  another module.
+- **References**: "contract X § n" refers to `contracts/X.md`; "data-model `Entity.field`" refers to
+  [data-model.md](data-model.md), canonical source of the constraints; "R n" refers to
+  [research.md](research.md).
+- **Commits**: conventional (`feat(core): ...`, `test(core): ...`, `docs: ...`), at the "Commit" point
+  of each phase, never on a red state: at each commit point, `./gradlew build -x test` succeeds in
+  addition to the "Done when" command.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: parallelisable (different files, other module or document, no dependency on a task not
+  finished).
+- **[USn]**: user story of `spec.md`.
+
+---
+
+## Phase 1: Setup
+
+**Purpose**: check the prerequisite, take the baseline, open the stack. No file changes.
+
+- [ ] T001 Check that spec 003 is in `dev` (R14), at the root of the repository, on an up-to-date `dev`:
+  **Done when**:
+  `for f in ConfigKeyDescriber TypeKeys KeyEntry SerdeMetadata WritePlan ReadPlan; do test -f core/src/main/java/re/neotamia/nightconfig/core/serde/$f.java || echo "missing $f"; done; for m in serde-gson serde-jackson test-serde; do test -d $m || echo "missing $m"; done; grep -q getConfigPath core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeException.java || echo "missing getConfigPath"`
+  prints nothing. Otherwise stop: the implementation waits for spec 003 (or, with the agreement of the
+  user, Phases 2 to 5 are stacked on `feat/003-serde-engines`, R14).
+- [ ] T002 Establish the baseline: `./gradlew test-everything japicmp --continue`.
+  **Done when**: the command succeeds; otherwise record the failures in the description of the first
+  pull request, they are not caused by this spec.
+- [ ] T003 Open the stack with the branch of Phase 2: `gh stack init --base dev feat/004-portable-patterns`.
+  **Done when**: `gh stack view` lists `feat/004-portable-patterns` on top of `dev`.
+
+---
+
+## Phase 2: Foundational - Portable patterns (blocks Phase 3)
+
+**Branch**: `feat/004-portable-patterns` · **Goal**: `PortablePattern` accepts the subset, refuses the
+rest with the name and the position of the construct, and gives the ECMA-262 verdict (FR-020 to
+FR-022, SC-003).
+
+**Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.PortablePatternTest'`.
+
+- [ ] T004 [P] Create `scripts/pattern-corpus/input.tsv` and `scripts/pattern-corpus/refused.tsv`
+  (contract pattern-subset § 4): in `input.tsv`, at least a match and a non-match for each row P1 to P16
+  of § 1; both sides of each row of § 2 (`.` and `\u0085`, `abc$` and `"abc\n"`, `\s` and `\u00A0`,
+  `\u2003`, `\uFEFF`, `\v` and `\u000B` against `\n`, `\u{1F600}`); supplementary characters with `.`,
+  a class, a negated class and `{2}`; `\d` against `\u0663`, `\w` and `\b` against `é`; anchoring (`^`,
+  `$`, a match in the middle of the text). In `refused.tsv`, one line or more per row of § 3, with the
+  name and the 0-based position.
+  **Done when**:
+  `awk -F'\t' '!/^#/ && NF!=2' scripts/pattern-corpus/input.tsv | wc -l` and
+  `awk -F'\t' '!/^#/ && NF!=3' scripts/pattern-corpus/refused.tsv | wc -l` both print `0`, and
+  `grep -vc '^#' scripts/pattern-corpus/input.tsv` prints at least `60`.
+- [ ] T005 [P] Create `scripts/pattern-corpus/generate.mjs` (contract pattern-subset § 4; Node.js 20+, no
+  dependency): reads `input.tsv`, decodes the escapes (`\t`, `\n`, `\r`, `\\`, `\uXXXX`), computes
+  `new RegExp(pattern, 'u').test(text)`, writes
+  `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-corpus.tsv` with the same
+  escapes; with `--check`, compares instead of writing and exits with `1` on a difference. An input
+  pattern that is not valid ECMA-262 stops the script with its line number. Generate the corpus.
+  **Done when**: `node scripts/pattern-corpus/generate.mjs --check` exits `0`.
+  Depends on T004.
+- [ ] T006 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/PortablePatternTest.java`
+  (contract pattern-subset § 1 to § 4):
+  - parameterised on `pattern-corpus.tsv` (read from the classpath, escapes decoded):
+    `PortablePattern.compile(pattern).find(text)` equals the committed verdict (SC-003);
+  - parameterised on `scripts/pattern-corpus/refused.tsv` (read through the path
+    `../scripts/pattern-corpus/refused.tsv` from the working directory of the `core` tests):
+    `compile` raises `PortablePattern.RefusedException` whose `construct()` and `position()` are those
+    of the line;
+  - the translation of each row of § 2 (`javaPattern()`, package-private) is the one of the table;
+  - `compile` returns an equal object for the same source, and `find` is safe from several threads.
+  **Expected red**: `./gradlew :core:compileTestJava` fails (`PortablePattern` absent).
+  Depends on T005.
+- [ ] T007 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/PortablePattern.java`
+  (package-private, final; R5; data-model § 6): recursive descent parser of the subset (§ 1), refusals
+  of § 3 as `RefusedException` (nested, extends `IllegalArgumentException`, `construct()`, `position()`
+  in UTF-16 units), translation of § 2 into a `java.util.regex.Pattern` compiled once without flag,
+  `find(CharSequence)` by `Matcher.find()`, `source()`, `javaPattern()`.
+  **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.PortablePatternTest'`.
+  Depends on T006.
+
+**Commit** (`feat(core): add the portable pattern subset of the serde constraints`, with the corpus
+and the scripts): `./gradlew :core:check` succeeds.
+
+---
+
+## Phase 3: Foundational - Declarations (blocks all the user stories)
+
+**Branch**: `feat/004-constraint-declarations` · **Goal**: the eight annotations, the described value
+`FieldConstraints` and its reading through `SerdeConstraints.of`, with every consistency rule of R13
+(US2-1 to US2-4, US3-1, US3-2, US3-3, US3-5).
+
+**Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.*Constraint*'`.
+
+- [ ] T008 Stack the branch: `gh stack add feat/004-constraint-declarations`.
+  **Done when**: `gh stack view` lists it on top of `feat/004-portable-patterns`.
+- [ ] T009 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/annotations/ConstraintAnnotationsTest.java`
+  (contract constraint-annotations § 1 to § 4, data-model § 1): for each of the eight annotations,
+  `@Retention(RUNTIME)`, `@Documented`, `@Target` equal to `{FIELD, RECORD_COMPONENT}`, not `@Repeatable`,
+  the members and their defaults (`exclusive` false, `min` 0, `max` `Integer.MAX_VALUE`); on a record
+  `record R(@SerdeMax(3) int a)`, the annotation is present on the component and on the private field
+  (A6).
+  **Expected red**: `./gradlew :core:compileTestJava` fails (annotations absent).
+- [ ] T010 Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/annotations/` the files
+  `SerdeMin.java`, `SerdeMax.java`, `SerdeDecimalMin.java`, `SerdeDecimalMax.java`, `SerdeLength.java`,
+  `SerdeSize.java`, `SerdePattern.java`, `SerdeAllowedValues.java` (contract constraint-annotations;
+  R1, R2, R6, R7, R15): Javadoc with the applicable types, the comparison rule, null not reported, both
+  directions, an example, and for `SerdePattern` a link to the subset; imports of
+  `java.lang.annotation` only (A7).
+  **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.annotations.ConstraintAnnotationsTest'`.
+  Depends on T009.
+- [ ] T011 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/FieldConstraintsTest.java`
+  (data-model `FieldConstraints.all`, `FieldConstraints.violatedBy`, § 2.1; R3, R4):
+  - invariants of the canonical constructors (null value, `min < 0`, `max < min`, empty or repeated
+    values) and unmodifiable copies;
+  - `Minimum` and `Maximum`: inclusive and exclusive; `int`, `long` above 2^53
+    (`9007199254740993L` against a bound `9007199254740992`), `BigInteger` above 2^63, `BigDecimal`
+    `0.1` against `BigDecimal.valueOf(0.1)` (on the bound), `float` `0.1f`, `double` NaN refused, `+Inf`
+    and `-Inf`;
+  - `Length`: 16 emoji accepted by `max = 16`, 17 refused; an unpaired surrogate counts one;
+    `StringBuilder` accepted;
+  - `Size`: `List`, `Set`, `Map`, `int[]`, `String[]`, `UnmodifiableConfig` (`Config.inMemory()`);
+  - `AllowedValues`: case sensitive;
+  - `null` accepted by every constraint; a value of another type gives `IllegalArgumentException`;
+  - `all()` order, `violatedBy` order, `isEmpty()`, `NONE`, `equals` by value.
+  **Expected red**: `./gradlew :core:compileTestJava` fails (`FieldConstraints` absent).
+  Depends on T010.
+- [ ] T012 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/FieldConstraints.java` (public
+  final; contract constraints-api § 2; data-model § 2 and § 2.1): nested sealed `Constraint`, records
+  `Minimum`, `Maximum`, `Length`, `Size`, `AllowedValues`, final class `Pattern` (package-private
+  constructor from a `PortablePattern`), `NONE`, accessors, `all()`, `isEmpty()`, `violatedBy`. The
+  numeric conversion of R3 is a private static method shared by `Minimum` and `Maximum`.
+  **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.FieldConstraintsTest'`.
+  Depends on T011.
+- [ ] T013 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintReaderTest.java`
+  (contract constraints-api § 1 and § 7; data-model § 1; R13; US2-1 to US2-4, US3-1, US3-2, US3-3, US3-5):
+  - reading: `@SerdeMin(1) @SerdeMax(65535)` gives `Minimum(1, false)`, `Maximum(65535, false)` and
+    nothing else; `@SerdeDecimalMin(value = 0, exclusive = true) @SerdeDecimalMax(1)` gives
+    `Minimum(0, true)`, `Maximum(1, false)`; no annotation gives `FieldConstraints.NONE`;
+    `of(RecordComponent)` equals `of(private field)`; a field of a superclass; the same instance on a
+    second call (cache);
+  - one test per row of § 7, with the exact message (`Invalid constraint on field <Class>.<field>: ...`),
+    including each family of R2 refused on a wrong type (`Object`, `Number`, `Optional<String>`, an enum,
+    `char`, a type variable, `LocalDate`), the pattern refusal with construct and position, an allowed
+    value refused by `@SerdeLength` and by `@SerdePattern`;
+  - `FieldConstraints.Pattern` of a `@SerdePattern` field: `source()` as written, `accepts` searches
+    anywhere (`"b"` accepts `"abc"`, `"^b"` refuses it), equal for the same source;
+  - a refused field fails again on a second call (no cached refusal);
+  - first use of one class from 8 threads at once: equal answers.
+  **Expected red**: `./gradlew :core:compileTestJava` fails (`SerdeConstraints` absent).
+  Depends on T012.
+- [ ] T014 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintReader.java`
+  (package-private; R13; data-model § 1, `FieldConstraints` cache) and
+  `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeConstraints.java` (public final, private
+  constructor; contract constraints-api § 1, the two `of` methods only; `validator` comes in T028).
+  **Done when**:
+  `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintReaderTest' --tests 're.neotamia.nightconfig.core.serde.FieldConstraintsTest'`.
+  Depends on T013.
+- [ ] T015 Check the phase: `./gradlew :core:check japicmp`.
+  **Done when**: the command succeeds (Javadoc of the public API complete, no API break).
+
+**Commit** (`feat(core): add the constraint annotations and their described value`).
+
+---
+
+## Phase 4: User Story 1 - Declare constraints and have them checked by the default engine (Priority: P1) 🎯 MVP
+
+**Branch**: `feat/004-default-engine-check` · **Goal**: every conversion of the default engine checks
+the constraints in both directions and raises one `SerdeConstraintException` with every violation
+(FR-010 to FR-016).
+
+**Independent Test**: `./gradlew :core:test` (the new tests and the whole existing suite, FR-015).
+
+- [ ] T016 [US1] Stack the branch: `gh stack add feat/004-default-engine-check`.
+  **Done when**: `gh stack view` lists it on top of `feat/004-constraint-declarations`.
+- [ ] T017 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeConstraintExceptionTest.java`
+  (contract constraints-api § 4 to § 6; data-model `ConstraintViolation.path`, `ConstraintViolation.value`,
+  `ConstraintViolation.message`, `SerdeConstraintException.violations`,
+  `SerdeConstraintException.getConfigPath`):
+  - `ConstraintViolation`: path copied, element neither `String` nor `Integer` refused, null value refused;
+  - message of each row of the table of § 6 (inclusive and exclusive, every form of `Length` and `Size`,
+    `entries` for a map), display path with an index and with a key that contains `.`, a text cut after
+    100 code points;
+  - `SerdeConstraintException`: empty list refused, order kept, `getConfigPath()` equal to the path of
+    the first violation, message `1 constraint violation:` and `<n> constraint violations:` with one line
+    per violation, `instanceof SerdeException`, no cause.
+  **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintViolation` absent).
+- [ ] T018 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintViolation.java`
+  (public record; contract constraints-api § 4 and § 6: a package-private static factory that builds the
+  message) and `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeConstraintException.java`
+  (public final, extends `SerdeException` through its constructor with path; contract § 5).
+  **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.SerdeConstraintExceptionTest'`.
+  Depends on T017.
+- [ ] T019 [US1] Create the test models
+  `core/src/test/java/re/neotamia/nightconfig/core/serde/constraints/ConstraintModels.java` (public
+  classes in a separate package, used through the public API only): `ServerConfig` (example of contract
+  constraint-annotations § 5, plus a nested section `Limits limits` with `@SerdeMax(100) int players`, a
+  `List<Backup> backups` of sections with `@SerdeMin(1) @SerdeMax(65535) int port`, a
+  `@SerdeSize(max = 3) Map<String, Integer> weights`, a `@SerdeSize(min = 1) String[] tags`); `Point`
+  (record with constrained components); `WithDefault` (`@SerdeDefault` that gives a value refused by its
+  `@SerdeMax`, phase `DESERIALIZING`, and an `IS_EMPTY` default in phase `SERIALIZING` that replaces an
+  empty text refused by `@SerdeLength(min = 1)`); `WithSkip` (constrained fields with `@SerdeSkip`
+  always, `@SerdeSkip` on read only, `@SerdeSkipSerializingIf(IS_EMPTY)`); `Derived extends Base`
+  (constraint on a field of `Base`); `Plain` (no constraint); `Holder` (`Object value` that holds a
+  `ServerConfig`); `BadRange` (`@SerdeMin(10) @SerdeMax(1)`).
+  **Done when**: `./gradlew :core:compileTestJava`.
+- [ ] T020 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultEngineConstraintTest.java`
+  (contract constraints-api § 8, C1 to C6; US1-1 to US1-11; US3-1; FR-012, FR-013, FR-015), with
+  `Config.inMemory()` configurations:
+  - read: one violation of each kind (US1-1 to US1-6), every violation at once at three depths with the
+    paths `["port"]`, `["limits", "players"]`, `["backups", 1, "port"]` in this order (US1-7); the map
+    (`["weights"]`) and the array (`["tags"]`); the default value refused (US1-9); the record `Point`
+    (US1-10); null values not reported (US1-11); the field of `Base` (inheritance);
+  - write: same object refused before anything is written, destination still empty (US1-8); the
+    `SERIALIZING` default checked in place of the empty text (R8);
+  - skip (C3): the field skipped always is never reported in this direction; the field skipped under a
+    condition is reported;
+  - every entry point of R12: `serialize`, both `serializeFields`, both `deserializeFields`,
+    `deserializeToRecord`, `deserialize` with a `Class` and with a `ParameterizedType`
+    (`List<Backup>`), `deserializeToCollection`, `deserializeToMap`, and the typed access of a
+    configuration through `new SerdeContext(ObjectSerializer.standard(), ObjectDeserializer.standard())`;
+  - `Holder` (open type): the `ServerConfig` it holds is checked (C4);
+  - `BadRange`: read into an existing object raises the error of R13 and leaves all its fields at their
+    initial values (US3-1);
+  - assertions (C5): a `@SerdeAssert(NOT_NULL)` failure on read is raised as `SerdeAssertException`,
+    before the constraints;
+  - `Plain` and the models without constraint of the existing tests: same results as before (FR-015).
+  **Expected red**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.DefaultEngineConstraintTest'`
+  fails: no `SerdeConstraintException` is raised (assertion failures, the code compiles).
+  Depends on T018 and T019.
+- [ ] T021 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintCheckTest.java`
+  (FR-016; R11, fast path; data-model § 6): `ConstraintCheck.mayReachConstraint(Plain.class)` is false;
+  true for `ServerConfig`, for a class whose only constraint is in a `List<Backup>` element, for
+  `Holder` (open type), for a class with a field of a type variable; a cycle between two classes
+  terminates; the answer is the same instance after a second call.
+  **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintCheck` absent).
+  Depends on T020.
+- [ ] T022 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintWalker.java`
+  (package-private, final; R11; data-model § 6.1 `ConstraintWalker.direction`,
+  `ConstraintWalker.resolver`, `ConstraintWalker.path`, `ConstraintWalker.visited`,
+  `ConstraintWalker.violations`): walk with a `ConfigKeyDescriber`, depth first in the order of
+  `TypeKeys.Section.entries()`, skip of `ALWAYS` in the direction, value of a record component through
+  its accessor, descent into collections, arrays, map values and `UnmodifiableConfig` values,
+  identity set, violations built by the factory of T018, `SerdeException` of `describe` surfaced with the
+  path of the section (like rule M9 of spec 003).
+  **Done when**: `./gradlew :core:compileJava`.
+  Depends on T021.
+- [ ] T023 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintCheck.java`
+  (package-private, final; R11 fast path, R12, R13; contract constraints-api § 8): `mayReachConstraint`
+  (`ClassValue<Boolean>`), `beforeWrite(ObjectSerializer, Object)` (declarations of the class of the
+  source, then the walk in the write direction with the resolver
+  `findDefaultValueSupplier(fieldValue, field, instance)` of `ObjectSerializer`, then
+  `SerdeConstraintException`), `beforeRead(AbstractObjectDeserializer, Type)` (declarations through the
+  describer `ConfigKeyDescriber.of(deserializer)`), `afterRead(AbstractObjectDeserializer, Object)` (walk
+  in the read direction), `read(deserializer, type, Supplier<T>)` (the three in order). The declaration
+  check of a type walks the declared types (data-model `ConstraintValidator.checkDeclarations`) and is
+  shared with T028.
+  **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintCheckTest'`.
+  Depends on T022.
+- [ ] T024 [US1] Modify the upstream files exactly as the table of R12, and nothing else:
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java`: first statement of
+    `serialize(Object, Supplier)` and of `serializeFields(Object, Config)`;
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`: first and
+    last statements of `deserializeFields(UnmodifiableConfig, Object)`; `return` of
+    `deserializeToCollection` and `deserializeToMap` routed through `ConstraintCheck.read`;
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`: `return` of
+    `deserializeToRecord` and `deserialize` routed through `ConstraintCheck.read`.
+  Keep the indentation of each file (tabs in the two deserializers, spaces in `ObjectSerializer`).
+  **Done when**: `./gradlew :core:test` (the test of T020 and the whole existing suite pass) and
+  `git diff --stat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`
+  shows at most 16 changed lines in all.
+  Depends on T023.
+- [ ] T025 [US1] Check the phase: `./gradlew :core:check japicmp`.
+  **Done when**: the command succeeds.
+
+**Commit** (`feat(core): check the serde constraints in the default engine`).
+
+---
+
+## Phase 5: User Story 2 - Read the declared constraints and check without converting (Priority: P1)
+
+**Branch**: `feat/004-constraint-validator` · **Goal**: the public check `ConstraintValidator` (US2-5 to
+US2-7) and the up-front check of a whole model (US3-4); `SerdeConstraints.validator` (FR-032, FR-033).
+
+**Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintValidatorTest'`.
+
+- [ ] T026 [US2] Stack the branch: `gh stack add feat/004-constraint-validator`.
+  **Done when**: `gh stack view` lists it on top of `feat/004-default-engine-check`.
+- [ ] T027 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintValidatorTest.java`
+  (contract constraints-api § 1 and § 3, C6; data-model `ConstraintValidator.describer`; US2-5 to US2-7,
+  US3-4, US4-4):
+  - `validate` of a valid `ServerConfig` gives `[]`; of an invalid one, the same violations (paths,
+    constraints, values, order) as the `SerdeConstraintException` of the read of the same values
+    (C6); never raises it; a cycle (`a.next = a`) terminates;
+  - for 100% of a corpus of values per constraint kind, `FieldConstraints.violatedBy` agrees with the
+    read of a configuration that holds the value (US2-5, SC-002);
+  - `checkDeclarations(ServerConfigWithBadNested.class)` (an inconsistent field in a section reached
+    through a `List<...>`, a `Map<String, ...>` and an array) raises the error of R13 that names the
+    nested field (US3-4); a valid model passes;
+  - `SerdeConstraints.validator(new SerdeContext(ObjectSerializer.standard(), ObjectDeserializer.standard()))`
+    is present; with a context of a test engine that implements only `ConfigSerializer` and
+    `ConfigDeserializer`, it is empty (FR-033, US4-4);
+  - pairing with the key description: for each `KeyEntry` of `describe(ServerConfig.class)`,
+    `SerdeConstraints.of(entry.field())` gives the constraints of the key (US2-7).
+  **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintValidator` absent).
+- [ ] T028 [US2] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintValidator.java`
+  (public final; contract constraints-api § 3; data-model § 5): `validate` (walker of T022, write
+  direction, field values as is), `checkDeclarations` (shared code of T023); add to
+  `SerdeConstraints.java` the methods `validator(ConfigKeyDescriber)` and `validator(SerdeContext)`
+  (through `SerdeContext.keyDescriber()` of spec 003).
+  **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintValidatorTest'`
+  and `./gradlew :core:check japicmp`.
+  Depends on T027.
+
+**Commit** (`feat(core): check the serde constraints of an object without converting it`).
+
+---
+
+## Phase 6: User Story 4 - Same constraints with the Gson and Jackson engines (Priority: P2)
+
+**Branch**: `feat/004-engine-constraints` · **Goal**: the metadata layer of spec 003 checks the
+constraints (contract constraints-api § 9, M10 to M13): Gson and Jackson give the same violations as the
+default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005).
+
+**Independent Test**: `./gradlew :test-serde:test :serde-gson:check :serde-jackson:test`.
+
+- [ ] T029 [US4] Stack the branch: `gh stack add feat/004-engine-constraints`.
+  **Done when**: `gh stack view` lists it on top of `feat/004-constraint-validator`.
+- [ ] T030 [US4] Create `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/model/ConstraintModel.java`
+  (public fields or records, so that Jackson sees them, gap E5 of spec 003: the same kinds as
+  `ServerConfig` of T019, a nested section, a list of sections, a record) and
+  `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/AbstractConstraintEquivalenceTest.java`:
+  abstract methods `engineSerializer()`, `engineDeserializer()` and `renamedField()` (a model whose
+  constrained field is renamed by the engine, with its expected key); parameterised on `Formats.all()`
+  and on a list of cases (configuration or object, expected violations as `path`, constraint and value):
+  read and write by the default engine and by the tested engine; both raise
+  `SerdeConstraintException` with the expected violations, in order, or both succeed; the renamed field
+  is reported under the key of the engine (US4-3, FR-051). Add
+  `test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/DefaultEngineConstraintEquivalenceTest.java`,
+  which runs the suite with the default engine as the tested engine (`@SerdeKey` for the rename).
+  **Done when**: `./gradlew :test-serde:test`.
+  Depends on T028.
+- [ ] T031 [P] [US4] Write `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonConstraintEquivalenceTest.java`,
+  which extends the suite with `GsonSerdeEngine.of(new Gson())`, rename by `@SerializedName`.
+  **Expected red**: `./gradlew :serde-gson:test --tests '*GsonConstraintEquivalenceTest'` fails: Gson
+  raises no `SerdeConstraintException`.
+  Depends on T030.
+- [ ] T032 [P] [US4] Write `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/JacksonConstraintEquivalenceTest.java`,
+  which extends the suite with the Jackson engine of spec 003, rename by `@JsonProperty`.
+  **Expected red**: `./gradlew :serde-jackson:test --tests '*JacksonConstraintEquivalenceTest'` fails:
+  Jackson raises no `SerdeConstraintException`.
+  Depends on T030.
+- [ ] T033 [US4] Modify the fork files of spec 003 (contract constraints-api § 9):
+  `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeMetadata.java` (M10: in `planWrite`, after
+  the defaults and the assertions, `checkDeclarations` of the class of the source and the walk in the
+  write direction with the resolver `replaces`/`replacement`; M11: `checkDeclarations(target)` first in
+  `planRead` and `planReadInto`) and `core/src/main/java/re/neotamia/nightconfig/core/serde/ReadPlan.java`
+  (M12: walk in the read direction at the end of `complete`). No change in `serde-gson` nor
+  `serde-jackson`.
+  **Done when**: `./gradlew :core:test :test-serde:test :serde-gson:check :serde-jackson:test` (the tests
+  of the metadata layer of spec 003 unchanged and green).
+  Depends on T031 and T032.
+
+**Commit** (`feat(core): check the serde constraints through the metadata layer`, with the tests of the
+three modules).
+
+---
+
+## Phase 7: Polish & Cross-Cutting Concerns
+
+**Branch**: `feat/004-constraints-docs` · **Goal**: documentation (FR-060, FR-063, SC-007) and final
+verification.
+
+- [ ] T034 Stack the branch: `gh stack add feat/004-constraints-docs`.
+  **Done when**: `gh stack view` lists it on top of `feat/004-engine-constraints`.
+- [ ] T035 [P] In `README.md`, add a section "Constraints" next to the serde annotations (FR-063): a table
+  of the eight annotations (members, applicable types, meaning), the comparison rules (null, exact
+  numbers, NaN, code points, search anywhere, case), the tables of § 1 and § 3 of
+  [contracts/pattern-subset.md](contracts/pattern-subset.md), the error and its message, the reading
+  access and the check (the snippets of [quickstart.md](quickstart.md) § 2), the Kotlin and record notes
+  (R15), the limit of the describer of a deserializer alone (R11), and the replacement table of the
+  `@Spec*` annotations (R16, FR-060).
+  **Done when**:
+  `for a in SerdeMin SerdeMax SerdeDecimalMin SerdeDecimalMax SerdeLength SerdeSize SerdePattern SerdeAllowedValues SpecIntInRange SpecStringInArray SpecValidator; do grep -q "@$a" README.md || echo "missing $a"; done`
+  prints nothing.
+- [ ] T036 Complete verification: `./gradlew test-everything japicmp --continue`.
+  **Done when**: the command succeeds (SC-006).
+- [ ] T037 Go through [quickstart.md](quickstart.md), sections 1 to 6, and fix any gap in the
+  documentation or the tests.
+  **Done when**: each command of the quickstart succeeds with the stated result.
+- [ ] T038 Check the history and the characters of the stack:
+  **Done when**:
+  `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|refactor|style|build|chore)(\([a-z0-9-]+\))?!?: '`
+  prints nothing, and
+  `git grep -nP '\x{2014}' -- core/src scripts/pattern-corpus README.md specs/004-serde-constraints`
+  prints nothing.
+
+**Commit** (`docs: document the serde constraints`).
+
+---
+
+## Dependencies & Execution Order
+
+### Phases
+
+- **Phase 1** (Setup): depends on spec 003 in `dev`; no file changes.
+- **Phase 2** (patterns): depends on Phase 1. Blocks Phase 3 (`FieldConstraints.Pattern`).
+- **Phase 3** (declarations): depends on Phase 2. Blocks every user story.
+- **Phase 4** (US1, default engine): depends on Phase 3.
+- **Phase 5** (US2 check, US3 up front): depends on Phase 4 (walker, shared declaration check).
+- **Phase 6** (US4, engines): depends on Phase 5 and on the modules of spec 003.
+- **Phase 7** (documentation): depends on Phase 6.
+
+The stack follows this order; each pull request can be merged as soon as the one below it is.
+
+### Critical path
+
+T001 → T005 → T007 → T010 → T012 → T014 → T018 → T020 → T023 → T024 → T028 → T030 → T033 → T036.
+
+### Within each phase
+
+Test first, red as stated, then the code until green; the shared suite (T030) before the engine tests
+(T031, T032), which are red until T033.
+
+### Parallel Opportunities
+
+- T004 and T005 (scripts) in parallel with nothing else of Phase 2 being possible before them.
+- T031 (Gson) and T032 (Jackson): other modules, in parallel.
+- T035 (README) in parallel with T036.
+
+## Parallel Example: Phase 6
+
+```text
+Task: "T031 Write GsonConstraintEquivalenceTest (serde-gson)"
+Task: "T032 Write JacksonConstraintEquivalenceTest (serde-jackson)"
+```
+
+## Implementation Strategy
+
+### MVP First (User Story 1)
+
+Phases 1 to 4: the default engine checks every constraint and reports every violation. This is the
+value for any user of night-config, and the base of the reading and of the engines.
+
+### Delivery useful to NTConfig
+
+Phases 1 to 5: NTConfig reads the constraints (`SerdeConstraints.of`), checks a model up front
+(`checkDeclarations`), validates its default instance (`validate`), and gets the same verdict as
+night-config. Phase 6 is needed before NTConfig offers the Gson or Jackson engine with constraints.
+
+### Incremental Delivery
+
+One pull request per phase, in the order of the stack; each one leaves `dev` green.
+
+## Notes
+
+- `[P]` = different files or modules, no dependency on an unfinished task.
+- The pattern corpus is regenerated by hand (`node scripts/pattern-corpus/generate.mjs`); the build never
+  runs Node.js.
+- Stop at any commit point to review the phase; never push nor submit without the user.

@@ -1,0 +1,140 @@
+# Data model: Declarative constraints on the fields of a model
+
+**Spec**: [spec.md](spec.md) · **Contracts**: [contracts/](contracts/) · **Decisions**: [research.md](research.md)
+
+This feature stores no data. The entities are annotations, immutable API values and package-private
+helpers. The canonical constraints of the fields are here; the tasks cite them as `Entity.field`.
+All the types are in `core`, package `re.neotamia.nightconfig.core.serde` (the annotations in
+`re.neotamia.nightconfig.core.serde.annotations`), in new files.
+
+## 1. Constraint annotations
+
+| Annotation | Member | Type | Default | Constraint |
+|---|---|---|---|---|
+| `SerdeMin` | `value` | `long` | none | applicable types: numeric (R2) |
+| `SerdeMax` | `value` | `long` | none | idem |
+| `SerdeDecimalMin` | `value` | `double` | none | finite (R13) |
+| `SerdeDecimalMin` | `exclusive` | `boolean` | `false` | |
+| `SerdeDecimalMax` | `value`, `exclusive` | `double`, `boolean` | none, `false` | idem |
+| `SerdeLength` | `min`, `max` | `int`, `int` | `0`, `Integer.MAX_VALUE` | `0 <= min <= max`; text types |
+| `SerdeSize` | `min`, `max` | `int`, `int` | `0`, `Integer.MAX_VALUE` | `0 <= min <= max`; collections, maps, arrays |
+| `SerdePattern` | `value` | `String` | none | portable subset ([contracts/pattern-subset.md](contracts/pattern-subset.md)); text types |
+| `SerdeAllowedValues` | `value` | `String[]` | none | non-empty, no repeat, each accepted by the `SerdeLength` and `SerdePattern` of the field; text types |
+
+Common to all: `@Documented`, `@Retention(RUNTIME)`, `@Target({FIELD, RECORD_COMPONENT})`, not
+`@Repeatable`. At most one lower bound (`SerdeMin` or `SerdeDecimalMin`) and one upper bound
+(`SerdeMax` or `SerdeDecimalMax`) per field.
+
+**Applicable types** (`ConstraintReader.applicable`), on the erasure of the declared type:
+
+| Family | Types |
+|---|---|
+| numeric | `byte`, `short`, `int`, `long`, `float`, `double`, `Byte`, `Short`, `Integer`, `Long`, `Float`, `Double`, `BigInteger`, `BigDecimal` |
+| text | `String`, any type assignable to `CharSequence` |
+| sized | any type assignable to `Collection` or `Map`; any array type |
+
+A declared type that is a type variable or a wildcard is never applicable.
+
+## 2. `FieldConstraints`
+
+Immutable set of the described constraints of one member.
+
+| Field | Type | Constraint |
+|---|---|---|
+| `minimum` | `Optional<Minimum>` | from `SerdeMin` (exclusive `false`) or `SerdeDecimalMin` |
+| `maximum` | `Optional<Maximum>` | from `SerdeMax` or `SerdeDecimalMax` |
+| `length` | `Optional<Length>` | from `SerdeLength` |
+| `size` | `Optional<Size>` | from `SerdeSize` |
+| `pattern` | `Optional<Pattern>` | from `SerdePattern` |
+| `allowedValues` | `Optional<AllowedValues>` | from `SerdeAllowedValues` |
+| `all()` | `List<Constraint>` | unmodifiable, in the order `minimum`, `maximum`, `length`, `size`, `pattern`, `allowedValues`; empty iff `isEmpty()` |
+
+- `FieldConstraints.NONE`: the empty set; `SerdeConstraints.of` returns this instance for a member
+  without constraint.
+- `violatedBy(value)`: the constraints of `all()` that do not accept `value`, in order; empty for
+  `null`.
+- Equality: by value (two members with the same declarations give equal sets).
+- Cached by `ConstraintReader` per `Field` and per `RecordComponent` (`ConcurrentHashMap`); a refused
+  declaration is not cached (R13).
+
+### 2.1 `Constraint` (sealed interface, nested in `FieldConstraints`)
+
+| Type | Kind | Fields | `accepts(value)` (non-null value; `null` is always accepted) |
+|---|---|---|---|
+| `Minimum` | record | `BigDecimal value`, `boolean exclusive` | `n > value`, or `n >= value` if not exclusive; `n` = R3 conversion; NaN refused; `+Inf` accepted; `-Inf` refused |
+| `Maximum` | record | `BigDecimal value`, `boolean exclusive` | symmetric |
+| `Length` | record | `int min`, `int max` | `min <= codePoints(text) <= max` (R4) |
+| `Size` | record | `int min`, `int max` | `min <= count <= max`; count = `Collection.size()`, `Map.size()`, `Array.getLength()`, `UnmodifiableConfig.size()` |
+| `Pattern` | final class | `String source` | `PortablePattern.find(source, text)` (R5) |
+| `AllowedValues` | record | `List<String> values` | `values.contains(text.toString())` |
+
+- `Minimum.value` and `Maximum.value`: `BigDecimal.valueOf(long)` for the integer family,
+  `BigDecimal.valueOf(double)` for the decimal family (R3); never null.
+- `Length.UNBOUNDED` and `Size.UNBOUNDED` = `Integer.MAX_VALUE`: a `max` equal to it means no maximum
+  (the integrator then exports no `maxLength`).
+- `Pattern.source`: the text of `SerdePattern.value`, as written; `equals` and `hashCode` on it. The
+  compiled Java pattern is held by `Pattern` (private field) and never exposed.
+- `AllowedValues.values`: unmodifiable copy, declaration order, no repeat.
+- `accepts` of a value of a type the constraint does not apply to: `IllegalArgumentException` (cannot
+  happen through the serde, since the declared type was checked; it protects the direct callers).
+
+## 3. `ConstraintViolation` (record)
+
+| Field | Type | Constraint |
+|---|---|---|
+| `path` | `List<Object>` | unmodifiable; elements `String` (key) or `Integer` (index); non-empty for a field reached by the walk |
+| `field` | `Field` | the field that carries the constraint (the private field of a record component) |
+| `constraint` | `FieldConstraints.Constraint` | one of `SerdeConstraints.of(field).all()` |
+| `value` | `Object` | the Java value checked, never null (FR-013) |
+| `message` | `String` | format of [contracts/constraints-api.md](contracts/constraints-api.md) § 6 |
+
+## 4. `SerdeConstraintException`
+
+| Field | Type | Constraint |
+|---|---|---|
+| `violations` | `List<ConstraintViolation>` | unmodifiable, non-empty, walk order (R9) |
+| `getConfigPath()` | `List<Object>` | `violations.get(0).path()` (constructor of `SerdeException` with path, spec 003) |
+| `getMessage()` | `String` | count line + one line per violation (§ 6 of the contract) |
+
+Extends `SerdeException`; `final`; `serialVersionUID` declared.
+
+## 5. `ConstraintValidator`
+
+| Field | Type | Constraint |
+|---|---|---|
+| `describer` | `ConfigKeyDescriber` | non-null; the one given to `SerdeConstraints.validator` |
+
+- `validate(value)`: walk of R11 in the write direction without default resolution (the object as
+  is); returns the violations, never raises `SerdeConstraintException`; raises `SerdeException` for an
+  inconsistent declaration (R13) or an error of `describe` (K5 of spec 003).
+- `checkDeclarations(type)`: reads the `FieldConstraints` of every field of every section reachable
+  from `type` (declared types of fields, type arguments of collections and maps, component types);
+  raises the first `SerdeException` of R13.
+- Stateless besides the describer: safe under concurrent access if the describer is.
+
+## 6. Package-private helpers
+
+| Type | Role |
+|---|---|
+| `ConstraintReader` | annotations to `FieldConstraints`, consistency rules of R13, cache |
+| `PortablePattern` | parse, refuse (construct and 0-based position in UTF-16 units of the pattern), translate to Java, `find` |
+| `ConstraintWalker` | walk of R11: direction, resolver of the value written, identity set, path |
+| `ConstraintCheck` | calls of the default engine (R12): `beforeWrite`, `beforeRead`, `afterRead`; fast path (`ClassValue<Boolean>`, R11) |
+
+### 6.1 `ConstraintWalker` state per walk
+
+| Field | Type | Constraint |
+|---|---|---|
+| `direction` | `WRITE` or `READ` | selects `KeyEntry.writeSkip` or `readSkip` |
+| `resolver` | `(Object instance, KeyEntry entry, Object fieldValue) -> Object` | write: value written (default value or field value); read and `validate`: the field value |
+| `path` | `ArrayList<Object>` | current path, push and pop |
+| `visited` | identity set | objects already walked |
+| `violations` | `ArrayList<ConstraintViolation>` | in order |
+
+## 7. Relations
+
+```text
+KeyEntry (spec 003) --field()--> Field --SerdeConstraints.of--> FieldConstraints --all()--> Constraint
+ConfigKeyDescriber (spec 003) --SerdeConstraints.validator--> ConstraintValidator --validate--> ConstraintViolation*
+default engine / SerdeMetadata --ConstraintCheck / walker--> SerdeConstraintException(ConstraintViolation+)
+```

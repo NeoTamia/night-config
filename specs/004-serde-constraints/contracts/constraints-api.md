@@ -1,0 +1,231 @@
+# Contract: reading, checking and error of the constraints
+
+**Module**: `core` · **Package**: `re.neotamia.nightconfig.core.serde`
+**Consumers**: NTConfig (export to the schema, validation report), any integrator; the default engine
+and the metadata layer of spec 003 (internal calls)
+**Requirements**: FR-010 to FR-016, FR-030 to FR-034, FR-040, FR-041, FR-050, FR-051 · **Decisions**:
+[research.md](../research.md) R3, R8 to R14
+
+This document is authoritative for the public signatures. All the types are in new files; JetBrains
+nullability annotations and Javadoc on every public member. Paths: `List<Object>` of keys (`String`)
+and list indexes (`Integer`), like `SerdeException.getConfigPath()` of spec 003.
+
+---
+
+## 1. `SerdeConstraints`
+
+```java
+public final class SerdeConstraints {
+
+    /**
+     * The constraints declared on a field. FieldConstraints.NONE if none.
+     * @throws SerdeException if the declaration is inconsistent (§ 7)
+     */
+    public static @NotNull FieldConstraints of(@NotNull Field field);
+
+    /** Same, for a record component; equal to of(the private field of the component). */
+    public static @NotNull FieldConstraints of(@NotNull RecordComponent component);
+
+    /** A validator that finds the keys with this describer. */
+    public static @NotNull ConstraintValidator validator(@NotNull ConfigKeyDescriber describer);
+
+    /**
+     * A validator for the engine of a context: context.keyDescriber() (spec 003) mapped to a
+     * validator; empty if the context has no describer (FR-033).
+     */
+    public static @NotNull Optional<ConstraintValidator> validator(@NotNull SerdeContext context);
+}
+```
+
+## 2. `FieldConstraints`
+
+```java
+public final class FieldConstraints {
+    public static final @NotNull FieldConstraints NONE;
+
+    public @NotNull Optional<Minimum> minimum();
+    public @NotNull Optional<Maximum> maximum();
+    public @NotNull Optional<Length> length();
+    public @NotNull Optional<Size> size();
+    public @NotNull Optional<Pattern> pattern();
+    public @NotNull Optional<AllowedValues> allowedValues();
+
+    /** In the order minimum, maximum, length, size, pattern, allowedValues; unmodifiable. */
+    public @NotNull List<Constraint> all();
+    public boolean isEmpty();
+
+    /** The constraints of all() that refuse value, in order; empty for null. */
+    public @NotNull List<Constraint> violatedBy(@Nullable Object value);
+
+    public sealed interface Constraint
+            permits Minimum, Maximum, Length, Size, Pattern, AllowedValues {
+        /**
+         * True if value respects the constraint; always true for null.
+         * @throws IllegalArgumentException if value is of a type the constraint does not apply to
+         */
+        boolean accepts(@Nullable Object value);
+    }
+
+    public record Minimum(@NotNull BigDecimal value, boolean exclusive) implements Constraint { }
+    public record Maximum(@NotNull BigDecimal value, boolean exclusive) implements Constraint { }
+
+    public record Length(int min, int max) implements Constraint {
+        public static final int UNBOUNDED = Integer.MAX_VALUE;
+    }
+    public record Size(int min, int max) implements Constraint {
+        public static final int UNBOUNDED = Integer.MAX_VALUE;
+    }
+
+    /** A portable pattern; equal by source. */
+    public static final class Pattern implements Constraint {
+        public @NotNull String source();
+    }
+
+    public record AllowedValues(@NotNull List<String> values) implements Constraint { }
+}
+```
+
+The canonical constructors of the records check their invariants (non-null value, `0 <= min <= max`,
+non-empty values without repeat) and copy the list; `Pattern` has no public constructor: it is built
+only from a valid declaration. `equals`, `hashCode` and `toString` by value (the records' own;
+`Pattern.toString()` is `Pattern[source=...]`).
+
+## 3. `ConstraintValidator`
+
+```java
+public final class ConstraintValidator {
+
+    /**
+     * Every violation of value and of the sections reachable from it (R11), in walk order; the
+     * object is checked as is, without default value. Empty if none.
+     * @throws SerdeException if a declaration is inconsistent (§ 7), or if describe fails
+     */
+    public @NotNull List<ConstraintViolation> validate(@Nullable Object value);
+
+    /**
+     * Reads the constraints of every field of every section reachable from type (declared types),
+     * without any value.
+     * @throws SerdeException for the first inconsistent declaration (§ 7)
+     */
+    public void checkDeclarations(@NotNull Type type);
+}
+```
+
+## 4. `ConstraintViolation`
+
+```java
+public record ConstraintViolation(
+        @NotNull List<Object> path,
+        @NotNull Field field,
+        @NotNull FieldConstraints.Constraint constraint,
+        @NotNull Object value,
+        @NotNull String message) {
+    // canonical constructor: copies path, checks its elements (String or Integer)
+}
+```
+
+## 5. `SerdeConstraintException`
+
+```java
+public final class SerdeConstraintException extends SerdeException {
+
+    /**
+     * @param violations the violations, non-empty, in order; copied
+     * @throws IllegalArgumentException if violations is empty
+     */
+    public SerdeConstraintException(@NotNull List<ConstraintViolation> violations);
+
+    /** @return the violations, unmodifiable, in walk order */
+    public @NotNull List<ConstraintViolation> getViolations();
+}
+```
+
+`getConfigPath()` (inherited, spec 003) returns the path of the first violation; `getCause()` is null.
+
+## 6. Messages
+
+Display path: keys joined by `.`, indexes in brackets, e.g. `servers[1].port`. A key that contains
+`.`, `[` or `]` is written between double quotes.
+
+Message of a violation: `<display path>: <reason>, found <value>`, where `<value>` is the number as
+`toString`, a text between double quotes (cut after 100 code points with `...`), or for a sized value
+its count (`6 elements`, `4 entries`).
+
+| Constraint | Reason |
+|---|---|
+| `Minimum` inclusive / exclusive | `must be at least <v>` / `must be greater than <v>` |
+| `Maximum` inclusive / exclusive | `must be at most <v>` / `must be less than <v>` |
+| `Length` | `must have between <min> and <max> characters`; `at least <min>` when `max` is `UNBOUNDED`; `at most <max>` when `min` is 0; `exactly <n>` when equal |
+| `Size` | same forms with `elements` (`entries` for a map or a configuration) |
+| `Pattern` | `must match the pattern <source>` |
+| `AllowedValues` | `must be one of "a", "b"` |
+
+`<v>` is `BigDecimal.toPlainString()`. For a length, the found part is `"<text>" (<n> characters)`.
+
+Message of `SerdeConstraintException`: `1 constraint violation:` or `<n> constraint violations:`,
+then, for each violation, a new line, two spaces, `- ` and its message.
+
+Example:
+
+```text
+2 constraint violations:
+  - port: must be at most 65535, found 70000
+  - servers: must have at most 5 elements, found 6 elements
+```
+
+## 7. Inconsistent declarations
+
+`SerdeException` with the message `Invalid constraint on field <Class>.<field>: <reason>`, where
+`<reason>` is one of:
+
+| Case | Reason |
+|---|---|
+| type outside the family | `@<Annotation> does not apply to the type <type>` |
+| two bounds on one side | `@SerdeMin and @SerdeDecimalMin cannot be combined` (idem for the maximum) |
+| decimal bound not finite | `@SerdeDecimalMin(<v>) is not a finite number` |
+| empty interval | `the minimum <min> is above the maximum <max>` / `the interval between <min> and <max> is empty` |
+| negative or inverted length or size | `@SerdeLength(min = <a>, max = <b>) is not a valid range` |
+| pattern | `@SerdePattern("<p>"): <construct> at position <i> is not in the portable subset` or `@SerdePattern("<p>"): invalid pattern at position <i>: <detail>` |
+| allowed values | `@SerdeAllowedValues is empty` / `@SerdeAllowedValues repeats "<v>"` / `@SerdeAllowedValues contains "<v>", which @SerdeLength refuses` (or `@SerdePattern`) |
+
+## 8. Checking by the default engine
+
+Rules (research R8, R11, R12):
+
+- C1. **Read** (`ObjectDeserializer` entry points): `checkDeclarations(target type)` before the
+  conversion; after it, the walk in the read direction on the result; violations →
+  `SerdeConstraintException`.
+- C2. **Write** (`ObjectSerializer.serialize`, `serializeFields`): `checkDeclarations(class of the
+  source)`, then the walk in the write direction, the value of an entry being its `SERIALIZING`
+  default value when `@SerdeDefault` applies; violations → `SerdeConstraintException` before anything
+  is written.
+- C3. **Skip**: an entry skipped `ALWAYS` in the direction is not checked; `CONDITIONAL` is checked.
+- C4. **Fast path**: no walk when the root class reaches no constraint and no open type (R11).
+- C5. **Assertions**: unchanged; on read, a `SerdeAssertException` raised by the conversion comes before
+  the walk.
+- C6. **Equality of the verdicts**: for every value, `ConstraintValidator.validate` on the object
+  returned by a read gives the same violations as the exception of the read, the default values being
+  already in the object.
+
+## 9. Checking through the metadata layer (spec 003)
+
+- M10. `SerdeMetadata.planWrite(source)`: after the defaults and the assertions of the `SERIALIZING`
+  phase, `checkDeclarations` then the walk in the write direction, the value of an entry being
+  `plan.replacement(path)` when `plan.replaces(path)`; violations → `SerdeConstraintException`, before
+  any conversion.
+- M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first.
+- M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction;
+  violations → `SerdeConstraintException`.
+- M13. **Equivalence**: for the same configuration or object, an engine that follows the protocol of the
+  metadata layer gives the same violations as the default engine (same paths, constraints, values, order),
+  the keys being those of its describer.
+
+## 10. Verification
+
+- `FieldConstraintsTest`, `ConstraintReaderTest` (reading and § 7), `PortablePatternTest` (subset and
+  corpus), `ConstraintValidatorTest` (walk, paths, order), `DefaultEngineConstraintTest` (C1 to C6, every
+  entry point), `SerdeConstraintExceptionTest` (§ 5, § 6).
+- Shared suite `AbstractConstraintEquivalenceTest` (`test-serde`), run by `serde-gson` and
+  `serde-jackson`: each case runs the default engine and the tested engine, and compares both with the
+  expected violations of the case (M13, SC-005). `core` does not depend on `test-serde`; its own
+  `DefaultEngineConstraintTest` covers the default engine.

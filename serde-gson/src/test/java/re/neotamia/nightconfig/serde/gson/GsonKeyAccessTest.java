@@ -15,6 +15,8 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import com.google.gson.TypeAdapter;
 import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.InMemoryFormat;
 import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
 import re.neotamia.nightconfig.core.serde.KeyEntry;
 import re.neotamia.nightconfig.core.serde.ObjectDeserializer;
@@ -27,6 +29,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -394,16 +397,38 @@ class GsonKeyAccessTest {
 
     @Test
     void theAlternateNamesOfTheNamingStrategyAreAcceptedKeys() {
-        FieldNamingStrategy strategy = new NamingStrategy();
         assumeTrue(hasAlternateNames(), "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
-        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
-                .setFieldNamingStrategy(strategy)
-                .create());
+        GsonSerdeEngine engine = namingEngine();
 
+        TypeKeys.Section section = section(engine, Named.class);
+
+        assertEquals(List.of("other"), entry(section, "userName").alternateKeys());
+    }
+
+    @Test
+    void theNamingStrategyAddsNothingToTheAlternateNamesOfSerializedName() {
+        assumeTrue(hasAlternateNames(), "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
+        GsonSerdeEngine engine = namingEngine();
         TypeKeys.Section section = section(engine, Renamed.class);
+        Config source = newConfig();
+        source.set(List.of("other"), "read");
 
-        assertTrue(section.entries().get(0).alternateKeys().contains("other"),
-                section.entries().get(0).alternateKeys().toString());
+        Renamed read = engine.deserialize(source, Renamed.class);
+
+        // Gson calls alternateNames only for a field without @SerializedName, and reads the keys of
+        // the annotation: the describer follows, else it advertises a name Gson does not accept
+        assertEquals(List.of("b", "c"), section.entries().get(0).alternateKeys());
+        assertEquals("n", read.name);
+    }
+
+    private static GsonSerdeEngine namingEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .setFieldNamingStrategy(new NamingStrategy())
+                .create());
+    }
+
+    private static Config newConfig() {
+        return Config.of(LinkedHashMap::new, InMemoryFormat.defaultInstance());
     }
 
     /** A naming strategy that declares the method added in Gson 2.13.1, without overriding it. */

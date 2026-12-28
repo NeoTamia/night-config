@@ -4,6 +4,7 @@ import com.google.gson.FieldNamingStrategy;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.TypeAdapter;
+import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -32,7 +33,7 @@ import java.util.Set;
  * adapter is the built-in one, which a throwaway {@link Gson} gives; a type whose adapter is another
  * one belongs to the developer, and is an {@link TypeKeys.Value.Reason#ADAPTER opaque value}.
  * <p>
- * The limis are the ones of the probe (research R12): a class Gson cannot instantiate, or whose
+ * The limits are the ones of the probe (research R12): a class Gson cannot instantiate, or whose
  * constructor refuses the default values, cannot be described, and the {@link SerdeException} names
  * the class and the limit.
  */
@@ -41,6 +42,12 @@ final class GsonKeyDescriber {
     private final Gson gson;
 
     private final GsonFieldProbe probe;
+
+    /**
+     * A default Gson, which gives the built-in adapters the engine compares with the ones of the
+     * derived instance. One per describer: the comparison runs for every type described.
+     */
+    private final Gson defaults = new Gson();
 
     /**
      * @param gson the derived instance of the engine, never that of the developer
@@ -125,14 +132,16 @@ final class GsonKeyDescriber {
 
     /**
      * The names accepted on read in addition to the key: the {@code alternate} names of
-     * {@code @SerializedName}, then those a {@link FieldNamingStrategy} may declare from Gson 2.13.1
-     * ({@code alternateNames(Field)}, absent from the lower bound and therefore called by
-     * reflection).
+     * {@code @SerializedName}, or, for a field without it, those the naming strategy declares from
+     * Gson 2.13.1. Gson reads one or the other, never both, so the description does the same.
      *
      * @param candidate a candidate field
      * @return the alternate names, without the key and without duplicates
      */
     private List<String> alternateKeys(GsonFields.Candidate candidate) {
+        if (candidate.field().getAnnotation(SerializedName.class) != null) {
+            return candidate.alternateKeys();
+        }
         List<String> alternates = new ArrayList<>(candidate.alternateKeys());
         for (String alternate : strategyAlternates(candidate.field())) {
             if (!alternate.isEmpty() && !alternate.equals(candidate.key())
@@ -144,10 +153,12 @@ final class GsonKeyDescriber {
     }
 
     private List<String> strategyAlternates(Field field) {
+        if (ALTERNATE_NAMES == null) {
+            return List.of();
+        }
         FieldNamingStrategy strategy = gson.fieldNamingStrategy();
         try {
-            Method method = strategy.getClass().getMethod("alternateNames", Field.class);
-            Object value = method.invoke(strategy, field);
+            Object value = ALTERNATE_NAMES.invoke(strategy, field);
             if (value instanceof List<?> names) {
                 List<String> alternates = new ArrayList<>(names.size());
                 for (Object name : names) {
@@ -157,12 +168,22 @@ final class GsonKeyDescriber {
                 }
                 return alternates;
             }
-        } catch (NoSuchMethodException exception) {
-            // the bound of Gson in use has no alternate names on the naming strategy
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            // a strategy that refuses the call gives no alternate name: the keys stay Gson's
+            // a strategy that refuses the call gives no alternate name: the keys stay those of Gson
         }
         return List.of();
+    }
+
+    /**
+     * @return the method {@code alternateNames(Field)} of the naming strategy, or null when the
+     *         bound of Gson in use has none
+     */
+    private static @Nullable Method alternateNamesMethod() {
+        try {
+            return FieldNamingStrategy.class.getMethod("alternateNames", Field.class);
+        } catch (NoSuchMethodException exception) {
+            return null;
+        }
     }
 
     private static Map<Enum<?>, String> writtenNames(Class<?> raw, TypeAdapter<?> adapter) {
@@ -186,8 +207,8 @@ final class GsonKeyDescriber {
      * @return true if the adapter is the one a default Gson gives, therefore not one of the
      *         developer
      */
-    private static boolean isBuiltIn(Type type, TypeAdapter<?> actual) {
-        return unwrap(actual).getClass() == new Gson().getAdapter(TypeToken.get(type)).getClass();
+    private boolean isBuiltIn(Type type, TypeAdapter<?> actual) {
+        return unwrap(actual).getClass() == defaults.getAdapter(TypeToken.get(type)).getClass();
     }
 
     /**
@@ -208,10 +229,18 @@ final class GsonKeyDescriber {
      * @return true if a default Gson writes it with the reflective adapter, therefore if it is a
      *         section rather than a value its own adapter writes
      */
-    private static boolean isReflective(Type type) {
-        return new Gson().getAdapter(TypeToken.get(type)).getClass()
-                == new Gson().getAdapter(TypeToken.get(PlainProbe.class)).getClass();
+    private boolean isReflective(Type type) {
+        return defaults.getAdapter(TypeToken.get(type)).getClass()
+                == defaults.getAdapter(TypeToken.get(PlainProbe.class)).getClass();
     }
+
+    /**
+     * The method a naming strategy declares from Gson 2.13.1, resolved on the interface once: an
+     * implementation of the developer may be a non-public class of another package, which the
+     * lookup on its own class cannot reach (the exception is otherwise swallowed and no alternate
+     * name is seen).
+     */
+    private static final @Nullable Method ALTERNATE_NAMES = alternateNamesMethod();
 
     /** A class a default Gson can only write with its reflective adapter. */
     private static final class PlainProbe {
@@ -235,7 +264,6 @@ final class GsonKeyDescriber {
                 || JsonElement.class.isAssignableFrom(raw);
     }
 
-    @Nullable
     private static Class<?> rawType(Type type) {
         if (type instanceof Class<?> clazz) {
             return clazz;

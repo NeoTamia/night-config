@@ -26,7 +26,8 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
 - **Branches and pull requests**: one branch and one pull request per phase, stacked with `gh stack`
   from `dev` (research R18). Phase 1 changes no file: its tasks run on the branch of Phase 2, which
   opens the stack. Each later phase starts with its `gh stack add` task. Never push nor submit: `gh
-  stack submit` is a decision of the user, after the review.
+  stack submit` is a decision of the user, after the review. Merge order (R18): the pull requests of
+  Phases 3 and 4 are merged together, so that `dev` never holds unchecked annotations.
 - **JDK**: any JDK that runs the Gradle wrapper; the modules compile with the toolchain 21. Add
   `--console=plain` for readable logs.
 - **Red / green**: "Expected red" gives a command that MUST fail with the stated symptom before the
@@ -70,8 +71,10 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
   prints nothing. Otherwise stop: the implementation waits for spec 003 (or, with the agreement of the
   user, Phases 2 to 5 are stacked on `feat/003-serde-engines`, R14).
 - [ ] T002 Establish the baseline: `./gradlew test-everything japicmp --continue`.
-  **Done when**: the command succeeds; otherwise record the failures in the description of the first
-  pull request, they are not caused by this spec.
+  **Done when**: the command has run and its result is recorded: green, or the list of failing tests
+  written in `build/baseline-failures.txt` (`./gradlew test-everything japicmp --continue 2>&1 | grep
+  -E 'FAILED|BUILD' > build/baseline-failures.txt`). A failure here is not caused by this spec; later
+  tasks compare against this list.
 - [ ] T003 Open the stack with the branch of Phase 2: `gh stack init --base dev feat/004-portable-patterns`.
   **Done when**: `gh stack view` lists `feat/004-portable-patterns` on top of `dev`.
 
@@ -269,7 +272,12 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   (constraint on a field of `Base`); `Plain` (no constraint); `Holder` (`Object value` that holds a
   `ServerConfig`); `BadRange` (`@SerdeMin(10) @SerdeMax(1)`); `WithDuration` (`@SerdeMin(1) int port`
   and a `Duration timeout` converted by a `TypeAdapter<Duration, String>` registered on the engines);
-  `WithJdkFields` (fields `File`, `URL`, `Optional<String>`, `AtomicInteger`, `Config`, no constraint).
+  `WithJdkFields` (fields `File`, `URL`, `Optional<String>`, `AtomicInteger`, `Config`, no constraint);
+  for the declaration checks, one model per kind of inconsistent declaration of R13 (`BadRange`,
+  `BadPattern`, `BadType`, `BadDecimal`, `BadLength`, `BadAllowed`, `BadInterval`),
+  `ServerConfigWithBadNested` (an inconsistent field in a section reached through a `List`, a `Map`
+  value and an array) and `HolderOfBad` (a field of an interface type `Shape`, filled on read by a
+  `ValueDeserializer` registered for `Shape` that returns a `BadShape`, whose field is `BadRange`'s).
   **Done when**: `./gradlew :core:compileTestJava`.
 - [ ] T020 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultEngineConstraintTest.java`
   (contract constraints-api § 8, C1 to C6; US1-1 to US1-11; US3-1; FR-012, FR-013, FR-015), with
@@ -298,8 +306,11 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     field receives a `Config`, which holds no model;
   - `WithDuration`: read and write succeed with a valid `port` (no `InaccessibleObjectException` from
     the fields of `Duration`), and `port = 0` gives one violation;
-  - `BadRange`: read into an existing object raises the error of R13 and leaves all its fields at their
-    initial values (US3-1);
+  - every model of an inconsistent declaration (`BadRange`, `BadPattern`, `BadType`, `BadDecimal`,
+    `BadLength`, `BadAllowed`, `BadInterval`): read into an existing object raises the error of R13 and
+    leaves all its fields at their initial values (US3-1, SC-004);
+  - `HolderOfBad` (FR-041, open type): the read raises the error of R13 when the walk meets the
+    `BadShape`, and the destination is restored (R8b); the write raises it before anything is written;
   - assertions (C5): a `@SerdeAssert(NOT_NULL)` failure on read is raised as `SerdeAssertException`,
     before the constraints;
   - `Plain` and the models without constraint of the existing tests: same results as before (FR-015).
@@ -486,7 +497,9 @@ verification.
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|refactor|style|build|chore)(\([a-z0-9-]+\))?!?: '`
   prints nothing, and
   `git grep -nP '\x{2014}' -- core/src scripts/pattern-corpus README.md specs/004-serde-constraints`
-  prints nothing, and
+  prints nothing,
+  `git diff --quiet dev -- core/src/main/java/re/neotamia/nightconfig/core/conversion core/src/main/java/re/neotamia/nightconfig/core/ConfigSpec.java core/src/main/java/re/neotamia/nightconfig/core/ConcurrentConfigSpec.java core/src/main/java/re/neotamia/nightconfig/core/serde/AnnotationProcessor.java core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`
+  exits `0` (FR-060, constitution I), and
   `git diff --stat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/KeyEntry.java core/src/main/java/re/neotamia/nightconfig/core/serde/TypeKeys.java core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigKeyDescriber.java`
   prints nothing (FR-034).
 

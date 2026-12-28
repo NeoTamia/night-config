@@ -11,7 +11,10 @@
 ## Role of this spec in the whole
 
 - **Depends on** spec 003 `003-serde-engines` (implementation in progress, merged into `dev` before this one, see Assumptions): the key access (User Story 3 of spec 003) tells which members of a type are keys and under which name, the error path (FR-012 of spec 003) carries the location of an error, and the metadata layer (User Story 2 of spec 003) is the place where the Gson and Jackson engines apply the annotations of the fork.
-- **Unblocks** the NTConfig spec `002-config-validation`, User Story 3 (declarative constraints applied everywhere, FR-030 to FR-032): NTConfig reads the declared constraints through the reading access of this spec, exports them into the schema of its spec `001-editor-schema`, and gets the same verdict as night-config for every value.
+- **Unblocks** the NTConfig spec `002-config-validation`, User Story 3 (declarative constraints applied everywhere, FR-030 to FR-032): NTConfig reads the declared constraints through the reading access of this spec, exports them into the schema of its spec `001-editor-schema`, and gets the same verdict as night-config for every value. Three points for the plan of NTConfig 002:
+  - **Exclusive bounds**: `FieldConstraints` gives a decimal bound with its exclusivity; the bounds model of NTConfig spec `001-editor-schema` (`NumericBounds`) is inclusive only, so NTConfig carries the exclusivity (`exclusiveMinimum`, `exclusiveMaximum`) or, for an integer type only, converts an exclusive bound into the next inclusive integer.
+  - **Reload into the live object**: a read into an existing object that meets a constraint violation restores the object (FR-017); the other conversion errors (wrong type, failed assertion) can still leave it partly assigned, as today.
+  - **Default values on read for null or empty values**: with `@SerdeDefault(whenValue = IS_EMPTY)` (or `IS_NULL`) on read, an empty text in the file is replaced by the default value before the check, so night-config accepts a file that the exported `minLength` refuses; NTConfig either does not export `minLength` for such a field or reports the replacement.
 
 ## Clarifications
 

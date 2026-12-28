@@ -503,13 +503,14 @@ the calls).
 - The implementation starts once spec 003 is merged into `dev`: `ConfigKeyDescriber`, `TypeKeys`,
   `KeyEntry`, `SerdeException.getConfigPath()`, the metadata layer (`SerdeMetadata`, `WritePlan`,
   `ReadPlan`) and the modules `serde-gson`, `serde-jackson`, `test-serde`. T001 checks it. If NTConfig
-  needs the default engine part sooner, phases 1 to 3 can be stacked on `feat/003-serde-engines`
+  needs the default engine part sooner, phases 2 to 5 can be stacked on `feat/003-serde-engines`
   after its Phase 4 (key access) instead of `dev`; the engines phase still waits for its Phase 6.
 - The Gson and Jackson engines check the constraints through the metadata layer of spec 003, with no
   change to their modules: `SerdeMetadata.planWrite` checks the declarations and validates the source
   with the resolver `WritePlan.replacement` (after its assertions); `ReadPlan.complete` validates the
   result after its defaults and assertions; `SerdeMetadata.planRead` and `planReadInto` check the
-  declarations of the target first. The three are fork files of spec 003.
+  declarations of the target first. The two files changed, `SerdeMetadata` and `ReadPlan`, are fork
+  files of spec 003.
 - A shared suite `AbstractConstraintEquivalenceTest` in `test-serde`, run by `serde-gson` and
   `serde-jackson`; each case runs the default engine too and compares both with its expected
   violations, like the equivalence suites of spec 003.
@@ -603,8 +604,14 @@ gh stack add feat/004-constraints-docs                # Phase 7
 ```
 
 `gh stack submit` creates the pull requests; pushing is a decision of the user, not a task. Each branch
-builds and passes its tests on its own (`./gradlew build`), so a pull request can be merged as soon as
-the one below it is.
+builds and passes its tests on its own (`./gradlew build`).
+
+**Merge order**: Phase 2 (package-private only) can be merged alone. Phases 3 and 4 are merged into
+`dev` together (`gh stack merge` up to `feat/004-default-engine-check`): merged alone, Phase 3 would
+put in `dev`, and in any release cut from it, annotations that the engine does not check yet, which
+a developer would trust. Phases 5, 6 and 7 can then be merged one by one; until Phase 6 is merged, the
+README section (Phase 7) is not, so the documentation never promises the checks of Gson and Jackson
+before they exist.
 
 **Rationale**: small pull requests that a reviewer reads in one sitting; the dependency order of the
 phases is the stack order.

@@ -103,9 +103,10 @@ core/src/main/java/re/neotamia/nightconfig/core/serde/
 └── ReadPlan.java                  # fork (spec 003): walk in complete
 
 core/src/test/java/re/neotamia/nightconfig/core/serde/
+├── annotations/ConstraintAnnotationsTest.java
 ├── FieldConstraintsTest.java, ConstraintReaderTest.java, PortablePatternTest.java
 ├── ConstraintValidatorTest.java, SerdeConstraintExceptionTest.java
-├── DefaultEngineConstraintTest.java
+├── DefaultEngineConstraintTest.java, ConstraintCheckTest.java
 └── constraints/                   # separate package: models used through the public API only
     └── ConstraintModels.java
 core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-corpus.tsv   # generated, committed
@@ -118,6 +119,7 @@ scripts/pattern-corpus/
 test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/
 ├── model/ConstraintModel.java     # NEW: constraint model of the shared suite
 └── AbstractConstraintEquivalenceTest.java   # NEW
+test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/DefaultEngineConstraintEquivalenceTest.java  # NEW
 serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonConstraintEquivalenceTest.java       # NEW
 serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/JacksonConstraintEquivalenceTest.java  # NEW
 

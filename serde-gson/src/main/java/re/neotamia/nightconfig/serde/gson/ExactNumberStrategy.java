@@ -63,7 +63,10 @@ final class ExactNumberStrategy implements ToNumberStrategy {
             return integer;
         }
         double approximate = decimal.doubleValue();
-        if (Double.isFinite(approximate) && new BigDecimal(approximate).compareTo(decimal) == 0) {
+        // `BigDecimal.valueOf` compares the decimal the double *prints* as, not its exact binary
+        // value: 0.1 or 3.14 have no exact binary value and are still the decimal a double carries
+        if (Double.isFinite(approximate)
+                && BigDecimal.valueOf(approximate).compareTo(decimal) == 0) {
             return approximate;
         }
         // a double keeps 17 significant digits and its range is bounded: the value stays a

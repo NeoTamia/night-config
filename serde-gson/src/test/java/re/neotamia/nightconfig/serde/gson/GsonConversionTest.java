@@ -429,17 +429,26 @@ class GsonConversionTest {
     @Test
     void theNumbersOfAJsonElementFieldKeepTheirType() {
         WithElement source = new WithElement();
-        source.extra = JsonParser.parseString("{\"a\":5,\"b\":1.5}");
+        // 0.1 and 3.14 have no exact binary value: a comparison of the double with the exact
+        // binary value would keep them decimals, which the formats store as text
+        source.extra = JsonParser.parseString(
+                "{\"a\":5,\"b\":1.5,\"ratio\":0.1,\"half\":0.5,\"pi\":3.14}");
 
         Config config = writeFields(engine(), source);
 
         assertInstanceOf(Integer.class, config.get("extra.a"));
         assertInstanceOf(Double.class, config.get("extra.b"));
+        assertInstanceOf(Double.class, config.get("extra.ratio"));
+        assertInstanceOf(Double.class, config.get("extra.half"));
+        assertInstanceOf(Double.class, config.get("extra.pi"));
 
         WithElement read = engine().deserialize(config, WithElement.class);
         assertTrue(read.extra.getAsJsonObject().get("a").getAsJsonPrimitive().isNumber());
         assertEquals(5, read.extra.getAsJsonObject().get("a").getAsInt());
         assertEquals(1.5d, read.extra.getAsJsonObject().get("b").getAsDouble());
+        assertEquals(0.1d, read.extra.getAsJsonObject().get("ratio").getAsDouble());
+        assertEquals(0.5d, read.extra.getAsJsonObject().get("half").getAsDouble());
+        assertEquals(3.14d, read.extra.getAsJsonObject().get("pi").getAsDouble());
     }
 
     @Test

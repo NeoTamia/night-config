@@ -373,6 +373,41 @@ class GsonKeyAccessTest {
         assertTrue(keys.contains("counter"), keys.toString());
     }
 
+    /** A static field, which Gson writes and reads when only the transient modifier is excluded. */
+    static class StaticHolder {
+        static String shared = "s";
+
+        int value = 1;
+    }
+
+    @Test
+    void aStaticFieldKeepsItsValueAfterTheDescription() {
+        StaticHolder.shared = "kept";
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+
+        TypeKeys.Section section = section(engine, StaticHolder.class);
+
+        assertEquals("kept", StaticHolder.shared);
+        assertTrue(section.entries().stream().map(KeyEntry::key).toList().contains("shared"),
+                section.entries().stream().map(KeyEntry::key).toList().toString());
+    }
+
+    @Test
+    void aStaticFieldKeepsItsValueAfterAReadError() {
+        StaticHolder.shared = "kept";
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+        Config source = newConfig();
+        source.set("value", "abc");
+
+        assertThrows(SerdeException.class, () -> engine.deserialize(source, StaticHolder.class));
+
+        assertEquals("kept", StaticHolder.shared);
+    }
+
     @Test
     void aBuiltInAdapterOfTheGsonDoesNotMakeAKeyUnreadable() {
         TypeKeys.Section section = section(engine(), Untyped.class);

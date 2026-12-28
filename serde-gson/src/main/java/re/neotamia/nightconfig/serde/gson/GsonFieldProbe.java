@@ -14,10 +14,14 @@ import re.neotamia.nightconfig.core.serde.SerdeException;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -34,7 +38,10 @@ import java.util.Set;
  * obtained are the written keys, in order;</li>
  * <li>on read, for each candidate key, the text {@code {"key": null}} is read with a reader that
  * notes the path of each {@code skipValue()} call: a key whose path is skipped is a key Gson does
- * not read.</li>
+ * not read. A static field is a key when the exclusions of the instance keep the static modifiers,
+ * and Gson then writes the null of the probe into it: the static fields of the class are saved
+ * before each read and restored after it, so that describing a type never changes the state of the
+ * program.</li>
  * </ul>
  * Two limits are documented (README): the write probe needs a fresh instance, so a class that Gson
  * cannot construct, or whose constructor refuses the default values, cannot be described; the probe
@@ -88,18 +95,59 @@ final class GsonFieldProbe {
     @NotNull
     Set<String> skippedOnRead(@NotNull Type type, @NotNull Collection<String> candidates) {
         Set<String> skipped = new HashSet<>();
+        Map<Field, Object> statics = staticFields(rawType(type));
         for (String key : candidates) {
             PathNotingReader reader = new PathNotingReader(singleKeyText(key));
             try {
                 gson.fromJson(reader, type);
             } catch (RuntimeException ignored) {
                 // the adapter of the key may refuse a null value: the skip is already noted
+            } finally {
+                restore(statics);
             }
             if (reader.skipped.contains("$." + key)) {
                 skipped.add(key);
             }
         }
         return skipped;
+    }
+
+    /**
+     * @param raw the class the probe reads
+     * @return the value of each static field of the class and of its superclasses, by field
+     */
+    private static Map<Field, Object> staticFields(Class<?> raw) {
+        Map<Field, Object> values = new LinkedHashMap<>();
+        for (Class<?> current = raw; current != null && current != Object.class;
+             current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                int modifiers = field.getModifiers();
+                if (!Modifier.isStatic(modifiers) || Modifier.isFinal(modifiers)
+                        || field.isSynthetic()) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    values.put(field, field.get(null));
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // a static field the probe cannot reach keeps the value Gson gives it
+                }
+            }
+        }
+        return values;
+    }
+
+    /**
+     * @param values the value of each static field, as {@link #staticFields(Class)} read them
+     */
+    private static void restore(Map<Field, Object> values) {
+        for (Map.Entry<Field, Object> entry : values.entrySet()) {
+            try {
+                entry.getKey().set(null, entry.getValue());
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // a static field the probe cannot write keeps the value Gson gave it
+            }
+        }
     }
 
     private Object freshInstance(Class<?> raw, Type type) {

@@ -42,13 +42,16 @@ import java.util.Set;
  * and a type variable, resolved against the declaration it is read with ({@code Box<T>} read as
  * {@code Box<Object>}). A variable without a declaration falls back on its bound.
  * <p>
- * Three limits, documented in the README: the dictionary of a target declared as a {@code Map}
- * stays the map Gson chose (its declared type is a map, not a configuration, and its
- * <em>values</em> are configurations); a field that carries {@code @JsonAdapter} is left to its
- * adapter, and at Gson 2.15.0 the dictionary of an untyped target is a
- * {@code java.util.LinkedHashMap}, the class of the dictionaries of the developers, so such a
- * dictionary is converted when a global adapter produces it; and a value held by a final field, a
- * record component for example, cannot be replaced.
+ * A field that carries {@code @JsonAdapter}, and a class that carries it, are left to their
+ * adapter: the value it builds is not the dictionary of Gson.
+ * <p>
+ * Four limits, documented in the README. The dictionary of a target declared as a {@code Map} stays
+ * the map Gson chose (its declared type is a map, not a configuration, and its <em>values</em> are
+ * configurations). At Gson 2.15.0, the dictionary of an untyped target is a
+ * {@code java.util.LinkedHashMap}, the class of the dictionaries of the developers: such a
+ * dictionary is converted when an adapter registered on the whole instance produces it, and the
+ * default a constructor gives to an untyped field is converted too. A value held by a final field,
+ * a record component for example, cannot be replaced.
  * <p>
  * A configuration read this way is in memory: the format of the file is not reachable from an
  * adapter, which Gson builds once for the whole instance. The keys, their order and the values are
@@ -81,6 +84,10 @@ final class UntypedValues {
         Type resolved = resolve(type, variables);
         if (value == null || resolved == Object.class) {
             return toConfigurationValue(value, visited);
+        }
+        if (adapted(resolved)) {
+            // the adapter of the class decides what its fields hold: they are not Gson's values
+            return value;
         }
         if (!visited.add(value)) {
             return value;
@@ -126,6 +133,21 @@ final class UntypedValues {
             }
         }
         return value;
+    }
+
+    /**
+     * @param type a declared type
+     * @return true if the class of the type carries an adapter of its own, which decides the value
+     */
+    private static boolean adapted(Type type) {
+        Class<?> raw = null;
+        if (type instanceof Class<?> clazz) {
+            raw = clazz;
+        } else if (type instanceof ParameterizedType parameterized
+                && parameterized.getRawType() instanceof Class<?> parameterizedRaw) {
+            raw = parameterizedRaw;
+        }
+        return raw != null && raw.getAnnotation(JsonAdapter.class) != null;
     }
 
     /**

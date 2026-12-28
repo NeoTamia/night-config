@@ -51,27 +51,55 @@ final class ExactNumberStrategy implements ToNumberStrategy {
         if (isStandard(number)) {
             return number;
         }
-        BigDecimal decimal = new BigDecimal(number.toString());
-        if (decimal.scale() <= 0) {
-            BigInteger integer = decimal.toBigInteger();
-            if (integer.bitLength() < Integer.SIZE) {
-                return integer.intValue();
+        String literal = number.toString();
+        BigDecimal decimal = new BigDecimal(literal);
+        if (hasFractionOrExponent(literal)) {
+            // a literal with a fraction or an exponent is the value a double carries, whatever the
+            // scale of its decimal: an integral scale does not make 1.5e300 an integer
+            double approximate = approximate(literal, decimal);
+            // `BigDecimal.valueOf` compares the decimal the double *prints* as, not its exact
+            // binary value: 0.1 or 3.14 have no exact binary value and are still the decimal a
+            // double carries
+            if (Double.isFinite(approximate)
+                    && BigDecimal.valueOf(approximate).compareTo(decimal) == 0) {
+                return approximate;
             }
-            if (integer.bitLength() < Long.SIZE) {
-                return integer.longValue();
-            }
-            return integer;
+            // a double keeps 17 significant digits and its range is bounded: the value stays a
+            // BigDecimal rather than losing a digit or becoming an infinity
+            return decimal;
         }
-        double approximate = decimal.doubleValue();
-        // `BigDecimal.valueOf` compares the decimal the double *prints* as, not its exact binary
-        // value: 0.1 or 3.14 have no exact binary value and are still the decimal a double carries
-        if (Double.isFinite(approximate)
-                && BigDecimal.valueOf(approximate).compareTo(decimal) == 0) {
-            return approximate;
+        BigInteger integer = decimal.toBigInteger();
+        if (integer.bitLength() < Integer.SIZE) {
+            return integer.intValue();
         }
-        // a double keeps 17 significant digits and its range is bounded: the value stays a
-        // BigDecimal rather than losing a digit or becoming an infinity
-        return decimal;
+        if (integer.bitLength() < Long.SIZE) {
+            return integer.longValue();
+        }
+        return integer;
+    }
+
+    /**
+     * @param literal a decimal literal
+     * @return true if it carries a fraction or an exponent
+     */
+    private static boolean hasFractionOrExponent(@NotNull String literal) {
+        return literal.indexOf('.') >= 0
+                || literal.indexOf('e') >= 0
+                || literal.indexOf('E') >= 0;
+    }
+
+    /**
+     * @param literal a decimal literal, parsed as a double rather than through a decimal, so that
+     *                the sign of a zero is kept
+     * @param decimal the same literal as a decimal, for a literal no double accepts
+     * @return the closest double to the literal
+     */
+    private static double approximate(@NotNull String literal, @NotNull BigDecimal decimal) {
+        try {
+            return Double.parseDouble(literal);
+        } catch (NumberFormatException exception) {
+            return decimal.doubleValue();
+        }
     }
 
     /**

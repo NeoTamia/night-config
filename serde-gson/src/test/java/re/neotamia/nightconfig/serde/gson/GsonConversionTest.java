@@ -435,6 +435,35 @@ class GsonConversionTest {
         }
     }
 
+    /** A class read by an adapter of its own, which fills an untyped field with a dictionary. */
+    static class OpaqueAdapter extends TypeAdapter<Opaque> {
+
+        @Override
+        public void write(JsonWriter out, Opaque value) throws IOException {
+            out.beginObject();
+            out.endObject();
+        }
+
+        @Override
+        public Opaque read(JsonReader in) throws IOException {
+            in.skipValue();
+            Opaque opaque = new Opaque();
+            opaque.data = new LinkedHashMap<>(Map.of("a", 1));
+            return opaque;
+        }
+    }
+
+    /** A class whose adapter decides what its fields hold. */
+    @JsonAdapter(OpaqueAdapter.class)
+    static class Opaque {
+        Object data = null;
+    }
+
+    /** A class whose untyped field keeps the dictionary of its constructor. */
+    static class WithDefaultMap {
+        Object anything = new LinkedHashMap<>(Map.of("a", 1));
+    }
+
     /** An untyped value written by an adapter of the developer. */
     static class AdaptedMapHolder {
         @JsonAdapter(UntypedMapAdapter.class)
@@ -676,6 +705,32 @@ class GsonConversionTest {
     }
 
     @Test
+    void anUntypedValueOfAClassWithAnAdapterIsLeftAsItIs() {
+        Config source = Config.inMemory();
+        source.set("anything", 1);
+
+        Opaque read = engine().deserialize(source, Opaque.class);
+
+        Map<?, ?> value = assertInstanceOf(Map.class, read.data);
+        assertEquals(1, value.get("a"));
+    }
+
+    @Test
+    void theDictionaryOfAConstructorFollowsTheUntypedDictionaryOfTheBound() {
+        Config source = Config.inMemory();
+        boolean untypedIsALinkedHashMap =
+                new Gson().fromJson("{}", Object.class).getClass() == LinkedHashMap.class;
+
+        WithDefaultMap read = engine().deserialize(source, WithDefaultMap.class);
+
+        // Gson 2.15.0 represents an untyped dictionary with java.util.LinkedHashMap, the class of
+        // this constructor default, so the value is converted like the one Gson read; 2.10.1 uses
+        // an internal class and keeps the default (E14)
+        assertEquals(untypedIsALinkedHashMap, read.anything instanceof UnmodifiableConfig,
+                "the dictionary of the constructor: " + read.anything.getClass().getName());
+    }
+
+    @Test
     void theNumbersThatJsonCannotCarryAreAnError() {
         SpecialNumber source = new SpecialNumber();
         source.value = Double.NaN;
@@ -810,6 +865,17 @@ class GsonConversionTest {
         // a decimal beyond the range of a double would come back as an infinity
         assertEquals(new BigDecimal("123456789012345678901234567890.12345"),
                 ExactNumberStrategy.exact(new TextNumber("123456789012345678901234567890.12345")));
+    }
+
+    @Test
+    void theNumberStrategyKeepsTheDoubleOfAFractionOrAnExponent() {
+        // a literal with a fraction or an exponent is a value a double carries, whatever the scale
+        // of its decimal: 1.5e300 would otherwise become a three hundred digit integer
+        assertEquals(Double.valueOf(1.5e300), ExactNumberStrategy.exact(new TextNumber("1.5e300")));
+        assertEquals(Double.valueOf(1e10), ExactNumberStrategy.exact(new TextNumber("1e10")));
+        assertEquals(Double.valueOf(5.0), ExactNumberStrategy.exact(new TextNumber("5.0")));
+        // the sign of a zero is part of the value
+        assertEquals(Double.valueOf(-0.0), ExactNumberStrategy.exact(new TextNumber("-0.0")));
     }
 
     @Test

@@ -1,5 +1,7 @@
 package re.neotamia.nightconfig.serde.gson;
 
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
@@ -7,12 +9,16 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,16 +36,28 @@ import java.util.Set;
  * scalar as it is), the values of a declared dictionary, collection or array are converted in
  * place.
  * <p>
- * Two limits, documented in the README: the dictionary of a target declared as a {@code Map} stays
- * the map Gson chose (its declared type is a map, not a configuration, and its <em>values</em> are
- * configurations), and a value held by a final field, a record component for example, cannot be
- * replaced.
+ * A target whose type says nothing about its values holds values of type {@code Object}: a
+ * wildcard ({@code List<?>}, {@code Map<String, ?>}), a dictionary or a collection declared raw,
+ * and a type variable, resolved against the declaration it is read with ({@code Box<T>} read as
+ * {@code Box<Object>}). A variable without a declaration falls back on its bound.
+ * <p>
+ * Three limits, documented in the README: the dictionary of a target declared as a {@code Map}
+ * stays the map Gson chose (its declared type is a map, not a configuration, and its
+ * <em>values</em> are configurations); only the dictionary Gson builds for an untyped target is
+ * converted, so a map an adapter of the developer produced stays as it is; and a value held by a
+ * final field, a record component for example, cannot be replaced.
  * <p>
  * A configuration read this way is in memory: the format of the file is not reachable from an
  * adapter, which Gson builds once for the whole instance. The keys, their order and the values are
  * those of the file.
  */
 final class UntypedValues {
+
+    /**
+     * The class of the dictionary Gson builds for an untyped target, probed once: only that class is
+     * converted, so that a map of the developer is never replaced.
+     */
+    private static final Class<?> UNTYPED_MAP = new Gson().fromJson("{}", Object.class).getClass();
 
     private UntypedValues() {
     }
@@ -52,40 +70,129 @@ final class UntypedValues {
      * @return the same graph, with the sections of the untyped values turned into configurations
      */
     static @Nullable Object toConfigValues(@Nullable Object value, @NotNull Type type) {
-        return convert(value, type, Collections.newSetFromMap(new IdentityHashMap<>()));
+        return convert(value, type, Map.of(), Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
-    private static Object convert(Object value, Type type, Set<Object> visited) {
-        if (value == null || type == Object.class) {
+    private static Object convert(Object value, Type type, Map<TypeVariable<?>, Type> variables,
+                                  Set<Object> visited) {
+        Type resolved = resolve(type, variables);
+        if (value == null || resolved == Object.class) {
             return toConfigurationValue(value, visited);
         }
         if (!visited.add(value)) {
             return value;
         }
-        if (type instanceof ParameterizedType parameterized) {
+        if (resolved instanceof ParameterizedType parameterized
+                && parameterized.getRawType() instanceof Class<?> rawClass) {
             Type[] arguments = parameterized.getActualTypeArguments();
-            Type raw = parameterized.getRawType();
-            if (raw instanceof Class<?> rawClass && arguments.length > 0) {
-                if (Map.class.isAssignableFrom(rawClass)) {
-                    convertMapValues(value, arguments[arguments.length - 1], visited);
-                } else if (Collection.class.isAssignableFrom(rawClass)) {
-                    convertElements(value, arguments[0], visited);
-                }
+            Map<TypeVariable<?>, Type> context = variables(parameterized);
+            if (Map.class.isAssignableFrom(rawClass)) {
+                Type valueType = arguments.length == 0 ? Object.class
+                        : arguments[arguments.length - 1];
+                convertMapValues(value, valueType, context, visited);
+            } else if (Collection.class.isAssignableFrom(rawClass)
+                    || Iterable.class.isAssignableFrom(rawClass)) {
+                convertElements(value, arguments.length == 0 ? Object.class : arguments[0],
+                        context, visited);
+            } else if (hasFields(rawClass)) {
+                convertFields(value, context, visited);
             }
             return value;
         }
-        if (type instanceof Class<?> rawClass) {
+        if (resolved instanceof Class<?> rawClass) {
             if (rawClass.isArray()) {
-                convertElements(value, rawClass.getComponentType(), visited);
+                convertElements(value, rawClass.getComponentType(), Map.of(), visited);
                 return value;
             }
-            if (!rawClass.isPrimitive() && rawClass != String.class && rawClass != Object.class
-                    && !rawClass.isEnum() && !Number.class.isAssignableFrom(rawClass)
-                    && !rawClass.isInterface()) {
-                convertFields(value, visited);
+            if (Map.class.isAssignableFrom(rawClass)) {
+                // a dictionary declared raw: its values are values of arbitrary type
+                convertMapValues(value, Object.class, Map.of(), visited);
+                return value;
+            }
+            if (Collection.class.isAssignableFrom(rawClass)
+                    || Iterable.class.isAssignableFrom(rawClass)) {
+                convertElements(value, Object.class, Map.of(), visited);
+                return value;
+            }
+            if (hasFields(rawClass)) {
+                convertFields(value, variables(resolved), visited);
             }
         }
         return value;
+    }
+
+    /**
+     * @param rawClass a class
+     * @return true if the values it holds are the fields of an object, worth converting
+     */
+    private static boolean hasFields(Class<?> rawClass) {
+        return !rawClass.isPrimitive() && rawClass != String.class && rawClass != Object.class
+                && !rawClass.isEnum() && !Number.class.isAssignableFrom(rawClass)
+                && !rawClass.isInterface() && !rawClass.isArray();
+    }
+
+    /**
+     * Replaces the type variables and the wildcards of a declared type by what the declaration says,
+     * so that a value of a wildcard, of a raw container or of a variable is a value of
+     * {@code Object}.
+     *
+     * @param type      the declared type
+     * @param variables the type arguments of the declaration, by variable
+     * @return the type to work with
+     */
+    private static Type resolve(Type type, Map<TypeVariable<?>, Type> variables) {
+        if (type instanceof TypeVariable<?> variable) {
+            Type declared = variables.get(variable);
+            return declared == null ? boundOf(variable) : resolve(declared, variables);
+        }
+        if (type instanceof WildcardType wildcard) {
+            Type[] upper = wildcard.getUpperBounds();
+            return upper.length == 0 ? Object.class : resolve(upper[0], variables);
+        }
+        if (type instanceof ParameterizedType parameterized
+                && parameterized.getRawType() instanceof Class<?> raw) {
+            Type[] arguments = parameterized.getActualTypeArguments();
+            Type[] resolved = new Type[arguments.length];
+            boolean changed = false;
+            for (int i = 0; i < arguments.length; i++) {
+                resolved[i] = resolve(arguments[i], variables);
+                changed |= resolved[i] != arguments[i];
+            }
+            return changed ? TypeToken.getParameterized(raw, resolved).getType() : type;
+        }
+        if (type instanceof GenericArrayType array) {
+            Type component = resolve(array.getGenericComponentType(), variables);
+            return component == array.getGenericComponentType() ? type
+                    : TypeToken.getArray(component).getType();
+        }
+        return type;
+    }
+
+    /**
+     * @param variable a variable the declaration does not bind
+     * @return its bound when it is a class, {@code Object} otherwise
+     */
+    private static Type boundOf(TypeVariable<?> variable) {
+        Type[] bounds = variable.getBounds();
+        return bounds.length > 0 && bounds[0] instanceof Class<?> ? bounds[0] : Object.class;
+    }
+
+    /**
+     * @param type a declared type
+     * @return the type arguments of the declaration it names, by variable
+     */
+    private static Map<TypeVariable<?>, Type> variables(Type type) {
+        if (!(type instanceof ParameterizedType parameterized)
+                || !(parameterized.getRawType() instanceof Class<?> raw)) {
+            return Map.of();
+        }
+        TypeVariable<?>[] parameters = raw.getTypeParameters();
+        Type[] arguments = parameterized.getActualTypeArguments();
+        Map<TypeVariable<?>, Type> variables = new HashMap<>(parameters.length);
+        for (int i = 0; i < parameters.length && i < arguments.length; i++) {
+            variables.put(parameters[i], arguments[i]);
+        }
+        return variables;
     }
 
     /** An {@code Object} value: a section becomes a configuration, a list a list of them. */
@@ -93,7 +200,8 @@ final class UntypedValues {
         if (value == null || value instanceof UnmodifiableConfig) {
             return value;
         }
-        if (value instanceof Map<?, ?> map) {
+        if (value.getClass() == UNTYPED_MAP) {
+            Map<?, ?> map = (Map<?, ?>) value;
             if (!visited.add(map)) {
                 return value;
             }
@@ -117,12 +225,13 @@ final class UntypedValues {
         return value;
     }
 
-    private static void convertMapValues(Object value, Type valueType, Set<Object> visited) {
+    private static void convertMapValues(Object value, Type valueType,
+                                         Map<TypeVariable<?>, Type> variables, Set<Object> visited) {
         if (!(value instanceof Map<?, ?> map)) {
             return;
         }
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            Object converted = convert(entry.getValue(), valueType, visited);
+            Object converted = convert(entry.getValue(), valueType, variables, visited);
             if (converted == entry.getValue()) {
                 continue;
             }
@@ -134,10 +243,11 @@ final class UntypedValues {
         }
     }
 
-    private static void convertElements(Object value, Type elementType, Set<Object> visited) {
+    private static void convertElements(Object value, Type elementType,
+                                        Map<TypeVariable<?>, Type> variables, Set<Object> visited) {
         if (value instanceof List<?> list) {
             for (int i = 0; i < list.size(); i++) {
-                Object converted = convert(list.get(i), elementType, visited);
+                Object converted = convert(list.get(i), elementType, variables, visited);
                 if (converted != list.get(i)) {
                     try {
                         setElement(list, i, converted);
@@ -150,7 +260,7 @@ final class UntypedValues {
         }
         if (value.getClass().isArray()) {
             for (int i = 0; i < Array.getLength(value); i++) {
-                Object converted = convert(Array.get(value, i), elementType, visited);
+                Object converted = convert(Array.get(value, i), elementType, variables, visited);
                 if (converted != Array.get(value, i)) {
                     try {
                         Array.set(value, i, converted);
@@ -162,7 +272,8 @@ final class UntypedValues {
         }
     }
 
-    private static void convertFields(Object value, Set<Object> visited) {
+    private static void convertFields(Object value, Map<TypeVariable<?>, Type> variables,
+                                      Set<Object> visited) {
         for (Class<?> current = value.getClass(); current != null && current != Object.class;
              current = current.getSuperclass()) {
             for (Field field : current.getDeclaredFields()) {
@@ -174,7 +285,8 @@ final class UntypedValues {
                     if (!field.canAccess(value)) {
                         field.setAccessible(true);
                     }
-                    Object converted = convert(field.get(value), field.getGenericType(), visited);
+                    Object converted = convert(field.get(value), field.getGenericType(), variables,
+                            visited);
                     if (converted != field.get(value)) {
                         field.set(value, converted);
                     }

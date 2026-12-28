@@ -28,6 +28,7 @@ import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -390,6 +391,33 @@ class GsonConversionTest {
         }
     }
 
+    /** A dictionary of values of arbitrary type, declared with a wildcard. */
+    static class WildcardDictionary {
+        Map<String, ?> values = null;
+    }
+
+    /** A list of values of arbitrary type, declared with a wildcard. */
+    static class WildcardList {
+        List<?> values = null;
+    }
+
+    /** A dictionary declared without type argument. */
+    @SuppressWarnings("rawtypes")
+    static class RawDictionary {
+        Map values = null;
+    }
+
+    /** A collection declared without type argument. */
+    @SuppressWarnings("rawtypes")
+    static class RawCollection {
+        Collection values = null;
+    }
+
+    /** A generic holder: the type of the value is the type parameter of the class. */
+    static class Box<T> {
+        T anything = null;
+    }
+
     static class SpecialNumber {
         double value = 0d;
     }
@@ -484,6 +512,76 @@ class GsonConversionTest {
         Map<String, Object> read = engine().deserialize(dictionary, type);
 
         assertInstanceOf(UnmodifiableConfig.class, read.get("nested"));
+    }
+
+    @Test
+    void aWildcardDictionaryHoldsConfigurations() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        Config dictionary = source.createSubConfig();
+        dictionary.set("nested", section);
+        source.set("values", dictionary);
+
+        WildcardDictionary read = engine().deserialize(source, WildcardDictionary.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.values.get("nested"));
+    }
+
+    @Test
+    void aWildcardListHoldsConfigurations() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        source.set("values", List.of(section));
+
+        WildcardList read = engine().deserialize(source, WildcardList.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.values.get(0));
+    }
+
+    @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void aRawDictionaryHoldsConfigurations() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        Config dictionary = source.createSubConfig();
+        dictionary.set("nested", section);
+        source.set("values", dictionary);
+
+        RawDictionary read = engine().deserialize(source, RawDictionary.class);
+        Map<String, Object> values = read.values;
+
+        assertInstanceOf(UnmodifiableConfig.class, values.get("nested"));
+    }
+
+    @Test
+    @SuppressWarnings({ "unchecked", "rawtypes" })
+    void aRawCollectionHoldsConfigurations() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        source.set("values", List.of(section));
+
+        RawCollection read = engine().deserialize(source, RawCollection.class);
+        Collection<Object> values = read.values;
+
+        assertInstanceOf(UnmodifiableConfig.class, values.iterator().next());
+    }
+
+    @Test
+    void aTypeVariableIsResolvedAgainstTheDeclaration() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        source.set("anything", section);
+        Type type = new TypeToken<Box<Object>>() {
+        }.getType();
+
+        Box<?> read = engine().deserialize(source, type);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.anything);
     }
 
     @Test

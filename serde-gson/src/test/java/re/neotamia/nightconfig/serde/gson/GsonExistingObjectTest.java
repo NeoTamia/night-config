@@ -9,12 +9,16 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.json.JsonFormat;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -55,6 +59,13 @@ class GsonExistingObjectTest {
         int x = 1;
     }
 
+    /** A destination with untyped fields, whose values are Gson's dictionaries of a section. */
+    static class UntypedDestination {
+        Object anything = null;
+
+        List<Object> values = null;
+    }
+
     private static GsonSerdeEngine engine() {
         return GsonSerdeEngine.of(new Gson());
     }
@@ -85,6 +96,25 @@ class GsonExistingObjectTest {
         assertEquals(7, destination.value);
         assertEquals(42, destination.child.value);
         assertNotSame(destination, destination.child);
+    }
+
+    @Test
+    void anUntypedFieldOfAnExistingInstanceIsAConfigurationToo() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        Config section = source.createSubConfig();
+        section.set("a", 1);
+        source.set("anything", section);
+        Config element = source.createSubConfig();
+        element.set("b", 2);
+        List<Object> values = new ArrayList<>();
+        values.add(element);
+        source.set("values", values);
+        UntypedDestination destination = new UntypedDestination();
+
+        engine().deserializeFields(source, destination);
+
+        assertInstanceOf(UnmodifiableConfig.class, destination.anything);
+        assertInstanceOf(UnmodifiableConfig.class, destination.values.get(0));
     }
 
     @Test

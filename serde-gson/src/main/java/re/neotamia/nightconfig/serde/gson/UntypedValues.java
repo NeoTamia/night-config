@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.TypeAdapterFactory;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
@@ -42,16 +43,19 @@ import java.util.Set;
  * and a type variable, resolved against the declaration it is read with ({@code Box<T>} read as
  * {@code Box<Object>}). A variable without a declaration falls back on its bound.
  * <p>
- * A field that carries {@code @JsonAdapter}, and a class that carries it, are left to their
- * adapter: the value it builds is not the dictionary of Gson.
+ * A field that carries {@code @JsonAdapter}, and a class whose annotation names a
+ * {@code TypeAdapter}, a {@code JsonSerializer} or a {@code JsonDeserializer}, are left to their
+ * adapter: the value it builds is not the dictionary of Gson. A class whose annotation names a
+ * {@code TypeAdapterFactory} is converted like any other class, since such a factory may return
+ * null, or the adapter of Gson, and leave the fields to Gson.
  * <p>
  * Four limits, documented in the README. The dictionary of a target declared as a {@code Map} stays
  * the map Gson chose (its declared type is a map, not a configuration, and its <em>values</em> are
  * configurations). At Gson 2.15.0, the dictionary of an untyped target is a
- * {@code java.util.LinkedHashMap}, the class of the dictionaries of the developers: such a
- * dictionary is converted when an adapter registered on the whole instance produces it, and the
- * default a constructor gives to an untyped field is converted too. A value held by a final field,
- * a record component for example, cannot be replaced.
+ * {@code java.util.LinkedHashMap}, the class of the dictionaries of the developers: every
+ * dictionary of that class already in an untyped place before the conversion is converted, a
+ * default of a constructor or a value an {@code InstanceCreator} set included, wherever it sits. A
+ * value held by a final field, a record component for example, cannot be replaced.
  * <p>
  * A configuration read this way is in memory: the format of the file is not reachable from an
  * adapter, which Gson builds once for the whole instance. The keys, their order and the values are
@@ -140,14 +144,28 @@ final class UntypedValues {
      * @return true if the class of the type carries an adapter of its own, which decides the value
      */
     private static boolean adapted(Type type) {
-        Class<?> raw = null;
-        if (type instanceof Class<?> clazz) {
-            raw = clazz;
-        } else if (type instanceof ParameterizedType parameterized
-                && parameterized.getRawType() instanceof Class<?> parameterizedRaw) {
-            raw = parameterizedRaw;
+        Class<?> raw = rawOf(type);
+        if (raw == null) {
+            return false;
         }
-        return raw != null && raw.getAnnotation(JsonAdapter.class) != null;
+        JsonAdapter annotation = raw.getAnnotation(JsonAdapter.class);
+        if (annotation == null) {
+            return false;
+        }
+        // a factory may return null or the adapter of Gson, which reads the fields: only an
+        // adapter, a serializer or a deserializer knows what its values are
+        return !TypeAdapterFactory.class.isAssignableFrom(annotation.value());
+    }
+
+    private static @Nullable Class<?> rawOf(Type type) {
+        if (type instanceof Class<?> clazz) {
+            return clazz;
+        }
+        if (type instanceof ParameterizedType parameterized
+                && parameterized.getRawType() instanceof Class<?> raw) {
+            return raw;
+        }
+        return null;
     }
 
     /**

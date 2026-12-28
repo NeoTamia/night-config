@@ -177,6 +177,7 @@ public final class GsonSerdeEngine
         JsonElement tree = converter.toTree(source, new ArrayList<>());
         try {
             new ExistingInstanceReader(gson).readInto(tree, destination);
+            UntypedValues.toConfigValues(destination, destination.getClass());
         } catch (SerdeException exception) {
             throw exception;
         } catch (RuntimeException exception) {

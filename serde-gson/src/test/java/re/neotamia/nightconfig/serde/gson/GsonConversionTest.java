@@ -464,6 +464,39 @@ class GsonConversionTest {
         Object anything = new LinkedHashMap<>(Map.of("a", 1));
     }
 
+    /**
+     * A factory of the developer that hands the work to the adapter of Gson: Gson reads the fields
+     * of the class, so its values are the ones of Gson.
+     */
+    static class WrappingFactory implements TypeAdapterFactory {
+
+        @Override
+        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+            if (type.getRawType() != Wrapped.class) {
+                return null;
+            }
+            TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
+            return new TypeAdapter<T>() {
+                @Override
+                public void write(JsonWriter out, T value) throws IOException {
+                    delegate.write(out, value);
+                }
+
+                @Override
+                public T read(JsonReader in) throws IOException {
+                    return delegate.read(in);
+                }
+            };
+        }
+    }
+
+    /** A class whose factory leaves the fields to Gson. */
+    @JsonAdapter(WrappingFactory.class)
+    static class Wrapped {
+        Object data = null;
+        List<Object> list = null;
+    }
+
     /** An untyped value written by an adapter of the developer. */
     static class AdaptedMapHolder {
         @JsonAdapter(UntypedMapAdapter.class)
@@ -713,6 +746,24 @@ class GsonConversionTest {
 
         Map<?, ?> value = assertInstanceOf(Map.class, read.data);
         assertEquals(1, value.get("a"));
+    }
+
+    @Test
+    void anUntypedValueOfAClassWhoseFactoryLeavesTheFieldsToGsonIsAConfiguration() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 1);
+        source.set("data", section);
+        Config element = source.createSubConfig();
+        element.set("b", 2);
+        List<Object> list = new ArrayList<>();
+        list.add(element);
+        source.set("list", list);
+
+        Wrapped read = engine().deserialize(source, Wrapped.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.data);
+        assertInstanceOf(UnmodifiableConfig.class, read.list.get(0));
     }
 
     @Test

@@ -878,8 +878,9 @@ its constant.
 
 Describing the keys of a type reads one key at a time, in a reader that refuses every value, so that
 a description never writes into the class it describes. An adapter of yours that builds its value
-without asking the reader for one, or that only skips it, cannot be told apart from an adapter that
-reads: such a key is described as read, and a static field bound to it would be assigned by Gson.
+without asking the reader for one cannot be refused: such a key is described as read, and a static
+field bound to it is assigned with the value of the adapter. An adapter that skips the value is
+refused like any other read, and the key it skips is the one the description calls skipped.
 
 A value of a type that says nothing about its contents comes back as a configuration, not as a
 dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard (`List<?>`,
@@ -892,9 +893,11 @@ the work to `gson.getDelegateAdapter`, leaves the fields to Gson, whose values a
 the configuration. Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
 and only its values become configurations. When you run Gson 2.15.0, whose untyped dictionary is a
 `java.util.LinkedHashMap` and not the internal class of 2.10.1, any `java.util.LinkedHashMap`
-already in an untyped place before the read is converted: a default of a constructor, a value an
-`InstanceCreator` set, including inside a typed map or list. A value held by a final field, a record
-component for example, cannot be replaced.
+already in an untyped place before the conversion is converted: a default of a constructor, a value
+an `InstanceCreator` set, including inside a typed map or list. A read into an existing instance is
+the exception: the dictionaries reachable from the destination before the read are left as they are,
+since the read does not touch them. A value held by a final field, a record component for example,
+cannot be replaced.
 
 Numbers keep the type their literal is written with: `100` is read as an `Integer`, `1E2` as a
 `Double`, and a literal no double carries exactly, `1e400` or `12345678901234567890.5`, as a

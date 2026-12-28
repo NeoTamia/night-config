@@ -50,9 +50,9 @@ public interface ConfigKeyDescriber {
      * serializer, an adapter or a deserializer the developer registered is then described by its
      * class, and {@link TypeKeys.Value.Reason#ADAPTER} is never answered. An adapter registered
      * with {@code registerTypeAdapter}, which the engine keeps among its general providers, could
-     * be found that way; a deserializer registered with {@code registerDeserializerForClass} cannot,
-     * so the whole branch stays on the class, and an integrator that needs the exact shape of the
-     * read side takes the describer of the serializer of its {@link SerdeContext}.
+     * be found that way; a deserializer registered with {@code registerDeserializerForClass}
+     * cannot, so the whole branch stays on the class, and an integrator that needs the exact shape
+     * of the read side takes the describer of the serializer of its {@link SerdeContext}.
      *
      * @param engine the engine object, a {@link ConfigSerializer} or a {@link ConfigDeserializer}
      * @return the describer of the engine, or an empty optional if the engine has none

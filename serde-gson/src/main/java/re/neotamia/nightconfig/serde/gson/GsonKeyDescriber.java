@@ -39,8 +39,8 @@ import java.util.Set;
  * the class and the limit.
  * <p>
  * A dynamic type ({@link JsonElement}, {@code Object}) is described as a
- * {@link TypeKeys.Value.Reason#SCALAR single value}, which reads as "not described key by key": Gson
- * writes such a value by its runtime class, as a section when the value is an object or a
+ * {@link TypeKeys.Value.Reason#SCALAR single value}, which reads as "not described key by key":
+ * Gson writes such a value by its runtime class, as a section when the value is an object or a
  * dictionary, and no description can name its keys before the value exists. An integrator treats it
  * as opaque, and the limit is in the contract and in E14.
  */

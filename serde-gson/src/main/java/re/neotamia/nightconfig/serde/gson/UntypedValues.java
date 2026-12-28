@@ -45,10 +45,10 @@ import java.util.Set;
  * Three limits, documented in the README: the dictionary of a target declared as a {@code Map}
  * stays the map Gson chose (its declared type is a map, not a configuration, and its
  * <em>values</em> are configurations); a field that carries {@code @JsonAdapter} is left to its
- * adapter, and at Gson 2.15.0 the dictionary of an untyped target is a {@code java.util.LinkedHashMap},
- * the class of the dictionaries of the developers, so such a dictionary is converted when a global
- * adapter produces it; and a value held by a final field, a record component for example, cannot be
- * replaced.
+ * adapter, and at Gson 2.15.0 the dictionary of an untyped target is a
+ * {@code java.util.LinkedHashMap}, the class of the dictionaries of the developers, so such a
+ * dictionary is converted when a global adapter produces it; and a value held by a final field, a
+ * record component for example, cannot be replaced.
  * <p>
  * A configuration read this way is in memory: the format of the file is not reachable from an
  * adapter, which Gson builds once for the whole instance. The keys, their order and the values are

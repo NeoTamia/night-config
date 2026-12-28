@@ -446,7 +446,7 @@ class GsonConversionTest {
         T anything = null;
     }
 
-    /** A value of a type the declaration of the subclass gives to the parameter of the superclass. */
+    /** A value of a type that the declaration of the subclass gives to the parameter. */
     static class InnerValue {
         Object extra = null;
     }

@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -43,9 +44,11 @@ import java.util.Set;
  * <p>
  * Three limits, documented in the README: the dictionary of a target declared as a {@code Map}
  * stays the map Gson chose (its declared type is a map, not a configuration, and its
- * <em>values</em> are configurations); only the dictionary Gson builds for an untyped target is
- * converted, so a map an adapter of the developer produced stays as it is; and a value held by a
- * final field, a record component for example, cannot be replaced.
+ * <em>values</em> are configurations); a field that carries {@code @JsonAdapter} is left to its
+ * adapter, and at Gson 2.15.0 the dictionary of an untyped target is a {@code java.util.LinkedHashMap},
+ * the class of the dictionaries of the developers, so such a dictionary is converted when a global
+ * adapter produces it; and a value held by a final field, a record component for example, cannot be
+ * replaced.
  * <p>
  * A configuration read this way is in memory: the format of the file is not reachable from an
  * adapter, which Gson builds once for the whole instance. The keys, their order and the values are
@@ -97,6 +100,10 @@ final class UntypedValues {
             } else if (hasFields(rawClass)) {
                 convertFields(value, context, visited);
             }
+            return value;
+        }
+        if (resolved instanceof GenericArrayType array) {
+            convertElements(value, array.getGenericComponentType(), variables, visited);
             return value;
         }
         if (resolved instanceof Class<?> rawClass) {
@@ -179,20 +186,39 @@ final class UntypedValues {
 
     /**
      * @param type a declared type
-     * @return the type arguments of the declaration it names, by variable
+     * @return the type arguments of the declaration it names and of its superclasses, by variable
      */
     private static Map<TypeVariable<?>, Type> variables(Type type) {
-        if (!(type instanceof ParameterizedType parameterized)
-                || !(parameterized.getRawType() instanceof Class<?> raw)) {
-            return Map.of();
-        }
-        TypeVariable<?>[] parameters = raw.getTypeParameters();
-        Type[] arguments = parameterized.getActualTypeArguments();
-        Map<TypeVariable<?>, Type> variables = new HashMap<>(parameters.length);
-        for (int i = 0; i < parameters.length && i < arguments.length; i++) {
-            variables.put(parameters[i], arguments[i]);
-        }
+        Map<TypeVariable<?>, Type> variables = new HashMap<>();
+        fill(type, variables);
         return variables;
+    }
+
+    /**
+     * @param type      a declaration, its type arguments resolved against the one of its subclass
+     * @param variables the type arguments collected so far, by variable
+     */
+    private static void fill(Type type, Map<TypeVariable<?>, Type> variables) {
+        Class<?> raw;
+        if (type instanceof ParameterizedType parameterized
+                && parameterized.getRawType() instanceof Class<?> parameterizedRaw) {
+            raw = parameterizedRaw;
+            TypeVariable<?>[] parameters = raw.getTypeParameters();
+            Type[] arguments = parameterized.getActualTypeArguments();
+            for (int i = 0; i < parameters.length && i < arguments.length; i++) {
+                variables.putIfAbsent(parameters[i], arguments[i]);
+            }
+        } else if (type instanceof Class<?> clazz) {
+            // a class without type argument still inherits the declaration of its superclass
+            raw = clazz;
+        } else {
+            return;
+        }
+        Type parent = raw.getGenericSuperclass();
+        if (parent != null) {
+            // the superclass declares its own variables, which the arguments of this one resolve
+            fill(resolve(parent, variables), variables);
+        }
     }
 
     /** An {@code Object} value: a section becomes a configuration, a list a list of them. */
@@ -281,6 +307,10 @@ final class UntypedValues {
             for (Field field : current.getDeclaredFields()) {
                 if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())
                         || Modifier.isFinal(field.getModifiers())) {
+                    continue;
+                }
+                if (field.getAnnotation(JsonAdapter.class) != null) {
+                    // the adapter of the field decides what the value is: it is not ours to convert
                     continue;
                 }
                 try {

@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
@@ -413,9 +414,50 @@ class GsonConversionTest {
         Collection values = null;
     }
 
+    /** An adapter of the developer that reads an untyped value as a dictionary of java.util. */
+    static class UntypedMapAdapter extends TypeAdapter<Object> {
+
+        @Override
+        public void write(JsonWriter out, Object value) throws IOException {
+            out.beginObject();
+            out.endObject();
+        }
+
+        @Override
+        public Object read(JsonReader in) throws IOException {
+            Map<String, Object> map = new LinkedHashMap<>();
+            in.beginObject();
+            while (in.hasNext()) {
+                map.put(in.nextName(), in.nextInt());
+            }
+            in.endObject();
+            return map;
+        }
+    }
+
+    /** An untyped value written by an adapter of the developer. */
+    static class AdaptedMapHolder {
+        @JsonAdapter(UntypedMapAdapter.class)
+        Object anything = null;
+    }
+
     /** A generic holder: the type of the value is the type parameter of the class. */
     static class Box<T> {
         T anything = null;
+    }
+
+    /** A value of a type the declaration of the subclass gives to the parameter of the superclass. */
+    static class InnerValue {
+        Object extra = null;
+    }
+
+    /** A subclass of a generic holder: the type argument comes from the superclass. */
+    static class InnerBox extends Box<InnerValue> {
+    }
+
+    /** An array of a generic type. */
+    static class GenericArrayHolder {
+        List<?>[] values = null;
     }
 
     static class SpecialNumber {
@@ -591,6 +633,46 @@ class GsonConversionTest {
         Box<?> read = engine().deserialize(source, type);
 
         assertInstanceOf(UnmodifiableConfig.class, read.anything);
+    }
+
+    @Test
+    void aTypeArgumentOfASuperclassIsResolved() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        Config holder = source.createSubConfig();
+        holder.set("extra", section);
+        source.set("anything", holder);
+
+        InnerBox read = engine().deserialize(source, InnerBox.class);
+
+        InnerValue value = assertInstanceOf(InnerValue.class, read.anything);
+        assertInstanceOf(UnmodifiableConfig.class, value.extra);
+    }
+
+    @Test
+    void aGenericArrayIsConvertedToo() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 5);
+        source.set("values", List.of(List.of(section)));
+
+        GenericArrayHolder read = engine().deserialize(source, GenericArrayHolder.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.values[0].get(0));
+    }
+
+    @Test
+    void aDictionaryOfADeveloperAdapterIsLeftAsItIs() {
+        Config source = Config.inMemory();
+        Config dictionary = source.createSubConfig();
+        dictionary.set("a", 5);
+        source.set("anything", dictionary);
+
+        AdaptedMapHolder read = engine().deserialize(source, AdaptedMapHolder.class);
+
+        Map<?, ?> value = assertInstanceOf(Map.class, read.anything);
+        assertEquals(5, value.get("a"));
     }
 
     @Test

@@ -62,7 +62,13 @@ final class ExactNumberStrategy implements ToNumberStrategy {
             }
             return integer;
         }
-        return decimal.doubleValue();
+        double approximate = decimal.doubleValue();
+        if (Double.isFinite(approximate) && new BigDecimal(approximate).compareTo(decimal) == 0) {
+            return approximate;
+        }
+        // a double keeps 17 significant digits and its range is bounded: the value stays a
+        // BigDecimal rather than losing a digit or becoming an infinity
+        return decimal;
     }
 
     /**

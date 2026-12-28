@@ -696,6 +696,16 @@ class GsonConversionTest {
     }
 
     @Test
+    void theNumberStrategyKeepsThePrecisionOfANonStandardDecimal() {
+        // a double keeps 17 significant digits: the value below would come back as 1.2345678901234567E19
+        assertEquals(new BigDecimal("12345678901234567890.5"),
+                ExactNumberStrategy.exact(new TextNumber("12345678901234567890.5")));
+        // a decimal beyond the range of a double would come back as an infinity
+        assertEquals(new BigDecimal("123456789012345678901234567890.12345"),
+                ExactNumberStrategy.exact(new TextNumber("123456789012345678901234567890.12345")));
+    }
+
+    @Test
     void theNumberStrategyRefusesWhatIsNotANumber() {
         JsonReader reader = new JsonReader(new StringReader("\"not a number\""));
 

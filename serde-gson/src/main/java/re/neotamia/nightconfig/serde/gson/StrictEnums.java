@@ -83,6 +83,9 @@ final class StrictEnums implements TypeAdapterFactory {
         private final Class<?> type;
         private final TypeAdapter<T> delegate;
 
+        /** The accepted names, computed on the first read of the adapter. */
+        private List<String> accepted;
+
         private StrictEnumAdapter(Class<?> type, TypeAdapter<T> delegate) {
             this.type = type;
             this.delegate = delegate;
@@ -110,8 +113,21 @@ final class StrictEnums implements TypeAdapterFactory {
             return delegate.fromJsonTree(element);
         }
 
-        @SuppressWarnings("unchecked")
+        /**
+         * @return the names the delegate writes, plus the alternates of {@code @SerializedName};
+         *         computed once, an adapter being used for every read of its enum
+         */
         private List<String> acceptedNames() {
+            List<String> names = accepted;
+            if (names == null) {
+                names = List.copyOf(computeAcceptedNames());
+                accepted = names;
+            }
+            return names;
+        }
+
+        @SuppressWarnings("unchecked")
+        private List<String> computeAcceptedNames() {
             List<String> names = new ArrayList<>();
             for (Object constant : type.getEnumConstants()) {
                 JsonElement written = delegate.toJsonTree((T) constant);

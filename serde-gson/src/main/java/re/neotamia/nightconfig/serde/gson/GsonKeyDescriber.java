@@ -109,7 +109,10 @@ final class GsonKeyDescriber {
         Set<String> written = probe.writtenKeys(type);
         List<GsonFields.Candidate> candidates = new ArrayList<>();
         for (GsonFields.Candidate candidate : GsonFields.candidates(gson, raw)) {
-            if (!Modifier.isStatic(candidate.field().getModifiers())) {
+            // a static field is not a key by default, and is one when the exclusions of the
+            // instance keep the static fields: the probe says which it is
+            if (!Modifier.isStatic(candidate.field().getModifiers())
+                    || written.contains(candidate.key())) {
                 candidates.add(candidate);
             }
         }

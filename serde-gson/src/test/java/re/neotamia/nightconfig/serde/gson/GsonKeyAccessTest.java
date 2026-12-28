@@ -358,6 +358,20 @@ class GsonKeyAccessTest {
     }
 
     @Test
+    void aStaticFieldGsonWritesIsAKey() {
+        // the default exclusions are static and transient: with transient alone, Gson writes a
+        // static field, and the description follows what Gson writes
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+
+        TypeKeys.Section section = section(engine, Named.class);
+        List<String> keys = section.entries().stream().map(KeyEntry::key).toList();
+
+        assertTrue(keys.contains("counter"), keys.toString());
+    }
+
+    @Test
     void aBuiltInAdapterOfTheGsonDoesNotMakeAKeyUnreadable() {
         TypeKeys.Section section = section(engine(), Untyped.class);
 

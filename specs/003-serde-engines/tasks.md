@@ -183,13 +183,18 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `Object`: a wildcard (`List<?>`, `Map<String, ?>`), a dictionary or a collection declared raw, and
   a type variable, resolved against the declaration it is read with (`Box<T>` read as
   `Box<Object>`), and the type arguments of a superclass or of a generic array are resolved too. A
-  field or a class that carries `@JsonAdapter` is left to its adapter, since the value it builds is
-  not the dictionary of Gson. Four limits remain, documented in T041: a target declared as a `Map`
-  keeps the map class Gson chose (its values are configurations); at Gson 2.15.0, where an untyped
-  dictionary is a `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather
-  than the internal `LinkedTreeMap` of 2.10.1, a dictionary produced by an adapter registered on the
-  whole instance is converted, and so is the default a constructor gives to an untyped field; and a
-  value held by a final field, a record component for example, cannot be replaced. A configuration
+  field that carries `@JsonAdapter`, and a class whose annotation names a `TypeAdapter`, a
+  `JsonSerializer` or a `JsonDeserializer`, are left to their adapter, since the value it builds is
+  not the dictionary of Gson; a class whose annotation names a `TypeAdapterFactory` is converted
+  like any other class, since such a factory may return null or the adapter of Gson and leave the
+  fields to Gson. Four limits remain, documented in T041: a target declared as a `Map` keeps the map
+  class Gson chose (its values are configurations); at Gson 2.15.0, where an untyped dictionary is a
+  `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather than the
+  internal `LinkedTreeMap` of 2.10.1, every dictionary of that class already in an untyped place
+  before the conversion is converted, a default of a constructor or a value an `InstanceCreator` set
+  included, wherever it sits; and a value held by a final field, a record component for example,
+  cannot be replaced. `deserializeFields` converts too, since a section read into an untyped field
+  of an existing instance would otherwise stay a dictionary of Gson. A configuration
   obtained this way is in memory:
   the format of the file is not reachable from an adapter, which Gson builds once for the whole
   instance. Tested by T017 (`anUntypedSectionIsAConfigurationAndNotAnEngineClass`,
@@ -199,7 +204,9 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `aRawDictionaryHoldsConfigurations`, `aRawCollectionHoldsConfigurations`,
   `aTypeVariableIsResolvedAgainstTheDeclaration`, `aTypeArgumentOfASuperclassIsResolved`,
   `aGenericArrayIsConvertedToo`, `aDictionaryOfADeveloperAdapterIsLeftAsItIs`,
-  `anUntypedValueOfAClassWithAnAdapterIsLeftAsItIs`, and
+  `anUntypedValueOfAClassWithAnAdapterIsLeftAsItIs`,
+  `anUntypedValueOfAClassWhoseFactoryLeavesTheFieldsToGsonIsAConfiguration`,
+  `anUntypedFieldOfAnExistingInstanceIsAConfigurationToo`, and
   `theDictionaryOfAConstructorFollowsTheUntypedDictionaryOfTheBound`).
 - **E15: `NaN` and infinity.** The default engine writes `NaN` to TOML (its `supportsType` accepts a
   `double`); Gson refuses a special floating point value unless the instance is built with
@@ -1305,16 +1312,19 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
 
 ### Deviations recorded while fixing the third review
 
-- **The read probe never writes**: it reads `{"key": null}` with a copy of the derived instance
-  whose field adapters refuse every value, so a key Gson reads fails before `field.set` and a key it
-  skips is skipped before any adapter runs. The first version saved and restored the static fields
-  of the class, which lost concurrent writes and left a static null during the description; the
-  throwing adapters keep the description exactly what Gson does without touching the program, and
-  the probe is safe for several threads (rule K7).
-- **A static field with a field-level `@JsonAdapter` is not probed on read**: Gson wraps the adapter
-  of the annotation with `nullSafe()`, so it is never entered and the null of the probe would be
-  written into the static. Such a field is described as read, which is what Gson does unless a
-  deserialization rule excludes it, and the value is left alone (`aStaticFieldWithAFieldAdapterKeepsItsValue`).
+- **The read probe never writes (third review, replaced by the fifth)**: it read `{"key": null}`
+  with a copy of the derived instance whose field adapters refused every value, so that a key Gson
+  reads failed before `field.set` and a key it skips was skipped before any adapter ran. The first
+  version saved and restored the static fields of the class, which lost concurrent writes and left a
+  static null during the description. The throwing adapters below were themselves replaced in the
+  fifth review: Gson registers the adapters of `Object` and of `JsonElement` before any factory of a
+  module, so those two types went through and the field was assigned.
+- **A static field with a field-level `@JsonAdapter` is not probed on read (third review, removed by
+  the fifth)**: Gson wraps the adapter of the annotation with `nullSafe()`, which returned `null`
+  without entering the adapter, so the null of the probe was written into the static; such a key was
+  therefore described as read without being probed. The reader of the fifth review refuses the
+  value before `nullSafe()` decides, so the key is probed like any other and the static keeps its
+  value (`aStaticFieldGsonSkipsOnReadIsDescribedAsSkipped`).
 - **A dictionary of an adapter registered on the whole instance, and the default of a constructor,
   are converted at 2.15.0**: no property of the value tells Gson's own dictionary from another
   `java.util.LinkedHashMap` at that bound. The field-level and the class-level `@JsonAdapter` cases
@@ -1351,6 +1361,46 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
 - **A literal with a fraction or an exponent is a `double` when the round trip is exact**: the scale
   of the decimal no longer decides, so `1.5e300`, `1e10` and `-0.0` keep the value a JSON text
   carries; an integral literal stays an `Integer`, a `Long` or a `BigInteger` (E10).
+
+### Reds observed while fixing the fifth review (T001 to T033)
+
+- `noConfigurationWritesIntoTheStaticFieldsOfTheClass` (the blocking item), in the six
+  configurations that keep the statics bound: `the description wrote into the static fields [any:
+  original became null, tree: "original" became null] with the plain exclusions`. Gson registers the
+  adapters of `Object` and of `JsonElement` before any factory of a module, so the throwing adapters
+  of the probe never saw those two types: reading `{"key": null}` returned `null` and Gson assigned
+  the field.
+- `aStaticFieldGsonSkipsOnReadIsDescribedAsSkipped`: expected `ALWAYS`, was `NEVER`, for a static
+  field carrying `@Expose(deserialize = false)` and a `@JsonAdapter`, which was kept out of the read
+  probe.
+- `anUntypedValueOfAClassWhoseFactoryLeavesTheFieldsToGsonIsAConfiguration`:
+  `Unexpected type, expected: <UnmodifiableConfig> but was: <com.google.gson.internal.LinkedTreeMap>`
+  for a class whose `@JsonAdapter` names a `TypeAdapterFactory` that hands the work to Gson.
+- `anUntypedFieldOfAnExistingInstanceIsAConfigurationToo`: the same `LinkedTreeMap` for a section
+  read into an `Object` field of an existing instance, `deserializeFields` never calling
+  `UntypedValues`.
+
+### Deviations recorded while fixing the fifth review
+
+- **The probe refuses the value in its reader, not in an adapter**: `PathNotingReader` throws from
+  `peek`, from every `next*` and from `beginObject`/`beginArray` once the path names a member, and
+  `skipValue` marks its own consumption so that a skipped key is still noted. Every adapter goes
+  through one of those calls before it returns a value, so the refusal covers the types Gson binds
+  before any factory of a module (`Object`, `JsonElement`) and the adapters of `@JsonAdapter`, which
+  no module can wrap. `ThrowingFieldReads`, `RootRead` and `ReadRefusal` are gone, and the read
+  probe uses the derived instance itself instead of a copy. A limit remains and is named in the
+  Javadoc: an adapter that returns a value without asking the reader for one would still have the
+  field assigned, and such an adapter cannot read Gson's own input either.
+- **`GsonFields.isKey` keeps describing an opaque field, but the locator no longer depends on the
+  probe being restricted**: `probeable` was removed with the throwing adapters, so a static field
+  that carries `@JsonAdapter` is probed like any other.
+- **`UntypedValues.adapted` stops only on an adapter, a serializer or a deserializer**: a
+  `TypeAdapterFactory` of the developer may return `null` or the adapter of Gson, and Gson then
+  reads the fields reflectively, so the values are Gson's and are converted.
+- **`deserializeFields` converts the untyped values of the destination**: a section read into an
+  `Object` field of an existing instance stayed a dictionary of Gson. The conversion runs on the
+  destination after the read, with the same limit as elsewhere: a `java.util.LinkedHashMap` already
+  in an untyped place before the call is converted too at Gson 2.15.0 (E14).
 
 ---
 

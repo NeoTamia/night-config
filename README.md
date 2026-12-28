@@ -876,16 +876,29 @@ named class, is written as a `null` entry, because the exclusions of Gson answer
 of the module. An enum constant that has a body is not concerned, it is written under the name of
 its constant.
 
+Describing the keys of a type reads one key at a time, in a reader that refuses every value, so that
+a description never writes into the class it describes. An adapter of yours that builds its value
+without asking the reader for one, or that only skips it, cannot be told apart from an adapter that
+reads: such a key is described as read, and a static field bound to it would be assigned by Gson.
+
 A value of a type that says nothing about its contents comes back as a configuration, not as a
 dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard (`List<?>`,
 `Map<String, ?>`), a dictionary or a collection declared raw, and a type variable read through its
-declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays included). A field or a
-class that carries `@JsonAdapter` keeps whatever its adapter produced. Four limits remain. A target
-declared as a `Map` keeps the map class Gson chose, and only its values become configurations. When
-you run Gson 2.15.0, whose untyped dictionary is a `java.util.LinkedHashMap` and not the internal
-class of 2.10.1, a dictionary produced by an adapter registered on the whole instance is converted,
-and so is the default a constructor gives to an untyped field. A value held by a final field, a
-record component for example, cannot be replaced.
+declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays included). A field that
+carries `@JsonAdapter`, and a class whose `@JsonAdapter` names an adapter, a `JsonSerializer` or a
+`JsonDeserializer`, keep whatever that adapter produced. A class whose `@JsonAdapter` names a
+`TypeAdapterFactory` is converted like any other class: a factory that returns null, or that hands
+the work to `gson.getDelegateAdapter`, leaves the fields to Gson, whose values are then the ones of
+the configuration. Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
+and only its values become configurations. When you run Gson 2.15.0, whose untyped dictionary is a
+`java.util.LinkedHashMap` and not the internal class of 2.10.1, any `java.util.LinkedHashMap`
+already in an untyped place before the read is converted: a default of a constructor, a value an
+`InstanceCreator` set, including inside a typed map or list. A value held by a final field, a record
+component for example, cannot be replaced.
+
+Numbers keep the type their literal is written with: `100` is read as an `Integer`, `1E2` as a
+`Double`, and a literal no double carries exactly, `1e400` or `12345678901234567890.5`, as a
+`BigDecimal`, where a plain Gson would give an `Infinity` or lose a digit.
 
 ---
 

@@ -43,6 +43,12 @@ final class ExactNumberStrategy implements ToNumberStrategy {
     }
 
     /**
+     * A literal is read by the shape it is written with: {@code 100} gives an {@code Integer},
+     * {@code 1E2} a {@code Double} (the value a double carries), a fraction or an exponent that a
+     * double carries exactly gives that {@code Double}, and a literal no double carries exactly,
+     * {@code 1e400} or {@code 12345678901234567890.5}, gives a {@code BigDecimal}, where a plain
+     * Gson gives an {@code Infinity} or loses a digit.
+     *
      * @param number a number of any class
      * @return the number itself if it is of a standard class, or the closest standard type
      */

@@ -182,18 +182,22 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   are converted in place. A target whose type says nothing about its values holds values of
   `Object`: a wildcard (`List<?>`, `Map<String, ?>`), a dictionary or a collection declared raw, and
   a type variable, resolved against the declaration it is read with (`Box<T>` read as
-  `Box<Object>`). Three limits remain, documented in T041: a target declared as a `Map` keeps the
-  map class Gson chose (its values are configurations); only the dictionary Gson builds for an
-  untyped target is converted, so a map an adapter of the developer produced stays as it is; and a
-  value held by a final field, a record component for example, cannot be replaced. A configuration
+  `Box<Object>`), and the type arguments of a superclass or of a generic array are resolved too.
+  Three limits remain, documented in T041: a target declared as a `Map` keeps the map class Gson
+  chose (its values are configurations); a field that carries `@JsonAdapter` is left to its adapter,
+  and a dictionary produced by an adapter registered on the whole instance is converted at Gson
+  2.15.0, where an untyped dictionary is a `java.util.LinkedHashMap` (the class of the dictionaries
+  of the developers) rather than the internal `LinkedTreeMap` of 2.10.1; and a value held by a final
+  field, a record component for example, cannot be replaced. A configuration
   obtained this way is in memory:
   the format of the file is not reachable from an adapter, which Gson builds once for the whole
   instance. Tested by T017 (`anUntypedSectionIsAConfigurationAndNotAnEngineClass`,
   `anUntypedValueOfADictionaryIsAConfigurationToo`, `anUntypedListOfSectionsIsAListOfConfigurations`,
   `anUntypedArrayIsConvertedToo`, `anUntypedValueOfAPrivateFieldIsAConfigurationToo`,
   `aWildcardDictionaryHoldsConfigurations`, `aWildcardListHoldsConfigurations`,
-  `aRawDictionaryHoldsConfigurations`, `aRawCollectionHoldsConfigurations`, and
-  `aTypeVariableIsResolvedAgainstTheDeclaration`).
+  `aRawDictionaryHoldsConfigurations`, `aRawCollectionHoldsConfigurations`,
+  `aTypeVariableIsResolvedAgainstTheDeclaration`, `aTypeArgumentOfASuperclassIsResolved`,
+  `aGenericArrayIsConvertedToo`, and `aDictionaryOfADeveloperAdapterIsLeftAsItIs`).
 - **E15: `NaN` and infinity.** The default engine writes `NaN` to TOML (its `supportsType` accepts a
   `double`); Gson refuses a special floating point value unless the instance is built with
   `serializeSpecialFloatingPointValues()`, which FR-004 forbids adding (it would change what the
@@ -1244,11 +1248,20 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
   `ADAPTER` stays out of that branch (see the deviation of T028). A hook in
   `ObjectDeserializer.findValueDeserializer` would be needed to do better, which the contract does
   not allow at this stage.
-- **`Object.class` is a section for the default engine, a single value for Gson**: rule K6 says a
-  class without field gives a section without entry, which `Object` is for the default engine (it
-  chooses a serializer from the class it is given). Gson writes an untyped value as a single value.
-  Each engine describes what it does, the divergence is documented in the Javadoc of
-  `DefaultKeyDescriber` and pinned by `anUntypedTargetIsAnEmptySection`.
+- **The deserializer-only describer answers no `ADAPTER`, and the Javadoc of `ConfigKeyDescriber.of`
+  says why**: a deserializer is looked up with a value, so the branch reads the shape from the
+  class. The Javadoc adds that an adapter of `registerTypeAdapter` lives among the general
+  providers and could be found with a dummy class, while a `registerDeserializerForClass` cannot be
+  found that way, which is why the whole branch stays on the class.
+- **`Object.class`, `JsonElement` and `JsonObject` are dynamic types**: the default engine answers
+  `Section` without entry for `Object` (rule K6: it chooses a serializer from the class it is
+  given), and the Gson describer answers `Value(SCALAR)` for all three. Gson does not write an
+  untyped value as a single value: it writes it by its runtime class, as a section when the value is
+  an object or a dictionary. `SCALAR` therefore reads as "not described key by key", which is the
+  honest answer for a type whose keys do not exist before the value does, and it is documented in
+  the contract (key access, § 2), in the Javadoc of `GsonKeyDescriber` and of
+  `DefaultKeyDescriber`, and pinned by `anUntypedTargetIsAnEmptySection` on the default side and by
+  `aBuiltInAdapterOfTheGsonDoesNotMakeAKeyUnreadable` on the Gson side.
 - **The shape check of the conformance skips the fields with a field-level adapter**:
   `hasShapeOfItsType(KeyEntry)` is a hook of the suite, which the Gson module overrides for
   `@JsonAdapter`: the adapter of the annotation applies to the field alone, so the *type* of the
@@ -1266,6 +1279,41 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
   as it is. A type variable the declaration does not bind falls back on its bound when that bound is
   a class, on `Object` otherwise, which keeps a self-referential bound (`T extends Comparable<T>`)
   from looping.
+
+### Reds observed while fixing the third review (T001 to T033)
+
+- `theNumbersOfAJsonElementFieldKeepTheirType` (extended with `0.1`, `0.5`, `3.14`): the three
+  values came back as `String`, because the exact binary value of a decimal with a fraction never
+  compares equal to `new BigDecimal(double)`.
+- `aStaticFieldKeepsItsValueAfterTheDescription` and `aStaticFieldKeepsItsValueAfterAReadError`:
+  the static field held `null` after `describe` and after an error, because the probe read
+  `{"key": null}` into a class whose statics Gson binds.
+- `aTypeArgumentOfASuperclassIsResolved`, `aGenericArrayIsConvertedToo`: `LinkedTreeMap` reached a
+  field of `class InnerBox extends Box<Inner>` and of a `List<?>[]`.
+- `aDictionaryOfADeveloperAdapterIsLeftAsItIs`: `java.util.Map` came back as `SimpleConfig` at Gson
+  2.15.0 only (it passed at 2.10.1, which is why the case is pinned at both bounds).
+- `theBodyOfAnEnumConstantIsDescribedAsItsEnum` (core and serde-gson) and
+  `theBodyOfAnEnumConstantIsReadAsItsEnum`: `NullPointerException` in the default describer and in
+  the strict enum adapter of the engine, `Value(SCALAR)` in the Gson describer, for
+  `WithBody.HIGH.getClass()`.
+- `theAlternateNamesOfAStrategyOfAnotherPackageAreAcceptedKeys`: `[]` instead of `[alias]` with the
+  lookup of the alias method on the class of a strategy of another package, which is not public.
+  The test was run against the old lookup to check that it fails.
+
+### Deviations recorded while fixing the third review
+
+- **The statics of the described class are saved and restored by the probe**: the alternative was to
+  skip the read of a static candidate, which would have guessed the answer (a deserialization-only
+  exclusion strategy can skip such a field). The probe keeps the values, so the description stays
+  exactly what Gson does.
+- **A dictionary of an adapter registered on the whole instance is converted at 2.15.0**: no
+  property of the value tells Gson's own dictionary from one of a global adapter at that bound,
+  since both are `java.util.LinkedHashMap`. The field-level `@JsonAdapter` case is fixed, and the
+  limit of the global case is documented in E14, the README and the Javadoc of `UntypedValues`.
+- **The exclusion strategy of the conformance excludes the dictionary of its own sample**: skipping
+  every dictionary lost the dictionaries of the suite, whose samples then could not read back, which
+  is a property of the strategy and not a defect of the engine. The sample dictating the exclusion is
+  what the suite checks.
 
 ---
 

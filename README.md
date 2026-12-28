@@ -879,9 +879,12 @@ its constant.
 A value of a type that says nothing about its contents comes back as a configuration, not as a
 dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard (`List<?>`,
 `Map<String, ?>`), a dictionary or a collection declared raw, and a type variable read through its
-declaration (`Box<T>` read as `Box<Object>`). Three limits remain. A target declared as a `Map`
-keeps the map class Gson chose, and only its values become configurations. A map produced by an
-adapter of your own is left as it is. A value held by a final field, a record component for
+declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays included). Three limits
+remain. A target declared as a `Map` keeps the map class Gson chose, and only its values become
+configurations. A field that carries `@JsonAdapter` keeps whatever its adapter produced; a
+dictionary produced by an adapter registered on the whole instance is converted when you run Gson
+2.15.0, whose untyped dictionary is a `java.util.LinkedHashMap`, and kept as it is at 2.10.1, whose
+untyped dictionary is an internal class. A value held by a final field, a record component for
 example, cannot be replaced.
 
 ---

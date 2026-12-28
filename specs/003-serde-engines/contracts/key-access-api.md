@@ -79,6 +79,13 @@ public sealed interface TypeKeys permits TypeKeys.Section, TypeKeys.EnumConstant
 The records copy their lists and dictionaries (`List.copyOf`, unmodifiable dictionary that
 keeps the order) and refuse `null`.
 
+A **dynamic type** (`JsonElement`, `JsonObject`, `Object`) is answered `Value(SCALAR)` by the Gson
+describer, which reads as "not described key by key" rather than as "a value the format stores as
+is": the engine writes such a value by its runtime class, as a section when the value is an object
+or a dictionary, and no description can name its keys before the value exists. An integrator treats
+such a type as opaque; the default engine answers `Section` without entry for `Object` (K6), since
+it chooses a serializer from the class it is given.
+
 ## 3. `KeyEntry`
 
 ```java

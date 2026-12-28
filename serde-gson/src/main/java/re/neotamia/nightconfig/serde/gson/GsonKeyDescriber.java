@@ -187,9 +187,20 @@ final class GsonKeyDescriber {
      *         developer
      */
     private static boolean isBuiltIn(Type type, TypeAdapter<?> actual) {
-        TypeAdapter<?> unwrapped = StrictEnums.wrapped(actual);
-        TypeAdapter<?> compared = unwrapped != null ? unwrapped : actual;
-        return compared.getClass() == new Gson().getAdapter(TypeToken.get(type)).getClass();
+        return unwrap(actual).getClass() == new Gson().getAdapter(TypeToken.get(type)).getClass();
+    }
+
+    /**
+     * @param adapter an adapter of the engine
+     * @return the adapter it wraps, when it is one of the wrappers this module registers
+     */
+    private static TypeAdapter<?> unwrap(TypeAdapter<?> adapter) {
+        TypeAdapter<?> unwrapped = StrictEnums.wrapped(adapter);
+        if (unwrapped != null) {
+            return unwrapped;
+        }
+        TypeAdapter<?> integral = IntegralNumbers.wrapped(adapter);
+        return integral != null ? integral : adapter;
     }
 
     /**

@@ -208,6 +208,17 @@ class GsonKeyAccessTest {
     }
 
     @Test
+    void anIntegralNumberIsAScalarAndNotAnAdapter() {
+        for (Class<?> type : List.of(int.class, Integer.class, long.class, Long.class,
+                short.class, Short.class, byte.class, Byte.class)) {
+            TypeKeys.Value value = assertInstanceOf(TypeKeys.Value.class,
+                    engine().describe(type));
+
+            assertEquals(TypeKeys.Value.Reason.SCALAR, value.reason(), type.getName());
+        }
+    }
+
+    @Test
     void theAlternateNamesOfSerializedNameAreAcceptedKeys() {
         TypeKeys.Section section = section(engine(), Renamed.class);
 

@@ -9,6 +9,7 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -53,6 +54,18 @@ final class IntegralNumbers implements TypeAdapterFactory {
             return null;
         }
         return (TypeAdapter<T>) new IntegralAdapter<>(raw, delegate);
+    }
+
+    /**
+     * @param adapter an adapter of an engine
+     * @return the adapter this factory wraps, or {@code null} if the adapter is not one of this
+     *         factory
+     */
+    static @Nullable TypeAdapter<?> wrapped(@NotNull TypeAdapter<?> adapter) {
+        if (adapter instanceof IntegralAdapter<?> integral) {
+            return integral.delegate;
+        }
+        return null;
     }
 
     private static final class IntegralAdapter<T> extends TypeAdapter<T> {

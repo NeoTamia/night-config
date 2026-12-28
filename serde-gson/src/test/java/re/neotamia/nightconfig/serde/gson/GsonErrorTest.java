@@ -1,12 +1,16 @@
 package re.neotamia.nightconfig.serde.gson;
 
+import com.google.gson.ExclusionStrategy;
+import com.google.gson.FieldAttributes;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.TypeAdapter;
 import com.google.gson.JsonIOException;
 import com.google.gson.JsonSyntaxException;
+import com.google.gson.annotations.Expose;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.annotations.Until;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.junit.jupiter.api.Test;
@@ -16,6 +20,7 @@ import re.neotamia.nightconfig.json.JsonFormat;
 import re.neotamia.nightconfig.toml.TomlFormat;
 
 import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -265,6 +270,50 @@ class GsonErrorTest {
         Server section = new Server();
     }
 
+    /** A class whose only field is exposed, as the configuration of {@link ExposedReadHolder}. */
+    static class ExposedServer {
+        @Expose
+        int port = 0;
+    }
+
+    /** A field Gson does not read, because of {@code excludeFieldsWithoutExposeAnnotation()}. */
+    static class ExposedReadHolder {
+        @Expose(deserialize = false)
+        Contract ignored = null;
+
+        @Expose
+        ExposedServer section = new ExposedServer();
+    }
+
+    /** A field an exclusion strategy of the developer does not read. */
+    static class StrategyHolder {
+        Contract excluded = null;
+
+        Server section = new Server();
+    }
+
+    /** A field Gson does not read, because of the version it is configured with. */
+    static class VersionedHolder {
+        @Until(1.0)
+        Contract legacy = null;
+
+        Server section = new Server();
+    }
+
+    /** A transient field that is a key, because only the static fields are excluded. */
+    static class TransientKeyHolder {
+        transient Server cache = new Server();
+    }
+
+    /** A field Gson does not write, because of {@code excludeFieldsWithoutExposeAnnotation()}. */
+    static class ExposedWriteHolder {
+        @Expose(serialize = false)
+        Failing ignored = new Failing(2);
+
+        @Expose
+        Failing written = new Failing(2);
+    }
+
     static class ServerMap {
         Map<String, Server> servers = new LinkedHashMap<>();
     }
@@ -295,6 +344,87 @@ class GsonErrorTest {
                 () -> engine().deserialize(source, TransientHolder.class));
 
         assertEquals(List.of("section", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void aFieldExcludedOnReadDoesNotStealThePath() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(
+                new GsonBuilder().excludeFieldsWithoutExposeAnnotation().create());
+        Config source = config();
+        section(source, "ignored").set("port", "abc");
+        section(source, "section").set("port", "abc");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.deserialize(source, ExposedReadHolder.class));
+
+        assertEquals(List.of("section", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void aFieldSkippedByAnExclusionStrategyDoesNotStealThePath() {
+        ExclusionStrategy skipsExcluded = new ExclusionStrategy() {
+            @Override
+            public boolean shouldSkipField(FieldAttributes field) {
+                return field.getName().equals("excluded");
+            }
+
+            @Override
+            public boolean shouldSkipClass(Class<?> type) {
+                return false;
+            }
+        };
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .addDeserializationExclusionStrategy(skipsExcluded)
+                .create());
+        Config source = config();
+        section(source, "excluded").set("port", "abc");
+        section(source, "section").set("port", "abc");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.deserialize(source, StrategyHolder.class));
+
+        assertEquals(List.of("section", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void aFieldOutOfTheVersionDoesNotStealThePath() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder().setVersion(2.0).create());
+        Config source = config();
+        section(source, "legacy").set("port", "abc");
+        section(source, "section").set("port", "abc");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.deserialize(source, VersionedHolder.class));
+
+        assertEquals(List.of("section", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void aTransientFieldGsonReadsIsAKey() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.STATIC)
+                .create());
+        Config source = config();
+        section(source, "cache").set("port", "abc");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.deserialize(source, TransientKeyHolder.class));
+
+        assertEquals(List.of("cache", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void aFieldExcludedOnWriteDoesNotStealThePath() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithoutExposeAnnotation()
+                .registerTypeAdapter(Failing.class, failingAdapter())
+                .create());
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(new ExposedWriteHolder(),
+                        JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("written"), error.getConfigPath());
     }
 
     @Test
@@ -410,21 +540,26 @@ class GsonErrorTest {
     /** An engine whose adapter refuses one value of {@link Failing}, and writes the others. */
     private static GsonSerdeEngine failingEngine() {
         return GsonSerdeEngine.of(new GsonBuilder()
-                .registerTypeAdapter(Failing.class, new TypeAdapter<Failing>() {
-                    @Override
-                    public void write(JsonWriter out, Failing value) throws IOException {
-                        if (value.value() == 2) {
-                            throw new IllegalStateException("this value cannot be written");
-                        }
-                        out.value(value.value());
-                    }
-
-                    @Override
-                    public Failing read(JsonReader in) throws IOException {
-                        return new Failing(in.nextInt());
-                    }
-                })
+                .registerTypeAdapter(Failing.class, failingAdapter())
                 .create());
+    }
+
+    /** An adapter that refuses the value {@code new Failing(2)}, and writes the others. */
+    private static TypeAdapter<Failing> failingAdapter() {
+        return new TypeAdapter<>() {
+            @Override
+            public void write(JsonWriter out, Failing value) throws IOException {
+                if (value.value() == 2) {
+                    throw new IllegalStateException("this value cannot be written");
+                }
+                out.value(value.value());
+            }
+
+            @Override
+            public Failing read(JsonReader in) throws IOException {
+                return new Failing(in.nextInt());
+            }
+        };
     }
 
     /** A type whose adapter raises an error of the engine itself. */

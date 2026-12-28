@@ -1,12 +1,15 @@
 package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.serde.KeyEntry;
+import re.neotamia.nightconfig.core.serde.TypeKeys;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -15,9 +18,11 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -28,11 +33,17 @@ import java.util.Set;
  * same adapters, down to the deepest element that still fails; its path is the path of the error.
  * If the pass does not reproduce the failure, the path stays empty.
  * <p>
- * The descent follows the shape Gson gives a value: the members of a class that Gson binds (a
- * static, transient or {@code @JsonAdapter} field is an opaque value and is not entered), the
+ * The descent follows the shape Gson gives a value: the members that the description of the class
+ * binds ({@link GsonKeyDescriber}), which honours every exclusion of Gson, {@code @Expose},
+ * exclusion strategies and versions included, the
  * entries of a dictionary under the text of their key, the elements of a collection or of an array
  * under their index. The element type is the one the declaration gives, so that the descent reads a
  * dictionary or an array with the adapter of its values, not with the adapter of {@code Object}.
+ * <p>
+ * The keys are those of the description, not a recomputation of the rules of Gson: a field that
+ * Gson does not read, or does not write, is opaque, and so is a field of a class the engine writes
+ * as a single value. A class the describer refuses falls back on the candidates of
+ * {@link GsonFields}, minus its static, transient and {@code @JsonAdapter} fields.
  * <p>
  * The descent stops on an opaque value, on a node already visited, and at a bounded depth, so that
  * a cyclic object graph cannot loop.
@@ -43,8 +54,13 @@ final class GsonErrorLocator {
 
     private final Gson gson;
 
+    private final GsonKeyDescriber describer;
+
+    private final Map<Class<?>, Optional<TypeKeys>> described = new HashMap<>();
+
     GsonErrorLocator(@NotNull Gson gson) {
         this.gson = gson;
+        this.describer = new GsonKeyDescriber(gson);
     }
 
     /**
@@ -117,7 +133,7 @@ final class GsonErrorLocator {
                 return new ArrayList<>(path);
             }
             for (GsonFields.Candidate candidate : GsonFields.candidates(gson, value.getClass())) {
-                if (!GsonFields.isKey(candidate.field())) {
+                if (!writes(value.getClass(), candidate.field())) {
                     continue;
                 }
                 Object fieldValue = fieldValue(candidate.field(), value);
@@ -198,21 +214,92 @@ final class GsonErrorLocator {
     private List<Object> deepestReadMembers(JsonObject object, Class<?> raw, List<Object> path,
                                             int depth) {
         for (Map.Entry<String, JsonElement> member : object.entrySet()) {
-            // a key the class does not bind, or that an adapter of the developer writes as a
+            // a key the class does not read, or that an adapter of the developer writes as a
             // single value, is opaque: the descent does not enter it, and it cannot be blamed
-            GsonFields.Candidate candidate = GsonFields.find(gson, raw, member.getKey());
-            if (candidate == null || !GsonFields.isKey(candidate.field())) {
+            Type valueType = readType(raw, member.getKey());
+            if (valueType == null) {
                 continue;
             }
             path.add(member.getKey());
-            List<Object> deeper = deepestRead(member.getValue(), candidate.valueType(), path,
-                    depth + 1);
+            List<Object> deeper = deepestRead(member.getValue(), valueType, path, depth + 1);
             if (!deeper.isEmpty()) {
                 return deeper;
             }
             path.remove(path.size() - 1);
         }
         return new ArrayList<>(path);
+    }
+
+    /**
+     * @param raw   the class of an object the descent writes
+     * @param field one of its fields
+     * @return true if the engine writes the field as a key
+     */
+    private boolean writes(Class<?> raw, Field field) {
+        Optional<TypeKeys> keys = describe(raw);
+        if (keys.isEmpty()) {
+            return GsonFields.isKey(field);
+        }
+        if (!(keys.get() instanceof TypeKeys.Section section)) {
+            return false;
+        }
+        for (KeyEntry entry : section.entries()) {
+            if (field.equals(entry.field())) {
+                return bindable(entry.field()) && entry.writeSkip() == KeyEntry.Skip.NEVER;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @param raw the class an object of the tree is read into
+     * @param key a key of the tree
+     * @return the declared type of the member that reads the key, or null when the member is opaque
+     */
+    private @Nullable Type readType(Class<?> raw, String key) {
+        Optional<TypeKeys> keys = describe(raw);
+        if (keys.isEmpty()) {
+            GsonFields.Candidate candidate = GsonFields.find(gson, raw, key);
+            if (candidate == null || !GsonFields.isKey(candidate.field())) {
+                return null;
+            }
+            return candidate.valueType();
+        }
+        if (!(keys.get() instanceof TypeKeys.Section section)) {
+            return null;
+        }
+        for (KeyEntry entry : section.entries()) {
+            if (!bindable(entry.field()) || entry.readSkip() != KeyEntry.Skip.NEVER) {
+                continue;
+            }
+            if (entry.key().equals(key) || entry.alternateKeys().contains(key)) {
+                return entry.valueType();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param field the field of a member described as a key
+     * @return true if the descent can read or write the field with its declared type: the adapter of
+     *         {@code @JsonAdapter} applies to the field alone, so another type is opaque
+     */
+    private static boolean bindable(@Nullable Field field) {
+        return field == null || field.getAnnotation(JsonAdapter.class) == null;
+    }
+
+    /**
+     * @param raw a class
+     * @return the description of the class, or an empty optional when the describer refuses it
+     */
+    private Optional<TypeKeys> describe(Class<?> raw) {
+        return described.computeIfAbsent(raw, type -> {
+            try {
+                return Optional.of(describer.describe(type));
+            } catch (RuntimeException exception) {
+                return Optional.empty();
+            }
+        });
     }
 
     @Nullable

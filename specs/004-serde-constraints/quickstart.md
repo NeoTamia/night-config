@@ -65,10 +65,10 @@ Run: `./gradlew :core:test --tests '*FieldConstraintsTest' --tests '*ConstraintV
 
 A model with `@SerdeMin(10) @SerdeMax(1) int count`:
 `SerdeConstraints.validator(describer).checkDeclarations(BadConfig.class)` raises
-`SerdeException: Invalid constraint on field BadConfig.count: the minimum 10 is above the maximum 1`;
+`SerdeException: Invalid constraint on field com.example.BadConfig.count: @SerdeMin(10) is above @SerdeMax(1)`;
 a read into a `BadConfig` raises the same error and leaves the destination untouched.
 
-`@SerdePattern("(?<=a)b")`: `... @SerdePattern("(?<=a)b"): lookbehind at position 0 is not in the
+`@SerdePattern("(?<=a)b")`: `Invalid constraint on field com.example.BadPattern.name: @SerdePattern("(?<=a)b"): lookbehind at position 0 is not in the
 portable subset`.
 
 Run: `./gradlew :core:test --tests '*ConstraintReaderTest'`.

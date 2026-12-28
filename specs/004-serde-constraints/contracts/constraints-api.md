@@ -86,7 +86,8 @@ public final class FieldConstraints {
 ```
 
 The canonical constructors of the records check their invariants (non-null value, `0 <= min <= max`,
-non-empty values without repeat), strip the trailing zeros of the bounds (`stripTrailingZeros()`) and
+non-empty values without repeat), strip the trailing zeros of the bounds (`stripTrailingZeros()`, then `setScale(0)` when the scale is
+negative) and
 copy the list; `Pattern` has no public constructor: it is built
 only from a valid declaration. `equals`, `hashCode` and `toString` by value (the records' own;
 `Pattern.toString()` is `Pattern[source=...]`).
@@ -143,6 +144,9 @@ public final class SerdeConstraintException extends SerdeException {
 ```
 
 `getConfigPath()` (inherited, spec 003) returns the path of the first violation; `getCause()` is null.
+The list of violations is a `transient` field: `ConstraintViolation` holds a `Field` and the value
+checked, which are not serializable; a deserialized exception keeps its message and its path, and
+`getViolations()` returns an empty list.
 
 ## 6. Messages
 
@@ -182,14 +186,17 @@ check raises a `SerdeException` whose path is the path of the entry and whose me
 ## 7. Inconsistent declarations
 
 `SerdeException` with the message `Invalid constraint on field <Class>.<field>: <reason>`, where
-`<reason>` is one of:
+`<Class>` is the binary name of the declaring class (`Class.getName()`, e.g.
+`com.example.BadConfig` or `com.example.Outer$Inner`) and `<reason>` names the annotations as declared
+(`@SerdeMin(10)`, not the bare value). `<reason>` is one of:
 
 | Case | Reason |
 |---|---|
 | type outside the family | `@<Annotation> does not apply to the type <type>` |
 | two bounds on one side | `@SerdeMin and @SerdeDecimalMin cannot be combined` (idem for the maximum) |
 | decimal bound not finite | `@SerdeDecimalMin(<v>) is not a finite number` |
-| empty interval | `the minimum <min> is above the maximum <max>` / `the interval between <min> and <max> is empty` |
+| empty interval | `@SerdeMin(10) is above @SerdeMax(1)` / `@SerdeDecimalMin(value = 1.0, exclusive = true) and @SerdeDecimalMax(1.0) give an empty interval` |
+| interval outside the type | `@SerdeMin(300) and the type byte give an empty interval` / `@SerdeDecimalMin(0.5) and @SerdeDecimalMax(0.9) contain no value of the integer type int` |
 | negative or inverted length or size | `@SerdeLength(min = <a>, max = <b>) is not a valid range` |
 | pattern | `@SerdePattern("<p>"): <construct> at position <i> is not in the portable subset` or `@SerdePattern("<p>"): invalid pattern at position <i>: <detail>` |
 | allowed values | `@SerdeAllowedValues is empty` / `@SerdeAllowedValues repeats "<v>"` / `@SerdeAllowedValues contains "<v>", which @SerdeLength refuses` (or `@SerdePattern`) |

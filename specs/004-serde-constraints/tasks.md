@@ -168,7 +168,8 @@ and the scripts): `./gradlew :core:check` succeeds.
   (data-model `FieldConstraints.all`, `FieldConstraints.violatedBy`, § 2.1; R3, R4):
   - invariants of the canonical constructors (null value, `min < 0`, `max < min`, empty or repeated
     values) and unmodifiable copies; `new Minimum(new BigDecimal("1.0"), false)` equals
-    `new Minimum(BigDecimal.ONE, false)` (trailing zeros stripped);
+    `new Minimum(BigDecimal.ONE, false)` (trailing zeros stripped), and `new BigDecimal("1000")` keeps
+    `toString()` `1000` (no `1E+3`);
   - `Minimum` and `Maximum`: inclusive and exclusive; `int`, `long` above 2^53
     (`9007199254740993L` against a bound `9007199254740992`), `BigInteger` above 2^63, `BigDecimal`
     `0.1` against `BigDecimal.valueOf(0.1)` (on the bound), `float` `0.1f`, `double` NaN refused, `+Inf`
@@ -196,11 +197,14 @@ and the scripts): `./gradlew :core:check` succeeds.
   - reading: `@SerdeMin(1) @SerdeMax(65535)` gives `Minimum(1, false)`, `Maximum(65535, false)` and
     nothing else; `@SerdeDecimalMin(value = 0, exclusive = true) @SerdeDecimalMax(1)` gives
     `Minimum(0, true)`, `Maximum(1, false)`; no annotation gives `FieldConstraints.NONE`;
-    `of(RecordComponent)` equals `of(private field)`; a field of a superclass; the same instance on a
+    `of(RecordComponent)` returns the same instance as `of(private field)` (it reads the field, so a
+    Kotlin `@JvmRecord` with the annotation on the field only is covered); a field of a superclass; the same instance on a
     second call (cache);
   - one test per row of § 7, with the exact message (`Invalid constraint on field <Class>.<field>: ...`),
     including each family of R2 refused on a wrong type (`Object`, `Number`, `Optional<String>`, an enum,
-    `char`, a type variable, `LocalDate`), the pattern refusal with construct and position, an allowed
+    `char`, a type variable, `LocalDate`), the intervals outside the type (`@SerdeMin(300)` on a `byte`,
+    `@SerdeDecimalMin(0.5) @SerdeDecimalMax(0.9)` on an `int`) while `@SerdeMax(1000)` on a `byte` stays
+    accepted, the pattern refusal with construct and position, an allowed
     value refused by `@SerdeLength` and by `@SerdePattern`;
   - `FieldConstraints.Pattern` of a `@SerdePattern` field: `source()` as written, `accepts` searches
     anywhere (`"b"` accepts `"abc"`, `"^b"` refuses it), equal for the same source;
@@ -243,7 +247,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     100 code points;
   - `SerdeConstraintException`: empty list refused, order kept, `getConfigPath()` equal to the path of
     the first violation, message `1 constraint violation:` and `<n> constraint violations:` with one line
-    per violation, `instanceof SerdeException`, no cause.
+    per violation, `instanceof SerdeException`, no cause; serialized then deserialized, the message and
+    the path are kept and `getViolations()` is empty (transient).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintViolation` absent).
 - [ ] T018 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintViolation.java`
   (public record; contract constraints-api § 4 and § 6: a package-private static factory that builds the

@@ -71,7 +71,8 @@ Immutable set of the described constraints of one member.
 
 - `Minimum.value` and `Maximum.value`: `BigDecimal.valueOf(long)` for the integer family,
   `BigDecimal.valueOf(double)` for the decimal family (R3); never null; normalized by the canonical
-  constructor with `stripTrailingZeros()`, so that `@SerdeDecimalMax(1)` and `@SerdeMax(1)` give equal
+  constructor with `stripTrailingZeros()` then `setScale(0)` if the scale is negative (`1000`, not
+  `1E+3`), so that `@SerdeDecimalMax(1)` and `@SerdeMax(1)` give equal
   values (`1`, not `1.0`) and `BigDecimal.equals` agrees with `compareTo`.
 - `Length.UNBOUNDED` and `Size.UNBOUNDED` = `Integer.MAX_VALUE`: a `max` equal to it means no maximum
   (the integrator then exports no `maxLength`).

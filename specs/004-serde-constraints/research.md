@@ -94,8 +94,15 @@ runtime class of the value (the schema could not be exported from the declaratio
 - a decimal bound that is NaN or infinite is an inconsistent declaration (R13).
 
 The described value (R10) gives the bound as a `BigDecimal` without trailing zeros
-(`stripTrailingZeros()`: `@SerdeDecimalMax(1)` gives `1`, like `@SerdeMax(1)`): the integrator writes it
-into JSON Schema without loss (`minimum: 0.1`).
+(`stripTrailingZeros()`, then `setScale(0)` when the scale is negative, so that `1000` stays `1000` and
+not `1E+3`; `@SerdeDecimalMax(1)` gives `1`, like `@SerdeMax(1)`): the integrator writes it into JSON
+Schema without loss (`minimum: 0.1`).
+
+**Exactness against the editors**: the verdict of night-config is exact. The JavaScript validators
+that an editor uses (ajv, the JSON language service of VS Code) compare doubles: a `long`
+`9007199254740993` against `@SerdeMax(9007199254740992)` is refused by night-config and accepted by such
+an editor, and so is a `BigDecimal` beyond 17 significant digits. The README states it; NTConfig keeps
+the verdict of night-config as the authority.
 
 **Rationale**: an exact comparison is the only one that gives the same verdict as a JSON Schema
 validator on the decimal text of the file, and the same verdict on a `long` field and on a
@@ -327,7 +334,10 @@ without a field cannot carry one, since the annotations target fields and record
 Nested records with `Optional` accessors follow the style of `TypeKeys` (spec 003).
 
 The described record component and the field behind it give equal answers: the annotations target
-both, so Java copies them on both (JLS 8.10.3); `of(RecordComponent)` reads the component.
+both, so Java copies them on both (JLS 8.10.3). Kotlin has no record component target: a
+`@JvmRecord data class` may carry the annotation only on the field. `of(RecordComponent)` is therefore
+defined as `of(the private field of the component)`, which is also what the walk reads through
+`KeyEntry.field()`.
 
 **Alternatives considered**: a `constraints` component in `KeyEntry` (couples the two specs, changes
 a record of spec 003, refused by the user); the annotations by reflection only (each consumer
@@ -456,6 +466,11 @@ reason:
 - `@SerdeMin` and `@SerdeDecimalMin` together, or `@SerdeMax` and `@SerdeDecimalMax` together;
 - a decimal bound NaN or infinite;
 - a minimum above the maximum, or equal with one end exclusive;
+- an interval that no value of the declared type can satisfy: the interval intersected with the
+  capacity of the type (`byte`: -128 to 127; `float` and `double`: their finite range; no limit for
+  `BigInteger` and `BigDecimal`) is empty, or, for an integer type, contains no integer
+  (`@SerdeMin(300)` on a `byte`; `@SerdeDecimalMin(0.5) @SerdeDecimalMax(0.9)` on an `int`). A bound
+  wider than the type stays accepted when the intersection is not empty;
 - `@SerdeLength` or `@SerdeSize` with `min < 0`, `max < 0` or `max < min`;
 - a pattern that is invalid or outside the subset (construct and position, R5);
 - `@SerdeAllowedValues` empty, with a repeated value, or with a value refused by the `@SerdeLength` or
@@ -520,7 +535,10 @@ spec 003); a check inside each engine module (three implementations of the same 
   Kotlin property (constructor or body) without use-site target, Kotlin applies an annotation to the
   first applicable target among parameter, property and field; a Java annotation cannot target a
   Kotlin property, and these annotations do not target parameters: they land on the backing field,
-  which the serde reads. `@field:` stays allowed. `@JvmRecord data class` gives record components.
+  which the serde reads. `@field:` stays allowed. A `@JvmRecord data class` gives record components, whose
+  annotations Kotlin may put on the field only; the constraints are read from the field (R10). Unsigned
+  types (`UInt`, `ULong`) are value classes backed by `int` and `long`: a bound compares the signed
+  value, so they are documented as unsupported.
   The build of the fork has no Kotlin; the behavior is documented in the README, and NTConfig, whose
   API is in Kotlin, tests it.
 - **Inheritance**: the fields of the superclasses are keys of the description (spec 003); their

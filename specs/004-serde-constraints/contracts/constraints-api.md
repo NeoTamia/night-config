@@ -34,6 +34,12 @@ public final class SerdeConstraints {
      * validator; empty if the context has no describer (FR-033).
      */
     public static @NotNull Optional<ConstraintValidator> validator(@NotNull SerdeContext context);
+
+    /**
+     * An evaluator of the reads and writes of the engines of a context (§ 11); empty if the context
+     * has no describer, like validator(SerdeContext).
+     */
+    public static @NotNull Optional<SerdeEvaluator> evaluator(@NotNull SerdeContext context);
 }
 ```
 
@@ -122,7 +128,7 @@ public record ConstraintViolation(
         @NotNull Field field,
         @NotNull FieldConstraints.Constraint constraint,
         @NotNull Object value,
-        @NotNull String message) {
+        @NotNull String message) implements FieldViolation {
     // canonical constructor: copies path, checks its elements (String or Integer)
 }
 ```
@@ -243,11 +249,98 @@ Rules (research R8, R11, R12):
   metadata layer gives the same violations as the default engine (same paths, constraints, values, order),
   the keys being those of its describer.
 
+## 11. Evaluation of the reads and writes (assertions and constraints)
+
+Decisions: [research.md](../research.md) R19. Requirements: FR-035, FR-036, SC-008.
+
+```java
+/** A failed constraint or a failed assertion, at a path. */
+public sealed interface FieldViolation permits ConstraintViolation, AssertionFailure {
+    @NotNull List<Object> path();
+    @NotNull Field field();
+    /** The value checked; null only for an AssertionFailure (NOT_NULL). */
+    @Nullable Object value();
+    @NotNull String message();
+}
+
+/** The @SerdeAssert annotations of a field that refused its value during an evaluation. */
+public record AssertionFailure(
+        @NotNull List<Object> path,
+        @NotNull Field field,
+        @NotNull List<SerdeAssert> assertions,   // non-empty, declaration order, @SerdeConfig.asserts included
+        @NotNull SerdePhase phase,               // SERIALIZING (write) or DESERIALIZING (read)
+        @Nullable Object value,
+        @Nullable Throwable cause,               // the exception of a CUSTOM check that threw
+        @NotNull String message) implements FieldViolation {
+    // canonical constructor: copies path and assertions, checks the path elements,
+    // phase is never BOTH
+}
+
+/** The result of an evaluated read or write. */
+public record ModelEvaluation(
+        @Nullable Object result,                       // the value read; null for a write
+        @NotNull List<AssertionFailure> assertionFailures,
+        @NotNull List<ConstraintViolation> constraintViolations,
+        @NotNull SerdePhase phase) {                   // SERIALIZING or DESERIALIZING
+    /** Read: assertion failures then constraint violations; write: the reverse. Unmodifiable. */
+    public @NotNull List<FieldViolation> all();
+    public boolean isEmpty();
+}
+
+public final class SerdeEvaluator {
+    /**
+     * Reads source into a value of type with the deserializer of the context, in the collecting
+     * mode: a failed assertion keeps its value and the read goes on. Then checks the constraints of
+     * the read. Raises neither SerdeAssertException nor SerdeConstraintException.
+     * @throws SerdeException for any other conversion error, or an inconsistent declaration (§ 7)
+     */
+    public @NotNull ModelEvaluation evaluateRead(@Nullable Object source, @NotNull Type type);
+
+    /**
+     * Checks the constraints of a write of value (as validate), then writes it with the serializer
+     * of the context into a scratch Config.inMemory() in the collecting mode.
+     * @throws SerdeException for any other conversion error, or an inconsistent declaration (§ 7)
+     */
+    public @NotNull ModelEvaluation evaluateWrite(@Nullable Object value);
+}
+```
+
+Rules:
+
+- E1. **Collecting mode**: only inside an evaluation, on its thread; a conversion outside it (another
+  call, another thread, the typed access of a configuration) behaves as without this spec for the
+  assertions: the first failure raises.
+- E2. **Default engine**: `SerializerContext` and `DeserializerContext` test the assertions of a field
+  through `EvaluationScope.checkAssertions`; outside a scope, the result and the exceptions are those of
+  `assertField`, unchanged.
+- E3. **Metadata layer** (spec 003, rule M3): inside a scope, a failed assertion is recorded with its
+  path and the conversion goes on; outside, it raises as today.
+- E4. **Constraints inside a scope**: recorded instead of raised (C1, C2, M10, M12); no destination is
+  restored (the read builds a new value).
+- E5. **Failed annotations**: each `@SerdeAssert` of the field (and each of `@SerdeConfig.asserts`) of the
+  phase or `BOTH` is tested alone; `assertions` lists those that refused the value.
+- E6. **`CUSTOM` that throws**: `cause` is the exception of the predicate (unwrapped from the
+  `SerdeException` of an `InvocationTargetException`); the field keeps its value.
+- E7. **Paths**: given by the metadata layer; for the default engine, path of the section instance (walk
+  of R11 on the result or the source) followed by the key of the field; `[key]` when the instance is not
+  reached by the walk.
+- E8. **Order**: `assertionFailures` and `constraintViolations` in the order of the conversion (keys,
+  depth first); `all()` as stated above.
+- E9. **Records**: on read, no assertion is applied to a record (gap E3 of spec 003), as in a normal read.
+- E10. **Other errors**: a conversion error that is not an assertion, and an inconsistent declaration,
+  raise and stop the evaluation.
+
+Message of an `AssertionFailure`: `<display path>: fails @SerdeAssert(<conditions>), found <value>`
+(`null` written as `null`, text as in § 6), or for E6 `<display path>: the custom check <name> of
+@SerdeAssert(CUSTOM) threw <exception class>: <message>`.
+
 ## 10. Verification
 
 - `FieldConstraintsTest`, `ConstraintReaderTest` (reading and § 7), `PortablePatternTest` (subset and
   corpus), `ConstraintValidatorTest` (walk, paths, order), `DefaultEngineConstraintTest` (C1 to C6, every
   entry point), `SerdeConstraintExceptionTest` (§ 5, § 6).
+- `SerdeEvaluatorTest` (E1 to E10 with the default engine), and the evaluation cases of the shared suite
+  (`AbstractConstraintEquivalenceTest`) for Gson and Jackson (SC-008).
 - Shared suite `AbstractConstraintEquivalenceTest` (`test-serde`), run by `serde-gson` and
   `serde-jackson`: each case runs the default engine and the tested engine, and compares both with the
   expected violations of the case (M13, SC-005). `core` does not depend on `test-serde`; its own

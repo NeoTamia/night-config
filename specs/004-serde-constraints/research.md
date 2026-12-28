@@ -546,7 +546,8 @@ spec 003); a check inside each engine module (three implementations of the same 
   constraints apply.
 - **`@SerdeSkip` and its variants**: through `KeyEntry.writeSkip` and `readSkip` (R8).
 - **`@SerdeDefault`**: value checked after its resolution (R8).
-- **`@SerdeAssert`**: unchanged, evaluated during the conversion (spec, edge cases).
+- **`@SerdeAssert`**: unchanged, evaluated during the conversion (spec, edge cases); its failures can all
+  be collected through the evaluator (R19).
 - **`@SerdeConfig`**: no new member (out of scope). Grouping the constraints there would need six
   array members of six annotation types; the standalone annotations are enough.
 - **`@SerdeKey` and the naming strategy**: give `KeyEntry.key`, hence the path.
@@ -583,9 +584,10 @@ developer who migrates.
 ## R17. Impact on the API of `core` (japicmp)
 
 **Decision**: additions only: 8 annotations, `SerdeConstraints`, `FieldConstraints` (and its nested
-types), `ConstraintValidator`, `ConstraintViolation`, `SerdeConstraintException`. The upstream files
+types), `ConstraintValidator`, `ConstraintViolation`, `SerdeConstraintException`, and for R19
+`SerdeEvaluator`, `ModelEvaluation`, `AssertionFailure`, `FieldViolation`. The upstream files
 `ObjectSerializer` and `ObjectDeserializer` receive the calls of R12 (`AbstractObjectDeserializer` is
-not touched), no
+not touched), `SerializerContext` and `DeserializerContext` the routed condition of R19, no
 signature change. The metadata layer of spec 003 (fork files) receives calls, no
 signature change. japicmp stays green without new exclusion.
 
@@ -615,3 +617,79 @@ before they exist.
 
 **Rationale**: small pull requests that a reviewer reads in one sitting; the dependency order of the
 phases is the stack order.
+
+## R19. Evaluation of the assertions: collecting mode of the engines (user)
+
+**Decision**:
+
+- **Public API** (signatures in [contracts/constraints-api.md](contracts/constraints-api.md) § 11):
+  `SerdeConstraints.evaluator(SerdeContext)` gives an `Optional<SerdeEvaluator>`, empty when the
+  context has no key description (like `validator`). `SerdeEvaluator.evaluateRead(source, type)` and
+  `evaluateWrite(value)` return a `ModelEvaluation`: the object read (read only), the
+  `AssertionFailure`s and the `ConstraintViolation`s, and `all()` in the order of the direction. They
+  raise neither `SerdeAssertException` nor `SerdeConstraintException`.
+- **Collecting mode**: the evaluator runs the real conversion of the engines of the context (the
+  `ConfigDeserializer` of the context on read, its `ConfigSerializer` on write, into a scratch
+  `Config.inMemory()`), inside an evaluation scope: a package-private `EvaluationScope` held in a
+  `ThreadLocal` for the duration of the call. Inside the scope:
+  - the default engine tests the assertions of a field through `EvaluationScope.checkAssertions(field,
+    instance, value, test)`: outside a scope it runs `test` unchanged (same result, same exceptions);
+    inside, it records a failure (a `false` result, or an exception of a `CUSTOM` check as cause) and
+    answers `true`, so that the conversion assigns or writes the value and goes on. This is the only
+    change in `SerializerContext` and `DeserializerContext`: the condition of the existing
+    `if (!assertField(...))` is routed through it, the `throw` line stays;
+  - the metadata layer of spec 003 (rule M3) records its assertion failures in the scope instead of
+    raising them, with the path it already knows;
+  - `ConstraintCheck` and the metadata layer record their constraint violations in the scope instead
+    of raising `SerdeConstraintException`, and do not restore any destination (the evaluator reads into
+    a new value);
+  - the failed annotations of a field are found by testing each of its `@SerdeAssert` (and
+    `@SerdeConfig.asserts`) alone with `AnnotationProcessor.resolveAssertPredicate` (read-only use), so
+    that a failure names the annotations that refused the value, not only the combined predicate.
+- **Not a builder option**: the user chose a collecting mode of the engines. It is enabled per call by
+  the evaluator, not by an option of `ObjectSerializerBuilder` or `ObjectDeserializerBuilder`: a
+  conversion that does not raise must return its failures somewhere, which only the evaluator does,
+  and an engine instance that stopped raising would silently accept invalid values in every other use
+  (typed access of a `SerdeContext` included). The scope is per thread and per call: a conversion on
+  another thread, or after the call, is not affected.
+- **Paths**: the metadata layer gives the path of each failure. The default engine records the
+  instance and the field; after the conversion, the evaluator walks the result (read) or the source
+  (write) with the describer (R11), maps each section instance to its path and gives the failure the
+  path of the instance followed by the key of the field. An instance that the walk does not reach (built
+  by a deserializer of the developer outside a section) gets the path of the key alone, at the root,
+  documented.
+- **Direction**: on read, the assertions of the phases `DESERIALIZING` and `BOTH`, after the default
+  values of the read, then the constraints of the read (R8, with the source); on write, the constraints
+  of the write (with the write defaults and skips, R8), then the assertions of the phases `SERIALIZING`
+  and `BOTH`. The order of `all()` follows: assertions then constraints on read, constraints then
+  assertions on write, which is the order in which the conversion raises them (C5, M10). Each list is in
+  the order of the conversion, which is the order of the keys, depth first.
+- **`CUSTOM` check that throws**: a failure whose `cause` is the exception thrown by the predicate
+  (unwrapped from the `SerdeException` of `AnnotationProcessor` when it wraps an
+  `InvocationTargetException`), message `<path>: the custom check <name> of @SerdeAssert(CUSTOM) threw
+  <exception class>: <message>`; the field keeps its value and the evaluation goes on. Outside the
+  evaluation it still raises as today (a `SerdeException`).
+- **Other errors**: a conversion error that is not an assertion (wrong type, missing key without default
+  value, adapter error) and an inconsistent declaration still raise, and stop the evaluation: the
+  evaluator reports values that converted, not files that do not convert (NTConfig reports the type
+  errors from its schema first).
+- **Records**: on read, the default engine applies no assertion to a record (gap E3 of spec 003); the
+  evaluation does the same.
+- **Separate record**: an `AssertionFailure` is not a `ConstraintViolation`. Its value may be `null` (the
+  failure of `NOT_NULL`), it carries a cause, it names `@SerdeAssert` annotations rather than a described
+  constraint, and an assertion cannot be exported into a schema: adding it to the sealed
+  `FieldConstraints.Constraint` would make the exporters of NTConfig handle a kind that has no schema.
+  Both implement the sealed interface `FieldViolation` (path, field, value, message), so that a report
+  takes them in one list.
+
+**Rationale**: the user chose the exact semantics of the engine over a reading of the evaluator's own
+(the predicates of `CUSTOM` see the fields that the engine has assigned, as in a normal read). The scope
+keeps the change of the two upstream files to the condition of one `if` each, and the engine instances
+unchanged for every other caller.
+
+**Alternatives considered**: a reading by the evaluator from the raw configuration (no upstream change,
+but `CUSTOM` predicates see another object than in a normal read; not chosen by the user); an evaluator
+on an object only (no read verdict when an assertion fails, since the read raises; not chosen by the
+user); a public builder option (failures with nowhere to go, above); a context parameter instead of a
+`ThreadLocal` (new constructors in both upstream contexts and in every place that creates one).
+

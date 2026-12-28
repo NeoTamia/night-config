@@ -363,11 +363,13 @@ public abstract class AbstractKeyConformanceTest {
     private static Object fieldValue(KeyEntry entry, Object instance) {
         Field field = entry.field();
         assertNotNull(field, "no field for the key " + entry.key());
+        // a static field is a key of a configuration that keeps it: it belongs to the class
+        Object target = Modifier.isStatic(field.getModifiers()) ? null : instance;
         try {
-            if (!field.canAccess(instance)) {
+            if (!field.canAccess(target)) {
                 field.setAccessible(true);
             }
-            return field.get(instance);
+            return field.get(target);
         } catch (ReflectiveOperationException exception) {
             throw new AssertionError("cannot read the field " + field, exception);
         }

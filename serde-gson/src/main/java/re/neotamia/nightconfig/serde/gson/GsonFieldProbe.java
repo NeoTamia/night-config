@@ -43,10 +43,11 @@ import java.util.Set;
  * Gson cannot construct, or whose constructor refuses the default values, cannot be described; the
  * probe raises a {@link SerdeException} that names the class and the limit, with the original
  * exception as cause. An adapter of the developer that builds its value without asking the reader
- * for one, or that only skips the value, cannot be refused by the reader, and Gson then assigns the
- * field: such a key is described as read, whatever the exclusions of the instance say. An adapter
- * of that shape cannot read the input of Gson either, since the value of the key would stay in the
- * reader.
+ * for one cannot be refused: Gson assigns its value to the field, and the key is described as read,
+ * whatever the exclusions of the instance say. Such an adapter does not read the input of Gson
+ * either, since it leaves the value in the reader. An adapter that skips the value is refused like
+ * any other read, and the skip it asks for is the one the probe observes, so its key is described
+ * as skipped.
  */
 final class GsonFieldProbe {
 
@@ -99,9 +100,10 @@ final class GsonFieldProbe {
             PathNotingReader reader = new PathNotingReader(singleKeyText(key));
             try {
                 gson.fromJson(reader, type);
+            } catch (ProbeRefusal expected) {
+                // the reader refused the value of the member, or noted its skip
             } catch (RuntimeException ignored) {
-                // a key Gson reads is refused by the reader, before the field is set; a key it
-                // skips is skipped before any value is read
+                // Gson failed before it reached the value, which says nothing about the key
             }
             if (reader.skipped.contains("$." + key)) {
                 skipped.add(key);
@@ -189,13 +191,19 @@ final class GsonFieldProbe {
      * ({@code Object}, {@code JsonElement}) and the adapters of {@code @JsonAdapter}, which no
      * other module can wrap: a key Gson reads fails in the reader, before the field is set, so
      * nothing is written, not even into a static field.
+     * <p>
+     * The refusal is a {@link ProbeRefusal}, an {@link Error}: Gson throws an
+     * {@link IllegalStateException} for a value of the wrong type, and a lenient adapter of the
+     * developer catches that class to fall back on a value of its own. Such an adapter would then
+     * write the field, and a skip of its own would make the key look skipped. The paths of the
+     * refused values are kept, so that a skip of a refused value is not counted as one of Gson.
      */
     private static final class PathNotingReader extends JsonReader {
 
         private final Set<String> skipped = new HashSet<>();
 
-        /** Set inside {@link #skipValue()}, which consumes the value of a skipped key itself. */
-        private boolean skipping;
+        /** The paths where a value was refused, whose skip would come from an adapter. */
+        private final Set<String> refused = new HashSet<>();
 
         private PathNotingReader(String text) {
             super(new StringReader(text));
@@ -203,14 +211,19 @@ final class GsonFieldProbe {
 
         @Override
         public void skipValue() throws IOException {
-            skipped.add(getPath());
-            boolean previous = skipping;
-            skipping = true;
-            try {
-                super.skipValue();
-            } finally {
-                skipping = previous;
+            String path = getPath();
+            if (refused.contains(path)) {
+                // an adapter that caught the refusal tries to skip the value it was denied: the
+                // key is read, and the value is not consumed, so the adapter cannot fall back
+                throw new ProbeRefusal(path);
             }
+            skipped.add(path);
+            if (path.length() > 1) {
+                // the skip is what the probe observes: a value the adapter of an excluded field
+                // skips is a skipped key, and the read of the other keys is not needed
+                throw new ProbeRefusal(path);
+            }
+            super.skipValue();
         }
 
         @Override
@@ -273,10 +286,25 @@ final class GsonFieldProbe {
 
         /** The root of the probe is read; the value of a member and the values below it are not. */
         private void refuseTheValue() {
-            if (!skipping && getPath().length() > 1) {
-                throw new IllegalStateException("The probe reads whether a key is skipped, not the"
-                        + " value of a field, at " + getPath());
+            String path = getPath();
+            if (path.length() > 1) {
+                refused.add(path);
+                throw new ProbeRefusal(path);
             }
+        }
+    }
+
+    /** The refusal of the read probe: an error, which no adapter of the developer catches. */
+    private static final class ProbeRefusal extends Error {
+
+        private ProbeRefusal(String path) {
+            super("The probe reads whether a key is skipped, not the value of a field, at " + path);
+        }
+
+        @Override
+        public synchronized Throwable fillInStackTrace() {
+            // the refusal is part of the description of every key: it needs no stack
+            return this;
         }
     }
 }

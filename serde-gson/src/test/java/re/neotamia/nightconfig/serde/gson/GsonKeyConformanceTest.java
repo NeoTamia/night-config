@@ -15,6 +15,7 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
 import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
 import re.neotamia.nightconfig.core.serde.ConfigSerializer;
@@ -24,6 +25,7 @@ import re.neotamia.nightconfig.serde.testkit.AbstractKeyConformanceTest;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -401,6 +403,197 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
         protected List<Object> extraSamples() {
             return List.of(new Aliased(), new AliasedRenamed());
         }
+    }
+
+    /**
+     * An adapter of the developer that falls back on a value when its own read fails: the refusal
+     * of the probe is one of the failures it catches.
+     */
+    static final class LenientInt extends TypeAdapter<Integer> {
+
+        @Override
+        public void write(JsonWriter out, Integer value) throws IOException {
+            out.value(value);
+        }
+
+        @Override
+        public Integer read(JsonReader in) throws IOException {
+            try {
+                return in.nextInt();
+            } catch (IllegalStateException | NumberFormatException exception) {
+                in.skipValue();
+                return 0;
+            }
+        }
+    }
+
+    /** An adapter of the same shape for the text values: it catches everything a read can throw. */
+    static final class CatchingText extends TypeAdapter<String> {
+
+        @Override
+        public void write(JsonWriter out, String value) throws IOException {
+            out.value(value);
+        }
+
+        @Override
+        public String read(JsonReader in) throws IOException {
+            try {
+                return in.nextString();
+            } catch (RuntimeException exception) {
+                in.skipValue();
+                return "FALLBACK";
+            }
+        }
+    }
+
+    /** A string adapter that skips the value and returns one of its own. */
+    static final class SkipOnlyText extends TypeAdapter<String> {
+
+        @Override
+        public void write(JsonWriter out, String value) throws IOException {
+            out.value(value);
+        }
+
+        @Override
+        public String read(JsonReader in) throws IOException {
+            in.skipValue();
+            return "SKIPPED";
+        }
+    }
+
+    /** A string adapter that never asks the reader for a value: the documented limit. */
+    static final class NoReadText extends TypeAdapter<String> {
+
+        @Override
+        public void write(JsonWriter out, String value) throws IOException {
+            out.value(value);
+        }
+
+        @Override
+        public String read(JsonReader in) {
+            return "CONSTANT";
+        }
+    }
+
+    /** Static keys read through the adapters that fall back on a value. */
+    static class FallbackFields {
+        static int port = 25565;
+
+        static String motd = "original";
+
+        int editable = 1;
+    }
+
+    /** The same keys without the static fields: the values the adapters read for real. */
+    static class FallbackSettings {
+        int port = 25565;
+
+        String motd = "original";
+    }
+
+    /** Static keys carrying adapters that the reader can or cannot refuse. */
+    static class AdaptedStatics {
+        @JsonAdapter(value = SkipOnlyText.class, nullSafe = false)
+        static String skipped = "original";
+
+        @JsonAdapter(value = NoReadText.class, nullSafe = false)
+        static String constant = "original";
+
+        int editable = 1;
+    }
+
+    private static GsonSerdeEngine fallbackEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .registerTypeAdapter(int.class, new LenientInt())
+                .registerTypeAdapter(String.class, new CatchingText())
+                .create());
+    }
+
+    /** The conformance of a Gson whose adapters fall back on a value when their read fails. */
+    @Nested
+    class WithFallbackAdapters extends AbstractKeyConformanceTest {
+
+        @Override
+        protected ConfigSerializer engineSerializer() {
+            return fallbackEngine();
+        }
+
+        @Override
+        protected ConfigDeserializer engineDeserializer() {
+            return fallbackEngine();
+        }
+
+        @Override
+        protected ConfigKeyDescriber describer() {
+            return fallbackEngine();
+        }
+
+        @Override
+        protected List<Object> models() {
+            // the adapters of the configuration would read every text and every number of the suite
+            return List.of();
+        }
+
+        @Override
+        protected List<Object> extraSamples() {
+            return List.of(new FallbackFields(), new FallbackSettings());
+        }
+    }
+
+    @Test
+    void anAdapterThatCatchesTheRefusalDoesNotMakeTheKeyUnreadable() {
+        FallbackFields.port = 25565;
+        FallbackFields.motd = "original";
+
+        TypeKeys.Section section = assertInstanceOf(TypeKeys.Section.class,
+                fallbackEngine().describe(FallbackFields.class));
+
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "port").readSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "motd").readSkip());
+        assertEquals(25565, FallbackFields.port, "the description wrote into a static field");
+        assertEquals("original", FallbackFields.motd, "the description wrote into a static field");
+    }
+
+    @Test
+    void aKeyReadThroughAFallbackAdapterIsReadFromAConfiguration() {
+        Config source = Config.inMemory();
+        source.set("port", 7);
+        source.set("motd", "hello");
+
+        FallbackSettings read = fallbackEngine().deserialize(source, FallbackSettings.class);
+
+        assertEquals(7, read.port);
+        assertEquals("hello", read.motd);
+    }
+
+    @Test
+    void anAdapterThatSkipsTheValueCannotWriteTheField() {
+        AdaptedStatics.skipped = "original";
+
+        TypeKeys.Section section = assertInstanceOf(TypeKeys.Section.class,
+                GsonSerdeEngine.of(new GsonBuilder()
+                        .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                        .create()).describe(AdaptedStatics.class));
+
+        assertEquals("original", AdaptedStatics.skipped,
+                "an adapter that skips the value consumed it, so the description wrote the field");
+        assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "skipped").readSkip());
+    }
+
+    @Test
+    void anAdapterThatNeverReadsIsTheDocumentedLimit() {
+        AdaptedStatics.constant = "original";
+
+        TypeKeys.Section section = assertInstanceOf(TypeKeys.Section.class,
+                GsonSerdeEngine.of(new GsonBuilder()
+                        .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                        .create()).describe(AdaptedStatics.class));
+
+        // an adapter that never asks the reader for a value cannot be refused: Gson assigns the
+        // constant, which is the limit documented in E14, in the README and in GsonFieldProbe
+        assertEquals("CONSTANT", AdaptedStatics.constant);
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "constant").readSkip());
     }
 
     @Override

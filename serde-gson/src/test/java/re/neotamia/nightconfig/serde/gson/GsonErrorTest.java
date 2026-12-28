@@ -23,6 +23,10 @@ import java.io.IOException;
 import java.lang.reflect.Modifier;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -344,6 +348,99 @@ class GsonErrorTest {
                 () -> engine().deserialize(source, TransientHolder.class));
 
         assertEquals(List.of("section", "port"), error.getConfigPath());
+    }
+
+    /** One bad read, whose path must be the same from any thread. */
+    private record BadRead(Config source, Class<?> type, List<Object> path) {
+    }
+
+    /** Bad reads of several classes, one description per class, all at once. */
+    private static List<BadRead> badReads() {
+        List<BadRead> reads = new ArrayList<>();
+        for (Class<?> type : List.of(InterfaceHolder.class, AbstractHolder.class,
+                NoDefaultConstructorHolder.class)) {
+            Config source = config();
+            section(source, "inner").set("value", 1);
+            reads.add(new BadRead(source, type, List.of("inner")));
+        }
+        Config section = config();
+        section(section, "section").set("port", "abc");
+        reads.add(new BadRead(section, SectionHolder.class, List.of("section", "port")));
+
+        Config list = config();
+        List<Object> servers = new ArrayList<>();
+        Config first = list.createSubConfig();
+        first.set("port", 1);
+        Config second = list.createSubConfig();
+        second.set("port", "abc");
+        servers.add(first);
+        servers.add(second);
+        list.set("servers", servers);
+        reads.add(new BadRead(list, ServerListHolder.class, List.of("servers", 1, "port")));
+
+        Config level = config();
+        level.set("level", "unknown");
+        reads.add(new BadRead(level, LevelHolder.class, List.of("level")));
+
+        Config date = TomlFormat.instance().createConfig();
+        date.set("date", LocalDate.of(2026, 12, 27));
+        reads.add(new BadRead(date, DateHolder.class, List.of("date")));
+
+        Config map = config();
+        Config configs = map.createSubConfig();
+        Config entry = configs.createSubConfig();
+        entry.set("port", "abc");
+        configs.set("a", entry);
+        map.set("servers", configs);
+        reads.add(new BadRead(map, ServerMap.class, List.of("servers", "a", "port")));
+
+        Config array = config();
+        Config arraySection = array.createSubConfig();
+        arraySection.set("port", 1);
+        Config badArray = array.createSubConfig();
+        badArray.set("port", "abc");
+        array.set("servers", List.of(arraySection, badArray));
+        reads.add(new BadRead(array, ServerArray.class, List.of("servers", 1, "port")));
+
+        Config adapted = config();
+        adapted.set("color", 5);
+        section(adapted, "section").set("port", "abc");
+        reads.add(new BadRead(adapted, AdaptedHolder.class, List.of("section", "port")));
+
+        Config transient_ = config();
+        transient_.set("cache", "abc");
+        section(transient_, "section").set("port", "abc");
+        reads.add(new BadRead(transient_, TransientHolder.class,
+                List.of("section", "port")));
+        return reads;
+    }
+
+    @Test
+    void everyThreadFindsTheSamePath() throws Exception {
+        GsonSerdeEngine engine = engine();
+        List<BadRead> reads = badReads();
+        int threads = 16;
+        int rounds = 150;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<?>> futures = new ArrayList<>();
+        for (int thread = 0; thread < threads; thread++) {
+            int offset = thread;
+            futures.add(pool.submit(() -> {
+                for (int round = 0; round < rounds; round++) {
+                    BadRead read = reads.get((offset + round) % reads.size());
+                    SerdeException error = assertThrows(SerdeException.class,
+                            () -> engine.deserialize(read.source(), read.type()));
+                    assertEquals(read.path(), error.getConfigPath(),
+                            "the path of " + read.type().getSimpleName() + " found by thread "
+                                    + offset);
+                }
+                return null;
+            }));
+        }
+        for (Future<?> future : futures) {
+            future.get();
+        }
+        pool.shutdown();
     }
 
     @Test

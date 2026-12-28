@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
 import re.neotamia.nightconfig.core.serde.KeyEntry;
 import re.neotamia.nightconfig.core.serde.TypeKeys;
 
@@ -18,7 +19,6 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,11 +34,12 @@ import java.util.Set;
  * If the pass does not reproduce the failure, the path stays empty.
  * <p>
  * The descent follows the shape Gson gives a value: the members that the description of the class
- * binds ({@link GsonKeyDescriber}), which honours every exclusion of Gson, {@code @Expose},
- * exclusion strategies and versions included, the
- * entries of a dictionary under the text of their key, the elements of a collection or of an array
- * under their index. The element type is the one the declaration gives, so that the descent reads a
- * dictionary or an array with the adapter of its values, not with the adapter of {@code Object}.
+ * binds ({@link GsonKeyDescriber}, through the description of the engine, which caches it safely
+ * for several threads), which honours every exclusion of Gson, {@code @Expose}, exclusion
+ * strategies and versions included, the entries of a dictionary under the text of their key, the
+ * elements of a collection or of an array under their index. The element type is the one the
+ * declaration gives, so that the descent reads a dictionary or an array with the adapter of its
+ * values, not with the adapter of {@code Object}.
  * <p>
  * The keys are those of the description, not a recomputation of the rules of Gson: a field that
  * Gson does not read, or does not write, is opaque, and so is a field of a class the engine writes
@@ -54,13 +55,12 @@ final class GsonErrorLocator {
 
     private final Gson gson;
 
-    private final GsonKeyDescriber describer;
+    /** The description of the engine, whose cache is safe for several threads. */
+    private final ConfigKeyDescriber describer;
 
-    private final Map<Class<?>, Optional<TypeKeys>> described = new HashMap<>();
-
-    GsonErrorLocator(@NotNull Gson gson) {
+    GsonErrorLocator(@NotNull Gson gson, @NotNull ConfigKeyDescriber describer) {
         this.gson = gson;
-        this.describer = new GsonKeyDescriber(gson);
+        this.describer = describer;
     }
 
     /**
@@ -290,17 +290,18 @@ final class GsonErrorLocator {
     }
 
     /**
+     * A failure is not kept: an error of the description comes from the class itself (a class Gson
+     * cannot instantiate, rule K5), which the engine does not cache either.
+     *
      * @param raw a class
      * @return the description of the class, or an empty optional when the describer refuses it
      */
     private Optional<TypeKeys> describe(Class<?> raw) {
-        return described.computeIfAbsent(raw, type -> {
-            try {
-                return Optional.of(describer.describe(type));
-            } catch (RuntimeException exception) {
-                return Optional.empty();
-            }
-        });
+        try {
+            return Optional.of(describer.describe(raw));
+        } catch (RuntimeException exception) {
+            return Optional.empty();
+        }
     }
 
     @Nullable

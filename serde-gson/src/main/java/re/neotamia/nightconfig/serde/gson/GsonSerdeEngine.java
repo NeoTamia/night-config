@@ -79,9 +79,9 @@ public final class GsonSerdeEngine
     private GsonSerdeEngine(@NotNull Gson supplied) {
         this.gson = derive(supplied);
         this.keyDescriber = new GsonKeyDescriber(gson);
-        // one locator per engine: it keeps the description of every class it descends, and one
+        // one locator per engine: it describes through the cache of the engine, and keeps one
         // default Gson for the comparisons of adapters
-        this.locator = new GsonErrorLocator(gson);
+        this.locator = new GsonErrorLocator(gson, this);
     }
 
     /**

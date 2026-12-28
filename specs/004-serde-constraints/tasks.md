@@ -85,7 +85,7 @@ FR-022, SC-003).
 
 **Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.PortablePatternTest'`.
 
-- [ ] T004 [P] Create `scripts/pattern-corpus/input.tsv` and `scripts/pattern-corpus/refused.tsv`
+- [ ] T004 Create `scripts/pattern-corpus/input.tsv` and `scripts/pattern-corpus/refused.tsv`
   (contract pattern-subset § 4): in `input.tsv`, at least a match and a non-match for each row P1 to P16
   of § 1; both sides of each row of § 2 (`.` and `\u0085`, `abc$` and `"abc\n"`, `\s` and `\u00A0`,
   `\u2003`, `\uFEFF`, `\v` and `\u000B` against `\n`, `\u{1F600}`); supplementary characters with `.`,
@@ -96,7 +96,7 @@ FR-022, SC-003).
   `awk -F'\t' '!/^#/ && NF!=2' scripts/pattern-corpus/input.tsv | wc -l` and
   `awk -F'\t' '!/^#/ && NF!=3' scripts/pattern-corpus/refused.tsv | wc -l` both print `0`, and
   `grep -vc '^#' scripts/pattern-corpus/input.tsv` prints at least `60`.
-- [ ] T005 [P] Create `scripts/pattern-corpus/generate.mjs` (contract pattern-subset § 4; Node.js 20+, no
+- [ ] T005 Create `scripts/pattern-corpus/generate.mjs` (contract pattern-subset § 4; Node.js 20+, no
   dependency): reads `input.tsv`, decodes the escapes (`\t`, `\n`, `\r`, `\\`, `\uXXXX`), computes
   `new RegExp(pattern, 'u').test(text)`, writes
   `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-corpus.tsv` with the same
@@ -149,15 +149,20 @@ and the scripts): `./gradlew :core:check` succeeds.
 - [ ] T010 Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/annotations/` the files
   `SerdeMin.java`, `SerdeMax.java`, `SerdeDecimalMin.java`, `SerdeDecimalMax.java`, `SerdeLength.java`,
   `SerdeSize.java`, `SerdePattern.java`, `SerdeAllowedValues.java` (contract constraint-annotations;
-  R1, R2, R6, R7, R15): Javadoc with the applicable types, the comparison rule, null not reported, both
+  R1, R2, R6, R7, R15; data-model `SerdeMin.value`, `SerdeMax.value`, `SerdeDecimalMin.value`,
+  `SerdeDecimalMin.exclusive`, `SerdeDecimalMax.value`, `SerdeLength.min`, `SerdeLength.max`,
+  `SerdeSize.min`, `SerdeSize.max`, `SerdePattern.value`, `SerdeAllowedValues.value`): Javadoc with the applicable types, the comparison rule, null not reported, both
   directions, an example, and for `SerdePattern` a link to the subset; imports of
   `java.lang.annotation` only (A7).
-  **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.annotations.ConstraintAnnotationsTest'`.
+  **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.annotations.ConstraintAnnotationsTest'`,
+  and `grep -h '^import' core/src/main/java/re/neotamia/nightconfig/core/serde/annotations/Serde{Min,Max,DecimalMin,DecimalMax,Length,Size,Pattern,AllowedValues}.java | grep -v '^import java.lang.annotation'`
+  prints nothing (FR-062).
   Depends on T009.
 - [ ] T011 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/FieldConstraintsTest.java`
   (data-model `FieldConstraints.all`, `FieldConstraints.violatedBy`, § 2.1; R3, R4):
   - invariants of the canonical constructors (null value, `min < 0`, `max < min`, empty or repeated
-    values) and unmodifiable copies;
+    values) and unmodifiable copies; `new Minimum(new BigDecimal("1.0"), false)` equals
+    `new Minimum(BigDecimal.ONE, false)` (trailing zeros stripped);
   - `Minimum` and `Maximum`: inclusive and exclusive; `int`, `long` above 2^53
     (`9007199254740993L` against a bound `9007199254740992`), `BigInteger` above 2^63, `BigDecimal`
     `0.1` against `BigDecimal.valueOf(0.1)` (on the bound), `float` `0.1f`, `double` NaN refused, `+Inf`
@@ -171,7 +176,10 @@ and the scripts): `./gradlew :core:check` succeeds.
   **Expected red**: `./gradlew :core:compileTestJava` fails (`FieldConstraints` absent).
   Depends on T010.
 - [ ] T012 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/FieldConstraints.java` (public
-  final; contract constraints-api § 2; data-model § 2 and § 2.1): nested sealed `Constraint`, records
+  final; contract constraints-api § 2; data-model `FieldConstraints.minimum`, `FieldConstraints.maximum`,
+  `FieldConstraints.length`, `FieldConstraints.size`, `FieldConstraints.pattern`,
+  `FieldConstraints.allowedValues`, `FieldConstraints.all`, `Minimum.value`, `Maximum.value`,
+  `Length.UNBOUNDED`, `Size.UNBOUNDED`, `Pattern.source`, `AllowedValues.values`): nested sealed `Constraint`, records
   `Minimum`, `Maximum`, `Length`, `Size`, `AllowedValues`, final class `Pattern` (package-private
   constructor from a `PortablePattern`), `NONE`, accessors, `all()`, `isEmpty()`, `violatedBy`. The
   numeric conversion of R3 is a private static method shared by `Minimum` and `Maximum`.
@@ -195,7 +203,8 @@ and the scripts): `./gradlew :core:check` succeeds.
   **Expected red**: `./gradlew :core:compileTestJava` fails (`SerdeConstraints` absent).
   Depends on T012.
 - [ ] T014 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintReader.java`
-  (package-private; R13; data-model § 1, `FieldConstraints` cache) and
+  (package-private; R13; data-model § 1 (applicable types, one bound per side), `FieldConstraints.NONE`
+  and the cache of § 2) and
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeConstraints.java` (public final, private
   constructor; contract constraints-api § 1, the two `of` methods only; `validator` comes in T028).
   **Done when**:
@@ -438,7 +447,9 @@ verification.
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|refactor|style|build|chore)(\([a-z0-9-]+\))?!?: '`
   prints nothing, and
   `git grep -nP '\x{2014}' -- core/src scripts/pattern-corpus README.md specs/004-serde-constraints`
-  prints nothing.
+  prints nothing, and
+  `git diff --stat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/KeyEntry.java core/src/main/java/re/neotamia/nightconfig/core/serde/TypeKeys.java core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigKeyDescriber.java`
+  prints nothing (FR-034).
 
 **Commit** (`docs: document the serde constraints`).
 
@@ -469,7 +480,6 @@ Test first, red as stated, then the code until green; the shared suite (T030) be
 
 ### Parallel Opportunities
 
-- T004 and T005 (scripts) in parallel with nothing else of Phase 2 being possible before them.
 - T031 (Gson) and T032 (Jackson): other modules, in parallel.
 - T035 (README) in parallel with T036.
 

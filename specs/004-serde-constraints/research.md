@@ -64,7 +64,8 @@ is never applicable):
   `BigDecimal`;
 - `@SerdeLength`, `@SerdePattern`, `@SerdeAllowedValues`: `String` and any type assignable to
   `CharSequence`;
-- `@SerdeSize`: any type assignable to `Collection` or `Map`, and arrays.
+- `@SerdeSize`: any type assignable to `Collection`, `Map` or `UnmodifiableConfig` (a section kept as a
+  configuration), and arrays.
 
 Any other declared type (`Object`, `Number`, `Optional`, an enum, `char`, a date, a type of the
 user) is refused at the first use (R13), with the field, the annotation and the type.
@@ -92,8 +93,9 @@ runtime class of the value (the schema could not be exported from the declaratio
   negative infinity the reverse;
 - a decimal bound that is NaN or infinite is an inconsistent declaration (R13).
 
-The described value (R10) gives the bound as a `BigDecimal`: the integrator writes it into JSON
-Schema without loss (`minimum: 0.1`).
+The described value (R10) gives the bound as a `BigDecimal` without trailing zeros
+(`stripTrailingZeros()`: `@SerdeDecimalMax(1)` gives `1`, like `@SerdeMax(1)`): the integrator writes it
+into JSON Schema without loss (`minimum: 0.1`).
 
 **Rationale**: an exact comparison is the only one that gives the same verdict as a JSON Schema
 validator on the decimal text of the file, and the same verdict on a `long` field and on a
@@ -143,10 +145,12 @@ Node.js script (`scripts/pattern-corpus/generate.mjs`, run by hand when the corp
 input list. The tests of the fork read the committed verdicts: no JavaScript engine is needed to
 build or to test.
 
-**Rationale**: the user chose one verdict everywhere. The subset is compatible with the whitelist of
-NTSchema spec `001-schema-model-validation` (constructs common to ECMA-262 and Java), and a subset of
-what NTSchema spec `002-json-schema-coverage` accepts: every pattern accepted here is accepted by
-NTSchema and by any JSON Schema validator, with the same meaning. Refusing at the first use (R13)
+**Rationale**: the user chose one verdict everywhere. The subset is part of the ECMA-262 syntax, and of
+what NTSchema spec `002-json-schema-coverage` accepts: every pattern accepted here is accepted by any
+JSON Schema validator and by NTSchema 002, with the same meaning. It is close to the whitelist of
+NTSchema spec `001-schema-model-validation` (constructs common to ECMA-262 and Java), which may still
+refuse a construct of the subset (`\u{...}`, translated here); NTConfig, which depends on both, runs the
+corpus of this spec against NTSchema. Refusing at the first use (R13)
 keeps an unsupported construct from reaching a file. The translation covers the few constructs that
 both dialects accept with different meanings; without it, the subset would have to drop `.`, `$` and
 `\s`, which are in most real patterns.
@@ -372,7 +376,9 @@ When: the first time a field's constraints are read: by `SerdeConstraints.of`, b
 `ConstraintValidator.checkDeclarations` (all the fields of the sections reachable from a type, through
 the describer, declared types of lists, arrays and map values included), by the walk, and by the
 default engine before converting (R12: `checkDeclarations` of the target type on read, of the class of
-the source on write). A refused field is not cached: every use fails the same way. A declaration bound
+the source on write). A class reachable only through an open declared type (`Object`, an interface, an
+abstract class) cannot be found from the declarations: on read, its declarations are read when the
+walk meets its instance, after the conversion (FR-041). A refused field is not cached: every use fails the same way. A declaration bound
 wider than the type (`@SerdeMax(1000)` on a `byte`) is accepted (spec, edge cases).
 
 **Rationale**: NTConfig requires a failure at the first use of the model, before any file read

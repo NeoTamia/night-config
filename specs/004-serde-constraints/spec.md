@@ -119,11 +119,11 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - **Text length**: counted in Unicode code points; an unpaired surrogate counts as one.
 - **Pattern**: searched anywhere in the text, with the ECMA-262 meaning (Unicode mode): `.` does not match a line terminator, `$` matches only at the very end of the text, `\s` matches the Unicode spaces of ECMA-262, `\d` and `\w` are ASCII. A pattern written for an anchored match writes `^` and `$`.
 - **Allowed values**: case sensitive, compared to the whole text; applies to text fields only (an enum already restricts its values, and its names come from the key description of spec 003).
-- **Constraint on a field of a declared type that it does not apply to** (`Object`, a type variable, `Optional`, an enum, a type converted by an adapter): refused at the first use of the class (User Story 3), not ignored.
+- **Constraint on a field of a declared type that it does not apply to** (`Object`, `Number`, a type variable, `Optional`, an enum, `char`, a date, a type of the developer): refused at the first use of the class (User Story 3), not ignored. A constraint on a type that it applies to is checked on the Java value even when an adapter converts it.
 - **Fields skipped by the engine**: a field always skipped in a direction is not checked in this direction (its value is not read from the file nor written). A field skipped only under a condition is checked: on read, a key missing because of this condition gives back the value the condition implies, which is checked like any value.
 - **Default values** (`@SerdeDefault`): checked after the default value is resolved, in the phase where it applies: on read for a missing, null or empty key, on write for a null or empty field. night-config cannot evaluate a default value without an instance of the model, so it does not check the default values up front; an integrator that builds a default instance checks it with the public check (User Story 2, scenario 6).
 - **Assertions and constraints on the same field**: the assertions (`@SerdeAssert`) keep their current behavior, first failure raised during the conversion; the constraints are checked on the result of the conversion (on read) or before it (on write). On read, a failed assertion is therefore raised before the constraints are checked; on write, a constraint violation is raised before any assertion is evaluated.
-- **Read into an existing object**: as for any conversion error today, the fields of the destination may already be assigned when the constraint error is raised. An inconsistent declaration, checked before the conversion, leaves the destination untouched.
+- **Read into an existing object**: as for any conversion error today, the fields of the destination may already be assigned when the constraint error is raised. An inconsistent declaration reachable from the declared types, checked before the conversion, leaves the destination untouched; one reachable only through an open type (a field of type `Object`) is found when the conversion meets it.
 - **Sections in lists, arrays and map values**: checked at any depth, the path carrying the list index or the map key.
 - **Map field**: the size counts its entries; a constraint on a map applies to the map, not to its values.
 - **Arrays**: the size of an array field counts its elements, like a list.
@@ -141,8 +141,8 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 
 - **FR-001**: `core` MUST offer annotations to declare, on a field or a record component of a model: an integer lower bound, an integer upper bound, a decimal lower bound and a decimal upper bound (each decimal bound inclusive by default, exclusive on request), a minimum and maximum text length, a minimum and maximum size of a collection, a map or an array, a text pattern, and a list of allowed texts.
 - **FR-002**: The numeric bounds MUST be written with typed members, checked by the compiler, in two families: integer bounds (exact for every integer value) and decimal bounds. No bound is written as text.
-- **FR-003**: The annotations MUST be readable at run time, MUST apply to fields and record components, and MUST be placed on the backing field when written without a use-site target on a Kotlin property.
-- **FR-004**: Each annotation MUST apply only to the declared types it makes sense for: numeric bounds to the primitive numeric types, their wrappers and the arbitrary precision numbers; length, pattern and allowed values to text; size to collections, maps and arrays.
+- **FR-003**: The annotations MUST be readable at run time and MUST target fields and record components only (no parameter, method nor type use), so that Kotlin places them on the backing field of a property written without a use-site target.
+- **FR-004**: Each annotation MUST apply only to the declared types it makes sense for: numeric bounds to the primitive numeric types, their wrappers and the arbitrary precision numbers; length, pattern and allowed values to text; size to collections, maps, configurations and arrays.
 
 **Checking**
 
@@ -171,12 +171,12 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 **Inconsistent declarations**
 
 - **FR-040**: An inconsistent declaration MUST be refused with an error that names the field, the annotation or annotations, and the reason: a minimum above the maximum or an empty interval, two lower bounds or two upper bounds on the same field, a decimal bound that is not finite, a negative length or size, a maximum below the minimum, an invalid pattern or a pattern outside the subset, an empty list of allowed values or a repeated allowed value, an allowed value refused by the other text constraints of the same field, an annotation on a type it does not apply to (FR-004).
-- **FR-041**: The refusal MUST occur at the first use of the class by a conversion, before any value of it is converted, and at any reading of its constraints. `core` MUST also offer an up-front check of a whole model (the sections it reaches included), for a given engine, without any value.
+- **FR-041**: The refusal MUST occur at the first use of the class by a conversion, before any value of it is converted when the class is reachable from the declared types of the converted type, and at any reading of its constraints. A class reachable only through an open declared type (`Object`, an interface, an abstract class) is checked when the conversion meets it. `core` MUST also offer an up-front check of a whole model (the sections it reaches included), for a given engine, without any value.
 
 **Engines**
 
 - **FR-050**: The Gson and Jackson engines of spec 003 MUST check the constraints with the same rules, the same errors and the same violations as the default engine, through the metadata layer of spec 003. The behavior of the default engine MUST NOT depend on these modules.
-- **FR-051**: The paths of the violations MUST use the keys that the engine in use writes and reads.
+- **FR-051**: The paths of the violations MUST use the keys that the engine in use writes (an alternate name accepted on read is reported under the written key).
 
 **Compatibility, upstream and documentation**
 
@@ -210,7 +210,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 
 - **Order with spec 003**: the implementation of this spec starts once the implementation of spec 003 (Gson and Jackson engines, key access, error path, metadata layer) is merged into `dev`. This spec relies on its key access to know which members are keys and their names, on its error path for the location of the constraint error, and on its metadata layer for the two engines. If NTConfig needs the constraints of the default engine sooner, the first phases may be stacked on the branch of spec 003 instead; the plan says how.
 - The constraint annotations live in the package of the serde annotations of the fork (`re.neotamia.nightconfig.core.serde.annotations`), in new files; the described values, the check and the error are added to `core` in new files, except the minimal calls in the default engine (constitution, principle I).
-- The pattern subset is kept compatible with the whitelist of NTSchema spec `001-schema-model-validation` (constructs common to ECMA-262 and Java): every pattern accepted here is accepted by NTSchema, with the same meaning.
+- The pattern subset is part of the ECMA-262 syntax: every pattern accepted here is valid in JSON Schema and keeps its meaning in NTSchema spec `002-json-schema-coverage` (every ECMA-262 construct it can express). The narrower whitelist of NTSchema spec `001-schema-model-validation` may refuse a construct of the subset (for example `\u{...}`); NTConfig, which uses both, checks it with the corpus of this spec.
 - NTConfig, not this spec, translates the described constraints into JSON Schema keywords (`minimum`, `exclusiveMinimum`, `maxLength`, `pattern`, `minItems`, `maxProperties`, `enum`...) and builds the validation report.
 - The constraints apply to the Java value of the field; for the types they apply to (numbers, text, collections, maps, arrays), it is the value of the configuration.
 

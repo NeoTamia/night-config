@@ -39,7 +39,7 @@ verdicts.
 
 **Constraints**: no API break (japicmp); upstream files changed only by one statement per entry point (constitution I); behavior unchanged for the models without constraint (FR-015); tests first (constitution V); spec 003 merged first (research R14).
 
-**Scale/Scope**: 8 annotations, 5 public types (and the nested types of `FieldConstraints`), 4 package-private classes in `core.serde`; 3 upstream files changed at their public entry points (`ObjectSerializer`, `AbstractObjectDeserializer`, `ObjectDeserializer`: 4 added statements, 4 routed `return`, research R12); 3 fork files of spec 003 changed (`SerdeMetadata`, `WritePlan` or `ReadPlan` as needed by the walk); 1 shared suite and 2 engine tests.
+**Scale/Scope**: 8 annotations, 5 public types (and the nested types of `FieldConstraints`), 4 package-private classes in `core.serde`; 3 upstream files changed at their public entry points (`ObjectSerializer`, `AbstractObjectDeserializer`, `ObjectDeserializer`: 4 added statements, 4 routed `return`, research R12); 2 fork files of spec 003 changed (`SerdeMetadata`, `ReadPlan`); 1 shared suite and 2 engine tests.
 
 No "NEEDS CLARIFICATION" remains: the four decisions of the user are in the spec (Clarifications),
 the other choices in [research.md](research.md) (R1 to R18).

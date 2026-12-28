@@ -86,7 +86,8 @@ public final class FieldConstraints {
 ```
 
 The canonical constructors of the records check their invariants (non-null value, `0 <= min <= max`,
-non-empty values without repeat) and copy the list; `Pattern` has no public constructor: it is built
+non-empty values without repeat), strip the trailing zeros of the bounds (`stripTrailingZeros()`) and
+copy the list; `Pattern` has no public constructor: it is built
 only from a valid declaration. `equals`, `hashCode` and `toString` by value (the records' own;
 `Pattern.toString()` is `Pattern[source=...]`).
 

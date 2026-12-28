@@ -31,7 +31,7 @@ Common to all: `@Documented`, `@Retention(RUNTIME)`, `@Target({FIELD, RECORD_COM
 |---|---|
 | numeric | `byte`, `short`, `int`, `long`, `float`, `double`, `Byte`, `Short`, `Integer`, `Long`, `Float`, `Double`, `BigInteger`, `BigDecimal` |
 | text | `String`, any type assignable to `CharSequence` |
-| sized | any type assignable to `Collection` or `Map`; any array type |
+| sized | any type assignable to `Collection`, `Map` or `UnmodifiableConfig`; any array type |
 
 A declared type that is a type variable or a wildcard is never applicable.
 
@@ -69,7 +69,9 @@ Immutable set of the described constraints of one member.
 | `AllowedValues` | record | `List<String> values` | `values.contains(text.toString())` |
 
 - `Minimum.value` and `Maximum.value`: `BigDecimal.valueOf(long)` for the integer family,
-  `BigDecimal.valueOf(double)` for the decimal family (R3); never null.
+  `BigDecimal.valueOf(double)` for the decimal family (R3); never null; normalized by the canonical
+  constructor with `stripTrailingZeros()`, so that `@SerdeDecimalMax(1)` and `@SerdeMax(1)` give equal
+  values (`1`, not `1.0`) and `BigDecimal.equals` agrees with `compareTo`.
 - `Length.UNBOUNDED` and `Size.UNBOUNDED` = `Integer.MAX_VALUE`: a `max` equal to it means no maximum
   (the integrator then exports no `maxLength`).
 - `Pattern.source`: the text of `SerdePattern.value`, as written; `equals` and `hashCode` on it. The

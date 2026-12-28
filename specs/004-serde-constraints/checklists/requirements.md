@@ -38,3 +38,15 @@
 - SC-007 assumes a small user test; failing that, read it again as a manual review criterion.
 - Iteration 1: all the items pass.
 - Iteration 2 (2026-12-28, `/speckit-clarify`): coverage scan of the taxonomy. The four questions of the session cover the high-impact gaps (API of the bounds, pattern dialect, reporting, reading access); no other question changes the API or the scope. Performance and concurrency were partial: FR-016 (declarations read once, no second walk for a type without constraint) and the concurrency edge case are added as decisions, without a question. All the items pass.
+- Iteration 3 (2026-12-28, `/speckit-analyze` after `/speckit-tasks`): no constitution conflict; every functional requirement has a task (SC-007 stays a manual review criterion). Findings fixed in the documents:
+  - A1 (inconsistency, high): FR-051 spoke of the keys written and read, the walk reports the written key (research R11); FR-051 now says so.
+  - A2 (underspecification, medium): a class reachable only through an open declared type cannot be checked before the conversion; FR-041, the edge case of the read into an existing object and R13 now state when it is checked.
+  - A3 (coverage, medium): the Kotlin placement could not be tested in a build without Kotlin; FR-003 now requires the targets that give it, checked by T009.
+  - A4 (inconsistency, medium): `Size` counted the entries of a configuration that no applicable type allowed; `UnmodifiableConfig` joins the sized types (R2, data-model, contract).
+  - A5 (inconsistency, low): the plan counted three fork files of spec 003 against two in T033.
+  - A6 (ambiguity, medium): the compatibility with the whitelist of NTSchema 001 was asserted without proof; the assumption now names NTSchema 002 and leaves the check of 001 to NTConfig.
+  - A7 (coverage, high): constrained fields of the data model without `Entity.field` citation in T010, T012 and T014; citations added.
+  - A8 (coverage, low): FR-034 and FR-062 had no check; added to T038 and T010.
+  - A9 (ambiguity, low): "a type converted by an adapter" cannot be seen on a declared type; the edge case lists the refused types instead.
+  - A10 (inconsistency, low): T004 and T005 marked parallel while T005 depends on T004.
+  - A11 (inconsistency, medium): `BigDecimal.valueOf(1.0)` is `1.0`, not equal to `1`; the bounds are normalized with `stripTrailingZeros()` (data-model, R3, contract, T011).

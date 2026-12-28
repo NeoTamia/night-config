@@ -64,8 +64,8 @@ public @interface SerdeLength {
 }
 
 /**
- * The collection, map or array must have between min() and max() elements (entries for a map).
- * Collection, map and array fields (R2).
+ * The collection, map, configuration or array must have between min() and max() elements
+ * (entries for a map or a configuration). Collection, map, configuration and array fields (R2).
  */
 public @interface SerdeSize {
     int min() default 0;

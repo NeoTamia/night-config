@@ -182,13 +182,14 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   are converted in place. A target whose type says nothing about its values holds values of
   `Object`: a wildcard (`List<?>`, `Map<String, ?>`), a dictionary or a collection declared raw, and
   a type variable, resolved against the declaration it is read with (`Box<T>` read as
-  `Box<Object>`), and the type arguments of a superclass or of a generic array are resolved too.
-  Three limits remain, documented in T041: a target declared as a `Map` keeps the map class Gson
-  chose (its values are configurations); a field that carries `@JsonAdapter` is left to its adapter,
-  and a dictionary produced by an adapter registered on the whole instance is converted at Gson
-  2.15.0, where an untyped dictionary is a `java.util.LinkedHashMap` (the class of the dictionaries
-  of the developers) rather than the internal `LinkedTreeMap` of 2.10.1; and a value held by a final
-  field, a record component for example, cannot be replaced. A configuration
+  `Box<Object>`), and the type arguments of a superclass or of a generic array are resolved too. A
+  field or a class that carries `@JsonAdapter` is left to its adapter, since the value it builds is
+  not the dictionary of Gson. Four limits remain, documented in T041: a target declared as a `Map`
+  keeps the map class Gson chose (its values are configurations); at Gson 2.15.0, where an untyped
+  dictionary is a `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather
+  than the internal `LinkedTreeMap` of 2.10.1, a dictionary produced by an adapter registered on the
+  whole instance is converted, and so is the default a constructor gives to an untyped field; and a
+  value held by a final field, a record component for example, cannot be replaced. A configuration
   obtained this way is in memory:
   the format of the file is not reachable from an adapter, which Gson builds once for the whole
   instance. Tested by T017 (`anUntypedSectionIsAConfigurationAndNotAnEngineClass`,
@@ -197,7 +198,9 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `aWildcardDictionaryHoldsConfigurations`, `aWildcardListHoldsConfigurations`,
   `aRawDictionaryHoldsConfigurations`, `aRawCollectionHoldsConfigurations`,
   `aTypeVariableIsResolvedAgainstTheDeclaration`, `aTypeArgumentOfASuperclassIsResolved`,
-  `aGenericArrayIsConvertedToo`, and `aDictionaryOfADeveloperAdapterIsLeftAsItIs`).
+  `aGenericArrayIsConvertedToo`, `aDictionaryOfADeveloperAdapterIsLeftAsItIs`,
+  `anUntypedValueOfAClassWithAnAdapterIsLeftAsItIs`, and
+  `theDictionaryOfAConstructorFollowsTheUntypedDictionaryOfTheBound`).
 - **E15: `NaN` and infinity.** The default engine writes `NaN` to TOML (its `supportsType` accepts a
   `double`); Gson refuses a special floating point value unless the instance is built with
   `serializeSpecialFloatingPointValues()`, which FR-004 forbids adding (it would change what the
@@ -1302,18 +1305,52 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
 
 ### Deviations recorded while fixing the third review
 
-- **The statics of the described class are saved and restored by the probe**: the alternative was to
-  skip the read of a static candidate, which would have guessed the answer (a deserialization-only
-  exclusion strategy can skip such a field). The probe keeps the values, so the description stays
-  exactly what Gson does.
-- **A dictionary of an adapter registered on the whole instance is converted at 2.15.0**: no
-  property of the value tells Gson's own dictionary from one of a global adapter at that bound,
-  since both are `java.util.LinkedHashMap`. The field-level `@JsonAdapter` case is fixed, and the
-  limit of the global case is documented in E14, the README and the Javadoc of `UntypedValues`.
+- **The read probe never writes**: it reads `{"key": null}` with a copy of the derived instance
+  whose field adapters refuse every value, so a key Gson reads fails before `field.set` and a key it
+  skips is skipped before any adapter runs. The first version saved and restored the static fields
+  of the class, which lost concurrent writes and left a static null during the description; the
+  throwing adapters keep the description exactly what Gson does without touching the program, and
+  the probe is safe for several threads (rule K7).
+- **A static field with a field-level `@JsonAdapter` is not probed on read**: Gson wraps the adapter
+  of the annotation with `nullSafe()`, so it is never entered and the null of the probe would be
+  written into the static. Such a field is described as read, which is what Gson does unless a
+  deserialization rule excludes it, and the value is left alone (`aStaticFieldWithAFieldAdapterKeepsItsValue`).
+- **A dictionary of an adapter registered on the whole instance, and the default of a constructor,
+  are converted at 2.15.0**: no property of the value tells Gson's own dictionary from another
+  `java.util.LinkedHashMap` at that bound. The field-level and the class-level `@JsonAdapter` cases
+  are fixed, and the two remaining cases are documented in E14, the README and the Javadoc of
+  `UntypedValues`, with `theDictionaryOfAConstructorFollowsTheUntypedDictionaryOfTheBound` pinning
+  the difference between the bounds.
 - **The exclusion strategy of the conformance excludes the dictionary of its own sample**: skipping
   every dictionary lost the dictionaries of the suite, whose samples then could not read back, which
   is a property of the strategy and not a defect of the engine. The sample dictating the exclusion is
   what the suite checks.
+
+### Reds observed while fixing the fourth review (T001 to T033)
+
+- `aStaticFieldIsNotNullWhileTheDescriptionRuns`: the static field was null 26 times while the class
+  was described, because the probe read `{"key": null}` into it.
+- `aStaticCounterIncrementedDuringTheDescriptionKeepsItsValue`: 82,073 of 200,000 increments
+  survived, the restore of the probe rolling the others back.
+- `aStaticFieldWithAFieldAdapterKeepsItsValue`: the static came back `null`, since Gson writes the
+  null of the probe into it without entering the adapter of the annotation.
+- `everyThreadFindsTheSamePath`: the path of `InterfaceHolder` was empty instead of `[inner]` from
+  several threads, the locator's plain `HashMap` of descriptions being filled concurrently.
+- `anUntypedValueOfAClassWithAnAdapterIsLeftAsItIs`: `java.util.Map` came back as `SimpleConfig` at
+  Gson 2.15.0 only, a class-level `@JsonAdapter` not being checked.
+- `theNumberStrategyKeepsTheDoubleOfAFractionOrAnExponent`: `1.5e300` came back as a 301 digit
+  integer, `1e10` as a `Long`, and `-0.0` lost its sign, the integer branch taking every literal of
+  a non-positive scale.
+
+### Deviations recorded while fixing the fourth review
+
+- **The locator describes through the engine**: its own cache was a plain `HashMap` and a failure
+  caused by a race was kept for good. It now calls the description of the engine, whose
+  `ConcurrentHashMap` is safe for several threads and caches nothing when the description fails. The
+  second description of a class, one per error, disappears with it.
+- **A literal with a fraction or an exponent is a `double` when the round trip is exact**: the scale
+  of the decimal no longer decides, so `1.5e300`, `1e10` and `-0.0` keep the value a JSON text
+  carries; an integral literal stays an `Integer`, a `Long` or a `BigInteger` (E10).
 
 ---
 

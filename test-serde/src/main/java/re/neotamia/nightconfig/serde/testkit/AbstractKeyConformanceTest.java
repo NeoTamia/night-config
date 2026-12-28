@@ -80,6 +80,10 @@ public abstract class AbstractKeyConformanceTest {
      * Whether the shape check applies to a key. An engine whose field carries its own adapter
      * overrides this: the type of such a field is described as the engine writes it elsewhere,
      * while the key holds the single value of the adapter of the field.
+     * <p>
+     * A single value is also checked against the collections, so an engine whose adapter of the
+     * developer writes an array or a list answers false here for the fields it cannot promise, and
+     * the other concerns keep checking the key.
      *
      * @param entry a key of a sample
      * @return true, by default

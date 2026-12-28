@@ -81,7 +81,7 @@ of Gson and Jackson. All are settled; E1 and E4 were settled by the user. E3 is 
 own PR before this implementation (T001). The corrections of the spec (E1, E2, E3, E7, E9) are done
 (T004).
 
-- **E1 — Classes without constructor with Gson (FR-004 against FR-017). Settled by the user.**
+- **E1: Classes without constructor with Gson (FR-004 against FR-017). Settled by the user.**
   FR-004 allowed only the changes required by FR-011 to FR-016. But Gson constructs by default
   a class without a no-argument constructor by `Unsafe`, without running a constructor, whereas
   FR-017 and the edge case "class without a usable constructor and without adapter" require
@@ -96,7 +96,7 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `Unsafe` (`disableJdkUnsafe()`, T020); FR-004 is fixed accordingly in the spec (T004).
   Documented consequence (T041): a class without a usable no-argument constructor requires an
   `InstanceCreator` registered on the supplied `Gson`. Tested by T023 and T032.
-- **E2 — Native dates (TOML, YAML) with Gson.** The edge case says "without an adapter, the error names
+- **E2: Native dates (TOML, YAML) with Gson.** The edge case says "without an adapter, the error names
   the path and the type", which suggests that a Gson adapter would be enough. A `JsonElement` can
   carry only a string, a number or a boolean: a `LocalDate` of the configuration cannot
   reach an adapter without being turned into text, which the same edge case forbids.
@@ -104,12 +104,12 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `SerdeException` that names the path and the type, with or without adapter; on write, a
   Gson adapter writes what it produces (a string). Jackson does not have this limit (`POJONode`,
   R15). Documented (T041). Tested by T023 and T043.
-- **E3 — Records on read.** US2 asks for metadata applied "identically" with the
+- **E3: Records on read.** US2 asks for metadata applied "identically" with the
   three engines. The default engine applies neither `@SerdeDefault` nor `@SerdeAssert` when reading a
   record (`ConfigToPojoDeserializer.deserializeToRecord` resolves only the key), but applies them
   when writing it. Decision: the layer does the same (contract metadata-layer M5); the fix of the
   default engine is an open question of the plan. Tested by T035.
-- **E4 — `@SerdeConfig` without `key` ignores the naming strategy. Settled by the user.**
+- **E4: `@SerdeConfig` without `key` ignores the naming strategy. Settled by the user.**
   On `dev`, `AnnotationProcessor.resolveSerdeConfigKey` returns the raw Java name when `key` is
   empty: a `maxHP` field that carries `@SerdeConfig(comments = …)` is written `maxHP` even in kebab-case,
   whereas the naming bridge would apply `max-hp`, which would break US2-6. Options: copy this
@@ -123,17 +123,17 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   Here: no special case for `@SerdeConfig` without `key`, neither in the bridges (contract
   engine-modules G9 and J6), nor in key access (key-access K4). Tested by T028 and T037 with the
   fixed rule.
-- **E5 — Visibility of Jackson.** US4-1 wants the same result as the default engine, which reads all
+- **E5: Visibility of Jackson.** US4-1 wants the same result as the default engine, which reads all
   the fields, private included; Jackson does not see a private field without accessor, and FR-004
   forbids changing its visibility. Decision: setting of the user kept; the models of the equivalence
   suite have public fields or are records; the gap is documented (T051) and proven
   by a test (T043).
-- **E6 — Explicit `@JsonInclude` against FR-013.** FR-013: a null field produces the same entry
+- **E6: Explicit `@JsonInclude` against FR-013.** FR-013: a null field produces the same entry
   "whatever the null omission setting of the engine". Decision: the global setting is forced
   (`ALWAYS`); a `@JsonInclude` annotation on a class or a property is an annotation of the
   engine, respected (FR-010), and key access reports it `writeSkip = CONDITIONAL`. Tested by
   T043 and T047.
-- **E7 — Upstream files.** The assumptions of the spec plan to add to `core` the key access
+- **E7: Upstream files.** The assumptions of the spec plan to add to `core` the key access
   and the metadata layer "in fork-specific files". FR-012 also requires a structured
   path on the errors, assertion errors included, which is possible only by adding a
   field to `SerdeException` and a constructor to `SerdeAssertException` (`final`), two upstream
@@ -143,22 +143,22 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   line (contract key-access § 6 and K4: `findValueSerializerForClass`, package-private), justified
   in "Complexity Tracking" of the plan; assumption of the spec fixed (T004). Done by T010-T011 and
   T030.
-- **E8 — Order of the stories.** US2 (P1) relies on US3 (P2). Decision: phases US1, US3, US2, US4.
+- **E8: Order of the stories.** US2 (P1) relies on US3 (P2). Decision: phases US1, US3, US2, US4.
   The priorities of the spec do not change.
-- **E9 — Null value towards TOML (rule S3).** Rule S3 of spec 001 says that `Config.set`
+- **E9: Null value towards TOML (rule S3).** Rule S3 of spec 001 says that `Config.set`
   transforms a `null`. In fact, with a format that does not accept `null` (TOML), the default engine
   fails (R6). FR-013 asks for "the same thing as with the default engine". Decision: the engines
   raise a `SerdeException` at the path (`supportsType` check, R4). T004 added it to the edge cases
   of the spec. Tested by T017.
-- **E10 — Decimal towards integer.** FR-014 forbids any loss of precision. Gson (tree reader)
+- **E10: Decimal towards integer.** FR-014 forbids any loss of precision. Gson (tree reader)
   truncates `3.5` towards an `int`; Jackson too (`ACCEPT_FLOAT_AS_INT`). Decision: Gson applies the
   rule of the default engine (`3.0` accepted, `3.5` refused, R5); Jackson disables
   `ACCEPT_FLOAT_AS_INT` and also refuses `3.0`, which the default engine accepts (documented gap,
   T051). Tested by T017 and T043.
-- **E11 — Example of the README.** The section "Using another serialization engine" (spec 001) shows
+- **E11: Example of the README.** The section "Using another serialization engine" (spec 001) shows
   `new GsonSerializer(gson)` and `new GsonDeserializer(gson)`, which will not exist. Decision: T041
   rewrites it with `GsonSerdeEngine`.
-- **E12 — Scalars out of equivalence.** FR-031 cites the "scalars" without listing them. `char` cannot
+- **E12: Scalars out of equivalence.** FR-031 cites the "scalars" without listing them. `char` cannot
   give the same type: the default engine writes a `Character`, Gson and Jackson a
   string. Conversely, `BigInteger` and `BigDecimal`, which the
   default engine writes as text, can be: the engines do the same (R4), which also avoids
@@ -166,7 +166,7 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   Decision: `char` out of the equivalence suite, like dates, documented as a known gap
   (FR-033, T041 and T051) and covered by T017 and T043; `BigInteger` and `BigDecimal` in the suite
   (T014).
-- **E13 — Dictionary with non-textual keys.** The default engine raises a `SerdeException` for
+- **E13: Dictionary with non-textual keys.** The default engine raises a `SerdeException` for
   a `Map<Integer, String>`; Gson and Jackson write the key by `String.valueOf` and read it back,
   without error. The edge case of the spec allows a conversion into text ("or explicit error… if
   the engine cannot write these keys as text"). Decision: behavior of the engines kept,
@@ -1005,13 +1005,13 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
 
 | Phase | Depends on | Blocks |
 |---|---|---|
-| 1 Setup (T001 to T004) | — | everything |
+| 1 Setup (T001 to T004) | none | everything |
 | 2 Foundational (T005 to T014) | 1 | 3 to 7 |
 | 3 US1 (T015 to T027) | 2 | T032 (US3 Gson), 5, 6 |
 | 4 US3 (T028 to T033) | 2 (T028 to T030: only T011); T032 also waits for T026 | 5, 6 |
 | 5 US2 (T034 to T041) | 4 (T034: T031; T035: T030) | 6, 7 |
 | 6 US4 (T042 to T051) | 5 (shared suites and layer); T042 can start after Phase 2 | 7 |
-| 7 Polish (T052 to T055) | 3 to 6 | — |
+| 7 Polish (T052 to T055) | 3 to 6 | none |
 
 ### Critical path
 

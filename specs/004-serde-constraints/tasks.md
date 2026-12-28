@@ -210,7 +210,7 @@ and the scripts): `./gradlew :core:check` succeeds.
   Depends on T012.
 - [ ] T014 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintReader.java`
   (package-private; R13; data-model § 1 (applicable types, one bound per side), `FieldConstraints.NONE`
-  and the cache of § 2) and
+  and the cache of § 2, a `ClassValue<Map<Field, FieldConstraints>>`, R11) and
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeConstraints.java` (public final, private
   constructor; contract constraints-api § 1, the two `of` methods only; `validator` comes in T028).
   **Done when**:
@@ -262,7 +262,9 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   empty text refused by `@SerdeLength(min = 1)`); `WithSkip` (constrained fields with `@SerdeSkip`
   always, `@SerdeSkip` on read only, `@SerdeSkipSerializingIf(IS_EMPTY)`); `Derived extends Base`
   (constraint on a field of `Base`); `Plain` (no constraint); `Holder` (`Object value` that holds a
-  `ServerConfig`); `BadRange` (`@SerdeMin(10) @SerdeMax(1)`).
+  `ServerConfig`); `BadRange` (`@SerdeMin(10) @SerdeMax(1)`); `WithDuration` (`@SerdeMin(1) int port`
+  and a `Duration timeout` converted by a `TypeAdapter<Duration, String>` registered on the engines);
+  `WithJdkFields` (fields `File`, `URL`, `Optional<String>`, `AtomicInteger`, `Config`, no constraint).
   **Done when**: `./gradlew :core:compileTestJava`.
 - [ ] T020 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultEngineConstraintTest.java`
   (contract constraints-api § 8, C1 to C6; US1-1 to US1-11; US3-1; FR-012, FR-013, FR-015), with
@@ -279,7 +281,10 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     `deserializeToRecord`, `deserialize` with a `Class` and with a `ParameterizedType`
     (`List<Backup>`), `deserializeToCollection`, `deserializeToMap`, and the typed access of a
     configuration through `new SerdeContext(ObjectSerializer.standard(), ObjectDeserializer.standard())`;
-  - `Holder` (open type): the `ServerConfig` it holds is checked (C4);
+  - `Holder` (open type), on write: the `ServerConfig` it holds is checked (C4); on read an `Object`
+    field receives a `Config`, which holds no model;
+  - `WithDuration`: read and write succeed with a valid `port` (no `InaccessibleObjectException` from
+    the fields of `Duration`), and `port = 0` gives one violation;
   - `BadRange`: read into an existing object raises the error of R13 and leaves all its fields at their
     initial values (US3-1);
   - assertions (C5): a `@SerdeAssert(NOT_NULL)` failure on read is raised as `SerdeAssertException`,
@@ -289,25 +294,33 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   fails: no `SerdeConstraintException` is raised (assertion failures, the code compiles).
   Depends on T018 and T019.
 - [ ] T021 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintCheckTest.java`
-  (FR-016; R11, fast path; data-model § 6): `ConstraintCheck.mayReachConstraint(Plain.class)` is false;
-  true for `ServerConfig`, for a class whose only constraint is in a `List<Backup>` element, for
-  `Holder` (open type), for a class with a field of a type variable; a cycle between two classes
-  terminates; the answer is the same instance after a second call.
+  (FR-016; R11, fast path and caches; data-model § 6): `ConstraintCheck.mayReachConstraint` is false
+  for `Plain`, for `WithJdkFields` (closed leaves) and for `Duration`; true for `ServerConfig`, for a
+  class whose only constraint is in a `List<Backup>` element, for `Holder` (open type), for a class with
+  a field of a type variable; a cycle between two classes terminates; for the roots `List<Backup>` (a
+  `ParameterizedType` on read) and `new Backup[0]`, `List.of(backup)` (runtime roots on write) the
+  answer is true; the declaration check of `ServerConfig` reads its fields once (a second check reads
+  nothing: `ConstraintReader` counts its readings in a package-private counter for the test); a class
+  defined by a throwaway `ClassLoader` is collected after its loader is dropped (weak reference cleared
+  after `System.gc()` in a bounded loop), so neither cache keeps it alive.
   **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintCheck` absent).
   Depends on T020.
 - [ ] T022 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintWalker.java`
   (package-private, final; R11; data-model § 6.1 `ConstraintWalker.direction`,
   `ConstraintWalker.resolver`, `ConstraintWalker.path`, `ConstraintWalker.visited`,
-  `ConstraintWalker.violations`): walk with a `ConfigKeyDescriber`, depth first in the order of
-  `TypeKeys.Section.entries()`, skip of `ALWAYS` in the direction, value of a record component through
-  its accessor, descent into collections, arrays, map values and `UnmodifiableConfig` values,
-  identity set, violations built by the factory of T018, `SerdeException` of `describe` surfaced with the
-  path of the section (like rule M9 of spec 003).
+  `ConstraintWalker.violations`, `ConstraintWalker.source`, `ConstraintWalker.described`): walk with a
+  `ConfigKeyDescriber`, depth first in the order of `TypeKeys.Section.entries()`, skips of R8, value of
+  a record component read from its private field, descent only into a class that may reach a
+  constraint and never into a JDK module, `trySetAccessible()` failure stops the descent, descent into
+  collections, arrays and map values (path element `String.valueOf(key)`), `describe` memoized for the
+  walk, identity set, violations built by the factory of T018, `SerdeException` of `describe` surfaced
+  with the path of the section (like rule M9 of spec 003).
   **Done when**: `./gradlew :core:compileJava`.
   Depends on T021.
 - [ ] T023 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintCheck.java`
-  (package-private, final; R11 fast path, R12, R13; contract constraints-api § 8): `mayReachConstraint`
-  (`ClassValue<Boolean>`), `beforeWrite(ObjectSerializer, Object)` (declarations of the class of the
+  (package-private, final; R11 fast path and caches, R12, R13; contract constraints-api § 8):
+  `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, closure computed with
+  an explicit visited set), `beforeWrite(ObjectSerializer, Object)` (declarations of the class of the
   source, then the walk in the write direction with the resolver
   `findDefaultValueSupplier(fieldValue, field, instance)` of `ObjectSerializer`, then
   `SerdeConstraintException`), `beforeRead(AbstractObjectDeserializer, Type)` (declarations through the

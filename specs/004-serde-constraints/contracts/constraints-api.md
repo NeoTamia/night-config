@@ -205,7 +205,9 @@ Rules (research R8, R11, R12):
   default value when `@SerdeDefault` applies; violations → `SerdeConstraintException` before anything
   is written.
 - C3. **Skip**: an entry skipped `ALWAYS` in the direction is not checked; `CONDITIONAL` is checked.
-- C4. **Fast path**: no walk when the root class reaches no constraint and no open type (R11).
+- C4. **Fast path**: no declaration check and no walk when the root reaches no constraint and no open
+  type; the walk never descends into a class that cannot reach a constraint nor into a JDK module, and
+  stops without error at a field it cannot make accessible (R11).
 - C5. **Assertions**: unchanged; on read, a `SerdeAssertException` raised by the conversion comes before
   the walk.
 - C6. **Equality of the verdicts**: for every value, `ConstraintValidator.validate` on the object

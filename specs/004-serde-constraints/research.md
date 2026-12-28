@@ -298,25 +298,57 @@ reimplements the reading and the semantics, refused by the user).
 (spec 003), like the metadata layer (rule M6 of spec 003):
 
 - for a non-null value whose runtime class is described as a `TypeKeys.Section`, for each entry in
-  order: skip it if the entry is skipped `ALWAYS` in the current direction or has no field; read the
-  value of the field (or of the record component); check the `FieldConstraints` of the field; then
-  descend into the value;
-- descent into lists, collections and arrays (path element: the index, `Integer`) and into the values
-  of maps and of configurations (path element: the key, `String`); a `TypeKeys.Value` (scalar,
-  adapter) or `EnumConstants` stops the descent;
+  order: skip it if the entry is skipped `ALWAYS` in the current direction, has no field, or is skipped
+  under a condition that holds for this value (R8); read the value of the field (for a record, the
+  private field behind the component, as the default engine does, never the accessor); check the
+  `FieldConstraints` of the field; then descend into the value;
+- **descent**, only where a constraint can be: into a value only if `mayReachConstraint` (below) holds
+  for its runtime class, and never into a class of a named JDK module (`java.*`, `jdk.*`, `sun.*`,
+  `com.sun.*`); into lists, collections and arrays (path element: the index in iteration order,
+  `Integer`; for a `Set` this is its iteration order, the position in the file when the engine built
+  it from a list in order, such as `LinkedHashSet`) and into the values of maps and of configurations
+  (path element: `String.valueOf(key)`); a `TypeKeys.Value` (scalar, adapter) or `EnumConstants` stops
+  the descent. If a field cannot be made accessible (`trySetAccessible()` returns false), the descent
+  stops for that value, without error: the converter could not have filled it either;
 - the path of a violation is made of the `KeyEntry.key` of each section, the index or the map key;
-- on write, the value checked for an entry is given by a resolver: the value of the field, or its
-  default value (R8). The default engine resolves it with `ObjectSerializer.findDefaultValueSupplier`
-  (package-private, existing); the metadata layer with `WritePlan.replacement(path)` (spec 003).
+- **write**: the value checked for an entry is given by a resolver
+  `(Object instance, KeyEntry entry, Object fieldValue, List<Object> path) -> Object`: the value of the
+  field, or its default value (R8). The default engine resolves it with
+  `ObjectSerializer.findDefaultValueSupplier` (package-private, existing), so a `@SerdeDefault`
+  provider is called once by the check and once by the conversion (documented in the Javadoc of the
+  annotations: a provider must not have side effects); the metadata layer resolves it with
+  `WritePlan.replacement(path)` (spec 003), which calls no provider again. The walk descends into the
+  resolved value;
+- **read**: the walk also receives the raw source of the conversion (the configuration or the value
+  read) and follows it with the path, so that it knows whether the key of an entry was present (R8);
+- `describe` is memoized per class within one walk (a describer of the default engine reads a mutable
+  engine, so no global cache), and `ConfigKeyDescriber.of(engine)` is called once per walk;
 - a cycle in the object graph is not followed twice (identity set), which the converters do not
   produce but a model object passed to `validate` may contain.
 
-**Fast path (FR-016)**: a `ClassValue<Boolean>` tells whether a class may reach a constraint: true if
-a field of the class or of its superclasses carries a constraint annotation, or if the declared type
-of a field (type arguments and component types included) is open (`Object`, an interface other than
-`Collection`, `List`, `Set`, `Map`, an abstract class, a type variable, a wildcard), or reaches such a
-class. When the root class answers false, the walk does not run. The answer depends only on the
-declarations, not on the engine, so it is cached for the lifetime of the class.
+**Fast path and caches (FR-016)**:
+
+- `mayReachConstraint(Class)`: true if a non-static field of the class or of its superclasses carries
+  a constraint annotation, or has an open declared type, or a declared type (type arguments and
+  component types included) whose class answers true. Open: `Object`, an interface or an abstract
+  class other than the known containers (`Collection`, `List`, `Set`, `Map`, `Iterable` and their JDK
+  implementations, whose type arguments are followed), a type variable, a wildcard. Closed leaves,
+  never descended: the scalar classes and the standard classes of the default engine
+  (`isScalarClass`, `isStandardProviderClass` of spec 003), enums, every other class of a named JDK
+  module (`File`, `URL`, `Optional`, `Duration`...), and `UnmodifiableConfig` (its values are raw
+  configuration values, not models). The closure is computed once per class with an explicit visited
+  set (not by recursive `ClassValue.get`, which would recurse on a cycle) and stored in a
+  `ClassValue<Boolean>`.
+- The root of a walk is the runtime class of the value on write (a collection, a map or an array root
+  is followed into its elements) and, on read, the raw class of the target type (a `ParameterizedType`
+  is followed into its type arguments). When the root cannot reach a constraint, neither the
+  declarations nor the walk run.
+- The declaration check of a root type (R13) is cached per class in a `ClassValue<Boolean>` "graph
+  checked": it reads every non-static field of every class of the closure, whatever the describer,
+  so it does not depend on the engine.
+- The `FieldConstraints` of the fields are cached in a `ClassValue<Map<Field, FieldConstraints>>` keyed
+  by the declaring class, so that the cache never keeps a class loader alive (mods and plugins
+  reloaded).
 
 **Rationale**: the key description is the only source that knows which members are keys, under which
 key and in which direction they are skipped, for the three engines; a second walk would diverge.
@@ -326,9 +358,13 @@ of an engine are accepted on read, but the walk sees the Java object, not the fi
 the one that the schema exports.
 
 The describer of a deserializer alone (`ConfigKeyDescriber.of(ObjectDeserializer)`) reads the shape of
-a type from its class (spec 003, K7): a type handled by a deserializer registered by the developer is
-then described as a section. The walk would check the constraint annotations of its fields, if any;
-in practice an adapted type carries none, and the case is documented.
+a type from its class (spec 003, K7): a type handled by a deserializer registered by the developer
+(`Duration` with an adapter) is then described as a section. Without the descent rule above, the walk
+would read the private fields of `Duration`, `Optional` or `AtomicInteger` and fail with
+`InaccessibleObjectException` on every read of a model that has one constraint; with it, such a type
+is a closed leaf (JDK module) or a class that reaches no constraint. A class of the developer handled
+by an adapter and carrying constraint annotations on its own fields would still be walked: the case is
+documented.
 
 **Alternatives considered**: check inside `SerializerContext` and `DeserializerContext`, next to
 `assertField` (upstream files modified in several places, no path available without a path stack in

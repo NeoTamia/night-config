@@ -54,8 +54,9 @@ Immutable set of the described constraints of one member.
 - `violatedBy(value)`: the constraints of `all()` that do not accept `value`, in order; empty for
   `null`.
 - Equality: by value (two members with the same declarations give equal sets).
-- Cached by `ConstraintReader` per `Field` and per `RecordComponent` (`ConcurrentHashMap`); a refused
-  declaration is not cached (R13).
+- Cached by `ConstraintReader` in a `ClassValue<Map<Field, FieldConstraints>>` keyed by the declaring
+  class (no class loader kept alive, R11); `of(RecordComponent)` reads the private field behind the
+  component; a refused declaration is not cached (R13).
 
 ### 2.1 `Constraint` (sealed interface, nested in `FieldConstraints`)
 
@@ -121,14 +122,16 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | `ConstraintReader` | annotations to `FieldConstraints`, consistency rules of R13, cache |
 | `PortablePattern` | parse, refuse (construct and 0-based position in UTF-16 units of the pattern), translate to Java, `find` |
 | `ConstraintWalker` | walk of R11: direction, resolver of the value written, identity set, path |
-| `ConstraintCheck` | calls of the default engine (R12): `beforeWrite`, `beforeRead`, `afterRead`; fast path (`ClassValue<Boolean>`, R11) |
+| `ConstraintCheck` | calls of the default engine (R12): `beforeWrite`, `beforeRead`, `afterRead`; `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, R11) |
 
 ### 6.1 `ConstraintWalker` state per walk
 
 | Field | Type | Constraint |
 |---|---|---|
 | `direction` | `WRITE` or `READ` | selects `KeyEntry.writeSkip` or `readSkip` |
-| `resolver` | `(Object instance, KeyEntry entry, Object fieldValue) -> Object` | write: value written (default value or field value); read and `validate`: the field value |
+| `resolver` | `(Object instance, KeyEntry entry, Object fieldValue, List<Object> path) -> Object` | write: value written (default value or field value); read: the field value |
+| `source` | `Object` | read only: the raw source of the conversion, followed with `path` (presence of a key, R8) |
+| `described` | `Map<Class<?>, TypeKeys>` | memo of `describe` for one walk |
 | `path` | `ArrayList<Object>` | current path, push and pop |
 | `visited` | identity set | objects already walked |
 | `violations` | `ArrayList<ConstraintViolation>` | in order |

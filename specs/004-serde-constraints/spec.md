@@ -234,7 +234,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - Constraints on the elements of a collection or the values of a map (`List<@Max(10) Integer>`), and conditional constraints between fields.
 - Groups, payloads, custom messages and custom constraint kinds (Bean Validation features).
 - A `constraints` member in `@SerdeConfig`.
-- Any change to `ConfigSpec`, to the deprecated `@Spec*` annotations and to the behavior of `@SerdeAssert`.
+- Any change to `ConfigSpec`, to the deprecated `@Spec*` annotations and to the behavior of `@SerdeAssert` outside an evaluation (FR-036).
 - Translating the constraints into JSON Schema, and validating a configuration without a model (NTConfig and NTSchema).
 - Patterns outside the portable subset (named groups, backreferences, lookbehind, Unicode property classes, inline flags).
 - Proposing the annotations to the upstream project within this spec (FR-062 keeps it possible).

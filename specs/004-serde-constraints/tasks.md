@@ -444,8 +444,9 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   of the default engine by the walk of T022, E7, order E8), `SerdeConstraints.evaluator(SerdeContext)`;
   in `ConstraintCheck.java`, record the violations in an active scope instead of raising, without restore
   (E4).
-  **Done when**: `./gradlew :core:compileJava` (the test of T029 stays red: the default engine still
-  raises at the first assertion).
+  **Done when**: `./gradlew :core:compileTestJava` succeeds, and
+  `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.SerdeEvaluatorTest'` still fails on
+  the cases of the default engine (it raises at the first assertion until T031).
   Depends on T029.
 - [ ] T031 [US2] Modify the upstream files of R19, one line each, and nothing else:
   `core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java` and

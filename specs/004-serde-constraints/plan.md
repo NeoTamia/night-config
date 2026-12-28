@@ -164,6 +164,9 @@ the declarations; the public check reuses the walk; the engines reuse the check)
 - Allowed values for text included (R6); exclusive bounds on the decimal family only (R7); both
   directions without phase, null never reported (R8); records checked in both directions (R15);
   `@Spec*` unchanged with a replacement table (R16).
+- **User**: the failed assertions of a read or a write are collected by a collecting mode of the engines
+  (`SerdeEvaluator`, R19), enabled per call, not by a builder option; `@SerdeAssert` unchanged outside it.
+- **User**: a read into an existing object is restored on a constraint error (R8b).
 - Order: after spec 003 is merged into `dev` (R14); one stacked pull request per phase (R18).
 
 ## Open questions

@@ -36,7 +36,7 @@ public final class SerdeConstraints {
     public static @NotNull Optional<ConstraintValidator> validator(@NotNull SerdeContext context);
 
     /**
-     * An evaluator of the reads and writes of the engines of a context (§ 11); empty if the context
+     * An evaluator of the reads and writes of the engines of a context (§ 10); empty if the context
      * has no describer, like validator(SerdeContext).
      */
     public static @NotNull Optional<SerdeEvaluator> evaluator(@NotNull SerdeContext context);
@@ -249,7 +249,7 @@ Rules (research R8, R11, R12):
   metadata layer gives the same violations as the default engine (same paths, constraints, values, order),
   the keys being those of its describer.
 
-## 11. Evaluation of the reads and writes (assertions and constraints)
+## 10. Evaluation of the reads and writes (assertions and constraints)
 
 Decisions: [research.md](../research.md) R19. Requirements: FR-035, FR-036, SC-008.
 
@@ -334,7 +334,7 @@ Message of an `AssertionFailure`: `<display path>: fails @SerdeAssert(<condition
 (`null` written as `null`, text as in § 6), or for E6 `<display path>: the custom check <name> of
 @SerdeAssert(CUSTOM) threw <exception class>: <message>`.
 
-## 10. Verification
+## 11. Verification
 
 - `FieldConstraintsTest`, `ConstraintReaderTest` (reading and § 7), `PortablePatternTest` (subset and
   corpus), `ConstraintValidatorTest` (walk, paths, order), `DefaultEngineConstraintTest` (C1 to C6, every

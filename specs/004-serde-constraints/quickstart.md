@@ -61,6 +61,27 @@ List<ConstraintViolation> violations =
 
 Run: `./gradlew :core:test --tests '*FieldConstraintsTest' --tests '*ConstraintValidatorTest'`.
 
+### 2b. Every failed assertion of a file (FR-035)
+
+A model with `@SerdeAssert(NOT_NULL) String owner`, `@SerdeAssert(NOT_EMPTY) String motd`,
+`@SerdeAssert(value = CUSTOM, customCheck = "isEven") int slots` and `@SerdeMax(65535) int port`, and a
+file where `owner` is null, `motd = ""`, `slots = 3`, `port = 70000`:
+
+```java
+SerdeEvaluator evaluator = SerdeConstraints.evaluator(context).orElseThrow();
+ModelEvaluation read = evaluator.evaluateRead(config, Server.class);
+read.assertionFailures();    // owner, motd, slots: three AssertionFailure, in key order
+read.constraintViolations(); // port: one ConstraintViolation
+read.all();                  // the three assertion failures, then the constraint (order of a read)
+read.result();               // the Server read, with the values of the file
+```
+
+`ObjectDeserializer.standard().deserializeFields(config, Server::new)` on the same file still raises a
+`SerdeAssertException` for `owner`, as before. A `isEven` that throws gives a failure of `slots` whose
+`cause()` is the exception.
+
+Run: `./gradlew :core:test --tests '*SerdeEvaluatorTest'`.
+
 ## 3. Inconsistent declarations (User Story 3)
 
 A model with `@SerdeMin(10) @SerdeMax(1) int count`:

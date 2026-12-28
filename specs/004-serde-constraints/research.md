@@ -622,7 +622,7 @@ phases is the stack order.
 
 **Decision**:
 
-- **Public API** (signatures in [contracts/constraints-api.md](contracts/constraints-api.md) § 11):
+- **Public API** (signatures in [contracts/constraints-api.md](contracts/constraints-api.md) § 10):
   `SerdeConstraints.evaluator(SerdeContext)` gives an `Optional<SerdeEvaluator>`, empty when the
   context has no key description (like `validator`). `SerdeEvaluator.evaluateRead(source, type)` and
   `evaluateWrite(value)` return a `ModelEvaluation`: the object read (read only), the

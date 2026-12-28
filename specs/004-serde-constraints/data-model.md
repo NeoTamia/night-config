@@ -127,7 +127,7 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | `AssertionFailure.phase` | `SerdePhase` | `SERIALIZING` or `DESERIALIZING`, never `BOTH` |
 | `AssertionFailure.value` | `Object` | may be null (`NOT_NULL`) |
 | `AssertionFailure.cause` | `Throwable` | non-null only for a `CUSTOM` check that threw (E6) |
-| `AssertionFailure.message` | `String` | format of contract constraints-api § 11 |
+| `AssertionFailure.message` | `String` | format of contract constraints-api § 10 |
 | `ModelEvaluation.result` | `Object` | the value read; null for a write |
 | `ModelEvaluation.assertionFailures` | `List<AssertionFailure>` | unmodifiable, conversion order |
 | `ModelEvaluation.constraintViolations` | `List<ConstraintViolation>` | unmodifiable, walk order |

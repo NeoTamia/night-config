@@ -138,7 +138,7 @@ annotations join the other serde annotations. No new module.
 3. **Declarations** (US2 reading, US3 rules): annotations, `FieldConstraints`, `ConstraintReader`,
    `SerdeConstraints.of`.
 4. **Default engine** (US1): `ConstraintViolation`, `SerdeConstraintException`, `ConstraintWalker`,
-   `ConstraintCheck`, the calls in the three upstream files.
+   `ConstraintCheck`, the calls in the two upstream files.
 5. **Check without conversion** (US2, up-front check of US3): `ConstraintValidator`,
    `SerdeConstraints.validator`.
 6. **Engines** (US4): metadata layer, shared suite, Gson and Jackson tests.

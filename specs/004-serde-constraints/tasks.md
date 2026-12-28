@@ -482,7 +482,10 @@ verification.
   numbers, NaN, code points, search anywhere, case), the tables of § 1 and § 3 of
   [contracts/pattern-subset.md](contracts/pattern-subset.md), the error and its message, the reading
   access and the check (the snippets of [quickstart.md](quickstart.md) § 2), the Kotlin and record notes
-  (R15), the limit of the describer of a deserializer alone (R11), and the replacement table of the
+  (R15), the limit of the describer of a deserializer alone (R11), the cost of a match and the patterns to
+  avoid (contract pattern-subset § 4), the exactness against the editors (R3), the path of a `Set` and
+  of a map key (R11), the second call of a `@SerdeDefault` provider on write (R11), the restored read
+  into an existing object (R8b), the unsupported Kotlin unsigned types (R15), and the replacement table of the
   `@Spec*` annotations (R16, FR-060).
   **Done when**:
   `for a in SerdeMin SerdeMax SerdeDecimalMin SerdeDecimalMax SerdeLength SerdeSize SerdePattern SerdeAllowedValues SpecIntInRange SpecStringInArray SpecValidator; do grep -q "@$a" README.md || echo "missing $a"; done`

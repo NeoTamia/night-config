@@ -24,6 +24,7 @@ import re.neotamia.nightconfig.core.serde.ObjectSerializer;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.core.serde.TypeKeys;
+import re.neotamia.nightconfig.serde.gson.other.AliasingStrategies;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -455,6 +456,19 @@ class GsonKeyAccessTest {
         TypeKeys.Section section = section(engine, Named.class);
 
         assertEquals(List.of("other"), entry(section, "userName").alternateKeys());
+    }
+
+    @Test
+    void theAlternateNamesOfAStrategyOfAnotherPackageAreAcceptedKeys() {
+        assumeTrue(hasAlternateNames(),
+                "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .setFieldNamingStrategy(AliasingStrategies.aliasing())
+                .create());
+
+        TypeKeys.Section section = section(engine, Named.class);
+
+        assertEquals(List.of("alias"), entry(section, "userName").alternateKeys());
     }
 
     @Test

@@ -417,20 +417,22 @@ final type, sizes of a `Config` against a `Map`).
 **Decision**: package-private `ConstraintCheck`, called at the public entry points of the default
 engine. On write the check comes before the conversion: an added statement. On read it comes before
 and after: an added statement before and after for a `void` method, and for a method that returns
-the conversion, its `return` routed through `ConstraintCheck.read(this, type, () -> conversion)`
+the conversion, its `return` routed through
+`ConstraintCheck.read(this, type, source, () -> conversion)`
 (the conversion expression unchanged inside the lambda):
 
 | File (upstream) | Entry point | Change |
 |---|---|---|
 | `ObjectSerializer` | `serialize(Object, Supplier)` | added first statement `ConstraintCheck.beforeWrite(this, value)` |
 | `ObjectSerializer` | `serializeFields(Object, Config)` (the other `serializeFields` delegates to it) | added first statement `ConstraintCheck.beforeWrite(this, source)` |
-| `AbstractObjectDeserializer` | `deserializeFields(UnmodifiableConfig, Object)` (the `Supplier` variant and the public overrides of `ObjectDeserializer` delegate to it) | added `ConstraintCheck.beforeRead(this, destination.getClass())` first and `ConstraintCheck.afterRead(this, destination)` last |
-| `AbstractObjectDeserializer` | `deserializeToCollection`, `deserializeToMap` | `return` routed through `ConstraintCheck.read` |
+| `ObjectDeserializer` | `deserializeFields(UnmodifiableConfig, Object)` (the `Supplier` variant reaches it: `super.deserializeFields(source, supplier)` calls `deserializeFields(source, dest)`, dispatched to this override) | added `ConstraintCheck.beforeRead(this, destination, source)` before `super.deserializeFields(...)` and `ConstraintCheck.afterRead(this, destination, source)` after it |
+| `ObjectDeserializer` | `deserializeToCollection`, `deserializeToMap` | `return super.deserializeTo...(...)` routed as `ConstraintCheck.read(this, type, configValue, () -> super.deserializeTo...(...))`, the type built with `TypeConstraint.ManuallyParameterized` as the super method does |
 | `ObjectDeserializer` | `deserializeToRecord`, `deserialize` | `return` routed through `ConstraintCheck.read` |
 
 `beforeWrite` checks the declarations of the class of the source then validates it with the resolver
 of R11, and raises `SerdeConstraintException` before anything is written; `beforeRead` checks the
-declarations of the target type (R13); `afterRead` validates the result. The nested conversions go
+declarations of the target type (R13) and, for a destination, takes its snapshot (R8b); `afterRead`
+validates the result against the source (R8) and restores the destination on a constraint error. The nested conversions go
 through the contexts, never through these entry points: each conversion is walked once.
 `SerdeContext.serialize` and `deserialize` (spec 001) call these entry points: the typed access of a
 configuration is checked too.
@@ -563,7 +565,8 @@ developer who migrates.
 
 **Decision**: additions only: 8 annotations, `SerdeConstraints`, `FieldConstraints` (and its nested
 types), `ConstraintValidator`, `ConstraintViolation`, `SerdeConstraintException`. The upstream files
-`ObjectSerializer`, `AbstractObjectDeserializer` and `ObjectDeserializer` receive the calls of R12, no
+`ObjectSerializer` and `ObjectDeserializer` receive the calls of R12 (`AbstractObjectDeserializer` is
+not touched), no
 signature change. The metadata layer of spec 003 (fork files) receives calls, no
 signature change. japicmp stays green without new exclusion.
 

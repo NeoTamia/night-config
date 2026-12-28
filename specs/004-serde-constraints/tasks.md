@@ -33,9 +33,9 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
   implementation; a compilation error due to a missing symbol counts as red. "Done when" gives the
   command that MUST succeed at the end of the task.
 - **Do not modify** the existing tests (SC-006), those of spec 003 included.
-- **Upstream files**: only the changes of T024 in `ObjectSerializer.java`, `AbstractObjectDeserializer.java`
-  and `ObjectDeserializer.java` (research R12), without reformatting nor touching other lines
-  (constitution I). Do not modify `AnnotationProcessor.java`, `SerializerContext.java`,
+- **Upstream files**: only the changes of T024 in `ObjectSerializer.java` and `ObjectDeserializer.java`
+  (research R12), without reformatting nor touching other lines
+  (constitution I). Do not modify `AbstractObjectDeserializer.java`, `AnnotationProcessor.java`, `SerializerContext.java`,
   `DeserializerContext.java`, the `conversion/Spec*.java` annotations, `ObjectConverter`, `ObjectBinder`
   nor `ConfigSpec` (FR-060).
 - **Style**: new files in 4 spaces, like the fork files of `core.serde` (`ConfigSerializer.java`,
@@ -331,8 +331,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   an explicit visited set), `beforeWrite(ObjectSerializer, Object)` (declarations of the class of the
   source, then the walk in the write direction with the resolver
   `findDefaultValueSupplier(fieldValue, field, instance)` of `ObjectSerializer`, then
-  `SerdeConstraintException`), `beforeRead(AbstractObjectDeserializer, Type)` (declarations through the
-  describer `ConfigKeyDescriber.of(deserializer)`), `afterRead(AbstractObjectDeserializer, Object)` (walk
+  `SerdeConstraintException`), `beforeRead(ObjectDeserializer, ...)` (declarations through the
+  describer `ConfigKeyDescriber.of(deserializer)`), `afterRead(ObjectDeserializer, ...)` (walk
   in the read direction, with the raw source of the read, R8), `read(deserializer, type, source,
   Supplier<T>)` (the three in order), the snapshot and restore of a destination (R8b) and the write
   skip predicates read through `AnnotationProcessor` (R8, read-only use). The declaration
@@ -343,15 +343,15 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
 - [ ] T024 [US1] Modify the upstream files exactly as the table of R12, and nothing else:
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java`: first statement of
     `serialize(Object, Supplier)` and of `serializeFields(Object, Config)`;
-  - `core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`: first and
-    last statements of `deserializeFields(UnmodifiableConfig, Object)`; `return` of
-    `deserializeToCollection` and `deserializeToMap` routed through `ConstraintCheck.read`;
-  - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`: `return` of
-    `deserializeToRecord` and `deserialize` routed through `ConstraintCheck.read`.
-  Keep the indentation of each file (tabs in the two deserializers, spaces in `ObjectSerializer`).
-  **Done when**: `./gradlew :core:test` (the test of T020 and the whole existing suite pass) and
-  `git diff --stat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`
-  shows at most 16 changed lines in all.
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`: a statement before
+    and after `super.deserializeFields(source, destination)`; the `return` of `deserializeToCollection`,
+    `deserializeToMap`, `deserializeToRecord` and `deserialize` routed through `ConstraintCheck.read`.
+  Keep the indentation of each file (tabs in `ObjectDeserializer`, spaces in `ObjectSerializer`).
+  **Done when**: `./gradlew :core:test` (the test of T020 and the whole existing suite pass),
+  `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java | awk '{s+=$1+$2} END{exit s>16}'`
+  exits `0`, and
+  `git diff --quiet dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`
+  exits `0`.
   Depends on T023.
 - [ ] T025 [US1] Check the phase: `./gradlew :core:check japicmp`.
   **Done when**: the command succeeds.

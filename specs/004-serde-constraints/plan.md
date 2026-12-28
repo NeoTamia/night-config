@@ -39,7 +39,7 @@ verdicts.
 
 **Constraints**: no API break (japicmp); upstream files changed only by one statement per entry point (constitution I); behavior unchanged for the models without constraint (FR-015); tests first (constitution V); spec 003 merged first (research R14).
 
-**Scale/Scope**: 8 annotations, 5 public types (and the nested types of `FieldConstraints`), 4 package-private classes in `core.serde`; 3 upstream files changed at their public entry points (`ObjectSerializer`, `AbstractObjectDeserializer`, `ObjectDeserializer`: 4 added statements, 4 routed `return`, research R12); 2 fork files of spec 003 changed (`SerdeMetadata`, `ReadPlan`); 1 shared suite and 2 engine tests.
+**Scale/Scope**: 8 annotations, 5 public types (and the nested types of `FieldConstraints`), 4 package-private classes in `core.serde`; 2 upstream files changed at their public entry points (`ObjectSerializer`: 2 added statements; `ObjectDeserializer`: 2 added statements, 4 routed `return`; research R12); 2 fork files of spec 003 changed (`SerdeMetadata`, `ReadPlan`); 1 shared suite and 2 engine tests.
 
 No "NEEDS CLARIFICATION" remains: the four decisions of the user are in the spec (Clarifications),
 the other choices in [research.md](research.md) (R1 to R18).
@@ -50,7 +50,7 @@ the other choices in [research.md](research.md) (R1 to R18).
 
 | Principle | Verification | Before Phase 0 | After Phase 1 |
 |---|---|---|---|
-| I. Minimal divergence | Annotations, described values, walk, pattern translator, check: new files. Upstream files changed only at the public entry points of the default engine (`ObjectSerializer`: 2 added statements; `AbstractObjectDeserializer`: 2 added statements, 2 routed `return`; `ObjectDeserializer`: 2 routed `return`), justified in "Complexity Tracking". `AnnotationProcessor`, `SerializerContext`, `DeserializerContext` and the `@Spec*` path untouched. | ✅ | ✅ ([R12](research.md), [R16](research.md)) |
+| I. Minimal divergence | Annotations, described values, walk, pattern translator, check: new files. Upstream files changed only at the public entry points of the default engine (`ObjectSerializer`: 2 added statements; `ObjectDeserializer`: 2 added statements, 4 routed `return`; `AbstractObjectDeserializer` untouched), justified in "Complexity Tracking". `AnnotationProcessor`, `SerializerContext`, `DeserializerContext` and the `@Spec*` path untouched. | ✅ | ✅ ([R12](research.md), [R16](research.md)) |
 | II. Registry kept up to date | No upstream change is ported; `UPSTREAM-SYNC.md` is not touched. The annotations stay upstreamable (FR-062). | ✅ | ✅ |
 | III. API compatibility | Additions only (R17); japicmp green without new exclusion. The public API exposes neither `ValueSerializer`, `SerializerContext`, `TypeConstraint` nor the compiled Java pattern. | ✅ | ✅ |
 | IV. Safe reading | No class is instantiated from the content of a file; the walk reads only objects already built by the engine. A pattern comes from the code (annotation), never from the file, but the text comes from the file: the subset does not bound backtracking, so `find` turns a `StackOverflowError` into a `SerdeException` (tested on a 10,000-character text, T006), and the README states that the time of a match is not bounded (contract pattern-subset § 4). | ✅ | ✅ |
@@ -98,8 +98,7 @@ core/src/main/java/re/neotamia/nightconfig/core/serde/
 ├── ConstraintWalker.java          # NEW (package-private): walk, paths, resolver
 ├── ConstraintCheck.java           # NEW (package-private): calls of the default engine, fast path
 ├── ObjectSerializer.java          # upstream: 2 added statements (R12)
-├── AbstractObjectDeserializer.java# upstream: 2 added statements, 2 routed return (R12)
-├── ObjectDeserializer.java        # upstream: 2 routed return (R12)
+├── ObjectDeserializer.java        # upstream: 2 added statements, 4 routed return (R12)
 ├── SerdeMetadata.java             # fork (spec 003): declarations and walk in planWrite, planRead, planReadInto
 └── ReadPlan.java                  # fork (spec 003): walk in complete
 
@@ -170,4 +169,4 @@ the declarations; the public check reuses the walk; the engines reuse the check)
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Calls at the public entry points of the upstream files `ObjectSerializer` (2 added statements), `AbstractObjectDeserializer` (2 added statements, 2 routed `return`) and `ObjectDeserializer` (2 routed `return`) | The default engine must check the constraints of every conversion (FR-010); the entry points are the only places that see a whole conversion once, with the result and before anything is written | A check inside `SerializerContext` and `DeserializerContext` changes the loops of two upstream files in several places and needs a path stack there (R11); a wrapper engine forces every user to change their code (R12) |
+| Calls at the public entry points of the upstream files `ObjectSerializer` (2 added statements) and `ObjectDeserializer` (2 added statements, 4 routed `return`) | The default engine must check the constraints of every conversion (FR-010); the entry points are the only places that see a whole conversion once, with the result and before anything is written | A check inside `SerializerContext` and `DeserializerContext` changes the loops of two upstream files in several places and needs a path stack there (R11); a wrapper engine forces every user to change their code (R12) |

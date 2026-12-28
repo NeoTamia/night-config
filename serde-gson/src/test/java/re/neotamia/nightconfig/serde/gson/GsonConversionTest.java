@@ -497,6 +497,21 @@ class GsonConversionTest {
         List<Object> list = null;
     }
 
+    /** A factory of the developer that adapts nothing: it answers null for every type. */
+    static final class NullFactory implements TypeAdapterFactory {
+
+        @Override
+        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+            return null;
+        }
+    }
+
+    /** A class whose untyped field carries a factory that does not adapt it either. */
+    static class FactoryFieldHolder {
+        @JsonAdapter(NullFactory.class)
+        Object any = null;
+    }
+
     /** An untyped value written by an adapter of the developer. */
     static class AdaptedMapHolder {
         @JsonAdapter(UntypedMapAdapter.class)
@@ -746,6 +761,18 @@ class GsonConversionTest {
 
         Map<?, ?> value = assertInstanceOf(Map.class, read.data);
         assertEquals(1, value.get("a"));
+    }
+
+    @Test
+    void anUntypedValueOfAFieldWhoseFactoryLeavesItToGsonIsAConfiguration() {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("a", 1);
+        source.set("any", section);
+
+        FactoryFieldHolder read = engine().deserialize(source, FactoryFieldHolder.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.any);
     }
 
     @Test

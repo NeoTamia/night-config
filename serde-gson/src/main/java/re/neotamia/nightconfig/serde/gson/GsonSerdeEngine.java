@@ -18,6 +18,7 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
@@ -176,8 +177,11 @@ public final class GsonSerdeEngine
     public void deserializeFields(@NotNull UnmodifiableConfig source, @NotNull Object destination) {
         JsonElement tree = converter.toTree(source, new ArrayList<>());
         try {
+            // the dictionaries that exist before the read are not the ones of Gson: a field the
+            // read leaves alone keeps its own (E14)
+            Set<Object> kept = UntypedValues.untypedMapsReachable(destination);
             new ExistingInstanceReader(gson).readInto(tree, destination);
-            UntypedValues.toConfigValues(destination, destination.getClass());
+            UntypedValues.toConfigValues(destination, destination.getClass(), kept);
         } catch (SerdeException exception) {
             throw exception;
         } catch (RuntimeException exception) {

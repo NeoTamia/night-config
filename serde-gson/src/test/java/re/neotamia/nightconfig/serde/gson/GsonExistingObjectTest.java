@@ -15,11 +15,14 @@ import re.neotamia.nightconfig.json.JsonFormat;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,6 +67,20 @@ class GsonExistingObjectTest {
         Object anything = null;
 
         List<Object> values = null;
+    }
+
+    /** A class with an untyped dictionary of its own. */
+    static class OwnedMap {
+        Object data = new LinkedHashMap<>(Map.of("a", 1));
+    }
+
+    /** A destination with untyped fields that the read does not touch. */
+    static class UntouchedDestination {
+        Object read = null;
+
+        transient Object cache = new LinkedHashMap<>(Map.of("c", 1));
+
+        transient OwnedMap owned = new OwnedMap();
     }
 
     private static GsonSerdeEngine engine() {
@@ -115,6 +132,25 @@ class GsonExistingObjectTest {
 
         assertInstanceOf(UnmodifiableConfig.class, destination.anything);
         assertInstanceOf(UnmodifiableConfig.class, destination.values.get(0));
+    }
+
+    @Test
+    void theUntypedValuesTheReadDidNotTouchAreLeftAsTheyAre() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        Config section = source.createSubConfig();
+        section.set("r", 1);
+        source.set("read", section);
+        UntouchedDestination destination = new UntouchedDestination();
+        Object cache = destination.cache;
+        Object data = destination.owned.data;
+
+        engine().deserializeFields(source, destination);
+
+        assertInstanceOf(UnmodifiableConfig.class, destination.read);
+        assertSame(cache, destination.cache,
+                "a dictionary the read did not touch was replaced");
+        assertSame(data, destination.owned.data,
+                "a dictionary reachable from the destination was replaced");
     }
 
     @Test

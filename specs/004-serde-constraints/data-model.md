@@ -121,18 +121,20 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | Entity.field | Type | Constraint |
 |---|---|---|
 | `FieldViolation` | sealed interface | permits `ConstraintViolation` and `AssertionFailure`; `path`, `field`, `value`, `message` |
-| `AssertionFailure.path` | `List<Object>` | unmodifiable, `String` or `Integer`; `[key]` at the root when the instance is not reached (E7) |
+| `AssertionFailure.path` | `List<Object>` | unmodifiable, `String` or `Integer`; empty when the instance is not located (E7), never otherwise |
 | `AssertionFailure.field` | `Field` | the field whose `@SerdeAssert` failed |
-| `AssertionFailure.assertions` | `List<SerdeAssert>` | non-empty, declaration order, `@SerdeConfig.asserts` included; only those that refused the value (E5) |
+| `AssertionFailure.assertion` | `SerdeAssert` | the annotation, standalone or one of `@SerdeConfig.asserts` |
+| `AssertionFailure.condition` | `SerdeAssert.AssertThat` | one of `assertion.value()`; one failure per failed condition (E5) |
 | `AssertionFailure.phase` | `SerdePhase` | `SERIALIZING` or `DESERIALIZING`, never `BOTH` |
 | `AssertionFailure.value` | `Object` | may be null (`NOT_NULL`) |
-| `AssertionFailure.cause` | `Throwable` | non-null only for a `CUSTOM` check that threw (E6) |
+| `AssertionFailure.cause` | `Throwable` | non-null only for a `CUSTOM` condition whose check threw (E6) |
 | `AssertionFailure.message` | `String` | format of contract constraints-api § 10 |
 | `ModelEvaluation.result` | `Object` | the value read; null for a write |
 | `ModelEvaluation.assertionFailures` | `List<AssertionFailure>` | unmodifiable, conversion order |
 | `ModelEvaluation.constraintViolations` | `List<ConstraintViolation>` | unmodifiable, walk order |
 | `ModelEvaluation.phase` | `SerdePhase` | `SERIALIZING` or `DESERIALIZING` |
 | `ModelEvaluation.all` | `List<FieldViolation>` | read: assertions then constraints; write: constraints then assertions |
+| `SerdeEvaluationException.partialEvaluation` | `ModelEvaluation` | transient; the failures collected before the error, `result` null (E10) |
 | `SerdeEvaluator.context` | `SerdeContext` | non-null; its describer is present (else no evaluator) |
 
 `ConstraintViolation` implements `FieldViolation` (its `value` stays non-null).
@@ -143,8 +145,9 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 |---|---|
 | `ConstraintReader` | annotations to `FieldConstraints`, consistency rules of R13, cache |
 | `PortablePattern` | parse, refuse (construct and 0-based position in UTF-16 units of the pattern), translate to Java, `find` |
-| `ConstraintWalker` | walk of R11: direction, resolver of the value written, identity set, path |
-| `EvaluationScope` | collecting mode (R19): `ThreadLocal` scope of one evaluation, `checkAssertions(field, instance, value, test)`, records assertion failures (instance, field, value, cause) and constraint violations; inactive outside an evaluation |
+| `ConstraintWalker` | walk of R11: direction, resolver of the value written, set of ancestors, path |
+| `EvaluationScope` | collecting mode (R19, E1): per-thread stack of scopes (`ThreadLocal`), opened and closed in `finally` by the evaluator, suspended while it runs the checks; `checkAssertions(Field, Object, Object, AssertionTest)` with `AssertionTest` = `boolean test(Field, Object, Object)`; evaluates each condition once (E5); records the assertion failures (instance, field, condition, value, cause) and the constraint violations; flag "constraints checked" (E4); inactive outside an evaluation |
+| `EvaluationPaths` | walk of E7 for the default engine: `mayReachCheck` (`ClassValue<Boolean>`), `IdentityHashMap` from instance to paths, set of ancestors |
 | `ConstraintCheck` | calls of the default engine (R12): `beforeWrite`, `beforeRead`, `afterRead`; snapshot and restore of a destination (R8b); `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, R11) |
 
 ### 6.1 `ConstraintWalker` state per walk
@@ -156,7 +159,7 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | `source` | `Object` | read only: the raw source of the conversion, followed with `path` (presence of a key, R8) |
 | `described` | `Map<Class<?>, TypeKeys>` | memo of `describe` for one walk |
 | `path` | `ArrayList<Object>` | current path, push and pop |
-| `visited` | identity set | objects already walked |
+| `ancestors` | identity set | the values on the current path (cycles only, E11) |
 | `violations` | `ArrayList<ConstraintViolation>` | in order |
 
 ## 7. Relations

@@ -216,8 +216,11 @@ public final class GsonSerdeEngine
             // containers of the fields it may fill hold the values of the developer, not those of
             // Gson, so they are recorded before the read and kept (E14)
             Map<String, JsonElement> readFields = readFields(tree, destination.getClass());
-            Set<Object> kept = readFields == null ? Set.of()
-                    : UntypedValues.containersOfTheRead(destination, readFields.keySet());
+            // a class the describer refuses has no known fields: no container is known to be
+            // outside the read either, so every container of the destination is kept
+            // (code review of the PR, comment 5091409309)
+            Set<Object> kept = UntypedValues.containersOfTheRead(destination,
+                    readFields == null ? null : readFields.keySet());
             existingInstances.readInto(tree, destination);
             UntypedValues.toConfigValues(destination, destination.getClass(), kept, tree,
                     members);

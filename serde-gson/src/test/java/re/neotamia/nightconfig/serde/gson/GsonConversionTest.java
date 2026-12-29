@@ -39,6 +39,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -225,6 +226,96 @@ class GsonConversionTest {
         }
 
         assertEquals("outer", destination.name);
+    }
+
+    /** A dictionary of the developer whose own argument is its key, its value fixed. */
+    static class Buckets<K> extends LinkedHashMap<K, Filled> {
+    }
+
+    /** A class with an untyped field, the value a dictionary or a list of Gson. */
+    static class Filled {
+        String name = "n";
+        Object extra = null;
+    }
+
+    /** A holder of collections whose elements Gson reads as values of no declared type. */
+    static class Collections2 {
+        Set<Object> items = new LinkedHashSet<>();
+    }
+
+    /**
+     * A destination the describer refuses: its only constructor rejects the instance a probe would
+     * build, so no field of it is known to the read.
+     */
+    static class NoDefault {
+        Object cache = new LinkedHashMap<>();
+
+        NoDefault(int value) {
+            if (value <= 0) {
+                throw new IllegalArgumentException("the probe cannot build this instance");
+            }
+            ((Map<String, Integer>) cache).put("kept", 1);
+        }
+    }
+
+    @Test
+    void theValueTypeOfADictionarySubclassIsResolvedThroughItsSupertype() {
+        Config inner = JsonFormat.fancyInstance().createConfig();
+        inner.set("name", "read");
+        Config extra = JsonFormat.fancyInstance().createConfig();
+        extra.set("k", 1);
+        inner.set("extra", extra);
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("a", inner);
+
+        Buckets<String> read = engine().deserialize(source,
+                new TypeToken<Buckets<String>>() {
+                }.getType());
+
+        assertInstanceOf(UnmodifiableConfig.class, read.get("a").extra);
+        assertEquals("read", read.get("a").name);
+    }
+
+    @Test
+    void theElementsOfASetAreConvertedLikeThoseOfAList() {
+        Config element = JsonFormat.fancyInstance().createConfig();
+        element.set("k", 1);
+        Config source = JsonFormat.fancyInstance().createConfig();
+        List<Object> elements = new ArrayList<>();
+        elements.add(element);
+        source.set("items", elements);
+
+        Collections2 read = engine().deserialize(source, Collections2.class);
+
+        assertEquals(1, read.items.size());
+        assertInstanceOf(UnmodifiableConfig.class, read.items.iterator().next());
+    }
+
+    @Test
+    void aConfigurationNestedTooDeeplyIsAnErrorAndNotAStackOverflow() {
+        Config root = Config.inMemory();
+        Config current = root;
+        for (int i = 0; i < 20_000; i++) {
+            Config next = Config.inMemory();
+            current.set("level", next);
+            current = next;
+        }
+        current.set("leaf", 1);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(root, Map.class));
+
+        assertTrue(error.getMessage().contains("nested"), error.getMessage());
+    }
+
+    @Test
+    void theContainersOfAClassTheDescriberRefusesAreKept() {
+        NoDefault destination = new NoDefault(1);
+        Object before = destination.cache;
+
+        engine().deserializeFields(JsonFormat.fancyInstance().createConfig(), destination);
+
+        assertSame(before, destination.cache);
     }
 
     private static GsonSerdeEngine engine() {
@@ -1236,6 +1327,40 @@ class GsonConversionTest {
 
         assertEquals(List.of("small"), error.getConfigPath());
         assertInstanceOf(JsonSyntaxException.class, error.getCause());
+    }
+
+    @Test
+    void aQuotedIntegralValueTakesTheSameRangeCheckAsANumericOne() {
+        Config source = Config.inMemory();
+        source.set("small", "255");
+        source.set("medium", "40000");
+
+        SerdeException tooWideForAByte = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, Widths.class));
+
+        assertInstanceOf(JsonSyntaxException.class, tooWideForAByte.getCause());
+        source.set("small", "12");
+        SerdeException tooWideForAShort = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, Widths.class));
+        assertInstanceOf(JsonSyntaxException.class, tooWideForAShort.getCause());
+    }
+
+    @Test
+    void aQuotedIntegralValueThatFitsIsRead() {
+        Config source = Config.inMemory();
+        source.set("small", "-128");
+        source.set("medium", "32767");
+        source.set("whole", "7");
+        source.set("wide", "8");
+        source.set("nullable", "9");
+
+        Widths read = engine().deserialize(source, Widths.class);
+
+        assertEquals((byte) -128, read.small);
+        assertEquals((short) 32767, read.medium);
+        assertEquals(7, read.whole);
+        assertEquals(8L, read.wide);
+        assertEquals(Integer.valueOf(9), read.nullable);
     }
 
     @Test

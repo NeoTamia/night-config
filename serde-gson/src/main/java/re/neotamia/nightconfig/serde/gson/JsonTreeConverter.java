@@ -152,6 +152,24 @@ final class JsonTreeConverter {
      */
     @NotNull
     JsonElement toTree(@Nullable Object value, @NotNull List<Object> path) {
+        return toTree(value, path, 0);
+    }
+
+    /**
+     * @param value the value of the configuration
+     * @param path  the path of the value, filled while descending
+     * @param depth how many containers hold the value
+     * @return the tree Gson reads
+     * @throws SerdeException if the value has no JSON representation, or if the configuration is
+     *                        nested deeper than {@link UntypedValues#MAX_DEPTH}, which a recursive
+     *                        conversion cannot convert (code review of the PR, comment 5091409325)
+     */
+    private JsonElement toTree(@Nullable Object value, List<Object> path, int depth) {
+        if (depth > UntypedValues.MAX_DEPTH) {
+            throw new SerdeException("The configuration is nested more than "
+                    + UntypedValues.MAX_DEPTH + " levels deep at " + path
+                    + ", which Gson does not convert");
+        }
         if (value == null || value == NullObject.NULL_OBJECT) {
             return JsonNull.INSTANCE;
         }
@@ -161,7 +179,7 @@ final class JsonTreeConverter {
                 path.add(entry.getKey());
                 try {
                     if (!decisions.omits(path)) {
-                        object.add(entry.getKey(), toTree(entry.getValue(), path));
+                        object.add(entry.getKey(), toTree(entry.getValue(), path, depth + 1));
                     }
                 } finally {
                     path.remove(path.size() - 1);
@@ -175,7 +193,7 @@ final class JsonTreeConverter {
             for (Object element : collection) {
                 path.add(index);
                 try {
-                    array.add(toTree(element, path));
+                    array.add(toTree(element, path, depth + 1));
                 } finally {
                     path.remove(path.size() - 1);
                 }

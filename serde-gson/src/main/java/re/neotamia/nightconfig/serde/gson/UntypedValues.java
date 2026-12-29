@@ -22,13 +22,17 @@ import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 /**
  * Turns the sections Gson builds for untyped targets ({@code Object}, the values of a
@@ -92,7 +96,7 @@ final class UntypedValues {
     private static final Class<?> UNTYPED_LIST = new Gson().fromJson("[]", Object.class).getClass();
 
     /** The deepest graph a conversion follows: a deeper value is an error, not a lost stack. */
-    private static final int MAX_DEPTH = 512;
+    static final int MAX_DEPTH = 512;
 
     /**
      * The fields a conversion looks at, by class: the ones of the class and of its superclasses
@@ -255,14 +259,23 @@ final class UntypedValues {
             Type[] arguments = parameterized.getActualTypeArguments();
             Map<TypeVariable<?>, Type> context = variables(parameterized);
             if (Map.class.isAssignableFrom(rawClass)) {
-                Type keyType = arguments.length < 2 ? Object.class : arguments[0];
-                Type valueType = arguments.length == 0 ? Object.class
-                        : arguments[arguments.length - 1];
+                // the arguments of the class need not be those of its dictionary: a subclass may
+                // declare its own (code review of the PR, comment 5091409332)
+                Type[] mapArguments = superArguments(resolved, Map.class);
+                Type keyType = mapArguments == null || mapArguments.length < 2
+                        ? Object.class : mapArguments[0];
+                Type valueType = mapArguments == null || mapArguments.length < 2
+                        ? Object.class : mapArguments[1];
                 convertMapValues(value, keyType, valueType, context, visited, kept, depth, member,
                         members);
             } else if (Collection.class.isAssignableFrom(rawClass)
                     || Iterable.class.isAssignableFrom(rawClass)) {
-                convertElements(value, arguments.length == 0 ? Object.class : arguments[0],
+                Type[] elementArguments = superArguments(resolved,
+                        Collection.class.isAssignableFrom(rawClass) ? Collection.class
+                                : Iterable.class);
+                return convertElements(value,
+                        elementArguments == null || elementArguments.length == 0
+                                ? Object.class : elementArguments[0],
                         context, visited, kept, depth, member, members);
             } else if (hasFields(rawClass)) {
                 convertFields(value, context, visited, kept, depth,
@@ -271,15 +284,13 @@ final class UntypedValues {
             return value;
         }
         if (resolved instanceof GenericArrayType array) {
-            convertElements(value, array.getGenericComponentType(), variables, visited, kept,
-                    depth, member, members);
-            return value;
+            return convertElements(value, array.getGenericComponentType(), variables, visited,
+                    kept, depth, member, members);
         }
         if (resolved instanceof Class<?> rawClass) {
             if (rawClass.isArray()) {
-                convertElements(value, rawClass.getComponentType(), Map.of(), visited, kept,
+                return convertElements(value, rawClass.getComponentType(), Map.of(), visited, kept,
                         depth, member, members);
-                return value;
             }
             if (Map.class.isAssignableFrom(rawClass)) {
                 // a dictionary declared raw: its values are values of arbitrary type
@@ -289,9 +300,8 @@ final class UntypedValues {
             }
             if (Collection.class.isAssignableFrom(rawClass)
                     || Iterable.class.isAssignableFrom(rawClass)) {
-                convertElements(value, Object.class, Map.of(), visited, kept, depth, member,
+                return convertElements(value, Object.class, Map.of(), visited, kept, depth, member,
                         members);
-                return value;
             }
             if (hasFields(rawClass)) {
                 convertFields(value, variables(resolved), visited, kept, depth,
@@ -556,14 +566,14 @@ final class UntypedValues {
         return tree.get(String.valueOf(key));
     }
 
-    private static void convertElements(Object value, Type elementType,
+    private static Object convertElements(Object value, Type elementType,
                                         Map<TypeVariable<?>, Type> variables,
                                         Set<Object> visited, Set<Object> kept, int depth,
                                         @Nullable JsonElement member, @NotNull Members members) {
         if (value instanceof List<?> list) {
             if (kept.contains(value)) {
                 // the read did not create this list: it belongs to the developer
-                return;
+                return value;
             }
             JsonArray tree = member instanceof JsonArray array ? array : null;
             for (int i = 0; i < list.size(); i++) {
@@ -580,7 +590,7 @@ final class UntypedValues {
                     }
                 }
             }
-            return;
+            return value;
         }
         if (value.getClass().isArray()) {
             JsonArray tree = member instanceof JsonArray array ? array : null;
@@ -598,7 +608,96 @@ final class UntypedValues {
                     }
                 }
             }
+            return value;
         }
+        if (!(value instanceof Collection<?> collection) || kept.contains(value)) {
+            return value;
+        }
+        // a collection that is not a list cannot be walked in place: the elements are converted
+        // into a collection of the same kind, and the original is kept when nothing changed
+        JsonArray tree = member instanceof JsonArray array ? array : null;
+        List<Object> converted = new ArrayList<>(collection.size());
+        boolean changed = false;
+        int index = 0;
+        for (Object element : collection) {
+            JsonElement child = tree == null || index >= tree.size() ? null : tree.get(index);
+            Object next = convert(element, elementType, variables, visited, kept, depth + 1, child,
+                    members);
+            changed |= next != element;
+            converted.add(next);
+            index++;
+        }
+        if (!changed) {
+            return value;
+        }
+        Collection<Object> rebuilt = collectionLike(collection);
+        rebuilt.addAll(converted);
+        return rebuilt;
+    }
+
+    /**
+     * @param source a collection of the developer or of Gson
+     * @return an empty collection of the same kind, which accepts the converted elements
+     */
+    private static Collection<Object> collectionLike(Collection<?> source) {
+        try {
+            return (Collection<Object>) source.getClass().getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // an immutable or a package-private collection: the kind is kept instead
+        }
+        if (source instanceof SortedSet<?>) {
+            return new TreeSet<>();
+        }
+        if (source instanceof Set<?>) {
+            return new LinkedHashSet<>();
+        }
+        return new ArrayList<>();
+    }
+
+    /**
+     * The type arguments of a dictionary or of a collection, seen from a subclass: the class of the
+     * value may declare arguments of its own, and the dictionary is one of its supertypes.
+     *
+     * @param type   the declared type
+     * @param viewed the supertype whose arguments are wanted
+     * @return the arguments of the supertype, or {@code null} when the type does not reach it
+     */
+    private static @Nullable Type[] superArguments(Type type, Class<?> viewed) {
+        Class<?> raw = rawOf(type);
+        if (raw == null) {
+            return null;
+        }
+        if (raw == viewed) {
+            return type instanceof ParameterizedType parameterized
+                    ? parameterized.getActualTypeArguments() : new Type[0];
+        }
+        Map<TypeVariable<?>, Type> variables = raw instanceof Class<?>
+                ? variables(type) : Map.of();
+        return walkSupertype(raw, variables, viewed);
+    }
+
+    private static @Nullable Type[] walkSupertype(Class<?> raw, Map<TypeVariable<?>, Type> variables,
+                                                  Class<?> viewed) {
+        List<Type> parents = new ArrayList<>(Arrays.asList(raw.getGenericInterfaces()));
+        if (raw.getGenericSuperclass() != null) {
+            parents.add(raw.getGenericSuperclass());
+        }
+        for (Type parent : parents) {
+            Class<?> parentRaw = rawOf(parent);
+            if (parentRaw == null || !viewed.isAssignableFrom(parentRaw)) {
+                continue;
+            }
+            Type resolvedParent = variables.isEmpty() ? parent : resolve(parent, variables);
+            if (parentRaw == viewed) {
+                return resolvedParent instanceof ParameterizedType parameterized
+                        ? parameterized.getActualTypeArguments() : new Type[0];
+            }
+            Type[] deeper = walkSupertype(parentRaw, variables(resolvedParent), viewed);
+            if (deeper != null) {
+                return deeper;
+            }
+        }
+        return null;
     }
 
     private static void convertFields(Object value, Map<TypeVariable<?>, Type> variables,

@@ -12,6 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.HashMap;
@@ -96,8 +97,21 @@ final class IntegralNumbers implements TypeAdapterFactory {
                 in.nextNull();
                 return null;
             }
+            if (token == JsonToken.STRING) {
+                // a quoted integer takes the same range check as a numeric one: the built-in
+                // adapter of the lower bound of Gson reads an unsigned byte and short as a
+                // negative one, where a numeric literal is refused (code review of the PR,
+                // comment 5091409323)
+                String text = in.nextString();
+                BigInteger quoted = integralOrNull(text);
+                if (quoted == null) {
+                    // any other text keeps the behaviour and the message of the built-in adapter
+                    return delegate.read(replay(text));
+                }
+                return (T) narrow(quoted);
+            }
             if (token != JsonToken.NUMBER) {
-                // a number written as text stays with the built-in adapter, which accepts it
+                // another value (a boolean, a tree) stays with the built-in adapter
                 return delegate.read(in);
             }
             String text = in.nextString();
@@ -109,6 +123,28 @@ final class IntegralNumbers implements TypeAdapterFactory {
                         + type.getName() + " without losing precision", exception);
             }
             return (T) narrow(integer);
+        }
+
+        /**
+         * @param text a value written as text
+         * @return the integer it holds exactly, or {@code null} if it is not an integer
+         */
+        private static @Nullable BigInteger integralOrNull(String text) {
+            try {
+                return new BigDecimal(text).toBigIntegerExact();
+            } catch (NumberFormatException | ArithmeticException exception) {
+                return null;
+            }
+        }
+
+        /**
+         * @param text a value written as text
+         * @return a reader that gives that text back, so that the built-in adapter reports its own
+         *         failure for it
+         */
+        private static JsonReader replay(String text) {
+            String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"");
+            return new JsonReader(new StringReader("\"" + escaped + "\""));
         }
 
         private Object narrow(BigInteger integer) {

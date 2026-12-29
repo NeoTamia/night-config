@@ -916,7 +916,7 @@ a key the file does not mention keeps its value at both bounds, and the containe
 the fields a read into an existing instance replaces are left as they are. A value held by a final
 field, a record component for example, cannot be replaced, but the containers it holds are converted
 in place: the elements of a list, or the values of a dictionary, of a record come back as
-configurations.
+configurations. A graph deeper than 512 levels is a `SerdeException`, as said below.
 
 A static field is the business of Gson: the default exclusions skip it, and one that Gson binds (an
 instance built with `excludeFieldsWithModifiers(Modifier.TRANSIENT)`, for example) is read and

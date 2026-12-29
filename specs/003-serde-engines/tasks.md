@@ -187,14 +187,16 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `JsonSerializer` or a `JsonDeserializer`, are left to their adapter, since the value it builds is
   not the dictionary of Gson; a field or a class whose annotation names a `TypeAdapterFactory` is
   converted like any other, since such a factory may return null or the adapter of Gson and leave
-  the fields to Gson. Three limits remain, documented in T041: a target declared as a `Map` keeps the
+  the fields to Gson. Four limits remain, documented in T041 (the same four as the README and the
+  Javadoc of `UntypedValues`): a target declared as a `Map` keeps the
   map class Gson chose (its values are configurations); at Gson 2.15.0, where an untyped dictionary
   is a `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather than the
   internal `LinkedTreeMap` of 2.10.1, every dictionary of that class already in an untyped place
   before the conversion is converted, a value an `InstanceCreator` set included, wherever it sits;
   a value held by a final field, a record component for example, cannot be replaced, although
   the containers it holds are converted in place, so the elements of a list or the values of a
-  dictionary of a record are configurations. A field of a fresh instance that points at the
+  dictionary of a record are configurations; a graph deeper than 512 levels is a `SerdeException`.
+  A field of a fresh instance that points at the
   instance itself is omitted by Gson for its value and not by an exclusion, so the description
   reports `writeSkip = CONDITIONAL` for it, which `KeyEntry.Skip` expresses (the twelfth review of
   the PR, comment 5091409299). The key of a dictionary is the one Gson read, through

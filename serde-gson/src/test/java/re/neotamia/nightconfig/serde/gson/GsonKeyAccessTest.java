@@ -32,6 +32,8 @@ import re.neotamia.nightconfig.serde.gson.other.AliasingStrategies;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -43,6 +45,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -185,6 +188,62 @@ class GsonKeyAccessTest {
         }
     }
 
+    /** A number of the developer, without an adapter: Gson writes its fields. */
+    static class Amount extends Number {
+        String text = "0";
+
+        @Override
+        public int intValue() {
+            return Integer.parseInt(text);
+        }
+
+        @Override
+        public long longValue() {
+            return Long.parseLong(text);
+        }
+
+        @Override
+        public float floatValue() {
+            return Float.parseFloat(text);
+        }
+
+        @Override
+        public double doubleValue() {
+            return Double.parseDouble(text);
+        }
+    }
+
+    /** A number of the developer with an adapter of its own. */
+    static class AmountAdapter extends TypeAdapter<Amount> {
+        @Override
+        public void write(JsonWriter out, Amount value) throws IOException {
+            out.value(value.text);
+        }
+
+        @Override
+        public Amount read(JsonReader in) throws IOException {
+            Amount amount = new Amount();
+            amount.text = in.nextString();
+            return amount;
+        }
+    }
+
+    /** An adapter that writes an empty object for anything. */
+    static final class EmptyObjectAdapter extends TypeAdapter<Object> {
+
+        @Override
+        public void write(JsonWriter out, Object value) throws IOException {
+            out.beginObject();
+            out.endObject();
+        }
+
+        @Override
+        public Object read(JsonReader in) throws IOException {
+            in.skipValue();
+            return null;
+        }
+    }
+
     /** A class whose static field Gson reads but never writes. */
     static class ReadOnlyStatic {
         static Object data = null;
@@ -270,6 +329,68 @@ class GsonKeyAccessTest {
                 .toList());
         assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "hidden").writeSkip());
         assertEquals(KeyEntry.Skip.NEVER, entry(section, "hidden").readSkip());
+    }
+
+    @Test
+    void aNumberOfTheDeveloperIsASectionBecauseGsonWritesItsFields() {
+        TypeKeys.Section section = section(engine(), Amount.class);
+
+        assertEquals(List.of("text"), section.entries().stream().map(KeyEntry::key).toList());
+    }
+
+    @Test
+    void theNumbersGsonWritesAsOneValueStayScalars() {
+        // the number Gson creates when it reads a text, without naming its internal class
+        Class<?> parsed = new Gson().fromJson("1", Object.class).getClass();
+        for (Class<?> type : List.of(BigInteger.class, BigDecimal.class, AtomicInteger.class,
+                AtomicLong.class, parsed, Number.class, int.class,
+                Integer.class, double.class, Double.class)) {
+            TypeKeys.Value value = assertInstanceOf(TypeKeys.Value.class,
+                    engine().describe(type));
+
+            assertEquals(TypeKeys.Value.Reason.SCALAR, value.reason(), type.getName());
+        }
+    }
+
+    @Test
+    void aNumberOfTheDeveloperWithAnAdapterIsOpaque() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(Amount.class, new AmountAdapter())
+                .create());
+
+        TypeKeys.Value value =
+                assertInstanceOf(TypeKeys.Value.class, engine.describe(Amount.class));
+
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
+    }
+
+    @Test
+    void anEnumWithAnAdapterOfTheDeveloperIsOpaque() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(WithBody.class, new EmptyObjectAdapter())
+                .create());
+
+        TypeKeys.Value value =
+                assertInstanceOf(TypeKeys.Value.class, engine.describe(WithBody.class));
+
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
+    }
+
+    @Test
+    void aContainerWithAnAdapterOfTheDeveloperIsOpaque() {
+        TypeKeys.Value dictionary = assertInstanceOf(TypeKeys.Value.class,
+                GsonSerdeEngine.of(new GsonBuilder()
+                        .registerTypeAdapter(Map.class, new EmptyObjectAdapter())
+                        .create())
+                        .describe(Map.class));
+        TypeKeys.Value sequence = assertInstanceOf(TypeKeys.Value.class,
+                GsonSerdeEngine.of(new GsonBuilder()
+                        .registerTypeAdapter(List.class, new EmptyObjectAdapter())
+                        .create())
+                        .describe(List.class));
+
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, dictionary.reason());
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, sequence.reason());
     }
 
     @Test

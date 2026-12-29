@@ -283,6 +283,15 @@ final class GsonKeyDescriber {
         int value;
     }
 
+    /**
+     * The classes Gson writes as one value with its own adapter. A {@code Number} subclass of the
+     * developer is not one of them: without an adapter, Gson writes its fields, and the test below
+     * on the reflective adapter is what answers for the numbers of Gson itself, {@code BigInteger}
+     * and the other classes Gson has an adapter for.
+     *
+     * @param raw the class of the type
+     * @return true if Gson writes it as one value whatever the instance
+     */
     private static boolean isScalar(Class<?> raw) {
         return raw.isPrimitive()
                 || raw == String.class
@@ -294,7 +303,6 @@ final class GsonKeyDescriber {
                 || raw == Long.class
                 || raw == Float.class
                 || raw == Double.class
-                || Number.class.isAssignableFrom(raw)
                 || raw == Object.class
                 || JsonElement.class.isAssignableFrom(raw);
     }

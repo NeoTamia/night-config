@@ -1785,28 +1785,35 @@ The 22 threads of CodeRabbit, plus the count of E14 found by NTReview.
   and the locator reads a static field with a null receiver (5091409293).
 - E14 now says three limits, which is what it lists (5091456718).
 
-**Kept as a guard, without a red.**
+**Fixed in the fourteenth review, with the red of each.**
 
-- `deserializeFields` records every container of a destination whose fields the description cannot
-  decide (5091409309). No input reaches that path: a class the description refuses is a class
-  `readInto` refuses first, and the write probe never runs the constructor of a class, so a
-  constructor that rejects the probe does not make the description fail.
-
-**Left open, with the reason.**
-
-- The write path of the locator uses `String.valueOf` of a dictionary key (5091409261), the read
-  path replays a member with the type the description gives it (5091409266), the read path does
-  not check a dictionary key before descending (5091409274), and the read path picks the first
-  entry of a key rather than the field Gson binds (5091409280). These four need the binding
-  machinery of the description inside the locator; they are the next work on the branch, and the
-  probes of CodeRabbit are the tests to write.
-- A fresh instance whose field points at itself is omitted by Gson (5091409299): the description
-  caches `writeSkip = ALWAYS`, which the contract of `KeyEntry` cannot express as conditional, so
-  the verdict stays and the limit belongs in E14 with the other three.
-- `GsonFields.candidates` returns the declared type of a field, not the type resolved against the
-  described class (5091409303), and `convertFields` tracks a field by its java name rather than by
-  its `Field` (5091409317). Both change the contract of `GsonFields` and of the conversion; they
-  are left open rather than half done.
+- The error locator takes its knowledge from the engine instead of recomputing it: the entries a
+  read binds a key as (the field Gson binds first, comment 5091409280), the name Gson writes for a
+  key of a dictionary (`engine.writtenKey`, comment 5091409261), the key read by the adapter of its
+  declared type before the value is descended (comment 5091409274), and the member type resolved
+  against the declared type of the object (comment 5091409266). Four tests, all red before the
+  change: `aKeyOfADictionaryIsNamedAsGsonWritesIt`, `thePathOfAGenericMemberKeepsTheBindingsOfTheType`,
+  `aKeyThatCannotBeReadIsTheMemberAtFault`, `ofTwoFieldsOfTheSameKeyThePathNamesTheBoundOne`.
+- `GsonFields.candidates` takes a `Type` and resolves the type of each field against it (comment
+  5091409303, T025): `theTypeOfAFieldIsResolvedAgainstTheDescribedType`, red on the unresolved
+  version.
+- `GsonFields.boundFields` answers `Set<Field>`, and `readFields`, `convertFields` and
+  `containersOfTheRead` follow it, so a field a subclass shadows stays distinct (comment
+  5091409317). The conversion is proven by
+  `theKeyOfAFieldOfASubclassDoesNotFillTheFieldOfItsSuperclassOfTheSameName`; a name-based lookup
+  does not reproduce the defect at the lower bound, so the red of that point is the contract
+  change itself rather than a failing conversion.
+- The value a quoted integral is replayed through is written by Gson (`JsonPrimitive`), so a
+  control character of a configuration no longer makes the replayed text invalid JSON (comment
+  5091574202). The test `aControlCharacterOfAQuotedValueGivesTheErrorOfTheAdapterNotAParseError`
+  passes with both versions, since both end in the `JsonSyntaxException` of the adapter: the change
+  is a correctness hardening of the replay, and the reply says so.
+- A destination whose description fails keeps its containers, and the red is at the upper bound:
+  `theContainersOfAClassTheDescriberRefusesAreKept` fails on Gson 2.15.0 with the previous
+  `Set.of()`, where an untyped dictionary is a `java.util.LinkedHashMap` and the conversion took
+  the developer's map for one of Gson (comment 5091409309). The earlier evidence of this section
+  was wrong: the probe builds its instance with `gson.fromJson`, so a constructor that refuses the
+  default values does make the description fail, and `readInto` reads the destination anyway.
 
 ---
 

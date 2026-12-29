@@ -23,11 +23,14 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -108,6 +111,24 @@ class GsonUntypedConversionTest {
             return new LinkedList<>(
                     List.of(new Gson().fromJson("{\"k\":1}", Object.class)));
         }
+    }
+
+    /** A value of a sorted set, ordered by its name, holding an untyped section. */
+    static class Named implements Comparable<Named> {
+
+        String name = "n";
+
+        Object extra = null;
+
+        @Override
+        public int compareTo(Named other) {
+            return name.compareTo(other.name);
+        }
+    }
+
+    /** A sorted set of such values. */
+    static class SortedNamed {
+        SortedSet<Named> items = new TreeSet<>();
     }
 
     /** A factory that builds an unmodifiable set holding a section of Gson. */
@@ -257,25 +278,47 @@ class GsonUntypedConversionTest {
     }
 
     @Test
-    void aSetAnAdapterBuildIsRebuiltInItsKind() {
+    void aCollectionAnAdapterBuildThatCannotBeBuiltAgainIsRefused() {
         Config source = JsonFormat.fancyInstance().createConfig();
         source.set("value", 1);
 
-        Unmodifiable read = engine().deserialize(source, Unmodifiable.class);
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, Unmodifiable.class));
 
-        assertInstanceOf(LinkedHashSet.class, read.value);
-        assertInstanceOf(UnmodifiableConfig.class, ((Set<?>) read.value).iterator().next());
+        assertTrue(error.getMessage().contains("cannot be built again"), error.getMessage());
     }
 
     @Test
-    void aCollectionOfNoKnownKindAnAdapterBuildIsAList() {
+    void aCollectionOfNoKindThatCannotBeBuiltAgainIsRefusedToo() {
         Config source = JsonFormat.fancyInstance().createConfig();
         source.set("value", 1);
 
-        UnmodifiableCollection read = engine().deserialize(source, UnmodifiableCollection.class);
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, UnmodifiableCollection.class));
 
-        assertInstanceOf(ArrayList.class, read.value);
-        assertInstanceOf(UnmodifiableConfig.class, ((List<?>) read.value).get(0));
+        assertTrue(error.getMessage().contains("cannot be built again"), error.getMessage());
+    }
+
+    @Test
+    void theElementsOfASortedSetAreConvertedWhateverTheirOrder() {
+        Config first = JsonFormat.fancyInstance().createConfig();
+        first.set("name", "b");
+        first.set("extra", section());
+        Config second = JsonFormat.fancyInstance().createConfig();
+        second.set("name", "a");
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("items", List.of(first, second));
+
+        SortedNamed read = engine().deserialize(source, SortedNamed.class);
+
+        List<String> names = new ArrayList<>();
+        for (Named named : read.items) {
+            names.add(named.name);
+        }
+        assertEquals(List.of("a", "b"), names, "the set is ordered by the value of its elements");
+        assertEquals(1, ((UnmodifiableConfig) read.items.last().extra).entrySet().size(),
+                "the section of an element the set reordered is converted");
+        assertNull(read.items.first().extra, "the element without a section keeps none");
     }
 
     @Test

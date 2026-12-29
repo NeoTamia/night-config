@@ -6,6 +6,7 @@ import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * mode probe of a broken instance.
  */
 class GsonDescriptionCoverageTest {
+
+    /** A box whose variable a declaration may bind to itself. */
+    static class SelfBound<T> {
+        T value = null;
+    }
+
+    /** A variable whose bound names it again, so the bound cannot stand for it. */
+    static class Bounded<T extends Comparable<T>> {
+        Bounded<T> next;
+
+        T bound;
+    }
 
     /** Two fields of one key: Gson refuses the class, so no binding is observed. */
     static class Clash {
@@ -279,6 +292,27 @@ class GsonDescriptionCoverageTest {
         assertTrue(read.sorted.isEmpty(), "the sorted set of the configuration is empty");
     }
 
+
+    /** A variable the declaration binds to itself resolves to its bound instead of looping. */
+    @Test
+    void aVariableTheDeclarationBindsToItselfIsItsBound() {
+        Type selfBound = TypeToken.getParameterized(SelfBound.class,
+                SelfBound.class.getTypeParameters()[0]).getType();
+
+        TypeKeys described = engine().describe(selfBound);
+
+        assertInstanceOf(TypeKeys.Section.class, described);
+    }
+
+    /** A variable the declaration leaves free keeps the bound its own declaration names. */
+    @Test
+    void aFreeVariableWhoseBoundNamesItIsKeptAsTheVariable() {
+        TypeKeys described = engine().describe(Bounded.class);
+
+        TypeKeys.Section section = assertInstanceOf(TypeKeys.Section.class, described);
+        assertEquals(List.of("next", "bound"),
+                section.entries().stream().map(KeyEntry::key).toList());
+    }
 
     /** A description of a type that is not a class Gson knows is refused, not guessed. */
     @Test

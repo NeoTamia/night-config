@@ -273,6 +273,37 @@ class GsonConversionTest {
         SortedSet<String> levels = new TreeSet<>();
     }
 
+    /** An adapter of the developer for an untyped sorted set, which reads a text. */
+    static final class TextSorted extends TypeAdapter<SortedSet<Object>> {
+
+        @Override
+        public void write(JsonWriter out, SortedSet<Object> value) throws IOException {
+            out.value(String.join(",", value.stream().map(String::valueOf).toList()));
+        }
+
+        @Override
+        public SortedSet<Object> read(JsonReader in) throws IOException {
+            SortedSet<Object> read = new TreeSet<>();
+            for (String part : in.nextString().split(",")) {
+                read.add(part);
+            }
+            return read;
+        }
+    }
+
+    /** A key of a dictionary whose name is the written name of another constant. */
+    enum CollidingKey {
+        @SerializedName("B")
+        A,
+        @SerializedName("A")
+        B
+    }
+
+    /** A dictionary keyed by such an enum, whose values are sections. */
+    static class CollidingDictionary {
+        Map<CollidingKey, Filled> entries = new LinkedHashMap<>();
+    }
+
     /** A holder of a sorted set of a type that is not comparable. */
     static class SortedOfPlain {
         SortedSet<Plain> items = new TreeSet<>();
@@ -412,6 +443,19 @@ class GsonConversionTest {
     }
 
     @Test
+    void aSpecialNumberOfASortedSetIsOrderedWithoutADecimalForm() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of(Double.NaN, 1.0));
+
+        Sorted read = engine().deserialize(source, Sorted.class);
+
+        List<Object> elements = new ArrayList<>(read.levels);
+        assertEquals(2, elements.size(), "a NaN is a number, so it is added after the others");
+        assertEquals(1.0, elements.get(0));
+        assertTrue(elements.get(1) instanceof Double number && Double.isNaN(number));
+    }
+
+    @Test
     void aSortedSetDeclaredRawOrdersItsNumbersToo() {
         Config source = JsonFormat.fancyInstance().createConfig();
         source.set("levels", List.of(2.5, 1));
@@ -473,6 +517,46 @@ class GsonConversionTest {
         Sorted read = engine().deserialize(writeFields(engine(), source), Sorted.class);
 
         assertEquals(List.of("a", "b"), new ArrayList<>(read.levels));
+    }
+
+    @Test
+    void aSortedSetTheDeveloperAdaptsIsReadByThatAdapter() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(new TypeToken<SortedSet<Object>>() {
+                }.getType(), new TextSorted())
+                .create());
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", "b,a");
+
+        Sorted read = engine.deserialize(source, Sorted.class);
+
+        assertEquals(List.of("a", "b"), new ArrayList<>(read.levels));
+    }
+
+    @Test
+    void aDictionaryKeyIsTheOneGsonReadsWhenTheNamesCollide() {
+        // Gson reads "A" as the constant whose @SerializedName is "A", which is B, and "B" as A:
+        // the name of a constant is the name its annotation gives it, not the java one
+        Config byA = JsonFormat.fancyInstance().createConfig();
+        byA.set("name", "written under A");
+        Config extra = JsonFormat.fancyInstance().createConfig();
+        extra.set("k", 1);
+        byA.set("extra", extra);
+        Config byB = JsonFormat.fancyInstance().createConfig();
+        byB.set("name", "written under B");
+        Config entries = JsonFormat.fancyInstance().createConfig();
+        entries.set("A", byA);
+        entries.set("B", byB);
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("entries", entries);
+
+        CollidingDictionary read = engine().deserialize(source, CollidingDictionary.class);
+
+        assertEquals("written under A", read.entries.get(CollidingKey.B).name,
+                "the member written under A is read as the constant B");
+        assertInstanceOf(UnmodifiableConfig.class, read.entries.get(CollidingKey.B).extra,
+                "the conversion follows the member Gson read the value from");
+        assertEquals("written under B", read.entries.get(CollidingKey.A).name);
     }
 
     @Test
@@ -613,6 +697,57 @@ class GsonConversionTest {
         assertTrue(error.getMessage().contains("this key cannot be written"), error.getMessage());
     }
 
+    /** A key whose adapter writes a structure, so a complex dictionary cannot name it itself. */
+    static final class StructuredKey {
+
+        @Override
+        public String toString() {
+            return "structured";
+        }
+    }
+
+    /** A dictionary of such keys, whose value cannot be written. */
+    static class StructuredKeys {
+        Map<StructuredKey, Plain> entries = new LinkedHashMap<>();
+    }
+
+    @Test
+    void aKeyItsAdapterWritesAsAStructureIsNamedByItsText() {
+        StructuredKeys source = new StructuredKeys();
+        source.entries.put(new StructuredKey(), new Plain());
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .enableComplexMapKeySerialization()
+                .registerTypeAdapter(StructuredKey.class, new TypeAdapter<StructuredKey>() {
+                    @Override
+                    public void write(JsonWriter out, StructuredKey value) throws IOException {
+                        out.beginObject();
+                        out.endObject();
+                    }
+
+                    @Override
+                    public StructuredKey read(JsonReader in) {
+                        throw new UnsupportedOperationException("this key cannot be read");
+                    }
+                })
+                .registerTypeAdapter(Plain.class, new TypeAdapter<Plain>() {
+                    @Override
+                    public void write(JsonWriter out, Plain value) throws IOException {
+                        throw new IllegalStateException("this value cannot be written");
+                    }
+
+                    @Override
+                    public Plain read(JsonReader in) {
+                        throw new UnsupportedOperationException("this value cannot be read");
+                    }
+                })
+                .create());
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> writeFields(engine, source));
+
+        assertEquals(List.of("entries", "structured"), error.getConfigPath());
+    }
+
     @Test
     void aDictionaryIsWrittenWithTheTextOfItsKeysUnlessGsonWritesTheirAdapter() {
         RenamedDictionary source = new RenamedDictionary();
@@ -636,6 +771,30 @@ class GsonConversionTest {
         assertEquals((Object) RenamedLevelForMap.HIGH,
                 GsonSerdeEngine.of(new GsonBuilder().enableComplexMapKeySerialization().create())
                         .readKey("hi", RenamedLevelForMap.class));
+        assertNull(engine().readKey("abc", int.class),
+                "a key the adapter cannot read is no key of the dictionary");
+    }
+
+    @Test
+    void aFactoryThatRefusesTheDictionaryLeavesTheSimpleMode() {
+        // the mode probe writes a dictionary of one entry: a factory of the developer that refuses
+        // it leaves the mode unobserved, and the engine names its keys by their text
+        Gson gson = new GsonBuilder().registerTypeAdapterFactory(new TypeAdapterFactory() {
+            @Override
+            public <T> TypeAdapter<T> create(Gson ignored, TypeToken<T> type) {
+                if (Map.class.isAssignableFrom(type.getRawType())) {
+                    throw new IllegalStateException("no dictionary here");
+                }
+                return null;
+            }
+        }).create();
+
+        RenamedDictionary source = new RenamedDictionary();
+        source.entries.put(RenamedLevelForMap.HIGH, 2);
+
+        // the factory still refuses the dictionary of the source, so the write fails, but the
+        // engine was built and its keys were named by their text
+        assertThrows(SerdeException.class, () -> writeFields(GsonSerdeEngine.of(gson), source));
     }
 
     @Test

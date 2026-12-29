@@ -27,12 +27,10 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
-import java.util.TreeSet;
 
 /**
  * Turns the sections Gson builds for untyped targets ({@code Object}, the values of a
@@ -372,7 +370,12 @@ final class UntypedValues {
     static Type resolve(Type type, Map<TypeVariable<?>, Type> variables) {
         if (type instanceof TypeVariable<?> variable) {
             Type declared = variables.get(variable);
-            return declared == null ? boundOf(variable) : resolve(declared, variables);
+            if (declared == null || declared == variable) {
+                // a variable the declaration binds to itself, which `Box<T>` read as `Box<T>`
+                // gives: followed, it resolves to itself for ever (comment 5092373558)
+                return boundOf(variable);
+            }
+            return resolve(declared, variables);
         }
         if (type instanceof WildcardType wildcard) {
             Type[] upper = wildcard.getUpperBounds();
@@ -399,11 +402,19 @@ final class UntypedValues {
 
     /**
      * @param variable a variable the declaration does not bind
-     * @return its bound when it is a class, {@code Object} otherwise
+     * @return its bound when a class can stand for it ({@code Object} when it declares none), the
+     *         variable itself when its bound names it again ({@code T extends Comparable<T>}),
+     *         which no class satisfies
      */
     private static Type boundOf(TypeVariable<?> variable) {
         Type[] bounds = variable.getBounds();
-        return bounds.length > 0 && bounds[0] instanceof Class<?> ? bounds[0] : Object.class;
+        if (bounds[0] instanceof Class<?> bound) {
+            return bound;
+        }
+        // a bound such as `Comparable<T>`: replacing the variable by a class would give a type Gson
+        // refuses, while the declaration of the field, with its variable, is one Gson builds
+        // (code review of the PR, comment 5092373558)
+        return variable;
     }
 
     /**
@@ -606,7 +617,10 @@ final class UntypedValues {
         }
         // a collection that is not a list cannot be walked in place: the elements are converted
         // into a collection of the same kind, and the original is kept when nothing changed
-        JsonArray tree = member instanceof JsonArray array ? array : null;
+        // a sorted set orders its elements itself, so the index of an element says nothing of the
+        // member it was read from: none is followed (code review of the PR, comment 5092373579)
+        JsonArray tree = collection instanceof SortedSet<?> || !(member instanceof JsonArray array)
+                ? null : array;
         List<Object> converted = new ArrayList<>(collection.size());
         boolean changed = false;
         int index = 0;
@@ -629,20 +643,20 @@ final class UntypedValues {
     /**
      * @param source a collection of the developer or of Gson
      * @return an empty collection of the same kind, which accepts the converted elements
+     * @throws SerdeException if the collection cannot be built again, since the elements it would
+     *                        lose are the ones the read converted: a silent loss breaks rule D1
+     *                        (code review of the PR, comment 5092373583)
      */
+    @SuppressWarnings("unchecked")
     private static Collection<Object> collectionLike(Collection<?> source) {
         try {
             return (Collection<Object>) source.getClass().getDeclaredConstructor().newInstance();
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // an immutable or a package-private collection: the kind is kept instead
+        } catch (ReflectiveOperationException | RuntimeException cannotBeBuilt) {
+            throw new SerdeException("The collection of the read, a " + source.getClass().getName()
+                    + ", cannot be built again to hold the elements the conversion changed:"
+                    + " declare a collection the engine can build, or one whose elements it does"
+                    + " not convert (E14)", cannotBeBuilt);
         }
-        if (source instanceof SortedSet<?>) {
-            return new TreeSet<>();
-        }
-        if (source instanceof Set<?>) {
-            return new LinkedHashSet<>();
-        }
-        return new ArrayList<>();
     }
 
     /**

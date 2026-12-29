@@ -376,23 +376,21 @@ public final class GsonSerdeEngine
      * @param keyType the declared type of the keys of the dictionary
      * @return the key Gson reads, or null when it cannot read it
      */
-    @SuppressWarnings("unchecked")
     @Nullable Object readKey(@NotNull String name, @NotNull Type keyType) {
-        if (!complexMapKeys) {
-            // the name of a simple key is the text of the key: an enum pairs with the constant
-            // whose text it is, before the adapter is asked for the written name
-            Object byText = keyOfText(name, keyType);
-            if (byText != null) {
-                return byText;
-            }
-        }
         try {
             TypeAdapter<?> adapter = gson.getAdapter(TypeToken.get(keyType));
-            return ((TypeAdapter<Object>) adapter).fromJsonTree(new JsonPrimitive(name));
-        } catch (RuntimeException exception) {
-            // a name Gson cannot read is a key of none of the values of the dictionary
-            return null;
+            @SuppressWarnings("unchecked")
+            Object byAdapter = ((TypeAdapter<Object>) adapter).fromJsonTree(new JsonPrimitive(name));
+            if (byAdapter != null) {
+                // the adapter is what Gson read the key with: a name that collides with the java
+                // name of another constant still pairs with the constant Gson kept
+                // (code review of the PR, comment 5092373569)
+                return byAdapter;
+            }
+        } catch (RuntimeException ignored) {
+            // the adapter cannot read the name: the text of the key may still be one
         }
+        return keyOfText(name, keyType);
     }
 
     /**
@@ -441,12 +439,13 @@ public final class GsonSerdeEngine
             JsonElement tree = gson.toJsonTree(probe,
                     new TypeToken<Map<ModeProbe, Integer>>() {
                     }.getType());
-            if (tree instanceof JsonObject object) {
-                return object.has("written");
-            }
-            // a dictionary of complex keys is written as pairs, which is the mode of the adapter
-            return tree != null && tree.isJsonArray();
+            // the probe key writes a single value, so the dictionary is an object either way: what
+            // changes is the name of its entry, which is the text of the key in a simple
+            // dictionary and what its adapter writes in a complex one
+            return tree instanceof JsonObject object && object.has("written");
         } catch (RuntimeException exception) {
+            // a factory of the developer refuses this dictionary: its keys are named by their text,
+            // which is the mode the engine assumes when it cannot observe it
             return false;
         }
     }

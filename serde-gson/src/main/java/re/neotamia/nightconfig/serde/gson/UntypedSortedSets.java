@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.NavigableSet;
 import java.util.SortedSet;
@@ -44,6 +45,15 @@ import java.util.TreeSet;
 final class UntypedSortedSets implements TypeAdapterFactory {
 
     /**
+     * The adapter Gson gives a collection, probed once: only a set Gson reads with it is wrapped,
+     * so that an adapter of the developer keeps its own values (code review of the PR, comment
+     * 5092373573).
+     */
+    private static final Class<?> GSON_COLLECTION =
+            new Gson().getAdapter(new TypeToken<List<String>>() {
+            }).getClass();
+
+    /**
      * The advice of a sorted set whose elements of a declared type are not comparable: the set
      * needs elements it can order, or a comparator, which the read cannot supply.
      */
@@ -68,8 +78,12 @@ final class UntypedSortedSets implements TypeAdapterFactory {
             // a declared element type is the business of Gson: its own order is the one of the user
             return null;
         }
-        return new Adapter<>(gson.getDelegateAdapter(this, type),
-                gson.getAdapter(TypeToken.get(Object.class)));
+        TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
+        if (delegate.getClass() != GSON_COLLECTION) {
+            // an adapter of the developer reads this set: it decides what its elements are
+            return null;
+        }
+        return new Adapter<>(delegate, gson.getAdapter(TypeToken.get(Object.class)));
     }
 
     /**

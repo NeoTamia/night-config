@@ -408,6 +408,22 @@ class GsonConversionTest {
         assertEquals("a", valueOf(second.payload));
     }
 
+    @Test
+    void theMemberGsonKeptDecidesTheFieldsTheConversionFollows() {
+        // the first key fills only the name of the section, the last one its untyped extra: Gson
+        // keeps the last value, so the conversion must follow the last member, or extra stays a
+        // dictionary of Gson
+        Config onlyName = JsonFormat.fancyInstance().createConfig();
+        onlyName.set("name", "x");
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("first", onlyName);
+        source.set("second", extra("b"));
+
+        BothKeys read = engine().deserialize(source, BothKeys.class);
+
+        assertEquals("b", valueOf(read.payload));
+    }
+
     private static Config bothKeys(String firstMember, String secondMember) {
         Config source = JsonFormat.fancyInstance().createConfig();
         source.set("first", extra(firstMember));

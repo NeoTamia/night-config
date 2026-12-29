@@ -78,6 +78,12 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
   tasks compare against this list.
 - [ ] T003 Open the stack with the branch of Phase 2: `gh stack init --base dev feat/004-portable-patterns`.
   **Done when**: `gh stack view` lists `feat/004-portable-patterns` on top of `dev`.
+  Early path (only with the agreement of the user, when T001 fails because spec 003 is not merged yet and
+  its branch has finished its Phase 4, R14): `gh stack init --base feat/003-serde-engines
+  feat/004-portable-patterns`. **Done when**: `gh stack view` lists `feat/004-portable-patterns` on top of
+  `feat/003-serde-engines`, and the check of T001 restricted to `ConfigKeyDescriber`, `TypeKeys`,
+  `KeyEntry` and `getConfigPath` prints nothing on that branch. Phase 6 then waits until the metadata layer
+  and the two engine modules are on the base (rerun T001 in full).
 
 ---
 
@@ -120,8 +126,9 @@ FR-022, SC-003).
     of the line;
   - the translation of each row of § 2 (`javaPattern()`, package-private) is the one of the table;
   - `compile` returns an equal object for the same source, and `find` is safe from several threads;
-  - `^(?:a|b)*$` on a 10,000-character text, on the test thread: `find` raises `SerdeException` (message
-    with the pattern and the length), never `StackOverflowError`; `^[ab]*$` on 1,000,000 characters
+  - `^(?:a|b)*$` on a 100,000-character text, run on a thread created with a stack of 256 KiB
+    (`new Thread(null, task, "small-stack", 256 * 1024)`, so the result does not depend on `-Xss`): `find`
+    raises `SerdeException` (message with the pattern and the length), never `StackOverflowError`; `^[ab]*$` on 1,000,000 characters
     matches (contract pattern-subset § 4, constitution IV).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`PortablePattern` absent).
   Depends on T005.
@@ -207,8 +214,8 @@ and the scripts): `./gradlew :core:check` succeeds.
   - one test per row of § 7, with the exact message (`Invalid constraint on field <Class>.<field>: ...`),
     including each family of R2 refused on a wrong type (`Object`, `Number`, `Optional<String>`, an enum,
     `char`, a type variable, `LocalDate`), the intervals outside the type (`@SerdeMin(300)` on a `byte`,
-    `@SerdeDecimalMin(0.5) @SerdeDecimalMax(0.9)` on an `int`) while `@SerdeMax(1000)` on a `byte` stays
-    accepted, the pattern refusal with construct and position, an allowed
+    `@SerdeDecimalMin(0.5) @SerdeDecimalMax(0.9)` on an `int`) while `@SerdeMax(1000)` on a `byte` and
+    `@SerdeDecimalMin(1e100)` on a `float` (positive infinity) stay accepted, the pattern refusal with construct and position, an allowed
     value refused by `@SerdeLength` and by `@SerdePattern`;
   - `FieldConstraints.Pattern` of a `@SerdePattern` field: `source()` as written, `accepts` searches
     anywhere (`"b"` accepts `"abc"`, `"^b"` refuses it), equal for the same source;

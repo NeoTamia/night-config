@@ -74,7 +74,7 @@ in these constructs: `.`, a class and a quantifier apply to a whole supplementar
 | class escape as the end of a range (`[\d-z]`) | `class escape in a range` |
 | `\uD800` to `\uDFFF` escaped | `surrogate escape` |
 | quantified lookahead (`(?=a)*`) | `quantified lookahead` |
-| quantifier without an atom (`*a`, `a**`, `|*`) | `nothing to repeat` |
+| quantifier without an atom (`*a`, `a**`, `\|*`) | `nothing to repeat` |
 | lone `{`, `}` or `]` | `lone brace or bracket` |
 | `{n,m}` with `n > m`; unbalanced parentheses; unterminated class or escape | invalid pattern (detail in the message) |
 

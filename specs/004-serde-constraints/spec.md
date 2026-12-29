@@ -219,7 +219,7 @@ A developer who switches from the default engine to the Gson or Jackson engine o
 - **SC-005**: With Gson and with Jackson, 100% of the cases of the constraint suite give the same violations as the default engine.
 - **SC-006**: 100% of the existing test suite of the fork passes unmodified, and the API compatibility check reports no break.
 - **SC-007**: A developer who knows the deprecated `@Spec*` annotations or Bean Validation declares the constraints of a model of 10 fields in less than 10 minutes from the documentation.
-- **SC-008**: For 100% of the evaluation cases (every assertion condition, both phases, a throwing `CUSTOM` check, nested sections and lists, with the default engine, Gson and Jackson), the evaluation reports every failure with its path, and a normal conversion of the same value still raises the first failed assertion.
+- **SC-008**: For 100% of the evaluation cases (every assertion condition, both phases, a throwing `CUSTOM` check, nested sections and lists, with the default engine, Gson and Jackson), the evaluation reports every failure with its path, and a normal conversion of the same value still raises its first error as today: the first failed assertion, except for a write that also violates a constraint, which raises the constraint error first (constraints before assertions on write).
 
 ## Assumptions
 

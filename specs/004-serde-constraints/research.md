@@ -471,8 +471,10 @@ reason:
 - a decimal bound NaN or infinite;
 - a minimum above the maximum, or equal with one end exclusive;
 - an interval that no value of the declared type can satisfy: the interval intersected with the
-  capacity of the type (`byte`: -128 to 127; `float` and `double`: their finite range; no limit for
-  `BigInteger` and `BigDecimal`) is empty, or, for an integer type, contains no integer
+  capacity of the type (`byte`: -128 to 127; `float` and `double`: their finite range plus the
+  infinities that the bounds accept (R3: positive infinity satisfies every minimum and violates every
+  maximum, negative infinity the reverse), so `@SerdeDecimalMin(1e100)` on a `float` is accepted, positive
+  infinity being its only value; no limit for `BigInteger` and `BigDecimal`) is empty, or, for an integer type, contains no integer
   (`@SerdeMin(300)` on a `byte`; `@SerdeDecimalMin(0.5) @SerdeDecimalMax(0.9)` on an `int`). A bound
   wider than the type stays accepted when the intersection is not empty;
 - `@SerdeLength` or `@SerdeSize` with `min < 0`, `max < 0` or `max < min`;

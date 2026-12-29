@@ -32,7 +32,10 @@ with a nested section `limits` (`@SerdeMax(100) int players`) and a list `backup
 2. Fix the file and read it again. Expected: the object, with the same values as before this feature.
 3. Set `ratio = 0` in the object and write it with `ObjectSerializer.standard().serializeFields(...)`.
    Expected: `ratio: must be greater than 0, found 0.0`, and the destination configuration is empty.
-4. `name = "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"` (16 emoji) is accepted, 17 is refused (`found "..." (17 characters)`).
+4. Set `ratio` back to `0.5`, and add to the model a field with a length only,
+   `@SerdeLength(max = 16) String title` (unlike `name`, it has no ASCII pattern). With every other value
+   valid, `title = "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"` (16 emoji) is accepted and 17 emoji are refused
+   (`title: must have at most 16 characters, found "..." (17 characters)`).
 
 Run: `./gradlew :core:test --tests '*DefaultEngineConstraintTest'`.
 

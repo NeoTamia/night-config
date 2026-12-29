@@ -153,7 +153,9 @@ final class GsonFields {
      * {@code @Since} and {@code @Until}, the strategies of the developer, its version).
      * <p>
      * Building the adapter of the class is what fills the set, so a class Gson cannot adapt gives
-     * an empty set and the caller falls back on the description.
+     * an empty set and the caller falls back on the description. The adapters of the field types
+     * are built on the way, so only the fields declared by the class or one of its superclasses
+     * are kept.
      *
      * @param gson the derived instance
      * @param type the class to observe
@@ -166,7 +168,11 @@ final class GsonFields {
                     .addDeserializationExclusionStrategy(new ExclusionStrategy() {
                         @Override
                         public boolean shouldSkipField(FieldAttributes attributes) {
-                            names.add(attributes.getName());
+                            // building the adapter of the class builds those of its field types
+                            // too: only a field of the class or of a superclass is one of its own
+                            if (attributes.getDeclaringClass().isAssignableFrom(type)) {
+                                names.add(attributes.getName());
+                            }
                             return false;
                         }
 

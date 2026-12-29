@@ -692,6 +692,20 @@ class GsonConversionTest {
         Object payload = new LinkedHashMap<>(Map.of("mine", 1));
     }
 
+    /** A section whose own field shares the name of the excluded field of its holder. */
+    static class Nested {
+        Object payload;
+    }
+
+    static class SwappedWithNested {
+        transient Object data = null;
+
+        @SerializedName("data")
+        Object payload = new LinkedHashMap<>(Map.of("mine", 1));
+
+        Nested nested;
+    }
+
     /** A configuration with one member. */
     private static Config member(String key, Object value) {
         Config config = Config.inMemory();
@@ -1155,6 +1169,34 @@ class GsonConversionTest {
                 "the field Gson binds kept the dictionary of Gson");
         assertInstanceOf(LinkedHashMap.class, read.payload,
                 "the read converted the default of a field it does not read");
+    }
+
+    @Test
+    void aFieldOfANestedTypeDoesNotMakeTheExcludedFieldOfItsHolderBound() {
+        ExclusionStrategy noOwnPayload = new ExclusionStrategy() {
+            @Override
+            public boolean shouldSkipField(FieldAttributes attributes) {
+                return attributes.getName().equals("payload")
+                        && attributes.getDeclaringClass() != Nested.class;
+            }
+
+            @Override
+            public boolean shouldSkipClass(Class<?> type) {
+                return false;
+            }
+        };
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.STATIC)
+                .setExclusionStrategies(noOwnPayload)
+                .create());
+        Config source = member("data", member("x", 1));
+
+        SwappedWithNested read = engine.deserialize(source, SwappedWithNested.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.data,
+                "the field Gson binds kept the dictionary of Gson");
+        assertInstanceOf(LinkedHashMap.class, read.payload,
+                "the field of a nested type made the excluded field of its holder bound");
     }
 
     @Test

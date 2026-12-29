@@ -874,7 +874,9 @@ The Gson engine refuses a local, anonymous or synthetic class instead of writing
 only for the value it is given: a field of type `Object` that holds an anonymous class, inside a
 named class, is written as a `null` entry, because the exclusions of Gson answer before any factory
 of the module. An enum constant that has a body is not concerned, it is written under the name of
-its constant.
+its constant. A constant held by a configuration is written as Gson writes it, so a `@SerializedName`
+applies in both directions: a configuration holding `Level.LOW`, whose constant is renamed `low`, is
+read into a field of that enum.
 
 Describing the keys of a type reads one key at a time, in a reader that refuses every value, so that
 a description never writes into the class it describes. An adapter of yours that builds its value

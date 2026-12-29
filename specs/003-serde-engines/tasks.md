@@ -209,8 +209,8 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   through the same key, and an alternate name of the naming strategy are read as Gson reads them,
   and so that the value a constructor built for a key the file does not carry keeps its value at
   both bounds. `deserializeFields` also keeps the containers reachable from those fields before the
-  read, and a static field Gson binds (an instance whose exclusions keep the statics) is converted
-  like an instance field. A graph
+  read, and a static field Gson binds (an instance whose exclusions keep the statics, on read or on
+  write) is converted like an instance field. A graph
   deeper than 512 levels is a `SerdeException` rather than a `StackOverflowError`. A configuration
   obtained this way is in memory:
   the format of the file is not reachable from an adapter, which Gson builds once for the whole
@@ -1635,6 +1635,27 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
   compare the class of the derived adapter with the class of the reflective adapter of a plain Gson,
   observed on `PlainProbe`, so a class whose `@Since` and `@Until` fields share a key under the
   version of the environment is described key by key instead of being refused.
+
+### Reds observed while fixing the eleventh review (T001 to T033)
+
+- `anEnumValueOfTheConfigurationIsReadUnderItsWrittenName`: `SerdeException: ... Unknown constant
+  "LOW" for the enum ...; accepted names: low, HIGH`, since `JsonTreeConverter` wrote the java name
+  of the constant of a configuration value and `StrictEnums` refuses a name Gson does not write.
+- `aStaticFieldGsonReadsButNeverWritesIsDescribed`: `AssertionError: no entry for the key data in
+  [name]`, the description dropping a static field Gson reads but never writes.
+
+### Deviations recorded while fixing the eleventh review
+
+- **A constant of a configuration is written by Gson**: `JsonTreeConverter` takes an
+  `JsonTreeConverter.Enums`, and `GsonSerdeEngine` answers with
+  `gson.toJsonTree(constant, constant.getDeclaringClass())`, so a `@SerializedName` applies in both
+  directions and an enum constant with a body is written as the enum writes it. The converter is
+  built in the constructor of the engine, after its derived instance.
+- **A static field is a key of the description as soon as Gson keeps it on one side**: the read of
+  every candidate is observed before the static fields are filtered, so a static field an exclusion
+  keeps on read, and whose write is excluded, is described (write `ALWAYS`, read `NEVER`) and its
+  read value is converted. The probe of a read refuses every member value, so a static is still
+  never written by a description (rule K7).
 
 ---
 

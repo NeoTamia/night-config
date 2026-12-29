@@ -1810,9 +1810,11 @@ The 22 threads of CodeRabbit, plus the count of E14 found by NTReview.
   which the tests of the two modes pin at both bounds.
 - Two keys of one field, the primary one and an alternate one, leave the conversion with the member
   Gson kept, which is the last one of the tree (`put` instead of `putIfAbsent`, comment
-  5091602184). The regression test passes with both versions at both bounds: the member is only
-  used for the untyped conversion of the section, and the two orders I built do not make the two
-  choices differ, so the red of this point is not observed and the reply says so.
+  5091602184). The member only drives the untyped conversion of the section, so the two orders of
+  `aFieldFilledByItsPrimaryKeyAndItsAlternateKeyKeepsTheLastValueRead` do not tell the two choices
+  apart; `theMemberGsonKeptDecidesTheFieldsTheConversionFollows` does: the primary key fills only
+  `name` and the alternate one the untyped `extra`, which stays a dictionary of Gson with
+  `putIfAbsent` (red at both bounds) and is a configuration with `put`.
 - The value a quoted integral is replayed through is written by Gson (`JsonPrimitive`), so a
   control character of a configuration no longer makes the replayed text invalid JSON (comment
   5091574202). The test `aControlCharacterOfAQuotedValueGivesTheErrorOfTheAdapterNotAParseError`

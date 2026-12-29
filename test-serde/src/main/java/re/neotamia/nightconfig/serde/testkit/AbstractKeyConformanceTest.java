@@ -108,6 +108,8 @@ public abstract class AbstractKeyConformanceTest {
         for (int index = 0; index < samples.size(); index++) {
             Object sample = samples.get(index);
             String name = sample.getClass().getSimpleName() + " (" + index + ")";
+            tests.add(DynamicTest.dynamicTest(name + " writes the shape it describes",
+                    () -> assertTopLevelShape(sample)));
             tests.add(DynamicTest.dynamicTest(name + " writes the described keys",
                     () -> assertWrittenKeys(sample)));
             tests.add(DynamicTest.dynamicTest(name + " accepts the alternate keys",
@@ -126,6 +128,38 @@ public abstract class AbstractKeyConformanceTest {
                     () -> assertStaticFieldsAreKept(sample)));
         }
         return tests;
+    }
+
+    /**
+     * The description of a class must agree with the shape the serializer writes for it: a section
+     * is a configuration, a constant its written name, a single value neither. A description that
+     * disagrees fails here instead of aborting the conversion checks with an assumption (code
+     * review of the PR, comment 5091409380).
+     *
+     * @param sample a sample of the suite
+     */
+    private void assertTopLevelShape(Object sample) {
+        TypeKeys keys = describer().describe(sample.getClass());
+        Object written = engineSerializer().serialize(sample,
+                () -> InMemoryFormat.defaultInstance().createConfig());
+        String subject = sample.getClass().getSimpleName() + " is described as "
+                + keys.getClass().getSimpleName();
+        if (keys instanceof TypeKeys.Section) {
+            assertInstanceOf(UnmodifiableConfig.class, written, subject + " and written as a section");
+        } else if (keys instanceof TypeKeys.EnumConstants constants) {
+            assertEquals(constants.writtenNames().get(sample), written,
+                    subject + " and written as the name of a constant");
+        } else if (keys instanceof TypeKeys.Value described) {
+            if (described.reason() == TypeKeys.Value.Reason.MAP) {
+                assertInstanceOf(UnmodifiableConfig.class, written,
+                        subject + " and written as a dictionary");
+            } else if (described.reason() == TypeKeys.Value.Reason.COLLECTION) {
+                assertInstanceOf(List.class, written, subject + " and written as a collection");
+            } else {
+                assertFalse(written instanceof UnmodifiableConfig,
+                        subject + " and written as a single value, not as a section");
+            }
+        }
     }
 
     private void assertWrittenKeys(Object sample) {
@@ -150,8 +184,9 @@ public abstract class AbstractKeyConformanceTest {
         for (KeyEntry entry : section.entries()) {
             for (String alternate : entry.alternateKeys()) {
                 Config source = newConfig();
-                source.set(List.of(alternate), written.get(entry.key()));
+                source.set(List.of(alternate), written.get(List.of(entry.key())));
                 Object destination = Models.blank(sample.getClass());
+                derange(entry, destination, sample);
 
                 engineDeserializer().deserializeFields(source, destination);
 
@@ -172,7 +207,7 @@ public abstract class AbstractKeyConformanceTest {
                 continue;
             }
             Config source = newConfig();
-            source.set(List.of(entry.key()), written.get(entry.key()));
+            source.set(List.of(entry.key()), written.get(List.of(entry.key())));
             Object destination = Models.blank(sample.getClass());
             Object before = fieldValue(entry, destination);
 
@@ -197,6 +232,12 @@ public abstract class AbstractKeyConformanceTest {
             destination = engineDeserializer().deserialize(written, sample.getClass());
         } else {
             destination = Models.blank(sample.getClass());
+            for (KeyEntry entry : section.entries()) {
+                if (entry.readSkip() == KeyEntry.Skip.NEVER
+                        && entry.writeSkip() != KeyEntry.Skip.ALWAYS) {
+                    derange(entry, destination, sample);
+                }
+            }
             engineDeserializer().deserializeFields(written, destination);
         }
 
@@ -218,7 +259,7 @@ public abstract class AbstractKeyConformanceTest {
         TypeKeys.Section section = sectionOf(sample);
         Config written = write(sample);
         for (KeyEntry entry : section.entries()) {
-            Object value = written.get(entry.key());
+            Object value = written.get(List.of(entry.key()));
             if (value == null || !hasShapeOfItsType(entry)) {
                 continue;
             }
@@ -255,7 +296,7 @@ public abstract class AbstractKeyConformanceTest {
                     || value.reason() != TypeKeys.Value.Reason.ADAPTER) {
                 continue;
             }
-            Object writtenValue = written.get(entry.key());
+            Object writtenValue = written.get(List.of(entry.key()));
             assertFalse(writtenValue instanceof UnmodifiableConfig,
                     "the key " + entry.key() + " holds a section, not a single value");
         }
@@ -270,10 +311,12 @@ public abstract class AbstractKeyConformanceTest {
                 continue;
             }
             Object value = fieldValue(entry, sample);
-            if (value == null) {
+            if (value == null || !written.contains(List.of(entry.key()))) {
+                // a key the sample does not write has no written name to compare: the written-key
+                // check of the suite is the one that reports an omission it disagrees with
                 continue;
             }
-            assertEquals(constants.writtenNames().get(value), written.get(entry.key()),
+            assertEquals(constants.writtenNames().get(value), written.get(List.of(entry.key())),
                     "the written name of the key " + entry.key());
         }
     }
@@ -358,6 +401,46 @@ public abstract class AbstractKeyConformanceTest {
             keys.add(entry.getKey());
         }
         return keys;
+    }
+
+    /**
+     * Starts the field of a key at a value a read must replace: a reference field becomes null, a
+     * primitive leaves its blank value, so an engine that ignores the key cannot pass by reading
+     * the value the sample already had (code review of the PR, comment 5091409364).
+     *
+     * @param entry       the key whose field is reset
+     * @param destination the instance the suite reads into
+     * @param sample      the sample the read must give back
+     */
+    private static void derange(KeyEntry entry, Object destination, Object sample) {
+        Field field = entry.field();
+        assertNotNull(field, "no field for the key " + entry.key());
+        if (Modifier.isStatic(field.getModifiers())) {
+            return;
+        }
+        Class<?> type = field.getType();
+        Object value;
+        if (!type.isPrimitive()) {
+            value = null;
+        } else if (type == boolean.class) {
+            value = !((Boolean) fieldValue(entry, sample));
+        } else if (type == char.class) {
+            value = ((Character) fieldValue(entry, sample)) == 0 ? 'x' : (char) 0;
+        } else if (type == int.class || type == long.class || type == float.class
+                || type == double.class) {
+            value = ((Number) fieldValue(entry, sample)).doubleValue() == 0 ? 1 : 0;
+        } else {
+            // a narrow primitive: its blank value is the only portable distinct one
+            return;
+        }
+        try {
+            if (!field.canAccess(destination)) {
+                field.setAccessible(true);
+            }
+            field.set(destination, value);
+        } catch (ReflectiveOperationException | RuntimeException exception) {
+            throw new AssertionError("cannot reset the field " + field, exception);
+        }
     }
 
     private static Object fieldValue(KeyEntry entry, Object instance) {

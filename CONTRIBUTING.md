@@ -87,8 +87,8 @@ fork supports. Both live in [`gradle/libs.versions.toml`](./gradle/libs.versions
 
 To raise a bound:
 
-1. change `gson` (or `gsonUpperBound`) in `gradle/libs.versions.toml`, and keep the other bound
-   above it;
+1. change `gson` (or `gsonUpperBound`) in `gradle/libs.versions.toml`, keeping `gson` at or
+   below `gsonUpperBound`;
 2. run `./gradlew :serde-gson:check`, which runs the tests twice: against the lower bound (`test`)
    and against the upper bound (`gsonUpperBound`);
 3. if a test fails at the upper bound only, the behaviour of Gson changed: adapt the module, and not

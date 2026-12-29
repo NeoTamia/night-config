@@ -13,9 +13,10 @@ public class Base {
 
     @Override
     public boolean equals(Object other) {
-        if (!(other instanceof Base base)) {
+        if (other == null || other.getClass() != getClass()) {
             return false;
         }
+        Base base = (Base) other;
         return baseValue == base.baseValue && Objects.equals(baseName, base.baseName);
     }
 

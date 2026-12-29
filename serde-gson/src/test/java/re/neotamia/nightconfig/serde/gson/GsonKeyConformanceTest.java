@@ -50,6 +50,15 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
         int count = 2;
     }
 
+    /**
+     * A rename that holds a dot: the key of the description is one key, not a path, so a read of
+     * the serialized key must not be split (code review of the PR, comment 5091409354).
+     */
+    static class Dotted {
+        @SerializedName(value = "a.b", alternate = {"caption"})
+        String caption = "dotted";
+    }
+
     /** A field exposed for writing only, and a field written by its own adapter. */
     static class Exposed {
         @Expose(serialize = false)
@@ -177,7 +186,7 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
 
     @Override
     protected List<Object> extraSamples() {
-        return List.of(new Renamed(), new Exposed(), new Labelled(),
+        return List.of(new Renamed(), new Dotted(), new Exposed(), new Labelled(),
                 new Recorder(7, "record value"));
     }
 

@@ -106,6 +106,55 @@ class GsonErrorTest {
         Failing field = new Failing(1);
     }
 
+    /** A holder whose map writes one value, then one whose adapter refuses. */
+    static class MixedMap {
+        Map<String, Object> entries = new LinkedHashMap<>();
+    }
+
+    /** A holder whose list writes one value, then one whose adapter refuses. */
+    static class MixedList {
+        List<Object> entries = new ArrayList<>();
+    }
+
+    /** A holder whose array writes one value, then one whose adapter refuses. */
+    static class MixedArray {
+        Object[] entries = new Object[0];
+    }
+
+    /** A holder whose first field writes, and whose second one refuses. */
+    static class MixedFields {
+        String ok = "fine";
+
+        Failing bad = new Failing(2);
+    }
+
+    /** A chain of holders, deeper than the descent of an error follows. */
+    static class Chained {
+        Chained next = null;
+
+        Failing bad = null;
+    }
+
+    /** A holder the describer refuses: no instance can be built for its probe. */
+    static class RefusedWrite {
+        private final int value;
+
+        Failing bad = new Failing(2);
+
+        RefusedWrite(int value) {
+            this.value = value;
+        }
+    }
+
+    /** A record the describer refuses, whose component holds the value that fails. */
+    record RefusedRead(int port, Server server) {
+        RefusedRead {
+            if (port <= 0) {
+                throw new IllegalArgumentException("a port is positive");
+            }
+        }
+    }
+
     private static GsonSerdeEngine engine() {
         return GsonSerdeEngine.of(new Gson());
     }
@@ -606,6 +655,115 @@ class GsonErrorTest {
                 () -> engine.serializeFields(source, JsonFormat.fancyInstance()::createConfig));
 
         assertEquals(List.of("entries", 1), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorAfterAValidMemberOfAMapOnWriteCarriesTheKey() {
+        GsonSerdeEngine engine = failingEngine();
+        MixedMap source = new MixedMap();
+        source.entries.put("ok", "fine");
+        source.entries.put("bad", new Failing(2));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(source, JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("entries", "bad"), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorAfterAValidElementOfAListOnWriteCarriesTheIndex() {
+        GsonSerdeEngine engine = failingEngine();
+        MixedList source = new MixedList();
+        source.entries.add("fine");
+        source.entries.add(new Failing(2));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(source, JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("entries", 1), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorAfterAValidElementOfAnArrayOnWriteCarriesTheIndex() {
+        GsonSerdeEngine engine = failingEngine();
+        MixedArray source = new MixedArray();
+        source.entries = new Object[] {"fine", new Failing(2)};
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(source, JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("entries", 1), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorAfterAValidFieldOnWriteCarriesTheKey() {
+        GsonSerdeEngine engine = failingEngine();
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(new MixedFields(),
+                        JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("bad"), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorAfterAValidMemberOfAMapOnReadCarriesTheKey() {
+        Config source = config();
+        Config servers = source.createSubConfig();
+        Config first = servers.createSubConfig();
+        first.set("port", 1);
+        servers.set("a", first);
+        Config second = servers.createSubConfig();
+        second.set("port", "abc");
+        servers.set("b", second);
+        source.set("servers", servers);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, ServerMap.class));
+
+        assertEquals(List.of("servers", "b", "port"), error.getConfigPath());
+    }
+
+    @Test
+    void anErrorDeeperThanTheDescentKeepsThePathItReached() {
+        GsonSerdeEngine engine = failingEngine();
+        Chained head = new Chained();
+        Chained current = head;
+        for (int index = 0; index < 30; index++) {
+            current.next = new Chained();
+            current = current.next;
+        }
+        current.bad = new Failing(1);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(head, JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(24, error.getConfigPath().size(),
+                "the descent keeps the path it reached: " + error.getConfigPath());
+    }
+
+    @Test
+    void aClassTheDescriberRefusesStillGivesThePathOfItsError() {
+        GsonSerdeEngine engine = failingEngine();
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(new RefusedWrite(1),
+                        JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("bad"), error.getConfigPath());
+    }
+
+    @Test
+    void aClassTheDescriberRefusesGivesThePathOfItsErrorOnRead() {
+        Config source = config();
+        source.set("port", 1);
+        Config server = section(source, "server");
+        server.set("port", "abc");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, RefusedRead.class));
+
+        assertEquals(List.of("server", "port"), error.getConfigPath());
     }
 
     @Test

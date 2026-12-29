@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -263,6 +264,30 @@ class DefaultKeyDescriberTest {
 
         TypeKeys.EnumConstants constants = asInstance(TypeKeys.EnumConstants.class, keys);
         assertEquals(Map.of(Mode.LOW, "LOW", Mode.HIGH, "HIGH"), constants.writtenNames());
+    }
+
+    @Test
+    void aDictionaryAndAnArrayAreOpaqueValuesOfTheirOwnKind() {
+        Type map = parameterized(Map.class, String.class, Integer.class);
+
+        TypeKeys.Value dictionary = asInstance(TypeKeys.Value.class, describer().describe(map));
+        TypeKeys.Value array = asInstance(TypeKeys.Value.class,
+                describer().describe(String[].class));
+
+        assertEquals(TypeKeys.Value.Reason.MAP, dictionary.reason());
+        assertEquals(TypeKeys.Value.Reason.COLLECTION, array.reason());
+    }
+
+    @Test
+    void aDescriberNeedsExactlyOneEngine() {
+        IllegalArgumentException neither = assertThrows(IllegalArgumentException.class,
+                () -> new DefaultKeyDescriber(null, null));
+        IllegalArgumentException both = assertThrows(IllegalArgumentException.class,
+                () -> new DefaultKeyDescriber(ObjectSerializer.standard(),
+                        ObjectDeserializer.standard()));
+
+        assertTrue(neither.getMessage().contains("Exactly one engine"), neither.getMessage());
+        assertTrue(both.getMessage().contains("Exactly one engine"), both.getMessage());
     }
 
     @Test

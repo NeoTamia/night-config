@@ -3,7 +3,10 @@ package re.neotamia.nightconfig.serde.gson;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSyntaxException;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
 import com.google.gson.ExclusionStrategy;
@@ -677,6 +680,29 @@ class GsonConversionTest {
     record Bag(String name, List<Object> items, Map<String, Object> extras) {
     }
 
+    /** A holder of the integral types of every width. */
+    static class Widths {
+        byte small = 1;
+        short medium = 2;
+        int whole = 3;
+        long wide = 4L;
+        Integer nullable = Integer.valueOf(5);
+    }
+
+    /** A holder of a character and of a null value of the configuration. */
+    static class Letter {
+        char letter = 'a';
+        String text = "text";
+    }
+
+    /** A destination whose fields hold the containers of the developer. */
+    static class DeveloperContainers {
+        Object map = new LinkedHashMap<>(Map.of("k", 1));
+        Object list = new ArrayList<>(List.of(1));
+        Object array = new int[] {1};
+        Object scalar = "s";
+    }
+
     /** A holder of records, in a field and in a list. */
     static class BagHolder {
         Bag bag = null;
@@ -1111,6 +1137,108 @@ class GsonConversionTest {
         DoubleChainMap read = engine().deserialize(source, DoubleChainMap.class);
 
         assertEquals("x", read.by.get(Double.valueOf(1d)).name);
+    }
+
+    @Test
+    void theIntegralTypesOfEveryWidthRoundTrip() {
+        Config source = Config.inMemory();
+        source.set("small", 1);
+        source.set("medium", 2);
+        source.set("whole", 3);
+        source.set("wide", 4);
+        source.set("nullable", null);
+        GsonSerdeEngine engine = engine();
+
+        Widths read = engine.deserialize(source, Widths.class);
+        Config written = writeFields(engine, read);
+
+        assertEquals(1, read.small);
+        assertEquals(2, read.medium);
+        assertEquals(3, read.whole);
+        assertEquals(4L, read.wide);
+        assertNull(read.nullable);
+        assertEquals(1, ((Number) written.get("small")).intValue());
+        assertEquals(2, ((Number) written.get("medium")).intValue());
+        assertEquals(3, ((Number) written.get("whole")).intValue());
+        assertEquals(4L, ((Number) written.get("wide")).longValue());
+        assertNull(written.get("nullable"));
+    }
+
+    @Test
+    void aNumberTooWideForItsFieldIsAnError() {
+        Config source = Config.inMemory();
+        source.set("small", 1000);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, Widths.class));
+
+        assertEquals(List.of("small"), error.getConfigPath());
+        assertInstanceOf(JsonSyntaxException.class, error.getCause());
+    }
+
+    @Test
+    void aCharacterOfTheConfigurationIsWrittenAsItsText() {
+        Config source = Config.inMemory();
+        source.set("letter", 'b');
+        source.set("text", null);
+
+        Letter read = engine().deserialize(source, Letter.class);
+
+        assertEquals('b', read.letter);
+        assertNull(read.text);
+    }
+
+    @Test
+    void theContainersOfTheFieldsAReadFillsAreWalked() {
+        Config source = Config.inMemory();
+        source.set("map", member("k", 2));
+        source.set("list", List.of(2));
+        source.set("array", List.of(2));
+        source.set("scalar", "t");
+        DeveloperContainers destination = new DeveloperContainers();
+
+        engine().deserializeFields(source, destination);
+
+        UnmodifiableConfig map = assertInstanceOf(UnmodifiableConfig.class, destination.map);
+        assertEquals(Integer.valueOf(2), map.get("k"));
+        assertEquals(Integer.valueOf(2), ((List<?>) destination.list).get(0));
+        assertEquals(Integer.valueOf(2), ((List<?>) destination.array).get(0));
+        assertEquals("t", destination.scalar);
+    }
+
+    @Test
+    void theDecisionsHookReplacesAMemberAndOmitsAnother() {
+        JsonTreeConverter.Decisions decisions = new JsonTreeConverter.Decisions() {
+            @Override
+            public Object replacementFor(List<Object> path) {
+                return path.size() == 1 && path.get(0).equals("b")
+                        ? "replaced" : JsonTreeConverter.Decisions.NO_DECISION;
+            }
+
+            @Override
+            public boolean omits(List<Object> path) {
+                return path.size() == 1 && path.get(0).equals("c");
+            }
+        };
+        JsonTreeConverter converter = new JsonTreeConverter(decisions,
+                constant -> new JsonPrimitive(constant.name()));
+        JsonObject tree = new JsonObject();
+        tree.addProperty("a", 1);
+        tree.addProperty("b", 2);
+        tree.addProperty("c", 3);
+        Config source = Config.inMemory();
+        source.set("a", 1);
+        source.set("b", 2);
+        source.set("c", 3);
+
+        Config written = (Config) converter.toConfigValue(tree,
+                JsonFormat.fancyInstance()::createConfig, new ArrayList<>());
+        JsonElement copied = converter.toTree(source, new ArrayList<>());
+
+        assertEquals("replaced", written.get("b"));
+        assertEquals(Integer.valueOf(3), written.get("c"));
+        assertFalse(copied.getAsJsonObject().has("c"));
+        assertEquals(2, copied.getAsJsonObject().get("b").getAsInt());
     }
 
     @Test

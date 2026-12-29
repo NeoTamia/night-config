@@ -219,7 +219,8 @@ Rules (research R8, R11, R12):
   default value when `@SerdeDefault` applies; violations → `SerdeConstraintException` before anything
   is written.
 - C3. **Skip**: an entry skipped `ALWAYS` in the direction is not checked; a `CONDITIONAL` write skip
-  is not checked on write when its predicate holds for the resolved value, nor on read when its key is
+  is not checked on write, nor descended into, when its predicate holds for the raw value of the field
+  (before any default value, as the engine decides it), nor on read when its key is
   absent from the source and no default applies to a missing key (R8).
 - C4. **Fast path**: no declaration check and no walk when the root reaches no constraint and no open
   type; the walk never descends into a class that cannot reach a constraint nor into a JDK module, and
@@ -291,7 +292,10 @@ public record ModelEvaluation(
 
 /** Raised when an evaluation stops on another error (E10); carries what was collected before it. */
 public final class SerdeEvaluationException extends SerdeException {
-    /** @return the failures collected before the error; result() is null */
+    /**
+     * @return the failures collected before the error (result() null); an empty evaluation after the
+     *         exception was serialized and deserialized (the field is transient)
+     */
     public @NotNull ModelEvaluation getPartialEvaluation();
     // getCause(): the original error (SerdeException, or a RuntimeException of the engine);
     // getConfigPath(): the path of the cause when it has one; the partial evaluation is transient
@@ -315,7 +319,10 @@ public final class SerdeEvaluator {
 ```
 
 Neither method raises `SerdeAssertException` nor `SerdeConstraintException`. An inconsistent
-declaration (§ 7) raises its `SerdeException` before any conversion, as for a normal conversion.
+declaration (§ 7) found before the conversion (reachable from the declared types) raises its
+`SerdeException` as for a normal conversion, nothing being collected yet; one found during or after the
+conversion (a class reached only through an open type, met by the walk) stops the evaluation like any
+other error (E10): `SerdeEvaluationException` with the partial evaluation.
 
 Rules:
 
@@ -327,9 +334,11 @@ Rules:
     default value provider or an adapter) pushes its own scope and restores the previous one when it
     ends;
   - suspended while it runs the `CUSTOM` checks (E5): a normal conversion started by a check raises as
-    usual. A normal conversion started by a default value provider or an adapter during the evaluated
-    conversion is not suspended: its failures are collected into the evaluation (documented limit,
-    with the path rule E7);
+    usual. The other code of the developer that the engine runs during the evaluated conversion is not
+    suspended: default value providers, adapters and serializers, the skip predicates (`@SerdeSkip*` with
+    a custom predicate) and the value implied by `SkippedOnSave`. A conversion that such code starts
+    through a public entry point has its assertion failures collected into the evaluation (documented
+    limit, with the path rule E7), while its constraints behave as outside a scope (E4);
   - a conversion on another thread is outside the scope and raises as usual; if the evaluated engine
     itself converts on another thread, the evaluation gets the error of that thread and stops (E10);
   - virtual threads need nothing special: the scope belongs to the virtual thread that runs the call.
@@ -341,11 +350,18 @@ Rules:
   or written (write) and the conversion goes on. One `ThreadLocal` read per converted field outside an
   evaluation.
 - E3. **Metadata layer** (spec 003, rule M3): inside a scope, a failed condition is recorded with its path
-  and the conversion goes on; outside, it raises as today. On read, its assertions are evaluated in the
-  order of E8 in both modes, so that the first failure matches the default engine (M7).
+  and the conversion goes on; outside, it raises as today. On read, its assertions must be evaluated in
+  post-order (E8): this is a requirement on spec 003, whose rule M7 already needs the same first failure
+  as the default engine, which is post-order on read (dependency recorded in research R14). This spec
+  changes nothing in the normal mode of the layer.
 - E4. **Constraints**: the constraint violations are produced during the conversion, by `ConstraintCheck`
-  (default engine, C1, C2) and by the metadata layer (M10, M12), which record them in the active scope
-  instead of raising, mark the scope as "constraints checked", and do not restore any destination.
+  (default engine, C1, C2) and by the metadata layer (M10, M12). Only the outermost entry of a scope
+  frame does so: `ConstraintCheck` and the metadata layer count their entries per frame, and the
+  outermost one records its violations in the scope instead of raising, marks the scope as
+  "constraints checked", and restores no destination (the read builds a new value). A nested entry (a
+  public entry point called by an adapter during the evaluated conversion) behaves as outside a scope:
+  it raises `SerdeConstraintException` (which stops the evaluation, E10), restores its own destination,
+  and neither records nor marks.
   When the conversion leaves the scope unmarked (an engine with a describer that checks no constraint
   itself), the evaluator runs the walk of R11 after it: `validate` on write, the read walk with the
   source on read. A constraint violation is never reported twice.
@@ -354,11 +370,20 @@ Rules:
   annotation is resolved first with `AnnotationProcessor.resolveAssertPredicate` (resolution errors:
   a check not found, a bad signature, parameters without `CUSTOM`; they raise, E10); then each of its
   conditions is resolved alone and tested **once** on the value. Each refused condition gives one
-  `AssertionFailure`; a check is never called twice.
-- E6. **`CUSTOM` check that throws**: only an exception thrown while the check runs (E5, after a successful
-  resolution) is a failure of the condition; its `cause` is the exception of the check, found by
-  descending the chain thrown by the test through `InvocationTargetException` (to its target) and
-  through the `SerdeException` wrappers of `AnnotationProcessor` (to their cause). The three shapes:
+  `AssertionFailure`; a check is never called twice. A `CUSTOM` condition whose check is a method with a
+  primitive parameter is skipped for a `null` value: the check cannot be called on it (the normal path,
+  which stops at the first false condition, does not call it either), and `NOT_NULL`, if declared,
+  reports the value.
+- E6. **`CUSTOM` check that throws**: only an exception thrown by the code of the check is a failure of
+  the condition. For a method check, that is an `InvocationTargetException` in the chain thrown by the
+  test, whose target is the `cause`; an `IllegalArgumentException`, an `IllegalAccessException` or a
+  `NullPointerException` raised by `Method.invoke` itself (the check was not called) is a "not called"
+  error, which raises like a resolution error (E10). For a `Predicate` field, any exception thrown by
+  `test` is the `cause`. The `cause` is found by descending the chain through `InvocationTargetException`
+  (to its target) and through the `SerdeException` wrappers of `AnnotationProcessor` (to their cause).
+  The shapes below are the chains seen through `assertField`, outside a scope; inside a scope the scope
+  calls the resolved predicate itself, so the chain has one `SerdeException` less, and a `Predicate` field
+  gives the raw exception. The descent rule covers both:
   - a static method of `customClass`: `SerdeException` → `InvocationTargetException` → exception of the
     check. This needs the cause that `AnnotationProcessor` drops today (`new SerdeException(String
     .format(...))` without `e` in `supplierFromMethod` and `predicateFromMethod`): the upstream fix adds
@@ -373,8 +398,13 @@ Rules:
   (`mayReachCheck`, a `ClassValue<Boolean>` like `mayReachConstraint`, counting `@SerdeAssert` and
   `@SerdeConfig.asserts`), and it is not subject to the fast path of C4. It keeps an
   `IdentityHashMap` from each instance to the list of its paths in walk order, with a set of ancestors
-  against cycles (a shared instance gets each of its paths). The k-th failure of an (instance, field)
-  gets the k-th path of the instance followed by the key of the field. An instance that the walk does
+  against cycles (a shared instance gets each of its paths). The scope counts the tests of each
+  (instance, field), that is every `checkAssertions` call, whether a condition fails or not: the k-th test
+  gets the k-th path of the instance followed by the key of the field, and every failure of that test
+  (one per failed condition) takes this path. A check that passes at one path and fails at another is
+  located correctly. Pre-order or post-order does not change the count: two occurrences of one instance
+  are in disjoint subtrees, so the engine tests them in the order of the walk, and a read builds a new
+  instance for each occurrence. An instance that the walk does
   not reach (built by a deserializer of the developer, or a section given by a `@SerdeDefault` provider on
   write, which builds a new instance) gets an empty path; its message names the declaring class of the
   field instead of a path.
@@ -392,11 +422,16 @@ Rules:
   collected before it. In the collecting mode, a failed assertion whose value cannot be assigned (a
   `@SerdeDefault` provider that returns null for an `int` field with `NOT_NULL`) is recorded, then the
   assignment fails (`Could not assign`): the evaluation stops there with this failure in the partial
-  evaluation. Known gap, outside the evaluation too: a `null` value read into an `int` field raises a raw
+  evaluation. What a partial evaluation holds depends on where the evaluation stopped: on read, the
+  assertion failures collected so far and no constraint violation (the constraints of the read are
+  walked after the conversion); on write, every constraint violation (walked first) and the assertion
+  failures collected so far. Known gap, outside the evaluation too: a `null` value read into an `int` field raises a raw
   `NullPointerException` from the standard deserializers (`ObjectDeserializerBuilder`); the evaluator
   reports it as the cause of a `SerdeEvaluationException`.
 - E11. **Shared instances**: an instance reached by several paths is checked, and reported, at each path,
-  for the constraints (R11) as for the assertions (E7); only a cycle stops a walk.
+  for the constraints (R11) as for the assertions (E7); only a cycle stops a walk. The cost of a walk is
+  linear in the number of paths (the size of the written tree), like the write of the engine, which also
+  writes a shared instance once per path; a graph with heavy sharing makes both large.
 
 Message of an `AssertionFailure`: `<display path>: fails <condition> of @SerdeAssert, found <value>`
 (`null` written as `null`, text as in § 6), or for E6 `<display path>: the custom check <name> of

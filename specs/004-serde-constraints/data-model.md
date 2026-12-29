@@ -121,7 +121,7 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | Entity.field | Type | Constraint |
 |---|---|---|
 | `FieldViolation` | sealed interface | permits `ConstraintViolation` and `AssertionFailure`; `path`, `field`, `value`, `message` |
-| `AssertionFailure.path` | `List<Object>` | unmodifiable, `String` or `Integer`; empty when the instance is not located (E7), never otherwise |
+| `AssertionFailure.path` | `List<Object>` | unmodifiable, `String` or `Integer`; empty when the instance is not located (E7), never otherwise; the path of the k-th test of its (instance, field), E7 |
 | `AssertionFailure.field` | `Field` | the field whose `@SerdeAssert` failed |
 | `AssertionFailure.assertion` | `SerdeAssert` | the annotation, standalone or one of `@SerdeConfig.asserts` |
 | `AssertionFailure.condition` | `SerdeAssert.AssertThat` | one of `assertion.value()`; one failure per failed condition (E5) |
@@ -134,7 +134,7 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | `ModelEvaluation.constraintViolations` | `List<ConstraintViolation>` | unmodifiable, walk order |
 | `ModelEvaluation.phase` | `SerdePhase` | `SERIALIZING` or `DESERIALIZING` |
 | `ModelEvaluation.all` | `List<FieldViolation>` | read: assertions then constraints; write: constraints then assertions |
-| `SerdeEvaluationException.partialEvaluation` | `ModelEvaluation` | transient; the failures collected before the error, `result` null (E10) |
+| `SerdeEvaluationException.partialEvaluation` | `ModelEvaluation` | transient; the failures collected before the error, `result` null (E10); `getPartialEvaluation()` returns an empty evaluation after a deserialization of the exception |
 | `SerdeEvaluator.context` | `SerdeContext` | non-null; its describer is present (else no evaluator) |
 
 `ConstraintViolation` implements `FieldViolation` (its `value` stays non-null).
@@ -146,7 +146,7 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | `ConstraintReader` | annotations to `FieldConstraints`, consistency rules of R13, cache |
 | `PortablePattern` | parse, refuse (construct and 0-based position in UTF-16 units of the pattern), translate to Java, `find` |
 | `ConstraintWalker` | walk of R11: direction, resolver of the value written, set of ancestors, path |
-| `EvaluationScope` | collecting mode (R19, E1): per-thread stack of scopes (`ThreadLocal`), opened and closed in `finally` by the evaluator, suspended while it runs the checks; `checkAssertions(Field, Object, Object, AssertionTest)` with `AssertionTest` = `boolean test(Field, Object, Object)`; evaluates each condition once (E5); records the assertion failures (instance, field, condition, value, cause) and the constraint violations; flag "constraints checked" (E4); inactive outside an evaluation |
+| `EvaluationScope` | collecting mode (R19, E1): per-thread stack of scopes (`ThreadLocal`), opened and closed in `finally` by the evaluator, suspended while it runs the checks; `checkAssertions(Field, Object, Object, AssertionTest)` with `AssertionTest` = `boolean test(Field, Object, Object)`; evaluates each condition once (E5); records the assertion failures (instance, field, condition, value, cause) and the constraint violations; flag "constraints checked" and a count of the entries of `ConstraintCheck` and of the metadata layer per frame, only the outermost recording (E4); a count of the tests per (instance, field) for the paths (E7); inactive outside an evaluation |
 | `EvaluationPaths` | walk of E7 for the default engine: `mayReachCheck` (`ClassValue<Boolean>`), `IdentityHashMap` from instance to paths, set of ancestors |
 | `ConstraintCheck` | calls of the default engine (R12): `beforeWrite`, `beforeRead`, `afterRead`; snapshot and restore of a destination (R8b); `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, R11) |
 

@@ -220,9 +220,12 @@ it is redundant (R1).
   it is written:
   - on write, the default engine evaluates the skip predicates of the field
     (`AnnotationProcessor.resolveSkipSerializingIfPredicate`, `resolveSkipPredicate` and the
-    `SerdeConfig` variants, package-private, read-only use) on the resolved value; when the field is
-    skipped, it is not checked. Through the metadata layer, whose describer gives only `CONDITIONAL`,
-    a conditional entry whose value is null or empty (`Util.isEmpty`) is not checked: this covers the
+    `SerdeConfig` variants, package-private, read-only use) on the raw value of the field, before any
+    default value, as `SerializerContext` does (`skipField` before `findDefaultValueSupplier`); when the
+    field is skipped, it is neither checked nor descended into, and the walk gives it no path. With
+    `@SerdeSkipSerializingIf(IS_NULL)` and `@SerdeDefault(whenValue = IS_NULL)` on a null field, the
+    engine writes nothing, so nothing is checked. Through the metadata layer, whose describer gives only `CONDITIONAL`,
+    a conditional entry whose raw value is null or empty (`Util.isEmpty`) is not checked: this covers the
     conditions of Jackson (`@JsonInclude` `NON_NULL`, `NON_ABSENT`, `NON_EMPTY`); another condition
     (`NON_DEFAULT`, a custom filter) is checked, documented gap;
   - on read, an entry whose key (and every alternate name) is absent from the source, whose
@@ -506,9 +509,14 @@ the calls).
   `ReadPlan`) and the modules `serde-gson`, `serde-jackson`, `test-serde`. T001 checks it. If NTConfig
   needs the default engine part sooner, phases 2 to 5 can be stacked on `feat/003-serde-engines`
   after its Phase 4 (key access) instead of `dev`; the engines phase still waits for its Phase 6.
+- **Requirement on spec 003**: its metadata layer evaluates the read assertions (rule M3) in post-order,
+  a nested section before the field that holds it, like the default engine; its rule M7 (same first
+  failure) already implies it. The parent-plus-child case of the shared suite (T033) proves it with Gson
+  and Jackson, in a normal read as in an evaluation; a red that comes from the normal mode is a gap of
+  spec 003, sent back to it, not fixed here.
 - The Gson and Jackson engines check the constraints through the metadata layer of spec 003, with no
   change to their modules: `SerdeMetadata.planWrite` checks the declarations and validates the source
-  with the resolver `WritePlan.replacement` (after its assertions); `ReadPlan.complete` validates the
+  with the resolver `WritePlan.replacement` (after its defaults, before its assertions, M10); `ReadPlan.complete` validates the
   result after its defaults and assertions; `SerdeMetadata.planRead` and `planReadInto` check the
   declarations of the target first. The two files changed, `SerdeMetadata` and `ReadPlan`, are fork
   files of spec 003.
@@ -654,31 +662,53 @@ phases is the stack order.
   `AssertionFailure` per failed condition: `@SerdeAssert({NOT_NULL, CUSTOM})` says which condition
   failed, and a throwing `CUSTOM` next to a failing `NOT_EMPTY` gives two failures.
 - **Only the check's own exceptions are failures** (E6): a check not found, a bad signature or a parameter
-  without `CUSTOM` is a resolution error, which raises (E10); an exception thrown while the check runs is a
-  failure whose cause is that exception, found through the three wrapping shapes of E6.
+  without `CUSTOM` is a resolution error, which raises (E10). For a method check, only an
+  `InvocationTargetException` means that the check ran and threw; an `IllegalArgumentException`, an
+  `IllegalAccessException` or a `NullPointerException` from `Method.invoke` (a null value unboxed into a
+  primitive parameter) means that it was not called, which raises too. A `CUSTOM` condition with a
+  primitive parameter is skipped for a null value: the normal path stops at the first false condition
+  (`combineAnd`) and never calls it after a failed `NOT_NULL`, and testing it would turn "not called" into
+  a false failure (probe of the review: `@SerdeAssert({NOT_NULL, CUSTOM})` on an `int` whose default is
+  null).
 - **Paths** (E7): the metadata layer knows them. For the default engine, a walk after the conversion with
   its own reachability (constraints or assertions, `mayReachCheck`), not subject to the fast path, an
   `IdentityHashMap` from instance to paths and a set of ancestors: a model with assertions only, or a
   nested section with assertions only, gets its real paths; a shared instance gets each of its paths (the
   k-th failure of an (instance, field) takes the k-th path). An instance not reached (a deserializer of the
   developer, a `@SerdeDefault` section on write) gets an empty path and a message that names the class.
-- **Constraints, once** (E4): produced during the conversion and recorded in the scope; the evaluator walks
-  for constraints itself only when the conversion did not.
+  The path of a failure is chosen by counting the tests of an (instance, field), not its failures: with
+  one failure per condition, a field can fail twice at one path (`NOT_EMPTY` and `CUSTOM`), and a
+  stateful check can pass at one path and fail at another; the review measured both (a shared instance at
+  a superclass field, two fields, a list and a map value).
+- **Constraints, once** (E4): produced during the conversion and recorded in the scope by the outermost
+  entry of the scope frame only; the evaluator walks for constraints itself only when the conversion did
+  not. A nested entry (an adapter that calls `ObjectDeserializer.deserialize`) would otherwise record
+  violations with paths relative to its own root, mark the scope and switch off the fallback walk, and
+  skip the restore of its own destination; it behaves as outside a scope instead. No new upstream line:
+  the count lives in `ConstraintCheck` and in the metadata layer.
 - **Shared instances** (E11): the constraint walk (R11) uses a set of ancestors rather than an identity
   set of the objects already walked, so an instance written at two keys is reported at both, like its
   assertion failures. The validator (`validate`) follows the same rule.
 - **Order** (E8): measured on the default engine: on read the assertions are post-order (a nested section
   is converted, and its fields asserted, before the field that holds it), on write pre-order; the
-  constraint walk is pre-order in both directions. The metadata layer reproduces the order of the
-  assertions in both modes, which also gives the first failure of M7.
+  constraint walk is pre-order in both directions. The metadata layer of spec 003 must evaluate the read
+  assertions in post-order: its rule M7 already needs the first failure of the default engine, so this
+  is a gap of spec 003, recorded as a dependency (R14), not a change made by this spec.
 - **Other errors** (E10): wrapped in `SerdeEvaluationException` with the partial evaluation, so that what
-  was collected is not lost. A failed `NOT_NULL` whose null value cannot be assigned to a primitive stops
+  was collected is not lost; an inconsistent declaration found after the read (through an open type)
+  too. A stopped read holds assertion failures only (its constraints are walked after the conversion), a
+  stopped write holds every constraint violation (walked first) and the assertion failures so far.
+  After a serialization of the exception, the transient partial evaluation is empty. A failed `NOT_NULL` whose null value cannot be assigned to a primitive stops
   the evaluation at the assignment, with its failure in the partial evaluation: the contexts are not
   changed beyond one line to skip the assignment. The raw `NullPointerException` of a null read into an
   `int` (`ObjectDeserializerBuilder`) is a known gap of the default engine, reported as a cause.
 - **Records** (E9): as in a normal read, the components of a record are not asserted on read.
 - **Cost**: outside an evaluation, one `ThreadLocal` read per converted field (FR-015 unchanged in
-  results).
+  results). The walk of a shared instance costs one visit per path, linear in the size of the written
+  tree, as the write of the engine (E11).
+- **`AnnotationProcessor`**: the kept cause also applies to `supplierFromMethod`, so the error of a static
+  `@SerdeDefault` provider that throws now carries its exception as its cause too (visible outside an
+  evaluation; FR-015, FR-036, FR-061).
 - **Separate record**: an `AssertionFailure` is not a `ConstraintViolation`: its value may be `null`, it
   carries a cause and a condition of a `@SerdeAssert`, and an assertion has no schema; adding it to the
   sealed `FieldConstraints.Constraint` would make the exporters of NTConfig handle a kind without schema.

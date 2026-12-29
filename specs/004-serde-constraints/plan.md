@@ -35,7 +35,7 @@ verdicts.
 
 **Project Type**: multi-module Gradle library; no new module.
 
-**Performance Goals**: no quantified goal. Declarations read once per field (cache); no walk when the root class reaches no constraint (FR-016); outside an evaluation, one thread-local read per converted field (R19); the walk is linear in the size of the converted value.
+**Performance Goals**: no quantified goal. Declarations read once per field (cache); no walk when the root class reaches no constraint (FR-016); outside an evaluation, one thread-local read per converted field (R19); the walk is linear in the number of paths of the converted value (the written tree: a shared instance counts once per path, like the write of the engine).
 
 **Constraints**: no API break (japicmp); upstream files changed only at the places of research R12 and R19 (constitution I, Complexity Tracking); behavior unchanged for the models without constraint (FR-015); tests first (constitution V); spec 003 merged first (research R14).
 

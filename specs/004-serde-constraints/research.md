@@ -674,7 +674,7 @@ phases is the stack order.
   its own reachability (constraints or assertions, `mayReachCheck`), not subject to the fast path, an
   `IdentityHashMap` from instance to paths and a set of ancestors: a model with assertions only, or a
   nested section with assertions only, gets its real paths; a shared instance gets each of its paths (the
-  k-th failure of an (instance, field) takes the k-th path). An instance not reached (a deserializer of the
+  k-th test of an (instance, field) takes the k-th path, below). An instance not reached (a deserializer of the
   developer, a `@SerdeDefault` section on write) gets an empty path and a message that names the class.
   The path of a failure is chosen by counting the tests of an (instance, field), not its failures: with
   one failure per condition, a field can fail twice at one path (`NOT_EMPTY` and `CUSTOM`), and a

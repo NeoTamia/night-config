@@ -15,6 +15,7 @@ import com.google.gson.annotations.Expose;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.Since;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,7 @@ import re.neotamia.nightconfig.serde.gson.other.AliasingStrategies;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.LocalDate;
@@ -264,6 +266,27 @@ class GsonKeyAccessTest {
 
         assertEquals(KeyEntry.Skip.CONDITIONAL, entry(section, "next").writeSkip());
         assertEquals(KeyEntry.Skip.NEVER, entry(section, "name").writeSkip());
+    }
+
+    /** A generic holder, and its concrete subclass: the type of `value` comes from the type. */
+    static class Box<T> {
+        T value;
+    }
+
+    static class StringBox extends Box<String> {
+    }
+
+    @Test
+    void theTypeOfAFieldIsResolvedAgainstTheDescribedType() {
+        Type parameterized = new TypeToken<Box<String>>() {
+        }.getType();
+
+        TypeKeys.Section box = assertInstanceOf(TypeKeys.Section.class,
+                engine().describe(parameterized));
+        TypeKeys.Section subclass = section(engine(), StringBox.class);
+
+        assertEquals(String.class, entry(box, "value").valueType());
+        assertEquals(String.class, entry(subclass, "value").valueType());
     }
 
     private static GsonSerdeEngine engine() {

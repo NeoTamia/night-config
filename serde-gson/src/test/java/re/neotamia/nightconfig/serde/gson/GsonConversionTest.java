@@ -312,10 +312,47 @@ class GsonConversionTest {
     void theContainersOfAClassTheDescriberRefusesAreKept() {
         NoDefault destination = new NoDefault(1);
         Object before = destination.cache;
+        // the probe builds its instance with gson.fromJson, so the constructor of the class runs
+        // and refuses the default values: the description of the class fails
+        assertThrows(SerdeException.class, () -> engine().describe(NoDefault.class));
 
         engine().deserializeFields(JsonFormat.fancyInstance().createConfig(), destination);
 
         assertSame(before, destination.cache);
+    }
+
+    /** A superclass whose field a subclass shadows under another key. */
+    static class ShadowParent {
+        @SerializedName("parentData")
+        Object data = new LinkedHashMap<>();
+
+        Object parentData() {
+            return data;
+        }
+    }
+
+    /** The subclass: its field has the java name of the field of its superclass. */
+    static class ShadowChild extends ShadowParent {
+        @SerializedName("childData")
+        Object data = null;
+
+        Object childData() {
+            return data;
+        }
+    }
+
+    @Test
+    void theKeyOfAFieldOfASubclassDoesNotFillTheFieldOfItsSuperclassOfTheSameName() {
+        Config inner = JsonFormat.fancyInstance().createConfig();
+        inner.set("k", 1);
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("childData", inner);
+
+        ShadowChild read = engine().deserialize(source, ShadowChild.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.childData());
+        assertInstanceOf(Map.class, read.parentData());
+        assertFalse(read.parentData() instanceof UnmodifiableConfig);
     }
 
     private static GsonSerdeEngine engine() {
@@ -1361,6 +1398,18 @@ class GsonConversionTest {
         assertEquals(7, read.whole);
         assertEquals(8L, read.wide);
         assertEquals(Integer.valueOf(9), read.nullable);
+    }
+
+    @Test
+    void aControlCharacterOfAQuotedValueGivesTheErrorOfTheAdapterNotAParseError() {
+        Config source = Config.inMemory();
+        source.set("small", "1\n2");
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, Widths.class));
+
+        assertEquals(List.of("small"), error.getConfigPath());
+        assertInstanceOf(JsonSyntaxException.class, error.getCause());
     }
 
     @Test

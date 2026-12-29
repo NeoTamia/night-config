@@ -18,7 +18,8 @@ import java.util.Objects;
  *
  * @param javaName      the name of the field, the property or the component in Java
  * @param kind          the member the entry comes from
- * @param key           the key the engine writes; non-empty
+ * @param key           the key the engine writes; the empty string is a key, and a serializer
+ *                      writes it (code review of the PR, comment 5091409249)
  * @param alternateKeys the other keys accepted on read, in the order of the engine; without
  *                      duplicate nor {@link #key}
  * @param valueType     the declared type, generic parameters included

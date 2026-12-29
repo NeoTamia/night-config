@@ -56,12 +56,15 @@ final class GsonErrorLocator {
 
     private final Gson gson;
 
-    /** The description of the engine, whose cache is safe for several threads. */
-    private final ConfigKeyDescriber describer;
+    /**
+     * The engine, which owns the description (its cache is safe for several threads), the fields a
+     * read binds and the adapters that read and write the keys of a dictionary.
+     */
+    private final GsonSerdeEngine engine;
 
-    GsonErrorLocator(@NotNull Gson gson, @NotNull ConfigKeyDescriber describer) {
+    GsonErrorLocator(@NotNull Gson gson, @NotNull GsonSerdeEngine engine) {
         this.gson = gson;
-        this.describer = describer;
+        this.engine = engine;
     }
 
     /**
@@ -104,8 +107,12 @@ final class GsonErrorLocator {
             }
             if (value instanceof Map<?, ?> map) {
                 Type entryType = typeArgument(type, 1);
+                Type keyType = typeArgument(type, 0);
                 for (Map.Entry<?, ?> entry : map.entrySet()) {
-                    path.add(String.valueOf(entry.getKey()));
+                    // the name of the entry is the one Gson writes for the key: an enum under its
+                    // @SerializedName, a number under the text of the configuration
+                    // (code review of the PR, comment 5091409261)
+                    path.add(engine.writtenKey(entry.getKey(), keyType));
                     List<Object> deeper = deepestWrite(entry.getValue(),
                             valueType(entryType, entry.getValue()), path, visited, depth + 1);
                     if (!deeper.isEmpty()) {
@@ -192,7 +199,7 @@ final class GsonErrorLocator {
                 if (Map.class.isAssignableFrom(raw)) {
                     return deepestReadMap(object, type, path, depth);
                 }
-                return deepestReadMembers(object, raw, path, depth);
+                return deepestReadMembers(object, type, path, depth);
             }
             return new ArrayList<>(path);
         }
@@ -201,8 +208,14 @@ final class GsonErrorLocator {
     private List<Object> deepestReadMap(JsonObject object, Type type, List<Object> path,
                                         int depth) {
         Type entryType = typeArgument(type, 1);
+        Type keyType = typeArgument(type, 0);
         for (Map.Entry<String, JsonElement> member : object.entrySet()) {
             path.add(member.getKey());
+            if (engine.readKey(member.getKey(), keyType) == null) {
+                // the key itself cannot be read: it is the member at fault
+                // (code review of the PR, comment 5091409274)
+                return new ArrayList<>(path);
+            }
             List<Object> deeper = deepestRead(member.getValue(), entryType, path, depth + 1);
             if (!deeper.isEmpty()) {
                 return deeper;
@@ -212,12 +225,12 @@ final class GsonErrorLocator {
         return new ArrayList<>(path);
     }
 
-    private List<Object> deepestReadMembers(JsonObject object, Class<?> raw, List<Object> path,
+    private List<Object> deepestReadMembers(JsonObject object, Type type, List<Object> path,
                                             int depth) {
         for (Map.Entry<String, JsonElement> member : object.entrySet()) {
             // a key the class does not read, or that an adapter of the developer writes as a
             // single value, is opaque: the descent does not enter it, and it cannot be blamed
-            Type valueType = readType(raw, member.getKey());
+            Type valueType = readType(type, member.getKey());
             if (valueType == null) {
                 continue;
             }
@@ -257,27 +270,24 @@ final class GsonErrorLocator {
      * @param key a key of the tree
      * @return the declared type of the member that reads the key, or null when the member is opaque
      */
-    private @Nullable Type readType(Class<?> raw, String key) {
-        Optional<TypeKeys> keys = describe(raw);
-        if (keys.isEmpty()) {
-            GsonFields.Candidate candidate = GsonFields.find(gson, raw, key);
-            if (candidate == null || !GsonFields.isKey(candidate.field())) {
-                return null;
-            }
-            return candidate.valueType();
-        }
-        if (!(keys.get() instanceof TypeKeys.Section section)) {
-            return null;
-        }
-        for (KeyEntry entry : section.entries()) {
-            if (!bindable(entry.field()) || entry.readSkip() != KeyEntry.Skip.NEVER) {
-                continue;
-            }
-            if (entry.key().equals(key) || entry.alternateKeys().contains(key)) {
+    private @Nullable Type readType(Type type, String key) {
+        // the field Gson binds comes first, and the type of the member is resolved against the
+        // declared type of the object (code review of the PR, comments 5091409266 and 5091409280)
+        for (KeyEntry entry : engine.readEntriesFor(type, key)) {
+            if (bindable(entry.field())) {
                 return entry.valueType();
             }
         }
-        return null;
+        Class<?> raw = rawType(type);
+        if (raw == null || !describe(raw).isEmpty()) {
+            return null;
+        }
+        // a class the describer refuses: the candidates of GsonFields are the fallback
+        GsonFields.Candidate candidate = GsonFields.find(gson, type, key);
+        if (candidate == null || !GsonFields.isKey(candidate.field())) {
+            return null;
+        }
+        return candidate.valueType();
     }
 
     /**
@@ -299,7 +309,7 @@ final class GsonErrorLocator {
      */
     private Optional<TypeKeys> describe(Class<?> raw) {
         try {
-            return Optional.of(describer.describe(raw));
+            return Optional.of(engine.describeForLocator(raw));
         } catch (RuntimeException exception) {
             return Optional.empty();
         }

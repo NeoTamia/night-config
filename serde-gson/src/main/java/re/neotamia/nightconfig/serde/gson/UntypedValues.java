@@ -140,11 +140,11 @@ final class UntypedValues {
          * @param member the member of the tree the object comes from, or null when the read does
          *               not say where the object comes from
          * @param type   the declared type of the object
-         * @return the member of the tree that fills each field of the object, by java name, or
+         * @return the member of the tree that fills each field of the object, by field, or
          *         null when the fields cannot be decided and every one of them has to be followed
          */
         @Nullable
-        Map<String, JsonElement> fieldsOf(@Nullable JsonElement member, @NotNull Type type);
+        Map<Field, JsonElement> fieldsOf(@Nullable JsonElement member, @NotNull Type type);
 
         /**
          * @param name    a key of the tree, as the configuration writes it
@@ -186,11 +186,11 @@ final class UntypedValues {
      * @return the dictionaries and lists to leave as they are
      */
     static @NotNull Set<Object> containersOfTheRead(@NotNull Object value,
-                                                    @Nullable Set<String> fields) {
+                                                    @Nullable Set<Field> fields) {
         Set<Object> found = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Field field : FIELDS.get(value.getClass())) {
-            if (fields != null && !fields.contains(field.getName())) {
+            if (fields != null && !fields.contains(field)) {
                 continue;
             }
             try {
@@ -330,7 +330,7 @@ final class UntypedValues {
                 && !TypeAdapterFactory.class.isAssignableFrom(annotation.value());
     }
 
-    private static @Nullable Class<?> rawOf(Type type) {
+    static @Nullable Class<?> rawOf(Type type) {
         if (type instanceof Class<?> clazz) {
             return clazz;
         }
@@ -372,7 +372,7 @@ final class UntypedValues {
      * @param variables the type arguments of the declaration, by variable
      * @return the type to work with
      */
-    private static Type resolve(Type type, Map<TypeVariable<?>, Type> variables) {
+    static Type resolve(Type type, Map<TypeVariable<?>, Type> variables) {
         if (type instanceof TypeVariable<?> variable) {
             Type declared = variables.get(variable);
             return declared == null ? boundOf(variable) : resolve(declared, variables);
@@ -413,7 +413,7 @@ final class UntypedValues {
      * @param type a declared type
      * @return the type arguments of the declaration it names and of its superclasses, by variable
      */
-    private static Map<TypeVariable<?>, Type> variables(Type type) {
+    static Map<TypeVariable<?>, Type> variables(Type type) {
         Map<TypeVariable<?>, Type> variables = new HashMap<>();
         fill(type, variables);
         return variables;
@@ -703,10 +703,10 @@ final class UntypedValues {
 
     private static void convertFields(Object value, Map<TypeVariable<?>, Type> variables,
                                       Set<Object> visited, Set<Object> kept, int depth,
-                                      @Nullable Map<String, JsonElement> fields,
+                                      @Nullable Map<Field, JsonElement> fields,
                                       @NotNull Members members) {
         for (Field field : FIELDS.get(value.getClass())) {
-            JsonElement member = fields == null ? null : fields.get(field.getName());
+            JsonElement member = fields == null ? null : fields.get(field);
             if (fields == null && Modifier.isStatic(field.getModifiers())) {
                 // Gson binds a static field only when the exclusions of the instance keep it, and
                 // the description says which: without it, only a field the read names is walked

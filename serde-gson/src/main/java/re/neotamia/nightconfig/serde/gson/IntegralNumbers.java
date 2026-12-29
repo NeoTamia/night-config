@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
@@ -143,8 +144,10 @@ final class IntegralNumbers implements TypeAdapterFactory {
          *         failure for it
          */
         private static JsonReader replay(String text) {
-            String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"");
-            return new JsonReader(new StringReader("\"" + escaped + "\""));
+            // Gson writes the text, control characters included: escaping by hand would make the
+            // replayed value invalid JSON and hide the error of the adapter
+            // (code review of the PR, comment 5091574202)
+            return new JsonReader(new StringReader(new JsonPrimitive(text).toString()));
         }
 
         private Object narrow(BigInteger integer) {

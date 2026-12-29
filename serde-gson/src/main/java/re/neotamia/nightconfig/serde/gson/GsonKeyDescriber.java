@@ -118,7 +118,7 @@ final class GsonKeyDescriber {
         Set<String> written = probe.writtenKeys(type);
         // the read is observed for every candidate, statics included: a static field is not a key
         // by default, and is one as soon as the exclusions of the instance keep it on one side
-        List<GsonFields.Candidate> candidates = GsonFields.candidates(gson, raw);
+        List<GsonFields.Candidate> candidates = GsonFields.candidates(gson, type);
         Set<String> skipped = probe.skippedOnRead(type, candidates.stream()
                 .map(GsonFields.Candidate::key).toList());
         // a field that holds its own instance in the fresh object is omitted by Gson for its

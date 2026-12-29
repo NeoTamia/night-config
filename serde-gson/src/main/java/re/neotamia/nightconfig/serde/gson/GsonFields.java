@@ -14,9 +14,11 @@ import re.neotamia.nightconfig.core.serde.TypeKeys;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -55,31 +57,39 @@ final class GsonFields {
 
     /**
      * @param gson the instance that gives the keys (its naming strategy applies)
-     * @param type the class to inspect
+     * @param type the type to inspect, generic parameters included: the type of a field is resolved
+     *             against it, so a `Box<String>` gives a `String` for its `T value`
      * @return the candidate fields, subclass first, in the order Gson binds them
      */
-    static @NotNull List<Candidate> candidates(@NotNull Gson gson, @NotNull Class<?> type) {
+    static @NotNull List<Candidate> candidates(@NotNull Gson gson, @NotNull Type type) {
+        Class<?> raw = UntypedValues.rawOf(type);
+        if (raw == null) {
+            return List.of();
+        }
+        Map<TypeVariable<?>, Type> variables = UntypedValues.variables(type);
         List<Candidate> candidates = new ArrayList<>();
-        for (Class<?> current = type; current != null && current != Object.class;
+        for (Class<?> current = raw; current != null && current != Object.class;
              current = current.getSuperclass()) {
             for (Field field : current.getDeclaredFields()) {
                 if (field.isSynthetic()) {
                     continue;
                 }
-                candidates.add(candidate(gson, field));
+                candidates.add(candidate(gson, field, variables));
             }
         }
         return candidates;
     }
 
-    private static Candidate candidate(Gson gson, Field field) {
+    private static Candidate candidate(Gson gson, Field field,
+                                       Map<TypeVariable<?>, Type> variables) {
+        Type valueType = UntypedValues.resolve(field.getGenericType(), variables);
         SerializedName serialized = field.getAnnotation(SerializedName.class);
         if (serialized != null) {
             return new Candidate(field, serialized.value(), List.of(serialized.alternate()),
-                    field.getGenericType());
+                    valueType);
         }
         String key = gson.fieldNamingStrategy().translateName(field);
-        return new Candidate(field, key, List.of(), field.getGenericType());
+        return new Candidate(field, key, List.of(), valueType);
     }
 
     /**
@@ -89,11 +99,11 @@ final class GsonFields {
      * describe the class uses {@link #readEntries} instead.
      *
      * @param gson the instance that gives the keys
-     * @param type the class to inspect
+     * @param type the type to inspect, generic parameters included
      * @param key  a key written by the engine, or one of its alternate names
      * @return the candidate that reads this key, or null
      */
-    static @Nullable Candidate find(@NotNull Gson gson, @NotNull Class<?> type,
+    static @Nullable Candidate find(@NotNull Gson gson, @NotNull Type type,
                                     @NotNull String key) {
         for (Candidate candidate : candidates(gson, type)) {
             if (candidate.key().equals(key) || candidate.alternateKeys().contains(key)) {
@@ -118,12 +128,13 @@ final class GsonFields {
      *
      * @param description the description of a class
      * @param key         a key of the tree
+     * @param boundFields the fields the read binds, by identity
      * @return the entries the read binds the key as, empty when it binds no member for it: an
      *         unknown key, a member skipped on read, or a key of a class written as a single value
      */
     static @NotNull List<KeyEntry> readEntries(@NotNull TypeKeys description,
                                                @NotNull String key,
-                                               @NotNull Set<String> boundFields) {
+                                               @NotNull Set<Field> boundFields) {
         if (!(description instanceof TypeKeys.Section section)) {
             return List.of();
         }
@@ -135,7 +146,7 @@ final class GsonFields {
             }
             if (entry.key().equals(key) || entry.alternateKeys().contains(key)) {
                 entries.add(entry);
-                if (boundFields.contains(entry.javaName())) {
+                if (boundFields.contains(entry.field())) {
                     keys.add(entry);
                 }
             }
@@ -159,10 +170,11 @@ final class GsonFields {
      *
      * @param gson the derived instance
      * @param type the class to observe
-     * @return the java names of the fields a read binds
+     * @return the fields a read binds, by the identity of the field: a field a subclass shadows
+     *         stays distinct from the field of its superclass of the same name
      */
-    static @NotNull Set<String> boundFields(@NotNull Gson gson, @NotNull Class<?> type) {
-        Set<String> names = new LinkedHashSet<>();
+    static @NotNull Set<Field> boundFields(@NotNull Gson gson, @NotNull Class<?> type) {
+        Set<Field> names = new LinkedHashSet<>();
         try {
             Gson recorder = gson.newBuilder()
                     .addDeserializationExclusionStrategy(new ExclusionStrategy() {
@@ -171,7 +183,12 @@ final class GsonFields {
                             // building the adapter of the class builds those of its field types
                             // too: only a field of the class or of a superclass is one of its own
                             if (attributes.getDeclaringClass().isAssignableFrom(type)) {
-                                names.add(attributes.getName());
+                                try {
+                                    names.add(attributes.getDeclaringClass()
+                                            .getDeclaredField(attributes.getName()));
+                                } catch (NoSuchFieldException | RuntimeException ignored) {
+                                    // a field the fork cannot name is one no conversion tracks
+                                }
                             }
                             return false;
                         }

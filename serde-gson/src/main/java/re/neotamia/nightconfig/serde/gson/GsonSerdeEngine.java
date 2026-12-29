@@ -18,6 +18,7 @@ import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.core.serde.TypeKeys;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -84,13 +85,13 @@ public final class GsonSerdeEngine
     private final ExistingInstanceReader existingInstances;
     private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
     /** The fields each class binds on read, observed once: they decide a key two fields share. */
-    private final ConcurrentHashMap<Class<?>, Set<String>> bound = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Class<?>, Set<Field>> bound = new ConcurrentHashMap<>();
     /** The members of a read, which the conversion asks at every level of the tree. */
     private final UntypedValues.Members members = new UntypedValues.Members() {
 
         @Override
-        public @Nullable Map<String, JsonElement> fieldsOf(@Nullable JsonElement member,
-                                                           @NotNull Type type) {
+        public @Nullable Map<Field, JsonElement> fieldsOf(@Nullable JsonElement member,
+                                                          @NotNull Type type) {
             return readFields(member, type);
         }
 
@@ -215,7 +216,7 @@ public final class GsonSerdeEngine
             // the read fills the fields whose key is in the tree, and leaves the others alone: the
             // containers of the fields it may fill hold the values of the developer, not those of
             // Gson, so they are recorded before the read and kept (E14)
-            Map<String, JsonElement> readFields = readFields(tree, destination.getClass());
+            Map<Field, JsonElement> readFields = readFields(tree, destination.getClass());
             // a class the describer refuses has no known fields: no container is known to be
             // outside the read either, so every container of the destination is kept
             // (code review of the PR, comment 5091409309)
@@ -256,8 +257,8 @@ public final class GsonSerdeEngine
      * @return the member of the tree that fills each field, by java name, or null when the fields
      *         cannot be decided, in which case every field the conversion can convert is followed
      */
-    private @Nullable Map<String, JsonElement> readFields(@Nullable JsonElement member,
-                                                          @NotNull Type type) {
+    private @Nullable Map<Field, JsonElement> readFields(@Nullable JsonElement member,
+                                                         @NotNull Type type) {
         if (member == null) {
             return null;
         }
@@ -283,22 +284,71 @@ public final class GsonSerdeEngine
             // needs
             return null;
         }
-        Set<String> boundFields = boundFieldsOf(TypeToken.get(type).getRawType());
-        Map<String, JsonElement> fields = new HashMap<>();
+        Set<Field> boundFields = boundFieldsOf(TypeToken.get(type).getRawType());
+        Map<Field, JsonElement> fields = new HashMap<>();
         for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
             for (KeyEntry key : GsonFields.readEntries(description, entry.getKey(),
                     boundFields)) {
-                fields.putIfAbsent(key.javaName(), entry.getValue());
+                fields.putIfAbsent(key.field(), entry.getValue());
             }
         }
         return fields;
     }
 
     /**
-     * @param type a class
-     * @return the java names of its fields a read binds, observed once per class
+     * @param raw a class
+     * @return the description of that class, from the cache of the engine
+     * @throws SerdeException if Gson cannot describe the class key by key
      */
-    private @NotNull Set<String> boundFieldsOf(@NotNull Class<?> type) {
+    @NotNull TypeKeys describeForLocator(@NotNull Class<?> raw) {
+        return describe(raw);
+    }
+
+    /**
+     * The entries a read of this type binds a key as, the field Gson binds first: the describer
+     * says which key reads which field, and the bindings of the instance tell two fields of the
+     * same key apart (contract key-access K1, rule K7).
+     *
+     * @param type the type the tree is read into, generic parameters included
+     * @param key  a key of the tree
+     * @return the entries the read binds the key as, empty when it binds none
+     */
+    @NotNull List<KeyEntry> readEntriesFor(@NotNull Type type, @NotNull String key) {
+        TypeKeys description;
+        try {
+            description = describe(type);
+        } catch (RuntimeException exception) {
+            return List.of();
+        }
+        return GsonFields.readEntries(description, key,
+                boundFieldsOf(TypeToken.get(type).getRawType()));
+    }
+
+    /**
+     * @param key     a key of a dictionary of the developer
+     * @param keyType the declared type of the keys of that dictionary
+     * @return the name the configuration gives that key, which is the name Gson writes when the
+     *         adapter of the key type writes a single value
+     */
+    @SuppressWarnings("unchecked")
+    @NotNull String writtenKey(@NotNull Object key, @NotNull Type keyType) {
+        try {
+            TypeAdapter<Object> adapter =
+                    (TypeAdapter<Object>) gson.getAdapter(TypeToken.get(keyType));
+            JsonElement tree = adapter.toJsonTree(key);
+            return tree != null && tree.isJsonPrimitive()
+                    ? tree.getAsString() : String.valueOf(key);
+        } catch (RuntimeException exception) {
+            // a key the adapter cannot write is named by its text, as before
+            return String.valueOf(key);
+        }
+    }
+
+    /**
+     * @param type a class
+     * @return the fields a read binds, observed once per class
+     */
+    @NotNull Set<Field> boundFieldsOf(@NotNull Class<?> type) {
         return bound.computeIfAbsent(type, key -> GsonFields.boundFields(gson, key));
     }
 
@@ -312,7 +362,7 @@ public final class GsonSerdeEngine
      * @return the key Gson reads, or null when it cannot read it
      */
     @SuppressWarnings("unchecked")
-    private @Nullable Object readKey(@NotNull String name, @NotNull Type keyType) {
+    @Nullable Object readKey(@NotNull String name, @NotNull Type keyType) {
         try {
             TypeAdapter<?> adapter = gson.getAdapter(TypeToken.get(keyType));
             return ((TypeAdapter<Object>) adapter).fromJsonTree(new JsonPrimitive(name));

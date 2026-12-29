@@ -77,7 +77,7 @@ class GsonErrorTest {
     }
 
     static class SectionHolder {
-        Server section = new Server();
+        Host section = new Host();
     }
 
     static class ServerListHolder {
@@ -172,6 +172,102 @@ class GsonErrorTest {
                 () -> engine.serializeFields(new StaticBad(), config()));
 
         assertEquals(List.of("bad"), error.getConfigPath());
+    }
+
+    /** A dictionary whose key is renamed by Gson, and whose value cannot be written. */
+    static class RenamedKeyMap {
+        Map<RenamedLevel, Failing> entries = new LinkedHashMap<>();
+    }
+
+    /** An enum whose constants are written under another name. */
+    enum RenamedLevel {
+        @SerializedName("low")
+        LOW,
+        @SerializedName("hi")
+        HIGH
+    }
+
+    /** The value of a dictionary of {@link IntKeyMap}. */
+    static class Host {
+        int port = 1;
+    }
+
+    /** A holder of a generic value, so that the member type is a type variable of the holder. */
+    static class BoxHolder {
+        Box<Integer> box = new Box<>();
+    }
+
+    /** A generic holder. */
+    static class Box<T> {
+        T value;
+    }
+
+    /** A dictionary whose keys are integers: the text of a key has to be read as one. */
+    static class IntKeyMap {
+        Map<Integer, Host> entries = new LinkedHashMap<>();
+    }
+
+    /** Two fields of the same key: a transient interface, and a visible string. */
+    static class CollidingKeys {
+        transient Contract data = null;
+
+        @SerializedName("data")
+        String payload = "fine";
+
+        Host section = new Host();
+    }
+
+    @Test
+    void aKeyOfADictionaryIsNamedAsGsonWritesIt() {
+        RenamedKeyMap source = new RenamedKeyMap();
+        source.entries.put(RenamedLevel.HIGH, new Failing(2));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> failingEngine().serializeFields(source, config()));
+
+        assertEquals(List.of("entries", "hi"), error.getConfigPath());
+    }
+
+    @Test
+    void thePathOfAGenericMemberKeepsTheBindingsOfTheType() {
+        Config box = config();
+        box.set("value", "abc");
+        Config source = config();
+        source.set("box", box);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, BoxHolder.class));
+
+        assertEquals(List.of("box", "value"), error.getConfigPath());
+    }
+
+    @Test
+    void aKeyThatCannotBeReadIsTheMemberAtFault() {
+        Config entry = config();
+        entry.set("port", 5);
+        Config map = config();
+        map.set("abc", entry);
+        Config source = config();
+        source.set("entries", map);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, IntKeyMap.class));
+
+        assertEquals(List.of("entries", "abc"), error.getConfigPath());
+    }
+
+    @Test
+    void ofTwoFieldsOfTheSameKeyThePathNamesTheBoundOne() {
+        Config section = config();
+        section.set("port", "abc");
+        Config source = config();
+        source.set("data", "fine");
+        source.set("section", section);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, CollidingKeys.class));
+
+        assertEquals(List.of("section", "port"), error.getConfigPath());
     }
 
     private static GsonSerdeEngine engine() {
@@ -332,13 +428,13 @@ class GsonErrorTest {
         @JsonAdapter(HexAdapter.class)
         Hex color = new Hex();
 
-        Server section = new Server();
+        Host section = new Host();
     }
 
     static class TransientHolder {
         transient Server cache = new Server();
 
-        Server section = new Server();
+        Host section = new Host();
     }
 
     /** A class whose only field is exposed, as the configuration of {@link ExposedReadHolder}. */
@@ -360,7 +456,7 @@ class GsonErrorTest {
     static class StrategyHolder {
         Contract excluded = null;
 
-        Server section = new Server();
+        Host section = new Host();
     }
 
     /** A field Gson does not read, because of the version it is configured with. */
@@ -368,7 +464,7 @@ class GsonErrorTest {
         @Until(1.0)
         Contract legacy = null;
 
-        Server section = new Server();
+        Host section = new Host();
     }
 
     /** A transient field that is a key, because only the static fields are excluded. */

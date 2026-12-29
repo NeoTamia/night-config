@@ -38,11 +38,13 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -51,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -243,6 +246,16 @@ class GsonConversionTest {
         Set<Object> items = new LinkedHashSet<>();
     }
 
+    /** A holder of a sorted set of elements Gson reads as values of no declared type. */
+    static class Sorted {
+        SortedSet<Object> levels = new TreeSet<>();
+    }
+
+    /** A holder of a sorted set the developer ordered. */
+    static class SortedByText {
+        SortedSet<Object> levels = new TreeSet<>(Comparator.comparing(Object::toString));
+    }
+
     /**
      * A destination the describer refuses: its only constructor rejects the instance a probe would
      * build, so no field of it is known to the read.
@@ -289,6 +302,47 @@ class GsonConversionTest {
 
         assertEquals(1, read.items.size());
         assertInstanceOf(UnmodifiableConfig.class, read.items.iterator().next());
+    }
+
+    @Test
+    void aSortedSetOfScalarsStaysSorted() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of("c", "a", "b"));
+
+        Sorted read = engine().deserialize(source, Sorted.class);
+
+        assertInstanceOf(TreeSet.class, read.levels);
+        assertEquals(List.of("a", "b", "c"), new ArrayList<>(read.levels));
+    }
+
+    @Test
+    void aSortedSetOfSectionsIsRefusedWithAMessageThatNamesTheOrder() {
+        Config element = JsonFormat.fancyInstance().createConfig();
+        element.set("k", 1);
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of(element));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, Sorted.class));
+
+        assertEquals(List.of("levels"), error.getConfigPath());
+        assertTrue(error.getMessage().contains("sorted set"), error.getMessage());
+        assertTrue(error.getMessage().contains("not Comparable"), error.getMessage());
+    }
+
+    @Test
+    void theReadReplacesTheSortedSetOfTheDestinationAndItsComparator() {
+        SortedByText destination = new SortedByText();
+        SortedSet<Object> before = destination.levels;
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of("b", "a"));
+
+        engine().deserializeFields(source, destination);
+
+        assertNotSame(before, destination.levels, "Gson builds the set of the read");
+        assertNull(destination.levels.comparator(),
+                "the comparator of the destination is not kept");
+        assertEquals(List.of("a", "b"), new ArrayList<>(destination.levels));
     }
 
     @Test
@@ -372,6 +426,47 @@ class GsonConversionTest {
     static class BothKeys {
         @SerializedName(value = "first", alternate = {"second"})
         Filled payload = null;
+    }
+
+    /** A key whose adapter refuses to write it. */
+    static class ThrowingKey {
+        @Override
+        public String toString() {
+            return "the key";
+        }
+    }
+
+    /** A dictionary of such keys. */
+    static class ThrowingKeys {
+        Map<ThrowingKey, Integer> entries = new LinkedHashMap<>();
+    }
+
+    @Test
+    void aDictionaryKeyItsAdapterCannotWriteFailsAtTheDictionary() {
+        ThrowingKeys source = new ThrowingKeys();
+        source.entries.put(new ThrowingKey(), 1);
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .enableComplexMapKeySerialization()
+                .registerTypeAdapter(ThrowingKey.class, new TypeAdapter<ThrowingKey>() {
+                    @Override
+                    public void write(JsonWriter out, ThrowingKey value) throws IOException {
+                        throw new IllegalStateException("this key cannot be written");
+                    }
+
+                    @Override
+                    public ThrowingKey read(JsonReader in) {
+                        throw new UnsupportedOperationException("this key cannot be read");
+                    }
+                })
+                .create());
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> writeFields(engine, source));
+
+        // the locator names the dictionary: a key that cannot be written is not the culprit of a
+        // deeper failure (E14)
+        assertEquals(List.of("entries"), error.getConfigPath());
+        assertTrue(error.getMessage().contains("this key cannot be written"), error.getMessage());
     }
 
     @Test

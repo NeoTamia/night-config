@@ -291,6 +291,51 @@ class GsonDescriptionCoverageTest {
         assertEquals(List.of("sorted"), error.getConfigPath());
     }
 
+
+    /** A description of a type that is not a class Gson knows is refused, not guessed. */
+    @Test
+    void aTypeWithoutAClassIsRefused() {
+        Type unknown = new Type() {
+            @Override
+            public String getTypeName() {
+                return "an unknown type";
+            }
+        };
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().describe(unknown));
+
+        assertTrue(error.getMessage().contains("unknown"), error.getMessage());
+    }
+
+    /** An engine whose dictionary adapter cannot write still describes the classes it reads. */
+    @Test
+    void anEngineWhoseMapAdapterCannotWriteStillWorks() {
+        Gson gson = new GsonBuilder().registerTypeAdapterFactory(new TypeAdapterFactory() {
+            @Override
+            public <T> TypeAdapter<T> create(
+                    Gson gson, com.google.gson.reflect.TypeToken<T> type) {
+                if (type.getRawType() != Map.class) {
+                    return null;
+                }
+                return (TypeAdapter<T>) new TypeAdapter<Object>() {
+                    @Override
+                    public void write(JsonWriter out, Object value) throws IOException {
+                        throw new IllegalStateException("this dictionary cannot be written");
+                    }
+
+                    @Override
+                    public Object read(JsonReader in) throws IOException {
+                        in.skipValue();
+                        return new LinkedHashMap<>();
+                    }
+                };
+            }
+        }).create();
+
+        assertInstanceOf(TypeKeys.Section.class, GsonSerdeEngine.of(gson).describe(Adapted.class));
+    }
+
     private static Config section() {
         Config section = JsonFormat.fancyInstance().createConfig();
         section.set("k", 1);

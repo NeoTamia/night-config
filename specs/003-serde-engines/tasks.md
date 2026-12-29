@@ -1803,6 +1803,16 @@ The 22 threads of CodeRabbit, plus the count of E14 found by NTReview.
   `theKeyOfAFieldOfASubclassDoesNotFillTheFieldOfItsSuperclassOfTheSameName`; a name-based lookup
   does not reproduce the defect at the lower bound, so the red of that point is the contract
   change itself rather than a failing conversion.
+- The name a dictionary entry takes follows the mode of the instance of Gson, observed on a one
+  entry dictionary whose key writes another text than its own: a simple key is written with its
+  text (`String.valueOf`, the name of an enum constant), and `enableComplexMapKeySerialization()`
+  writes the form of the adapter (comments 5091600239). `writtenKey` and `readKey` both follow it,
+  which the tests of the two modes pin at both bounds.
+- Two keys of one field, the primary one and an alternate one, leave the conversion with the member
+  Gson kept, which is the last one of the tree (`put` instead of `putIfAbsent`, comment
+  5091602184). The regression test passes with both versions at both bounds: the member is only
+  used for the untyped conversion of the section, and the two orders I built do not make the two
+  choices differ, so the red of this point is not observed and the reply says so.
 - The value a quoted integral is replayed through is written by Gson (`JsonPrimitive`), so a
   control character of a configuration no longer makes the replayed text invalid JSON (comment
   5091574202). The test `aControlCharacterOfAQuotedValueGivesTheErrorOfTheAdapterNotAParseError`

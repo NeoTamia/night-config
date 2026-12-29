@@ -187,14 +187,17 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `JsonSerializer` or a `JsonDeserializer`, are left to their adapter, since the value it builds is
   not the dictionary of Gson; a field or a class whose annotation names a `TypeAdapterFactory` is
   converted like any other, since such a factory may return null or the adapter of Gson and leave
-  the fields to Gson. Four limits remain, documented in T041: a target declared as a `Map` keeps the
+  the fields to Gson. Four limits remain, documented in T041. A target declared as a `Map` keeps the
   map class Gson chose (its values are configurations); at Gson 2.15.0, where an untyped dictionary
   is a `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather than the
   internal `LinkedTreeMap` of 2.10.1, every dictionary of that class already in an untyped place
   before the conversion is converted, a value an `InstanceCreator` set included, wherever it sits;
-  and a value held by a final field, a record component for example, cannot be replaced, although
+  a value held by a final field, a record component for example, cannot be replaced, although
   the containers it holds are converted in place, so the elements of a list or the values of a
-  dictionary of a record are configurations. The key of a dictionary is the one Gson read, through
+  dictionary of a record are configurations; and a field of a fresh instance that points at the
+  instance itself is omitted by Gson, whose reflective adapter stops at the object it writes, so a
+  description reports `writeSkip = ALWAYS` for a key Gson writes as soon as the field points
+  elsewhere, which `KeyEntry` has no conditional skip to express. The key of a dictionary is the one Gson read, through
   the adapter of the declared type of its keys, so a dictionary keyed by an enum, renamed with
   `@SerializedName` or not, or by a number the configuration writes `1` for `1.0`, finds its
   values. The
@@ -1755,6 +1758,55 @@ assert the value or the path they get, and name no private member.
   array, a wildcard and a type variable. They belong to the key access of the default engine,
   which T033 and T034 exercise from the configuration side; the classes they need (a record
   without a field for a component, a `GenericArrayType`) cannot be built from a test.
+
+### Deviations recorded while fixing the code review of PR #58
+
+The 22 threads of CodeRabbit, plus the count of E14 found by NTReview.
+
+**Fixed, each with a test whose red was observed first.**
+
+- The bound rule of CONTRIBUTING (`gson` at or below `gsonUpperBound`), comment 5091409234.
+- `Base.equals` requires the same runtime class (5091409390).
+- The conformance kit: a serialized key is read as one literal key, proven by a `Dotted` sample
+  whose old lookup read a nested path (5091409354); the alias read and the primary-key read start
+  from a distinct value (5091409364); a constant the sample does not write is skipped by the
+  written-name assertion (5091409373); a description that disagrees with the serialized top-level
+  shape fails instead of aborting the section checks, proven with a describer that lies about
+  `Nested` (5091409380).
+- `DefaultKeyDescriber` refuses a class its serializer cannot write instead of answering `ADAPTER`
+  (5091409242), `KeyEntry` accepts the empty key of `@SerdeKey("")` (5091409249), and
+  `ExistingInstanceReader` puts the pending destination of the enclosing read back, proven with an
+  adapter that starts a nested `deserializeFields` before it delegates (5091409252).
+- A quoted integral value takes the same range check as a numeric one, and any other text keeps
+  the message of the built-in adapter through a replayed reader (5091409323).
+- The JSON tree refuses a configuration deeper than 512 levels instead of overflowing the stack
+  (5091409325), the key and value types of a dictionary come from its `Map` supertype
+  (5091409332), a collection that is not a list is rebuilt when an element changed (5091409335),
+  and the locator reads a static field with a null receiver (5091409293).
+- E14 now says three limits, which is what it lists (5091456718).
+
+**Kept as a guard, without a red.**
+
+- `deserializeFields` records every container of a destination whose fields the description cannot
+  decide (5091409309). No input reaches that path: a class the description refuses is a class
+  `readInto` refuses first, and the write probe never runs the constructor of a class, so a
+  constructor that rejects the probe does not make the description fail.
+
+**Left open, with the reason.**
+
+- The write path of the locator uses `String.valueOf` of a dictionary key (5091409261), the read
+  path replays a member with the type the description gives it (5091409266), the read path does
+  not check a dictionary key before descending (5091409274), and the read path picks the first
+  entry of a key rather than the field Gson binds (5091409280). These four need the binding
+  machinery of the description inside the locator; they are the next work on the branch, and the
+  probes of CodeRabbit are the tests to write.
+- A fresh instance whose field points at itself is omitted by Gson (5091409299): the description
+  caches `writeSkip = ALWAYS`, which the contract of `KeyEntry` cannot express as conditional, so
+  the verdict stays and the limit belongs in E14 with the other three.
+- `GsonFields.candidates` returns the declared type of a field, not the type resolved against the
+  described class (5091409303), and `convertFields` tracks a field by its java name rather than by
+  its `Field` (5091409317). Both change the contract of `GsonFields` and of the conversion; they
+  are left open rather than half done.
 
 ---
 

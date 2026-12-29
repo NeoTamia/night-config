@@ -155,6 +155,25 @@ class GsonErrorTest {
         }
     }
 
+    /** A class whose static field holds a value the engine cannot write. */
+    static class StaticBad {
+        static double bad = Double.NaN;
+
+        int value = 1;
+    }
+
+    @Test
+    void anErrorInAStaticFieldNamesTheField() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(new StaticBad(), config()));
+
+        assertEquals(List.of("bad"), error.getConfigPath());
+    }
+
     private static GsonSerdeEngine engine() {
         return GsonSerdeEngine.of(new Gson());
     }

@@ -14,6 +14,7 @@ import re.neotamia.nightconfig.core.serde.TypeKeys;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -306,11 +307,15 @@ final class GsonErrorLocator {
 
     @Nullable
     private static Object fieldValue(Field field, Object instance) {
+        // a static field belongs to its class and takes no receiver: a non-null one makes
+        // canAccess and get throw, which hides the value the locator needs
+        // (code review of the PR, comment 5091409293)
+        Object receiver = Modifier.isStatic(field.getModifiers()) ? null : instance;
         try {
-            if (!field.canAccess(instance)) {
+            if (!field.canAccess(receiver)) {
                 field.setAccessible(true);
             }
-            return field.get(instance);
+            return field.get(receiver);
         } catch (ReflectiveOperationException | RuntimeException exception) {
             return null;
         }

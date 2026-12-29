@@ -1,6 +1,9 @@
 package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.TypeAdapterFactory;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.reflect.TypeToken;
@@ -53,9 +56,10 @@ import java.util.Set;
  * The conversion never writes into a container it did not create. Only the list Gson builds for an
  * untyped target is rebuilt, and only when one of its elements changed: a list, a set or a
  * dictionary of the developer keeps its class and its instance, even inside a shared static
- * dictionary. A read follows only the fields whose key the configuration carries, whether it
- * fills a new instance or an existing one, and a read into an existing instance keeps the
- * containers that {@link #containersOfTheRead(Object, Set)} finds before it runs.
+ * dictionary. A read follows only the fields whose key the configuration carries at that level,
+ * whether it fills a new instance or an existing one, so an object Gson built for a section keeps
+ * the defaults its constructor set, and a read into an existing instance keeps the containers that
+ * {@link #containersOfTheRead(Object, Set)} finds before it runs.
  * <p>
  * Four limits, documented in the README. The dictionary of a target declared as a {@code Map} stays
  * the map Gson chose (its declared type is a map, not a configuration, and its <em>values</em> are
@@ -119,35 +123,41 @@ final class UntypedValues {
     }
 
     /**
-     * Converts the untyped values of a graph read by Gson, guided by the declared types.
-     *
-     * @param value the value read by Gson
-     * @param type  the declared type of the value
-     * @return the same graph, with the sections of the untyped values turned into configurations
+     * The members of a read, level by level: the description of the type of an object says which
+     * of its fields the member of the tree fills (contract key-access K1, E14).
      */
-    static @Nullable Object toConfigValues(@Nullable Object value, @NotNull Type type) {
-        return toConfigValues(value, type, Set.of(), null);
+    interface Members {
+
+        /**
+         * @param member the member of the tree the object comes from, or null when the read does
+         *               not say where the object comes from
+         * @param type   the declared type of the object
+         * @return the member of the tree that fills each field of the object, by java name, or
+         *         null when the fields cannot be decided and every one of them has to be followed
+         */
+        @Nullable
+        Map<String, JsonElement> fieldsOf(@Nullable JsonElement member, @NotNull Type type);
     }
 
     /**
      * Converts the untyped values of a graph, leaving the containers that existed before the read
-     * alone, and following only the fields the read may fill: a read into an existing instance
-     * fills the fields whose key is in the configuration and keeps the others, whose values are
-     * the ones of the developer (E14).
+     * alone, and following only the fields the read fills, level by level: a read replaces the
+     * fields whose key is in the configuration at that level and keeps the others, whose values
+     * are the ones of the developer (E14).
      *
-     * @param value      the value read by Gson, or the destination of a read into an existing
-     *                   instance
-     * @param type       the declared type of the value
-     * @param kept       the dictionaries and lists that existed before the read, by identity
-     * @param onlyFields the fields of the value that the read may fill, by java name, or null for
-     *                   all of them
+     * @param value   the value read by Gson, or the destination of a read into an existing
+     *                instance
+     * @param type    the declared type of the value
+     * @param kept    the dictionaries and lists that existed before the read, by identity
+     * @param member  the member of the tree the value comes from, or null when it comes from none
+     * @param members the members of the read, which say what each level fills
      * @return the same graph, with the sections of the untyped values turned into configurations
      */
     static @Nullable Object toConfigValues(@Nullable Object value, @NotNull Type type,
-                                           @NotNull Set<Object> kept,
-                                           @Nullable Set<String> onlyFields) {
+                                           @NotNull Set<Object> kept, @Nullable JsonElement member,
+                                           @NotNull Members members) {
         return convert(value, type, Map.of(), Collections.newSetFromMap(new IdentityHashMap<>()),
-                kept, 0, onlyFields);
+                kept, 0, member, members);
     }
 
     /**
@@ -215,7 +225,7 @@ final class UntypedValues {
 
     private static Object convert(Object value, Type type, Map<TypeVariable<?>, Type> variables,
                                   Set<Object> visited, Set<Object> kept, int depth,
-                                  @Nullable Set<String> onlyFields) {
+                                  @Nullable JsonElement member, @NotNull Members members) {
         checkDepth(depth);
         Type resolved = resolve(type, variables);
         if (value == null || resolved == Object.class) {
@@ -235,39 +245,43 @@ final class UntypedValues {
             if (Map.class.isAssignableFrom(rawClass)) {
                 Type valueType = arguments.length == 0 ? Object.class
                         : arguments[arguments.length - 1];
-                convertMapValues(value, valueType, context, visited, kept, depth);
+                convertMapValues(value, valueType, context, visited, kept, depth, member, members);
             } else if (Collection.class.isAssignableFrom(rawClass)
                     || Iterable.class.isAssignableFrom(rawClass)) {
                 convertElements(value, arguments.length == 0 ? Object.class : arguments[0],
-                        context, visited, kept, depth);
+                        context, visited, kept, depth, member, members);
             } else if (hasFields(rawClass)) {
-                convertFields(value, context, visited, kept, depth, onlyFields);
+                convertFields(value, context, visited, kept, depth,
+                        members.fieldsOf(member, resolved), members);
             }
             return value;
         }
         if (resolved instanceof GenericArrayType array) {
             convertElements(value, array.getGenericComponentType(), variables, visited, kept,
-                    depth);
+                    depth, member, members);
             return value;
         }
         if (resolved instanceof Class<?> rawClass) {
             if (rawClass.isArray()) {
                 convertElements(value, rawClass.getComponentType(), Map.of(), visited, kept,
-                        depth);
+                        depth, member, members);
                 return value;
             }
             if (Map.class.isAssignableFrom(rawClass)) {
                 // a dictionary declared raw: its values are values of arbitrary type
-                convertMapValues(value, Object.class, Map.of(), visited, kept, depth);
+                convertMapValues(value, Object.class, Map.of(), visited, kept, depth, member,
+                        members);
                 return value;
             }
             if (Collection.class.isAssignableFrom(rawClass)
                     || Iterable.class.isAssignableFrom(rawClass)) {
-                convertElements(value, Object.class, Map.of(), visited, kept, depth);
+                convertElements(value, Object.class, Map.of(), visited, kept, depth, member,
+                        members);
                 return value;
             }
             if (hasFields(rawClass)) {
-                convertFields(value, variables(resolved), visited, kept, depth, onlyFields);
+                convertFields(value, variables(resolved), visited, kept, depth,
+                        members.fieldsOf(member, resolved), members);
             }
         }
         return value;
@@ -455,14 +469,17 @@ final class UntypedValues {
 
     private static void convertMapValues(Object value, Type valueType,
                                          Map<TypeVariable<?>, Type> variables,
-                                         Set<Object> visited, Set<Object> kept, int depth) {
+                                         Set<Object> visited, Set<Object> kept, int depth,
+                                         @Nullable JsonElement member, @NotNull Members members) {
         if (!(value instanceof Map<?, ?> map) || kept.contains(value)) {
             // the read did not create this dictionary: it belongs to the developer
             return;
         }
+        JsonObject tree = member instanceof JsonObject object ? object : null;
         for (Map.Entry<?, ?> entry : map.entrySet()) {
+            JsonElement child = tree == null ? null : tree.get(String.valueOf(entry.getKey()));
             Object converted = convert(entry.getValue(), valueType, variables, visited, kept,
-                    depth + 1, null);
+                    depth + 1, child, members);
             if (converted == entry.getValue()) {
                 continue;
             }
@@ -478,15 +495,18 @@ final class UntypedValues {
 
     private static void convertElements(Object value, Type elementType,
                                         Map<TypeVariable<?>, Type> variables,
-                                        Set<Object> visited, Set<Object> kept, int depth) {
+                                        Set<Object> visited, Set<Object> kept, int depth,
+                                        @Nullable JsonElement member, @NotNull Members members) {
         if (value instanceof List<?> list) {
             if (kept.contains(value)) {
                 // the read did not create this list: it belongs to the developer
                 return;
             }
+            JsonArray tree = member instanceof JsonArray array ? array : null;
             for (int i = 0; i < list.size(); i++) {
+                JsonElement child = tree == null || i >= tree.size() ? null : tree.get(i);
                 Object converted = convert(list.get(i), elementType, variables, visited, kept,
-                        depth + 1, null);
+                        depth + 1, child, members);
                 if (converted != list.get(i)) {
                     try {
                         setElement(list, i, converted);
@@ -500,9 +520,11 @@ final class UntypedValues {
             return;
         }
         if (value.getClass().isArray()) {
+            JsonArray tree = member instanceof JsonArray array ? array : null;
             for (int i = 0; i < Array.getLength(value); i++) {
+                JsonElement child = tree == null || i >= tree.size() ? null : tree.get(i);
                 Object converted = convert(Array.get(value, i), elementType, variables, visited,
-                        kept, depth + 1, null);
+                        kept, depth + 1, child, members);
                 if (converted != Array.get(value, i)) {
                     try {
                         Array.set(value, i, converted);
@@ -518,22 +540,23 @@ final class UntypedValues {
 
     private static void convertFields(Object value, Map<TypeVariable<?>, Type> variables,
                                       Set<Object> visited, Set<Object> kept, int depth,
-                                      @Nullable Set<String> onlyFields) {
+                                      @Nullable Map<String, JsonElement> fields,
+                                      @NotNull Members members) {
         for (Field field : FIELDS.get(value.getClass())) {
-            boolean named = onlyFields != null && onlyFields.contains(field.getName());
-            if (Modifier.isStatic(field.getModifiers()) && !named) {
+            JsonElement member = fields == null ? null : fields.get(field.getName());
+            if (fields == null && Modifier.isStatic(field.getModifiers())) {
                 // Gson binds a static field only when the exclusions of the instance keep it, and
-                // the description says which: only a field the read names is walked
+                // the description says which: without it, only a field the read names is walked
                 continue;
             }
-            if (onlyFields != null && !named) {
+            if (fields != null && member == null) {
                 // the read does not fill this field: its value belongs to the developer
                 continue;
             }
             try {
                 Object current = field.get(value);
                 Object converted = convert(current, field.getGenericType(), variables, visited,
-                        kept, depth + 1, null);
+                        kept, depth + 1, member, members);
                 if (converted != current) {
                     field.set(value, converted);
                 }

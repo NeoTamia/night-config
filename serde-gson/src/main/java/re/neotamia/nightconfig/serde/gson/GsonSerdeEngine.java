@@ -17,8 +17,9 @@ import re.neotamia.nightconfig.core.serde.TypeKeys;
 
 import java.lang.reflect.Type;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -79,6 +80,8 @@ public final class GsonSerdeEngine
     private final GsonErrorLocator locator;
     private final ExistingInstanceReader existingInstances;
     private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
+    /** The types the describer refuses: the fallback of a read is decided once per type. */
+    private final Set<Type> unreadable = ConcurrentHashMap.newKeySet();
 
     private GsonSerdeEngine(@NotNull Gson supplied) {
         this.gson = derive(supplied);
@@ -172,7 +175,7 @@ public final class GsonSerdeEngine
             // built for a key the configuration does not carry is not one Gson read (E14)
             @SuppressWarnings("unchecked")
             T read = (T) UntypedValues.toConfigValues(gson.fromJson(tree, targetType), targetType,
-                    Set.of(), readFields(tree, targetType));
+                    Set.of(), tree, this::readFields);
             return read;
         } catch (SerdeException exception) {
             throw exception;
@@ -189,11 +192,12 @@ public final class GsonSerdeEngine
             // the read fills the fields whose key is in the tree, and leaves the others alone: the
             // containers of the fields it may fill hold the values of the developer, not those of
             // Gson, so they are recorded before the read and kept (E14)
-            Set<String> readFields = readFields(tree, destination.getClass());
+            Map<String, JsonElement> readFields = readFields(tree, destination.getClass());
             Set<Object> kept = readFields == null ? Set.of()
-                    : UntypedValues.containersOfTheRead(destination, readFields);
+                    : UntypedValues.containersOfTheRead(destination, readFields.keySet());
             existingInstances.readInto(tree, destination);
-            UntypedValues.toConfigValues(destination, destination.getClass(), kept, readFields);
+            UntypedValues.toConfigValues(destination, destination.getClass(), kept, tree,
+                    this::readFields);
         } catch (SerdeException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -213,27 +217,38 @@ public final class GsonSerdeEngine
     }
 
     /**
-     * The fields of a type that a read of this tree fills: the members the description of the type
-     * binds on read whose key, or one of whose alternate names, is a member of the tree (E14). The
-     * description decides, so every exclusion of the supplied instance is honoured: a transient
-     * field that a {@code @SerializedName} of another field shadows, a static field the exclusions
-     * keep, and an alternate name of the naming strategy are all read as Gson reads them.
+     * The fields of a type that a member of the tree fills: the members the description of the
+     * type binds on read whose key, or one of whose alternate names, is a key of that member
+     * (E14). The description decides, so every exclusion of the supplied instance is honoured: a
+     * transient field that a {@code @SerializedName} of another field shadows, a static field the
+     * exclusions keep, and an alternate name of the naming strategy are all read as Gson reads
+     * them. The members of a read are computed level by level, this way, so an object Gson built
+     * for a section of the file keeps the defaults of its constructor.
      *
-     * @param tree the tree of the configuration, read into the type
-     * @param type the type the tree is read into, generic parameters included
-     * @return the java names of the fields the read fills, or null when the describer refuses the
-     *         type, in which case every field the conversion can convert is followed
+     * @param member the member of the tree a value comes from, or null when it comes from none
+     * @param type   the type the member is read into, generic parameters included
+     * @return the member of the tree that fills each field, by java name, or null when the fields
+     *         cannot be decided, in which case every field the conversion can convert is followed
      */
-    private @Nullable Set<String> readFields(@NotNull JsonElement tree, @NotNull Type type) {
-        if (!(tree instanceof JsonObject object)) {
-            return Set.of();
+    private @Nullable Map<String, JsonElement> readFields(@Nullable JsonElement member,
+                                                          @NotNull Type type) {
+        if (member == null) {
+            return null;
+        }
+        if (!(member instanceof JsonObject object)) {
+            // a single value fills no field of an object
+            return Map.of();
         }
         TypeKeys description;
+        if (unreadable.contains(type)) {
+            return null;
+        }
         try {
             description = describe(type);
         } catch (RuntimeException exception) {
             // a class the describer refuses (rule K5): its keys are unknown, so the conversion
-            // follows every field it can convert
+            // follows every field it can convert, and the refusal is kept for the next reads
+            unreadable.add(type);
             return null;
         }
         if (!(description instanceof TypeKeys.Section)) {
@@ -242,13 +257,13 @@ public final class GsonSerdeEngine
             // needs
             return null;
         }
-        Set<String> names = new HashSet<>();
-        for (String key : object.keySet()) {
-            for (KeyEntry entry : GsonFields.readEntries(description, key)) {
-                names.add(entry.javaName());
+        Map<String, JsonElement> fields = new HashMap<>();
+        for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
+            for (KeyEntry key : GsonFields.readEntries(description, entry.getKey())) {
+                fields.putIfAbsent(key.javaName(), entry.getValue());
             }
         }
-        return names;
+        return fields;
     }
 
     private JsonElement toTree(Object value) {

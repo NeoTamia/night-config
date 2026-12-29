@@ -39,11 +39,14 @@ import java.util.Set;
  * field is set, so nothing is written, not even into a static field, and the description is safe
  * for several threads (rule K7).</li>
  * </ul>
- * Three limits are documented (README). The write probe needs a fresh instance, so a class that
- * Gson cannot construct, or whose constructor refuses the default values, cannot be described; the
- * probe raises a {@link SerdeException} that names the class and the limit, with the original
- * exception as cause. An adapter of the developer that builds its value without asking the reader
- * for one, and an adapter that catches {@link Throwable} around its read, cannot be refused: Gson
+ * Four limits are documented (README). The write probe needs a fresh instance, and so does each of
+ * the reads of the read probe: a description builds an instance of the class once for the write and
+ * once per candidate key, which runs the constructor, or the {@code InstanceCreator} of the
+ * developer, that many times. A class that Gson cannot construct, or whose constructor refuses the
+ * default values, cannot be described; the probe raises a {@link SerdeException} that names the
+ * class and the limit, with the original exception as cause. An adapter of the developer that
+ * builds its value without asking the reader for one, and an adapter that catches
+ * {@link Throwable} around its read, cannot be refused: Gson
  * assigns the value of the adapter to the field, and the key is described as read, whatever the
  * exclusions of the instance say. Such an adapter does not read the input of Gson either, since it
  * leaves the value in the reader. An adapter that skips the value is refused like any other read,

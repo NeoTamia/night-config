@@ -106,8 +106,10 @@ final class GsonFields {
      * binds (contract key-access K1, rule K7).
      * <p>
      * Two fields may share a key, and the description of a class is a list of keys: the verdicts of
-     * a key are those of the fields that carry it. Every entry is therefore given, so that a caller
-     * that fills a field gets the one Gson binds, and leaves the other alone.
+     * a key are those of the fields that carry it. The field Gson binds is the one its exclusions
+     * keep, which {@link #isKey} tells for the cases of the documentation; when it tells none (a
+     * static field the instance binds, a field an adapter of its own takes), every entry of the key
+     * is given, and the caller decides.
      *
      * @param description the description of a class
      * @param key         a key of the tree
@@ -120,15 +122,22 @@ final class GsonFields {
             return List.of();
         }
         List<KeyEntry> entries = new ArrayList<>(1);
+        List<KeyEntry> keys = new ArrayList<>(1);
         for (KeyEntry entry : section.entries()) {
             if (entry.field() == null || entry.readSkip() != KeyEntry.Skip.NEVER) {
                 continue;
             }
             if (entry.key().equals(key) || entry.alternateKeys().contains(key)) {
                 entries.add(entry);
+                if (isKey(entry.field())) {
+                    keys.add(entry);
+                }
             }
         }
-        return entries;
+        // of two fields of the same key, Gson binds the one its exclusions keep, and the
+        // description cannot tell them apart since it describes keys: the field that is a key by
+        // the rules of Gson wins, and the others are only returned when none is
+        return keys.isEmpty() ? entries : keys;
     }
 
     /**

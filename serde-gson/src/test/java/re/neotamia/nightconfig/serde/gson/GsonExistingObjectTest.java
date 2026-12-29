@@ -166,6 +166,17 @@ class GsonExistingObjectTest {
         Object payload = null;
     }
 
+    /** A dictionary of the developer, held by the transient field of a collision. */
+    static final Map<String, Object> SHARED_NESTED = new LinkedHashMap<>(Map.of("k", 1));
+
+    /** The same, the field that Gson does not read holding a dictionary of the developer. */
+    static class CollidingShared {
+        transient Object data = SHARED_NESTED;
+
+        @SerializedName("data")
+        Object payload = null;
+    }
+
     /** A destination whose field the naming strategy gives an alternate name. */
     static class Aliased {
         Object extras = null;
@@ -458,6 +469,26 @@ class GsonExistingObjectTest {
 
         assertInstanceOf(UnmodifiableConfig.class, destination.payload,
                 "the read filled the static field of the same key");
+    }
+
+    @Test
+    void theFieldOfASharedKeyThatGsonDoesNotReadIsNotConverted() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        Config section = source.createSubConfig();
+        section.set("a", 1);
+        source.set("data", section);
+        CollidingShared destination = new CollidingShared();
+        GsonSerdeEngine engine = engine();
+
+        engine.deserializeFields(source, destination);
+        CollidingShared read = engine.deserialize(source, CollidingShared.class);
+
+        assertSame(SHARED_NESTED, destination.data,
+                "the read converted the transient field of a shared key");
+        assertSame(SHARED_NESTED, read.data,
+                "the read converted the transient field of a shared key");
+        assertInstanceOf(UnmodifiableConfig.class, destination.payload);
+        assertInstanceOf(UnmodifiableConfig.class, read.payload);
     }
 
     @Test

@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -552,6 +553,60 @@ class GsonConversionTest {
         transient Chain chain = DeepChain.chainOf(600);
     }
 
+    /** A chain of typed nodes, as a constructor of a fixture builds it. */
+    private static Chain chainOf(int length) {
+        Chain head = new Chain();
+        Chain current = head;
+        for (int index = 0; index < length; index++) {
+            current.next = new Chain();
+            current = current.next;
+        }
+        return head;
+    }
+
+    /** An inner object of a section whose constructor builds a deep graph of typed values. */
+    static class ChainInner {
+        String name = "n";
+
+        transient Chain chain = chainOf(600);
+    }
+
+    /** The outer object of that section. */
+    static class ChainOuter {
+        ChainInner inner = new ChainInner();
+    }
+
+    /** A dictionary of the developer, held by a default of an inner object. */
+    static final Map<String, Object> NESTED_DEFAULTS = new LinkedHashMap<>();
+
+    static {
+        NESTED_DEFAULTS.put("m", new LinkedHashMap<>(Map.of("k", 1)));
+    }
+
+    /** An inner object whose constructor sets a dictionary of the developer. */
+    static class DefaultsInner {
+        String name = "n";
+
+        Map<String, Object> opts = NESTED_DEFAULTS;
+    }
+
+    /** The outer object of that section. */
+    static class DefaultsOuter {
+        DefaultsInner inner = new DefaultsInner();
+    }
+
+    /** A record the probe cannot build: its constructor refuses the default of its component. */
+    record CountedPort(int port) {
+        static final AtomicInteger CONSTRUCTIONS = new AtomicInteger();
+
+        CountedPort {
+            CONSTRUCTIONS.incrementAndGet();
+            if (port <= 0) {
+                throw new IllegalArgumentException("a port is positive");
+            }
+        }
+    }
+
     /** An untyped value written by an adapter of the developer. */
     static class AdaptedMapHolder {
         @JsonAdapter(UntypedMapAdapter.class)
@@ -846,6 +901,61 @@ class GsonConversionTest {
 
         assertEquals("x", read.name);
         assertNotNull(read.chain);
+    }
+
+    @Test
+    void theGraphOfANestedSectionIsNotWalked() {
+        Config source = Config.inMemory();
+        Config inner = source.createSubConfig();
+        inner.set("name", "x");
+        source.set("inner", inner);
+
+        ChainOuter read = engine().deserialize(source, ChainOuter.class);
+
+        assertEquals("x", read.inner.name);
+    }
+
+    @Test
+    void theGraphOfANestedSectionIsNotWalkedByAReadIntoAnExistingObject() {
+        Config source = Config.inMemory();
+        Config inner = source.createSubConfig();
+        inner.set("name", "x");
+        source.set("inner", inner);
+        ChainOuter destination = new ChainOuter();
+
+        engine().deserializeFields(source, destination);
+
+        assertEquals("x", destination.inner.name);
+    }
+
+    @Test
+    void theDefaultsOfANestedSectionAreLeftAsTheyAre() {
+        Config source = Config.inMemory();
+        Config inner = source.createSubConfig();
+        inner.set("name", "x");
+        source.set("inner", inner);
+
+        DefaultsOuter read = engine().deserialize(source, DefaultsOuter.class);
+
+        assertEquals("x", read.inner.name);
+        assertInstanceOf(LinkedHashMap.class, NESTED_DEFAULTS.get("m"),
+                "the read converted the dictionary of a default of a nested object");
+    }
+
+    @Test
+    void aTypeTheDescriberRefusesIsNotProbedOnEveryRead() {
+        GsonSerdeEngine engine = engine();
+        Config source = Config.inMemory();
+        source.set("port", 25565);
+        CountedPort.CONSTRUCTIONS.set(0);
+
+        assertEquals(25565, engine.deserializeToRecord(source, CountedPort.class).port());
+        int first = CountedPort.CONSTRUCTIONS.get();
+        assertEquals(25565, engine.deserializeToRecord(source, CountedPort.class).port());
+        int second = CountedPort.CONSTRUCTIONS.get();
+
+        assertEquals(1, second - first,
+                "the second read probed the type again: " + first + " then " + second);
     }
 
     @Test

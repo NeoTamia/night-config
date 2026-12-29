@@ -941,10 +941,11 @@ set an adapter of yours reads: `[1, 2.5]` then fails as it would without this en
 of such a set are never sections, which no order compares: a section is an error that says to
 declare the type of the elements, or to use a set that does not sort. A sorted set of a declared
 element type is left to Gson, whose `TreeSet` orders it, and when those elements are not comparable
-the engine says that a sorted set needs comparable elements or a comparator. Because a sorted set
-reorders its elements, the conversion of its elements is not told which member of the file each of
-them came from, so it follows all of their fields, unlike the rest of the read. The comparator of a
-`TreeSet` you already hold is not reused either, since Gson builds the set of the read.
+the engine says that a sorted set needs comparable elements or a comparator. Because a set orders
+or drops its elements, the conversion of an element of a set is not told which member of the file it
+came from, so it follows all of its fields, unlike the rest of the read: an element that follows a
+duplicate of another one keeps its own untyped sections. The comparator of a `TreeSet` you already
+hold is not reused either, since Gson builds the set of the read.
 
 A class that implements `Iterable` without being a `Collection` is an object like another: Gson
 builds it from its fields, and the conversion follows those fields.

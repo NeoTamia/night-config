@@ -216,9 +216,11 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   Gson: the factory steps aside as soon as the delegate is not Gson's own collection adapter, or is
   of another declaration (the nineteenth review, comments 5092373573 and 5092373553). Its elements
   are never sections, which no order compares, so a section is refused with a `SerdeException` that
-  says to declare the type of the elements, or to use a set that does not sort. Because the set
-  reorders its elements, the conversion of an element is not given the member it was read from, so
-  every field of an element is followed, unlike the rest of the read (comment 5092373579). A sorted
+  says to declare the type of the elements, or to use a set that does not sort. Because a set
+  orders or drops its elements, the conversion of an element is not given the member it was read
+  from, so every field of an element is followed, unlike the rest of the read (comments 5092373579
+  and 5092561437: a `HashSet` and a `LinkedHashSet` drop a duplicate, so the position of an element
+  says nothing of its member). A sorted
   set of a declared element type is left to Gson, and when its elements are not comparable the
   engine turns the `ClassCastException` of Gson into a `SerdeException` that says a sorted set needs
   comparable elements or a comparator. A collection an adapter built that cannot be built again is
@@ -2016,6 +2018,31 @@ and the class of a generic array, a wildcard and a type variable).
   resolution of a field answers first.
 
 ---
+
+### The code review of PR #58, round twenty
+
+Two replies of the nineteenth review asked for more. Both were red at the bounds before the fix:
+
+- **A cycle of type variables** (thread 5092373558): describing `Pair<B, A>`, where `Pair<A, B>`
+  declares its own variables swapped, overflowed the stack in `UntypedValues.resolve`, which
+  followed `A` to `B` and then `B` to `A` for ever. `resolve` now keeps the variables it is
+  following and stops on a repeat by keeping the variable; `GsonFields` resolves through the same
+  method, so it inherits the guard. The test is `aCycleOfVariablesIsNotFollowedForEver`.
+- **The serializer of the body of an enum constant** (thread 5092373539): with
+  `ObjectSerializer.blankBuilder()` and a serializer registered for `WithBody.HIGH.getClass()`,
+  serialization wrote the constant with that serializer while `describe` looked the enum class up
+  and refused the type. The describer now looks the serializer of a value up with the requested
+  class, the body of the constant included, and keeps the declaring enum for everything else, so
+  `EnumConstants` still lists the constants of the enum and the entries of a section still come
+  from its class. The standard builders are unchanged, since the enum provider answers for the body
+  class too. The test is
+  `aSerializerRegisteredForTheBodyOfAnEnumConstantIsTheOneTheDescriptionFinds`.
+- **The positional pairing of a set** (thread 5092373579, reply 5092561437): only a sorted set was
+  converted without the member of its elements. A `HashSet` or a `LinkedHashSet` drops a duplicate,
+  so every element after it was paired with the member of the duplicate and kept the dictionary of
+  Gson in its untyped fields. Every set now converts its elements without a member, which the test
+  `theElementsOfASetThatDroppedADuplicateAreConvertedToo` pins at both bounds, with a
+  `LinkedHashSet` and a `HashSet`.
 
 ## Left open
 

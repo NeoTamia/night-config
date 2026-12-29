@@ -473,8 +473,9 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     `BOTH` phases; the shared instance gets one failure per path, at its two paths, and its constraint
     violations are reported at both paths too (E11); the shared `Inner` gets its two failures at each of
     its five paths, none "not located", and the stateful check fails at its second path only (E7, test
-    counting); a section given by a `@SerdeDefault` provider gets an
-    empty path and a message that names the class (E7); `result()` is null; `evaluateWrite(null)` is empty;
+    counting); a section given by a `@SerdeDefault` provider on write is
+    located at its real path (E7, R20); an instance built by a deserializer of the developer gets an empty
+    path and a message that names the class (E7); `result()` is null; `evaluateWrite(null)` is empty;
   - `{NOT_NULL, CUSTOM}` on null: one failure, condition `NOT_NULL`; the `slots` case: one `NOT_NULL`
     failure, `isEven` called 0 times, no `CUSTOM` failure (E5); a check made inaccessible stops the
     evaluation as a "not called" error (E6); `CUSTOM` that throws next to a

@@ -461,6 +461,24 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
         }
     }
 
+    /** A string adapter that catches every throwable, the refusal of the probe included. */
+    static final class CatchAllText extends TypeAdapter<String> {
+
+        @Override
+        public void write(JsonWriter out, String value) throws IOException {
+            out.value(value);
+        }
+
+        @Override
+        public String read(JsonReader in) {
+            try {
+                return in.nextString();
+            } catch (Throwable throwable) {
+                return "THROWABLE";
+            }
+        }
+    }
+
     /** A string adapter that never asks the reader for a value: the documented limit. */
     static final class NoReadText extends TypeAdapter<String> {
 
@@ -498,6 +516,9 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
 
         @JsonAdapter(value = NoReadText.class, nullSafe = false)
         static String constant = "original";
+
+        @JsonAdapter(value = CatchAllText.class, nullSafe = false)
+        static String caught = "original";
 
         int editable = 1;
     }
@@ -579,6 +600,21 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
         assertEquals("original", AdaptedStatics.skipped,
                 "an adapter that skips the value consumed it, so the description wrote the field");
         assertEquals(KeyEntry.Skip.ALWAYS, entry(section, "skipped").readSkip());
+    }
+
+    @Test
+    void anAdapterThatCatchesEveryThrowableIsTheOtherDocumentedLimit() {
+        AdaptedStatics.caught = "original";
+
+        TypeKeys.Section section = assertInstanceOf(TypeKeys.Section.class,
+                GsonSerdeEngine.of(new GsonBuilder()
+                        .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                        .create()).describe(AdaptedStatics.class));
+
+        // an adapter that catches Throwable swallows the refusal too, which is the other limit
+        // documented in E14, in the README and in GsonFieldProbe
+        assertEquals("THROWABLE", AdaptedStatics.caught);
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "caught").readSkip());
     }
 
     @Test

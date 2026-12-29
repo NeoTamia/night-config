@@ -43,11 +43,11 @@ import java.util.Set;
  * Gson cannot construct, or whose constructor refuses the default values, cannot be described; the
  * probe raises a {@link SerdeException} that names the class and the limit, with the original
  * exception as cause. An adapter of the developer that builds its value without asking the reader
- * for one cannot be refused: Gson assigns its value to the field, and the key is described as read,
- * whatever the exclusions of the instance say. Such an adapter does not read the input of Gson
- * either, since it leaves the value in the reader. An adapter that skips the value is refused like
- * any other read, and the skip it asks for is the one the probe observes, so its key is described
- * as skipped.
+ * for one, and an adapter that catches {@link Throwable} around its read, cannot be refused: Gson
+ * assigns the value of the adapter to the field, and the key is described as read, whatever the
+ * exclusions of the instance say. Such an adapter does not read the input of Gson either, since it
+ * leaves the value in the reader. An adapter that skips the value is refused like any other read,
+ * and the skip it asks for is the one the probe observes, so its key is described as skipped.
  */
 final class GsonFieldProbe {
 

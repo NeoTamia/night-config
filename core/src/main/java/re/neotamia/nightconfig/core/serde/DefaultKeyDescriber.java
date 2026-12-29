@@ -79,19 +79,30 @@ final class DefaultKeyDescriber implements ConfigKeyDescriber {
     @Override
     public @NotNull TypeKeys describe(@NotNull Type type) {
         Objects.requireNonNull(type, "type");
-        Class<?> raw = declaredEnum(rawType(type));
+        Class<?> requested = rawType(type);
+        Class<?> raw = declaredEnum(requested);
         if (serializer != null) {
-            return describeWithSerializer(type, raw);
+            return describeWithSerializer(type, raw, requested);
         }
         return describeWithoutSerializer(type, raw);
     }
 
-    private TypeKeys describeWithSerializer(Type type, Class<?> raw) {
+    /**
+     * @param type      the described type
+     * @param raw       its class, the one of the enum that declares a constant whose body is a
+     *                  subclass
+     * @param requested the class of the type itself, the body of an enum constant included, which
+     *                  is what the serializer of a value is looked up with: a serializer registered
+     *                  for that exact class is the one the serialization of the constant uses
+     *                  (code review of the PR, comment 5092373539)
+     * @return the description of the type
+     */
+    private TypeKeys describeWithSerializer(Type type, Class<?> raw, Class<?> requested) {
         SerializerContext context = new SerializerContext(serializer,
                 InMemoryFormat::defaultInstance, Config::inMemory);
         ValueSerializer<?, ?> valueSerializer =
                 Objects.requireNonNull(serializer, "serializer")
-                        .findValueSerializerForClass(raw, context);
+                        .findValueSerializerForClass(requested, context);
         if (valueSerializer instanceof StandardSerializers.FieldsToConfigSerializer) {
             return new TypeKeys.Section(type, entriesOf(type, raw));
         }

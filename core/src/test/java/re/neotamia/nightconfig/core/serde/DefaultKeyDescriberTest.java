@@ -148,6 +148,20 @@ class DefaultKeyDescriberTest {
         }
     }
 
+    /** A holder of an enum constant whose body carries the serializer of the test. */
+    static class ConstantHolder {
+        WithBody value = WithBody.HIGH;
+    }
+
+    /** A serializer of one enum constant, registered for the class of its body. */
+    static class ConstantSerializer implements ValueSerializer<WithBody, Integer> {
+
+        @Override
+        public Integer serialize(WithBody value, SerializerContext ctx) {
+            return value.weight();
+        }
+    }
+
     static class Described {
         String text = "t";
 
@@ -298,6 +312,27 @@ class DefaultKeyDescriberTest {
 
         assertEquals("v", written.get(List.of("")));
         assertEquals("text", entry.javaName());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aSerializerRegisteredForTheBodyOfAnEnumConstantIsTheOneTheDescriptionFinds() {
+        Class<WithBody> body = (Class<WithBody>) WithBody.HIGH.getClass();
+        ObjectSerializer serializer = ObjectSerializer.blankBuilder()
+                .withSerializerForExactClass(body, new ConstantSerializer())
+                .build();
+        ConfigKeyDescriber describer = ConfigKeyDescriber.of(serializer)
+                .orElseThrow(() -> new AssertionError("no describer"));
+
+        Config written = Config.inMemory();
+        serializer.serializeFields(new ConstantHolder(), written);
+
+        // serialization writes the constant with that serializer, so the description must tell
+        // that the value is the one of an adapter rather than refuse the class
+        assertEquals(2, written.getInt("value"));
+        TypeKeys keys = describer.describe(body);
+        TypeKeys.Value value = asInstance(TypeKeys.Value.class, keys);
+        assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
     }
 
     @Test

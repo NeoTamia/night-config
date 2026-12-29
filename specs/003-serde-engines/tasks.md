@@ -197,8 +197,9 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   Gson builds for an untyped target is rebuilt, and only when one of its elements changed, so a
   `TreeSet`, a `CopyOnWriteArrayList` or a dictionary of the developer keeps its class and its
   instance, inside a shared static dictionary included. `deserialize` and `deserializeFields` both
-  follow only the fields their configuration carries, taken from the description of the type rather
-  than from the candidates of `GsonFields`, so that a member Gson skips on read (transient, static,
+  follow only the fields their configuration carries at each level, taken from the description of
+  the type rather than from the candidates of `GsonFields`, so that a member Gson skips on read
+  (transient, static,
   excluded by `@Expose`, an exclusion strategy or a version), a field that another field shadows
   through the same key, and an alternate name of the naming strategy are read as Gson reads them,
   and so that the value a constructor built for a key the file does not carry keeps its value at
@@ -1553,6 +1554,41 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
   destination of the running read carried by a `ThreadLocal` that the creator consumes. Measured on
   a two-field class: `deserializeFields` went from 34.3 ms per call to 9.1 ms, the instance of Gson
   being 30 of the 34 ms. `theGsonOfAReadIsBuiltOncePerClass` pins the cache structurally.
+
+### Reds observed while fixing the ninth review (T001 to T033)
+
+- `theGraphOfANestedSectionIsNotWalked` and `theGraphOfANestedSectionIsNotWalkedByAReadIntoAnExistingObject`
+  (both bounds): `SerdeException: ... nested more than 512 levels deep`, from the deep chain of the
+  inner object of a section, because every nested `convert` received no restriction and followed
+  every field of the object Gson built.
+- `theDefaultsOfANestedSectionAreLeftAsTheyAre` (2.15.0): the `java.util.LinkedHashMap` of the
+  dictionary a constructor of an inner object set became a `SimpleConfig` in place.
+- `theFieldOfASharedKeyThatGsonDoesNotReadIsNotConverted` (2.15.0): the transient field of a shared
+  key was converted, since `readEntries` returned both fields of the key.
+- `aTypeTheDescriberRefusesIsNotProbedOnEveryRead`: two constructions of the record for the second
+  read (one real, one from the probe), the refusal of the description never being kept.
+
+### Deviations recorded while fixing the ninth review
+
+- **The restriction of a read follows the tree, level by level**: `UntypedValues` carries the member
+  of the tree a value comes from (`UntypedValues.Members`), and asks the engine for the fields that
+  member fills at every level, for an object, for the value of a dictionary and for the element of a
+  collection or of an array. `GsonSerdeEngine.readFields` answers a map of java name to member, so
+  that the recursion knows both which field to follow and which member it comes from. A member the
+  tree does not have, or a description that cannot decide, keeps the previous behaviour (follow every
+  field the conversion can convert).
+- **A refused description is kept**: `GsonSerdeEngine.unreadable` remembers the types the describer
+  refuses, so a read falls back on following every field without probing the class again. `describe`
+  itself still raises its `SerdeException` on each call, as rule K5 asks, and does not cache a
+  refusal.
+- **Of two fields of one key, the conversion keeps the field Gson binds**: `GsonFields.readEntries`
+  prefers the entries whose field `isKey` accepts (neither static, nor transient, nor adapted by
+  `@JsonAdapter`), and returns every entry only when none is (a static field the instance binds, a
+  field a factory of its own takes), which the round-8 tests of the collision, of the bound static and
+  of the field of a factory still pin.
+- **The cost of the first read is documented**: a description builds one fresh instance for the write
+  probe and one per key for the read probe, so a plain read runs the constructor of the class as many
+  times on its first call, and once after that. `GsonFieldProbe` and the README say it.
 
 ---
 

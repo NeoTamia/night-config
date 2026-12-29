@@ -883,6 +883,16 @@ refused: such a key is described as read, and a static field bound to it is assi
 of the adapter. An adapter that skips the value is refused like any other read, and the key it skips
 is the one the description calls skipped.
 
+A description needs fresh instances: one for the write, and one per key for the reads, so the
+constructor of the class, or your `InstanceCreator`, runs that many times. The description of a type
+is computed once and kept, and a read only needs it once: the extra instances happen on the first
+read of a class, not on the following ones. A class the describer refuses (no usable constructor, a
+constructor that refuses the default values) is read without a description, and the refusal is kept
+too, so it is decided once per type. A class with two fields of the same key, a `transient` field and
+a `@SerializedName` field that names it for example, is described key by key: both fields carry the
+verdicts of the key. Gson binds only the field its exclusions keep, and the conversion follows that
+one.
+
 A value of a type that says nothing about its contents comes back as a configuration, not as a
 dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard (`List<?>`,
 `Map<String, ?>`), a dictionary or a collection declared raw, and a type variable read through its

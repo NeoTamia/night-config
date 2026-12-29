@@ -126,6 +126,12 @@ public @NotNull Optional<ConfigKeyDescriber> keyDescriber();
 
 - K1. **Order**: `Section.entries` follows the order in which the engine writes the keys (FR-016,
   FR-023). A `writeSkip = ALWAYS` entry is at the place it would have if it were written.
+  A description is a list of keys, so a class with two fields of the same key (a `transient` field
+  and a `@SerializedName` field that names it, for example) is described key by key: both entries
+  carry the verdicts of the key, although Gson binds only the field its exclusions keep. The
+  conversion of the module follows the field Gson binds (`GsonFields.readEntries`); the other entry
+  stays listed, and its `readSkip` and `writeSkip` are those of the key, not those of the field
+  (limit, documented in the README).
 - K2. **Presence**: a `writeSkip = ALWAYS` and `readSkip = ALWAYS` entry is not a key of the
   file; it stays listed so that an integrator knows that the field is skipped. A `CONDITIONAL`
   entry is a declared key (FR-020).

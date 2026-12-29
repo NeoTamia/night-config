@@ -1827,6 +1827,67 @@ The 22 threads of CodeRabbit, plus the count of E14 found by NTReview.
   was wrong: the probe builds its instance with `gson.fromJson`, so a constructor that refuses the
   default values does make the description fail, and `readInto` reads the destination anyway.
 
+### The coverage of the PR, round sixteen
+
+Merged JaCoCo of the lower and the upper bound (`./gradlew :serde-gson:test
+:serde-gson:gsonUpperBound testCodeCoverageReport`, `build/reports/jacoco/aggregate/jacoco.xml`).
+
+| File | Lines before | Lines after | Branches before | Branches after |
+|---|---|---|---|---|
+| `GsonFields` | 53/59 (89.8%) | 57/59 (96.6%) | 35/44 (79.5%) | 38/44 (86.4%) |
+| `GsonKeyDescriber` | 101/110 (91.8%) | 103/110 (93.6%) | 88/100 (88.0%) | 89/100 (89.0%) |
+| `GsonSerdeEngine` | 135/143 (94.4%) | 138/143 (96.5%) | 40/48 (83.3%) | 40/48 (83.3%) |
+| `GsonErrorLocator` | 137/153 (89.5%) | 138/153 (90.2%) | 84/102 (82.4%) | 85/102 (83.3%) |
+| core `DefaultKeyDescriber` | 123/136 (90.4%) | 132/136 (97.1%) | 122/154 (79.2%) | 133/154 (86.4%) |
+| `UntypedValues` | 273/308 (88.6%) | 273/308 (88.6%) | 230/292 (78.8%) | 230/292 (78.8%) |
+| `GsonFieldProbe` | 88/120 (73.3%) | 88/120 (73.3%) | 30/40 (75.0%) | 30/40 (75.0%) |
+
+The tests are `GsonDescriptionCoverageTest` (the parts of the key access the conformance cannot
+reach: an unknown type, a class Gson refuses, an adapted field, a description of a value, the mode
+probe of an instance whose map adapter refuses, a read that fails inside a field, a set of sections,
+a sorted set of sections) and two of `DefaultKeyDescriberTest` (the shapes of a deserializer alone,
+and the class of a generic array, a wildcard and a type variable).
+
+**What stays uncovered, and why.**
+
+- `GsonFieldProbe` 109, 111, 114, 128, 129, 152, 155, 157, 169, 174, 175, 192, 193, and 231 to 329:
+  the refusal of the reads of the probe (`nextBoolean`, `nextDouble`, `nextLong`, `nextInt`,
+  `beginArray`, `skipValue` at a member) is only reached when an adapter of a *member* asks for the
+  value, and the probe reads a member with a reader whose field adapters refuse first: an adapter
+  registered for the type of a field does not see the read of that field, which my test of the six
+  reads confirms by leaving every one of those lines uncovered.
+- `UntypedValues` 618 to 631, 648 to 654: the branch that rebuilds a collection which is not a
+  list. A `Set<Object>` read from a configuration converts its elements through the same path as a
+  list, which the test of a set and the one of a sorted set show: the rebuild is not taken, and the
+  fallbacks of `collectionLike` (a `TreeSet`, a `LinkedHashSet`, a list) answer for collection
+  classes Gson never builds.
+- `UntypedValues` 266, 268, 275, 278, 668, 672, 675, 691, 694, 700, 701: the resolution of a
+  `Map` or of a `Collection` seen from a subclass whose supertype carries no type argument, which
+  needs a raw supertype behind a parameterized class.
+- `UntypedValues` 351, 378, 382, 397, 408, 409: the depth refusal of a conversion and the bounds of
+  a type variable, which the guards of `JsonTreeConverter` answer first.
+- `UntypedValues` 440, 463, 476, 479, 500, 513 to 515, 576, 586 to 588, 596, 598, 604 to 606, 614,
+  645, 728 to 730: the branches that keep a value or a container the read did not create, and the
+  catches of the reflective lookups, which need a container that changes under a read.
+- `GsonKeyDescriber` 195 to 198: the alternate names of a naming strategy, which Gson answers from
+  2.13.1 and which the lower bound never reaches. 218: an enum written as an object, which the
+  description refuses as an opaque value before the name is used. 247, 250: the `isBuiltIn` catch,
+  which the probe of the keys answers first (a class Gson refuses fails on the probe). 331: the
+  `TypeToken` fallback of `rawType`, which an unknown type fails before.
+- `GsonErrorLocator` 79, 80, 93, 94: the outer guards of the two entries. 123, 141, 174, 183, 225,
+  265: the end of a container whose members all convert. 329, 330: a member whose field carries
+  `@JsonAdapter`. 360, 361, 370: the type of a value without a declaration.
+- `GsonFields` 75: the synthetic field of an inner class, which the candidates skip. 189: the
+  lookup of a field of a class by the name its exclusion strategy gives it.
+- `GsonSerdeEngine` 355, 356, 358: the name of a key whose adapter cannot write it. 448 to 450: the
+  probe of the mode over an instance whose maps cannot be written, which the test of the refusing
+  map adapter exercises at construction time but whose catch the reader of the probe does not
+  reach.
+- core `DefaultKeyDescriber` 188 to 190: a record without a field for one of its components, which
+  Java does not make. 327: the widest skip of two fields of one key, which the default engine
+  refuses before. 347, 348: the class of a generic array taken from the type itself, which the
+  resolution of a field answers first.
+
 ---
 
 ## Left open

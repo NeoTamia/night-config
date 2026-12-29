@@ -111,6 +111,12 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
         Level level = Level.LOW;
     }
 
+    /** A field no read fills, whose alternate name is therefore never read either. */
+    static class KeptTransient {
+        @SerializedName(value = "label", alternate = {"caption"})
+        transient String name = "n";
+    }
+
     /** A field written with {@code @Expose} but not read, and a field read and written. */
     static class ExposedForReading {
         @Expose(deserialize = false)
@@ -187,7 +193,7 @@ class GsonKeyConformanceTest extends AbstractKeyConformanceTest {
     @Override
     protected List<Object> extraSamples() {
         return List.of(new Renamed(), new Dotted(), new Exposed(), new Labelled(),
-                new Recorder(7, "record value"));
+                new KeptTransient(), new Recorder(7, "record value"));
     }
 
     private static GsonSerdeEngine engine() {

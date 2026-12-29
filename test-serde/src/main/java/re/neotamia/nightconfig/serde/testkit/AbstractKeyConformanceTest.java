@@ -183,6 +183,11 @@ public abstract class AbstractKeyConformanceTest {
         assumeFalse(sample.getClass().isRecord(), "a record has final components");
         Config written = write(sample);
         for (KeyEntry entry : section.entries()) {
+            if (entry.readSkip() == KeyEntry.Skip.ALWAYS) {
+                // a key the read never fills cannot be filled by its alternate name either: the
+                // destination keeps the value of its constructor (comment 5092373587)
+                continue;
+            }
             for (String alternate : entry.alternateKeys()) {
                 Config source = newConfig();
                 source.set(List.of(alternate), written.get(List.of(entry.key())));

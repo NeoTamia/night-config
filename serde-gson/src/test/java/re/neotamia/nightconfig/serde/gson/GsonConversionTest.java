@@ -304,6 +304,30 @@ class GsonConversionTest {
         Map<CollidingKey, Filled> entries = new LinkedHashMap<>();
     }
 
+    /** A key whose adapter reads "A" as no key and "B" as the constant A. */
+    enum ShiftedKey {
+        A,
+        B
+    }
+
+    /** A dictionary keyed by that enum, whose values are sections. */
+    static class ShiftedDictionary {
+        Map<ShiftedKey, Filled> entries = new LinkedHashMap<>();
+    }
+
+    /** Reads "A" as null and "B" as {@code A}, so only the adapter knows which member is which. */
+    static final class ShiftedKeyAdapter extends TypeAdapter<ShiftedKey> {
+        @Override
+        public void write(JsonWriter out, ShiftedKey value) throws IOException {
+            out.value(value == null ? "A" : "B");
+        }
+
+        @Override
+        public ShiftedKey read(JsonReader in) throws IOException {
+            return in.nextString().equals("B") ? ShiftedKey.A : null;
+        }
+    }
+
     /** A holder of a sorted set of a type that is not comparable. */
     static class SortedOfPlain {
         SortedSet<Plain> items = new TreeSet<>();
@@ -820,6 +844,26 @@ class GsonConversionTest {
         BothKeys read = engine().deserialize(source, BothKeys.class);
 
         assertEquals("b", valueOf(read.payload));
+    }
+
+    @Test
+    void aKeyItsAdapterReadsAsNothingIsNotPairedByItsText() {
+        // Gson reads "A" as the null key and "B" as A: the value of A comes from the member "B",
+        // so pairing "A" by the text of the constant would follow the member without the extra
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(ShiftedKey.class, new ShiftedKeyAdapter())
+                .create());
+        Config onlyName = JsonFormat.fancyInstance().createConfig();
+        onlyName.set("name", "x");
+        Config entries = JsonFormat.fancyInstance().createConfig();
+        entries.set("A", onlyName);
+        entries.set("B", extra("b"));
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("entries", entries);
+
+        ShiftedDictionary read = engine.deserialize(source, ShiftedDictionary.class);
+
+        assertEquals("b", valueOf(read.entries.get(ShiftedKey.A)));
     }
 
     private static Config bothKeys(String firstMember, String secondMember) {

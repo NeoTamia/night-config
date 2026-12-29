@@ -151,6 +151,20 @@ final class UntypedValues {
          */
         @Nullable
         Object readKey(@NotNull String name, @NotNull Type keyType);
+
+        /**
+         * Reads a key exactly as the dictionary adapter of Gson does, with the adapter of the key
+         * type and nothing else: a key that adapter reads as null is the null key of the
+         * dictionary Gson built, never the constant whose text the name happens to be.
+         *
+         * @param name    a key of the tree, as the configuration writes it
+         * @param keyType the declared type of the keys of the dictionary it belongs to
+         * @return the key the adapter reads, possibly null
+         * @throws RuntimeException when the adapter cannot read the name, which fails the read of
+         *                          Gson too
+         */
+        @Nullable
+        Object readKeyAsGson(@NotNull String name, @NotNull Type keyType);
     }
 
     /**
@@ -543,10 +557,16 @@ final class UntypedValues {
         }
         Map<Object, JsonElement> children = new HashMap<>(tree.size());
         for (Map.Entry<String, JsonElement> member : tree.entrySet()) {
-            Object key = members.readKey(member.getKey(), keyType);
-            if (key != null) {
-                children.putIfAbsent(key, member.getValue());
+            // only the adapter decides, as in the dictionary Gson built: a name it reads as null is
+            // the null key, so it never takes the place of the constant its text names (code
+            // review of the PR, comment 5092509004)
+            Object key;
+            try {
+                key = members.readKeyAsGson(member.getKey(), keyType);
+            } catch (RuntimeException unreadable) {
+                continue;
             }
+            children.putIfAbsent(key, member.getValue());
         }
         return children;
     }

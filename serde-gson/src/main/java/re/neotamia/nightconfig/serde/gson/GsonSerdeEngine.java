@@ -101,6 +101,11 @@ public final class GsonSerdeEngine
         public @Nullable Object readKey(@NotNull String name, @NotNull Type keyType) {
             return GsonSerdeEngine.this.readKey(name, keyType);
         }
+
+        @Override
+        public @Nullable Object readKeyAsGson(@NotNull String name, @NotNull Type keyType) {
+            return GsonSerdeEngine.this.readKeyAsGson(name, keyType);
+        }
     };
     /**
      * Whether the instance of Gson writes a dictionary as pairs of key and value, which
@@ -391,6 +396,20 @@ public final class GsonSerdeEngine
             // the adapter cannot read the name: the text of the key may still be one
         }
         return keyOfText(name, keyType);
+    }
+
+    /**
+     * Reads the key of a name of the tree with the adapter of the declared type only, which is what
+     * the dictionary adapter of Gson does.
+     *
+     * @param name    a key of the tree
+     * @param keyType the declared type of the keys of the dictionary
+     * @return the key the adapter reads, possibly null
+     */
+    @Nullable Object readKeyAsGson(@NotNull String name, @NotNull Type keyType) {
+        @SuppressWarnings("unchecked")
+        TypeAdapter<Object> adapter = (TypeAdapter<Object>) gson.getAdapter(TypeToken.get(keyType));
+        return adapter.fromJsonTree(new JsonPrimitive(name));
     }
 
     /**

@@ -251,6 +251,21 @@ class GsonKeyAccessTest {
         String name = "n";
     }
 
+    /** A class whose fresh instance points at itself: Gson omits that field for its value. */
+    static class SelfReferencing {
+        SelfReferencing next = this;
+
+        String name = "n";
+    }
+
+    @Test
+    void aFieldThatHoldsItsOwnInstanceIsSkippedForItsValueOnly() {
+        TypeKeys.Section section = section(engine(), SelfReferencing.class);
+
+        assertEquals(KeyEntry.Skip.CONDITIONAL, entry(section, "next").writeSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry(section, "name").writeSkip());
+    }
+
     private static GsonSerdeEngine engine() {
         return GsonSerdeEngine.of(new Gson());
     }

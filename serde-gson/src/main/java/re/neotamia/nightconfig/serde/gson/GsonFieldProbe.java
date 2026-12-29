@@ -15,6 +15,8 @@ import re.neotamia.nightconfig.core.serde.SerdeException;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.Collection;
 import java.util.HashSet;
@@ -87,6 +89,51 @@ final class GsonFieldProbe {
             keys.addAll(object.keySet());
         }
         return keys;
+    }
+
+    /**
+     * The fields a fresh instance of this type points at itself: Gson writes a field that holds the
+     * object it writes as nothing, and writes the same field as soon as it holds another value, so
+     * its omission is one of the value, not one of the exclusions of the instance (code review of
+     * the PR, comment 5091409299).
+     *
+     * @param type the type to probe
+     * @return the java names of the fields that hold the instance itself, empty when none does
+     */
+    @NotNull
+    Set<String> selfReferenceFields(@NotNull Type type) {
+        Set<String> fields = new LinkedHashSet<>();
+        Object fresh;
+        try {
+            fresh = gson.fromJson(new JsonObject(), type);
+        } catch (RuntimeException ignored) {
+            // no instance to observe: the write probe reports the omission as usual
+            return fields;
+        }
+        if (fresh == null) {
+            return fields;
+        }
+        for (Class<?> current = fresh.getClass();
+             current != null && current != Object.class; current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())) {
+                    continue;
+                }
+                Object value;
+                try {
+                    if (!field.canAccess(fresh)) {
+                        field.setAccessible(true);
+                    }
+                    value = field.get(fresh);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    continue;
+                }
+                if (value == fresh) {
+                    fields.add(field.getName());
+                }
+            }
+        }
+        return fields;
     }
 
     /**

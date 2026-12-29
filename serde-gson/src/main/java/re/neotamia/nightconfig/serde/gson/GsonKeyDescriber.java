@@ -121,6 +121,9 @@ final class GsonKeyDescriber {
         List<GsonFields.Candidate> candidates = GsonFields.candidates(gson, raw);
         Set<String> skipped = probe.skippedOnRead(type, candidates.stream()
                 .map(GsonFields.Candidate::key).toList());
+        // a field that holds its own instance in the fresh object is omitted by Gson for its
+        // value, not by an exclusion: Gson writes it as soon as the value is another one
+        Set<String> selfReferences = probe.selfReferenceFields(type);
         List<KeyEntry> entries = new ArrayList<>(candidates.size());
         for (GsonFields.Candidate candidate : candidates) {
             if (Modifier.isStatic(candidate.field().getModifiers())
@@ -131,11 +134,20 @@ final class GsonKeyDescriber {
             }
             entries.add(new KeyEntry(candidate.javaName(), kindOf(raw), candidate.key(),
                     alternateKeys(candidate), candidate.valueType(),
-                    written.contains(candidate.key()) ? KeyEntry.Skip.NEVER : KeyEntry.Skip.ALWAYS,
+                    skipOnWrite(candidate, written, selfReferences),
                     skipped.contains(candidate.key()) ? KeyEntry.Skip.ALWAYS : KeyEntry.Skip.NEVER,
                     candidate.field()));
         }
         return entries;
+    }
+
+    private static KeyEntry.Skip skipOnWrite(GsonFields.Candidate candidate, Set<String> written,
+                                             Set<String> selfReferences) {
+        if (written.contains(candidate.key())) {
+            return KeyEntry.Skip.NEVER;
+        }
+        return selfReferences.contains(candidate.javaName())
+                ? KeyEntry.Skip.CONDITIONAL : KeyEntry.Skip.ALWAYS;
     }
 
     private static KeyEntry.Kind kindOf(Class<?> raw) {

@@ -279,18 +279,6 @@ class GsonDescriptionCoverageTest {
         assertTrue(read.sorted.isEmpty(), "the sorted set of the configuration is empty");
     }
 
-    /** A sorted set of sections cannot be read by Gson itself: it refuses the elements. */
-    @Test
-    void aSortedSetOfSectionsIsRefusedByGson() {
-        Config source = JsonFormat.fancyInstance().createConfig();
-        source.set("sorted", List.of(section()));
-
-        SerdeException error = assertThrows(SerdeException.class,
-                () -> engine().deserialize(source, Collections.class));
-
-        assertEquals(List.of("sorted"), error.getConfigPath());
-    }
-
 
     /** A description of a type that is not a class Gson knows is refused, not guessed. */
     @Test

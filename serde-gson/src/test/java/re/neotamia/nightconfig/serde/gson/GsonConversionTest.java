@@ -37,6 +37,7 @@ import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -256,6 +257,27 @@ class GsonConversionTest {
         SortedSet<Object> levels = new TreeSet<>(Comparator.comparing(Object::toString));
     }
 
+    /** A value no order compares. */
+    static class Plain {
+        int value = 1;
+    }
+
+    /** A sorted set declared raw, whose elements have no declared type either. */
+    @SuppressWarnings("rawtypes")
+    static class RawSorted {
+        SortedSet levels = new TreeSet();
+    }
+
+    /** A holder of a sorted set of strings, which Gson orders itself. */
+    static class SortedStrings {
+        SortedSet<String> levels = new TreeSet<>();
+    }
+
+    /** A holder of a sorted set of a type that is not comparable. */
+    static class SortedOfPlain {
+        SortedSet<Plain> items = new TreeSet<>();
+    }
+
     /**
      * A destination the describer refuses: its only constructor rejects the instance a probe would
      * build, so no field of it is known to the read.
@@ -335,14 +357,136 @@ class GsonConversionTest {
         SortedByText destination = new SortedByText();
         SortedSet<Object> before = destination.levels;
         Config source = JsonFormat.fancyInstance().createConfig();
-        source.set("levels", List.of("b", "a"));
+        source.set("levels", List.of(10, 2));
 
         engine().deserializeFields(source, destination);
 
         assertNotSame(before, destination.levels, "Gson builds the set of the read");
-        assertNull(destination.levels.comparator(),
-                "the comparator of the destination is not kept");
-        assertEquals(List.of("a", "b"), new ArrayList<>(destination.levels));
+        assertNotSame(before.comparator(), destination.levels.comparator(),
+                "the comparator of the destination is not the one of the read");
+        assertEquals(List.of(2, 10), new ArrayList<>(destination.levels),
+                "the set of the read orders the numbers by value, not by their text");
+    }
+
+    @Test
+    void theNumbersOfASortedSetOfUntypedElementsAreOrderedByValue() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of(1, 2.5));
+
+        Sorted read = engine().deserialize(source, Sorted.class);
+
+        assertEquals(List.of(1, 2.5), new ArrayList<>(read.levels));
+        assertInstanceOf(Integer.class, read.levels.iterator().next());
+    }
+
+    @Test
+    void aSortedSetOfNumbersOrdersThemWhateverTheOrderOfTheFile() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of(2.5, 1));
+
+        Sorted read = engine().deserialize(source, Sorted.class);
+
+        assertEquals(List.of(1, 2.5), new ArrayList<>(read.levels));
+    }
+
+    @Test
+    void aSortedSetOfNumbersKeepsOneOfTwoValuesThatAreEqual() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of(1, 1.0));
+
+        Sorted read = engine().deserialize(source, Sorted.class);
+
+        assertEquals(1, read.levels.size(), "two numbers of one value are one element");
+        assertInstanceOf(Integer.class, read.levels.iterator().next());
+    }
+
+    @Test
+    void aSortedSetOfBigNumbersIsOrderedByValue() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of(new BigInteger("12345678901234567891"),
+                new BigInteger("12345678901234567890")));
+
+        Sorted read = engine().deserialize(source, Sorted.class);
+
+        assertEquals(new BigInteger("12345678901234567890"), new ArrayList<>(read.levels).get(0));
+    }
+
+    @Test
+    void aSortedSetDeclaredRawOrdersItsNumbersToo() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of(2.5, 1));
+
+        RawSorted read = engine().deserialize(source, RawSorted.class);
+
+        assertEquals(List.of(1, 2.5), new ArrayList<>(read.levels));
+    }
+
+    @Test
+    void aSortedSetOfStringsIsTheOneOfGson() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of("b", "a"));
+
+        SortedStrings read = engine().deserialize(source, SortedStrings.class);
+
+        assertEquals(List.of("a", "b"), new ArrayList<>(read.levels));
+        assertNull(read.levels.comparator(), "the order of a declared type is Gson's");
+    }
+
+    @Test
+    void aSortedSetOfValuesItCannotOrderSaysWhatItNeeds() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", List.of("a", 1));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, Sorted.class));
+
+        assertTrue(error.getMessage().contains("must be comparable"), error.getMessage());
+    }
+
+    @Test
+    void aSortedSetOfAnAbsentValueIsNull() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", null);
+
+        Sorted read = engine().deserialize(source, Sorted.class);
+
+        assertNull(read.levels);
+    }
+
+    @Test
+    void aSortedSetOfAnElementItCannotOrderSaysWhatItNeeds() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("levels", Arrays.asList(1, null));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, Sorted.class));
+
+        assertTrue(error.getMessage().contains("must be comparable"), error.getMessage());
+    }
+
+    @Test
+    void aSortedSetIsWrittenAsAnArrayLikeAnyCollection() {
+        Sorted source = new Sorted();
+        source.levels.add("b");
+        source.levels.add("a");
+
+        Sorted read = engine().deserialize(writeFields(engine(), source), Sorted.class);
+
+        assertEquals(List.of("a", "b"), new ArrayList<>(read.levels));
+    }
+
+    @Test
+    void aSortedSetOfATypeThatIsNotComparableSaysTheElementsMustBeComparable() {
+        Config element = JsonFormat.fancyInstance().createConfig();
+        element.set("k", 1);
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("items", List.of(element));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, SortedOfPlain.class));
+
+        assertTrue(error.getMessage().contains("must be comparable"), error.getMessage());
+        assertFalse(error.getMessage().contains("declare the type"), error.getMessage());
     }
 
     @Test

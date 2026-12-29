@@ -474,11 +474,12 @@ public final class GsonSerdeEngine
     }
 
     /**
-     * The explanation a sorted set is missing when Gson fails on one: it reads the elements of a
-     * {@code SortedSet} into a {@code TreeSet} of its own, whose {@code add} compares them, and the
-     * sections of an untyped element are dictionaries, which are not {@code Comparable}. Gson
-     * reports nothing but a {@code ClassCastException} naming {@code Comparable}, so the hint is
-     * added on that message, at both bounds of Gson (E14).
+     * The explanation a sorted set of a declared type is missing when Gson fails on one: it reads
+     * the elements into a {@code TreeSet} of its own, whose {@code add} compares them, and an
+     * element of a declared type that is not {@code Comparable} fails there. Gson reports nothing
+     * but a {@code ClassCastException} naming {@code Comparable}, so the hint is added on that
+     * message, at both bounds of Gson (E14). The sections of an untyped element have their own
+     * message, from {@link UntypedSortedSets}, which knows that the elements are untyped.
      *
      * @param cause the failure of Gson
      * @return the sentence to append to the message, empty when the failure is another one
@@ -487,9 +488,7 @@ public final class GsonSerdeEngine
         for (Throwable current = cause; current != null; current = current.getCause()) {
             if (current instanceof ClassCastException
                     && String.valueOf(current.getMessage()).contains("java.lang.Comparable")) {
-                return ". A sorted set orders its elements, and the sections Gson reads for an"
-                        + " untyped element are not Comparable: declare the type of the elements,"
-                        + " or use a set that does not sort (E14)";
+                return ". " + UntypedSortedSets.ORDER;
             }
         }
         return "";
@@ -502,6 +501,7 @@ public final class GsonSerdeEngine
                 .setNumberToNumberStrategy(ExactNumberStrategy.INSTANCE)
                 .registerTypeAdapterFactory(IntegralNumbers.INSTANCE)
                 .registerTypeAdapterFactory(StrictEnums.INSTANCE)
+                .registerTypeAdapterFactory(new UntypedSortedSets())
                 .disableJdkUnsafe()
                 .create();
     }

@@ -263,7 +263,11 @@ final class GsonKeyDescriber {
             return unwrapped;
         }
         TypeAdapter<?> integral = IntegralNumbers.wrapped(adapter);
-        return integral != null ? integral : adapter;
+        if (integral != null) {
+            return integral;
+        }
+        TypeAdapter<?> sorted = UntypedSortedSets.wrapped(adapter);
+        return sorted != null ? sorted : adapter;
     }
 
     /**

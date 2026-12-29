@@ -896,7 +896,10 @@ one.
 A value of a type that says nothing about its contents comes back as a configuration, not as a
 dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard (`List<?>`,
 `Map<String, ?>`), a dictionary or a collection declared raw, and a type variable read through its
-declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays included). A field that
+declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays included). A key of a
+dictionary is the one Gson read, not the text of the java key: a dictionary keyed by an enum whose
+constants are renamed with `@SerializedName`, by an enum that overrides `toString()`, or by a number
+the file writes `1` for `1.0`, finds the values of each of its keys. A field that
 carries `@JsonAdapter`, and a class whose `@JsonAdapter` names an adapter, a `JsonSerializer` or a
 `JsonDeserializer`, keep whatever that adapter produced. A class whose `@JsonAdapter` names a
 `TypeAdapterFactory` is converted like any other class: a factory that returns null, or that hands
@@ -909,7 +912,9 @@ including inside a typed map or list. A read follows only the fields its configu
 whether it fills a new instance or an existing one, so a value the constructor of the type built for
 a key the file does not mention keeps its value at both bounds, and the containers reachable from
 the fields a read into an existing instance replaces are left as they are. A value held by a final
-field, a record component for example, cannot be replaced.
+field, a record component for example, cannot be replaced, but the containers it holds are converted
+in place: the elements of a list, or the values of a dictionary, of a record come back as
+configurations.
 
 A static field is the business of Gson: the default exclusions skip it, and one that Gson binds (an
 instance built with `excludeFieldsWithModifiers(Modifier.TRANSIENT)`, for example) is read and

@@ -192,7 +192,12 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   is a `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather than the
   internal `LinkedTreeMap` of 2.10.1, every dictionary of that class already in an untyped place
   before the conversion is converted, a value an `InstanceCreator` set included, wherever it sits;
-  and a value held by a final field, a record component for example, cannot be replaced. The
+  and a value held by a final field, a record component for example, cannot be replaced, although
+  the containers it holds are converted in place, so the elements of a list or the values of a
+  dictionary of a record are configurations. The key of a dictionary is the one Gson read, through
+  the adapter of the declared type of its keys, so a dictionary keyed by an enum, renamed with
+  `@SerializedName` or not, or by a number the configuration writes `1` for `1.0`, finds its
+  values. The
   conversion never writes into a container it did not create: only the list
   Gson builds for an untyped target is rebuilt, and only when one of its elements changed, so a
   `TreeSet`, a `CopyOnWriteArrayList` or a dictionary of the developer keeps its class and its
@@ -1589,6 +1594,47 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
 - **The cost of the first read is documented**: a description builds one fresh instance for the write
   probe and one per key for the read probe, so a plain read runs the constructor of the class as many
   times on its first call, and once after that. `GsonFieldProbe` and the README say it.
+
+### Reds observed while fixing the tenth review (T001 to T033)
+
+- `aDictionaryKeyedByAnEnumDoesNotWalkTheGraphOfItsValues`,
+  `aDictionaryKeyedByAnEnumThatOverridesToStringFindsItsValues`,
+  `aDictionaryKeyedByANumberFindsItsValues` (both bounds): the child of a dictionary was looked up
+  with `String.valueOf(key)`, so a key written `hi` for `HIGH`, `LOW` for an enum that overrides
+  `toString()`, or `1` for `1.0` missed, and the conversion fell back on every field of the value,
+  which walked a chain of 600 typed nodes.
+- `aDictionaryKeyedByAnEnumLeavesTheDefaultsOfItsValues` (2.15.0): the same fallback converted the
+  `java.util.LinkedHashMap` a constructor of a value set.
+- `aRecordHoldsConfigurationsInItsContainers` and `aRecordInsideAContainerHoldsConfigurationsToo`
+  (both bounds): the list and the dictionary of a record kept the dictionary of Gson, since `FIELDS`
+  skipped the final fields of the components.
+- `theStrategyDecidesWhichFieldOfASharedKeyIsRead` (both bounds): `isKey` picked the field a strategy
+  excludes, so the transient field Gson binds kept the dictionary of Gson.
+- `theVersionDecidesWhichFieldOfASharedKeyIsRead` (2.15.0): the description of the class was refused,
+  because `GsonKeyDescriber` compared adapters with a plain `new Gson()`, whose version keeps both
+  `@Since` and `@Until` fields of the same key and then refuses the duplicate. The read fell back on
+  every field and converted the unread default of `newData`.
+
+### Deviations recorded while fixing the tenth review
+
+- **A key of a dictionary is read with the adapter of the declared key type**:
+  `UntypedValues.childrenOf` pairs the members of the tree with the keys of the dictionary through
+  `Members.readKey`, which reads each name with `gson.getAdapter(keyType).fromJsonTree(...)`: an
+  enum is written under its `@SerializedName`, a number under any text the file gave it. A string key
+  keeps the direct lookup, and the text of the key stays the fallback of a name Gson cannot read.
+- **A final field is walked, never replaced**: `UntypedValues.FIELDS` keeps the final fields, and
+  `convertFields` sets a field only when it is not final. The containers a record component holds are
+  the ones Gson filled, and `setElement`/`setEntry` convert them in place, so a record gives
+  configurations like any other class.
+- **The fields a read binds are observed, not recomputed**: `GsonFields.boundFields` appends a
+  recording deserialization strategy to a copy of the derived instance, builds the adapter of the
+  class and keeps the names it is asked about, which are exactly the fields every other exclusion
+  keeps. `GsonSerdeEngine` caches the answer per class. `isKey` stays as the fallback of the error
+  location, for a class the describer refuses.
+- **The describer no longer asks a version-less Gson about the type**: `isBuiltIn` and `isReflective`
+  compare the class of the derived adapter with the class of the reflective adapter of a plain Gson,
+  observed on `PlainProbe`, so a class whose `@Since` and `@Until` fields share a key under the
+  version of the environment is described key by key instead of being refused.
 
 ---
 

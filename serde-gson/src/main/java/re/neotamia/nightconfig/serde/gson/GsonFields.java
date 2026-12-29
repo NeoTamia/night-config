@@ -1,8 +1,11 @@
 package re.neotamia.nightconfig.serde.gson;
 
+import com.google.gson.ExclusionStrategy;
+import com.google.gson.FieldAttributes;
 import com.google.gson.Gson;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.serde.KeyEntry;
@@ -12,7 +15,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The candidate fields of a class, with the key Gson gives them (research R12).
@@ -106,10 +111,10 @@ final class GsonFields {
      * binds (contract key-access K1, rule K7).
      * <p>
      * Two fields may share a key, and the description of a class is a list of keys: the verdicts of
-     * a key are those of the fields that carry it. The field Gson binds is the one its exclusions
-     * keep, which {@link #isKey} tells for the cases of the documentation; when it tells none (a
-     * static field the instance binds, a field an adapter of its own takes), every entry of the key
-     * is given, and the caller decides.
+     * a key are those of the fields that carry it. The field Gson binds is the one the exclusions
+     * of the instance keep on read, which {@link #boundFields} observes; when none is known (a
+     * class whose adapter cannot be built), every entry of the key is given, and the caller
+     * decides.
      *
      * @param description the description of a class
      * @param key         a key of the tree
@@ -117,7 +122,8 @@ final class GsonFields {
      *         unknown key, a member skipped on read, or a key of a class written as a single value
      */
     static @NotNull List<KeyEntry> readEntries(@NotNull TypeKeys description,
-                                               @NotNull String key) {
+                                               @NotNull String key,
+                                               @NotNull Set<String> boundFields) {
         if (!(description instanceof TypeKeys.Section section)) {
             return List.of();
         }
@@ -129,20 +135,59 @@ final class GsonFields {
             }
             if (entry.key().equals(key) || entry.alternateKeys().contains(key)) {
                 entries.add(entry);
-                if (isKey(entry.field())) {
+                if (boundFields.contains(entry.javaName())) {
                     keys.add(entry);
                 }
             }
         }
         // of two fields of the same key, Gson binds the one its exclusions keep, and the
-        // description cannot tell them apart since it describes keys: the field that is a key by
-        // the rules of Gson wins, and the others are only returned when none is
+        // description cannot tell them apart since it describes keys: the field the exclusions of
+        // the instance keep on read wins, and the others are only returned when none is
         return keys.isEmpty() ? entries : keys;
     }
 
     /**
+     * The fields Gson binds on read for a class, by java name, observed rather than recomputed: a
+     * copy of the instance records the fields its exclusions keep, since a strategy added last is
+     * only asked about the fields every other rule keeps (modifiers, {@code @Expose},
+     * {@code @Since} and {@code @Until}, the strategies of the developer, its version).
+     * <p>
+     * Building the adapter of the class is what fills the set, so a class Gson cannot adapt gives
+     * an empty set and the caller falls back on the description.
+     *
+     * @param gson the derived instance
+     * @param type the class to observe
+     * @return the java names of the fields a read binds
+     */
+    static @NotNull Set<String> boundFields(@NotNull Gson gson, @NotNull Class<?> type) {
+        Set<String> names = new LinkedHashSet<>();
+        try {
+            Gson recorder = gson.newBuilder()
+                    .addDeserializationExclusionStrategy(new ExclusionStrategy() {
+                        @Override
+                        public boolean shouldSkipField(FieldAttributes attributes) {
+                            names.add(attributes.getName());
+                            return false;
+                        }
+
+                        @Override
+                        public boolean shouldSkipClass(Class<?> clazz) {
+                            return false;
+                        }
+                    })
+                    .create();
+            recorder.getAdapter(TypeToken.get(type));
+        } catch (RuntimeException exception) {
+            // a class Gson cannot adapt has no field a read binds that the fork knows
+            return Set.of();
+        }
+        return names;
+    }
+
+    /**
      * A field Gson binds: neither static, nor transient, nor synthetic, and without the adapter of
-     * {@code @JsonAdapter}, which makes of it an opaque value.
+     * {@code @JsonAdapter}, which makes of it an opaque value. It is the fallback of the descent of
+     * an error, for a class the describer refuses: {@link #boundFields} is the observed answer.
      *
      * @param field a reflection field
      * @return true if the field is a key of the engine, worth descending into

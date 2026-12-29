@@ -101,7 +101,7 @@ final class GsonKeyDescriber {
         if (!isBuiltIn(type, actual)) {
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
         }
-        if (!raw.isRecord() && (isScalar(raw) || !isReflective(type))) {
+        if (!raw.isRecord() && (isScalar(raw) || !isReflective(actual))) {
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.SCALAR);
         }
         return new TypeKeys.Section(type, entries(type, raw));
@@ -214,13 +214,29 @@ final class GsonKeyDescriber {
     }
 
     /**
+     * The comparisons below ask a plain Gson, whose version is not the one of the derived instance:
+     * a type whose {@code @Since} and {@code @Until} exclude one of two fields of the same key
+     * cannot be adapted by it, since without a version it keeps both and refuses the duplicate key.
+     * The reflective adapter of a plain Gson is therefore observed on a class that always has it,
+     * and the adapter of the type is only asked of the plain Gson when it can answer.
+     *
      * @param type   a type
      * @param actual its adapter in the derived instance
      * @return true if the adapter is the one a default Gson gives, therefore not one of the
      *         developer
      */
     private boolean isBuiltIn(Type type, TypeAdapter<?> actual) {
-        return unwrap(actual).getClass() == defaults.getAdapter(TypeToken.get(type)).getClass();
+        Class<?> derived = unwrap(actual).getClass();
+        if (derived == reflectiveAdapter()) {
+            return true;
+        }
+        try {
+            return derived == defaults.getAdapter(TypeToken.get(type)).getClass();
+        } catch (RuntimeException exception) {
+            // the plain Gson cannot adapt the type (a duplicate key under no version, for
+            // example): only the reflective adapter above is known not to be one of the developer
+            return false;
+        }
     }
 
     /**
@@ -237,13 +253,20 @@ final class GsonKeyDescriber {
     }
 
     /**
-     * @param type a type
-     * @return true if a default Gson writes it with the reflective adapter, therefore if it is a
-     *         section rather than a value its own adapter writes
+     * @param actual the adapter of the type in the derived instance
+     * @return true if it is the reflective adapter, therefore if the type is a section rather than
+     *         a value its own adapter writes
      */
-    private boolean isReflective(Type type) {
-        return defaults.getAdapter(TypeToken.get(type)).getClass()
-                == defaults.getAdapter(TypeToken.get(PlainProbe.class)).getClass();
+    private boolean isReflective(TypeAdapter<?> actual) {
+        return unwrap(actual).getClass() == reflectiveAdapter();
+    }
+
+    /**
+     * @return the class of the adapter a plain Gson uses for a class without any adapter of its
+     *         own
+     */
+    private Class<?> reflectiveAdapter() {
+        return defaults.getAdapter(TypeToken.get(PlainProbe.class)).getClass();
     }
 
     /**

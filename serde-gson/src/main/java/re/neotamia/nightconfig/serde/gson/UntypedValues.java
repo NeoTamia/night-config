@@ -40,7 +40,9 @@ import java.util.Set;
  * factories that no module can override, so the conversion happens on the result of the read,
  * guided by the declared types: an {@code Object} value becomes a configuration (or a list, or the
  * scalar as it is), the values of a declared dictionary, collection or array are converted in
- * place.
+ * place. The key of a dictionary is the one Gson read, through the adapter of the declared type of
+ * the keys, so a dictionary keyed by an enum or by a number finds its values whatever text the
+ * configuration wrote.
  * <p>
  * A target whose type says nothing about its values holds values of type {@code Object}: a
  * wildcard ({@code List<?>}, {@code Map<String, ?>}), a dictionary or a collection declared raw,
@@ -68,10 +70,11 @@ import java.util.Set;
  * dictionary of that class already in an untyped place before the conversion is converted, a
  * value an {@code InstanceCreator} set included, wherever it sits, which a read escapes for the
  * fields its configuration does not carry. A value held by a final field, a record component for
- * example, cannot be replaced. A static field is walked only when the read names it, since the
- * exclusions of the instance may keep the statics. A graph deeper than {@link #MAX_DEPTH} levels
- * is a {@link SerdeException}: a conversion with Gson is recursive, and a deeper value would lose
- * the stack instead of reporting the problem.
+ * example, cannot be replaced, but the containers it holds are converted in place, so the elements
+ * of a list or of a dictionary of a record are configurations too. A static field is walked only
+ * when the read names it, since the exclusions of the instance may keep the statics. A graph
+ * deeper than {@link #MAX_DEPTH} levels is a {@link SerdeException}: a conversion with Gson is
+ * recursive, and a deeper value would lose the stack instead of reporting the problem.
  * <p>
  * A configuration read this way is in memory: the format of the file is not reachable from an
  * adapter, which Gson builds once for the whole instance. The keys, their order and the values are
@@ -95,8 +98,10 @@ final class UntypedValues {
      * The fields a conversion looks at, by class: the ones of the class and of its superclasses
      * that Gson can fill, which no annotation adapts. A static field is among them, since the
      * exclusions of the instance may keep the statics, and only a field the read names is walked
-     * when it is static. Computed once per class, since a read of a file converts many values of
-     * the same ones.
+     * when it is static. A final field is among them too, and is walked without ever being
+     * replaced: the components of a record cannot be set, but the containers they hold are the ones
+     * Gson filled, and converting them in place is what gives a configuration. Computed once per
+     * class, since a read of a file converts many values of the same ones.
      */
     private static final ClassValue<List<Field>> FIELDS = new ClassValue<>() {
 
@@ -106,8 +111,7 @@ final class UntypedValues {
             for (Class<?> current = type; current != null && current != Object.class;
                  current = current.getSuperclass()) {
                 for (Field field : current.getDeclaredFields()) {
-                    int modifiers = field.getModifiers();
-                    if (field.isSynthetic() || Modifier.isFinal(modifiers)
+                    if (field.isSynthetic()
                             || adapted(field.getAnnotation(JsonAdapter.class))
                             || !field.trySetAccessible()) {
                         continue;
@@ -137,6 +141,14 @@ final class UntypedValues {
          */
         @Nullable
         Map<String, JsonElement> fieldsOf(@Nullable JsonElement member, @NotNull Type type);
+
+        /**
+         * @param name    a key of the tree, as the configuration writes it
+         * @param keyType the declared type of the keys of the dictionary it belongs to
+         * @return the key Gson reads that name as, or null when Gson cannot read it
+         */
+        @Nullable
+        Object readKey(@NotNull String name, @NotNull Type keyType);
     }
 
     /**
@@ -243,9 +255,11 @@ final class UntypedValues {
             Type[] arguments = parameterized.getActualTypeArguments();
             Map<TypeVariable<?>, Type> context = variables(parameterized);
             if (Map.class.isAssignableFrom(rawClass)) {
+                Type keyType = arguments.length < 2 ? Object.class : arguments[0];
                 Type valueType = arguments.length == 0 ? Object.class
                         : arguments[arguments.length - 1];
-                convertMapValues(value, valueType, context, visited, kept, depth, member, members);
+                convertMapValues(value, keyType, valueType, context, visited, kept, depth, member,
+                        members);
             } else if (Collection.class.isAssignableFrom(rawClass)
                     || Iterable.class.isAssignableFrom(rawClass)) {
                 convertElements(value, arguments.length == 0 ? Object.class : arguments[0],
@@ -269,8 +283,8 @@ final class UntypedValues {
             }
             if (Map.class.isAssignableFrom(rawClass)) {
                 // a dictionary declared raw: its values are values of arbitrary type
-                convertMapValues(value, Object.class, Map.of(), visited, kept, depth, member,
-                        members);
+                convertMapValues(value, Object.class, Object.class, Map.of(), visited, kept,
+                        depth, member, members);
                 return value;
             }
             if (Collection.class.isAssignableFrom(rawClass)
@@ -467,7 +481,7 @@ final class UntypedValues {
         return value;
     }
 
-    private static void convertMapValues(Object value, Type valueType,
+    private static void convertMapValues(Object value, Type keyType, Type valueType,
                                          Map<TypeVariable<?>, Type> variables,
                                          Set<Object> visited, Set<Object> kept, int depth,
                                          @Nullable JsonElement member, @NotNull Members members) {
@@ -476,8 +490,9 @@ final class UntypedValues {
             return;
         }
         JsonObject tree = member instanceof JsonObject object ? object : null;
+        Map<Object, JsonElement> children = childrenOf(tree, keyType, members);
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            JsonElement child = tree == null ? null : tree.get(String.valueOf(entry.getKey()));
+            JsonElement child = childOf(tree, children, entry.getKey());
             Object converted = convert(entry.getValue(), valueType, variables, visited, kept,
                     depth + 1, child, members);
             if (converted == entry.getValue()) {
@@ -491,6 +506,54 @@ final class UntypedValues {
                 // an immutable dictionary keeps the value Gson gave it
             }
         }
+    }
+
+    /**
+     * The members of a dictionary, by the key Gson read them as: an enum key is written under its
+     * {@code @SerializedName}, a number under any text the configuration gave it, so the text of
+     * the java key is not the text of the tree.
+     *
+     * @param tree    the member of the tree the dictionary comes from, or null
+     * @param keyType the declared type of its keys
+     * @param members the members of the read
+     * @return the member of the tree of each key, by that key, or null when the text of a key has
+     *         to be used as it is
+     */
+    private static @Nullable Map<Object, JsonElement> childrenOf(@Nullable JsonObject tree,
+                                                                 @NotNull Type keyType,
+                                                                 @NotNull Members members) {
+        if (tree == null || keyType == String.class) {
+            return null;
+        }
+        Map<Object, JsonElement> children = new HashMap<>(tree.size());
+        for (Map.Entry<String, JsonElement> member : tree.entrySet()) {
+            Object key = members.readKey(member.getKey(), keyType);
+            if (key != null) {
+                children.putIfAbsent(key, member.getValue());
+            }
+        }
+        return children;
+    }
+
+    /**
+     * @param tree     the member of the tree the dictionary comes from, or null
+     * @param children its members by key, or null when the text of the key is its member
+     * @param key      a key of the dictionary
+     * @return the member of the tree the value of the key comes from, or null
+     */
+    private static @Nullable JsonElement childOf(@Nullable JsonObject tree,
+                                                 @Nullable Map<Object, JsonElement> children,
+                                                 @Nullable Object key) {
+        if (tree == null) {
+            return null;
+        }
+        if (children != null) {
+            JsonElement member = children.get(key);
+            if (member != null) {
+                return member;
+            }
+        }
+        return tree.get(String.valueOf(key));
     }
 
     private static void convertElements(Object value, Type elementType,
@@ -557,7 +620,9 @@ final class UntypedValues {
                 Object current = field.get(value);
                 Object converted = convert(current, field.getGenericType(), variables, visited,
                         kept, depth + 1, member, members);
-                if (converted != current) {
+                if (converted != current && !Modifier.isFinal(field.getModifiers())) {
+                    // a final field, a component of a record for example, keeps the container
+                    // Gson filled: the conversion worked inside it
                     field.set(value, converted);
                 }
             } catch (SerdeException exception) {

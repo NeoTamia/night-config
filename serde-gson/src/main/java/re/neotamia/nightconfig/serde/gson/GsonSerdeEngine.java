@@ -3,6 +3,9 @@ package re.neotamia.nightconfig.serde.gson;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.TypeAdapter;
+import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
@@ -80,6 +83,22 @@ public final class GsonSerdeEngine
     private final GsonErrorLocator locator;
     private final ExistingInstanceReader existingInstances;
     private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
+    /** The fields each class binds on read, observed once: they decide a key two fields share. */
+    private final ConcurrentHashMap<Class<?>, Set<String>> bound = new ConcurrentHashMap<>();
+    /** The members of a read, which the conversion asks at every level of the tree. */
+    private final UntypedValues.Members members = new UntypedValues.Members() {
+
+        @Override
+        public @Nullable Map<String, JsonElement> fieldsOf(@Nullable JsonElement member,
+                                                           @NotNull Type type) {
+            return readFields(member, type);
+        }
+
+        @Override
+        public @Nullable Object readKey(@NotNull String name, @NotNull Type keyType) {
+            return GsonSerdeEngine.this.readKey(name, keyType);
+        }
+    };
     /** The types the describer refuses: the fallback of a read is decided once per type. */
     private final Set<Type> unreadable = ConcurrentHashMap.newKeySet();
 
@@ -175,7 +194,7 @@ public final class GsonSerdeEngine
             // built for a key the configuration does not carry is not one Gson read (E14)
             @SuppressWarnings("unchecked")
             T read = (T) UntypedValues.toConfigValues(gson.fromJson(tree, targetType), targetType,
-                    Set.of(), tree, this::readFields);
+                    Set.of(), tree, members);
             return read;
         } catch (SerdeException exception) {
             throw exception;
@@ -197,7 +216,7 @@ public final class GsonSerdeEngine
                     : UntypedValues.containersOfTheRead(destination, readFields.keySet());
             existingInstances.readInto(tree, destination);
             UntypedValues.toConfigValues(destination, destination.getClass(), kept, tree,
-                    this::readFields);
+                    members);
         } catch (SerdeException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -257,13 +276,43 @@ public final class GsonSerdeEngine
             // needs
             return null;
         }
+        Set<String> boundFields = boundFieldsOf(TypeToken.get(type).getRawType());
         Map<String, JsonElement> fields = new HashMap<>();
         for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
-            for (KeyEntry key : GsonFields.readEntries(description, entry.getKey())) {
+            for (KeyEntry key : GsonFields.readEntries(description, entry.getKey(),
+                    boundFields)) {
                 fields.putIfAbsent(key.javaName(), entry.getValue());
             }
         }
         return fields;
+    }
+
+    /**
+     * @param type a class
+     * @return the java names of its fields a read binds, observed once per class
+     */
+    private @NotNull Set<String> boundFieldsOf(@NotNull Class<?> type) {
+        return bound.computeIfAbsent(type, key -> GsonFields.boundFields(gson, key));
+    }
+
+    /**
+     * Reads the key of a name of the tree with the adapter of the declared type, which is how Gson
+     * reads a key: an enum under its {@code @SerializedName}, a number under any text the
+     * configuration gave it.
+     *
+     * @param name    a key of the tree
+     * @param keyType the declared type of the keys of the dictionary
+     * @return the key Gson reads, or null when it cannot read it
+     */
+    @SuppressWarnings("unchecked")
+    private @Nullable Object readKey(@NotNull String name, @NotNull Type keyType) {
+        try {
+            TypeAdapter<?> adapter = gson.getAdapter(TypeToken.get(keyType));
+            return ((TypeAdapter<Object>) adapter).fromJsonTree(new JsonPrimitive(name));
+        } catch (RuntimeException exception) {
+            // a name Gson cannot read is a key of none of the values of the dictionary
+            return null;
+        }
     }
 
     private JsonElement toTree(Object value) {

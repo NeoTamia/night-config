@@ -35,7 +35,7 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
   command that MUST succeed at the end of the task.
 - **Do not modify** the existing tests (SC-006), those of spec 003 included.
 - **Upstream files**: only the changes of T024 in `ObjectSerializer.java` and `ObjectDeserializer.java`
-  (research R12) and of T031 in `SerializerContext.java`, `DeserializerContext.java` (one line each)
+  (research R12) and of T031 in `SerializerContext.java` (two lines), `DeserializerContext.java` (one line)
   and `AnnotationProcessor.java` (the cause of an invoked method, two lines; research R19), without
   reformatting nor touching other lines (constitution I). Do not modify
   `AbstractObjectDeserializer.java`, the `conversion/Spec*.java`
@@ -319,6 +319,9 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     leaves all its fields at their initial values (US3-1, SC-004);
   - `HolderOfBad` (FR-041, open type): the read raises the error of R13 when the walk meets the
     `BadShape`, and the destination is restored (R8b); the write raises it before anything is written;
+  - restore of nested state (C7): with a `ValueDeserializer` registered for `Limits` that updates the
+    existing `Limits` instance in place and a list updated in place, a read with a violation leaves the
+    nested fields and the list content as before;
   - assertions (C5): a `@SerdeAssert(NOT_NULL)` failure on read is raised as `SerdeAssertException`,
     before the constraints;
   - `Plain` and the models without constraint of the existing tests: same results as before (FR-015).
@@ -473,7 +476,8 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     another thread during an evaluation raises;
   - E10: a wrong type (`slots = "x"`) raises `SerdeEvaluationException` whose partial evaluation holds the
     assertion failures found before it and no constraint violation; on write, a stopped evaluation holds
-    every constraint violation; `HolderOfBad` read stops with `SerdeEvaluationException` whose cause is the
+    every constraint violation; the assertion failures of a stopped read have the empty path and a message
+    that names the class (E7); `HolderOfBad` read stops with `SerdeEvaluationException` whose cause is the
     inconsistent declaration; after Java serialization, `getPartialEvaluation()` is empty;
   - E4: the adapter's nested `deserialize` neither records nor marks: with a test engine that checks no
     constraint itself, the outer violations are still computed by the fallback walk; a nested constraint
@@ -507,14 +511,15 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     `if (!assertField(field, <instance>, <value>))` becomes
     `if (!EvaluationScope.checkAssertions(field, <instance>, <value>, this::assertField))` (a method
     reference: `value` is reassigned before the test in `SerializerContext`, a lambda would not compile),
-    the `throw` line unchanged;
+    the `throw` line unchanged; in `SerializerContext`, `e` passed as the cause of
+    `new SerdeException("Error in default value provider for field " + field)`;
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/AnnotationProcessor.java`: `e` passed as the
     cause of the two `new SerdeException(String.format("Could not invoke the %s `%s`", label, e))`
     (`supplierFromMethod`, `predicateFromMethod`).
   Keep the indentation of each file.
   **Done when**: `./gradlew :core:test` (T029 green, the existing suite and the tests of Phase 4
   unchanged),
-  `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/AnnotationProcessor.java | awk '{s+=$1+$2} END{exit s>8}'`
+  `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/AnnotationProcessor.java | awk '{s+=$1+$2} END{exit s>10}'`
   exits `0`, then `./gradlew :core:check japicmp`.
   Depends on T030.
 
@@ -549,7 +554,12 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   the default engine, a `CUSTOM` that throws included, the parent-plus-child case of T029 in the order of
   E8, and a shared instance on write whose field fails two conditions at each of its paths (E7) (E3,
   SC-008); a normal read of the parent-plus-child case raises the nested failure first with each engine
-  (requirement on spec 003, R14); the renamed field
+  (requirement on spec 003, R14); Jackson `@JsonInclude(NON_NULL)` on `@SerdeLength(min = 1) String s = ""`
+  is reported (the empty text is written), `NON_EMPTY` is not (M10); a read into an existing object with a
+  Jackson `@JsonMerge` nested object and a `@JsonMerge` list that ends with a violation leaves the nested
+  object's fields and the list content as before (C7); with Gson, a parent section read under its
+  `@SerializedName(alternate = ...)` name whose conditional child key is present gets the child checked,
+  and the violation path uses the written keys (R8, M8); the renamed field
   is reported under the key of the engine (US4-3, FR-051). Add
   `test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/DefaultEngineConstraintEquivalenceTest.java`,
   which runs the suite with the default engine as the tested engine (`@SerdeKey` for the rename).
@@ -602,7 +612,9 @@ verification.
   (R15), the limit of the describer of a deserializer alone (R11), the cost of a match and the patterns to
   avoid (contract pattern-subset § 4), the exactness against the editors (R3), the path of a `Set` and
   of a map key (R11), the second call of a `@SerdeDefault` provider on write (R11), the restored read
-  into an existing object (R8b), the evaluator of the assertions and constraints (quickstart § 2b, R19), the unsupported Kotlin unsigned types (R15), and the replacement table of the
+  into an existing object (R8b, nested objects and containers updated in place included), the requirement
+  that custom skip predicates and write default providers be deterministic during a write (R11), the
+  conditional keys of Jackson checked after the conversion (M10), the evaluator of the assertions and constraints (quickstart § 2b, R19), the unsupported Kotlin unsigned types (R15), and the replacement table of the
   `@Spec*` annotations (R16, FR-060).
   **Done when**:
   `for a in SerdeMin SerdeMax SerdeDecimalMin SerdeDecimalMax SerdeLength SerdeSize SerdePattern SerdeAllowedValues SpecIntInRange SpecStringInArray SpecValidator; do grep -q "@$a" README.md || echo "missing $a"; done`

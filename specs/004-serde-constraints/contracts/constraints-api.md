@@ -220,7 +220,8 @@ Rules (research R8, R11, R12):
   is written.
 - C3. **Skip**: an entry skipped `ALWAYS` in the direction is not checked; a `CONDITIONAL` write skip
   is not checked on write, nor descended into, when its predicate holds for the raw value of the field
-  (before any default value, as the engine decides it), nor on read when its key is
+  (before any default value, as the engine decides it; the predicates and the default providers must be
+  deterministic during a write, R11), nor on read when its key is
   absent from the source and no default applies to a missing key (R8).
 - C4. **Fast path**: no declaration check and no walk when the root reaches no constraint and no open
   type; the walk never descends into a class that cannot reach a constraint nor into a JDK module, and
@@ -231,16 +232,21 @@ Rules (research R8, R11, R12):
   same violations as the exception of a write of the object (`serializeFields`), or none when the write
   succeeds.
 - C7. **Restore**: a read into an existing object that ends with a `SerdeConstraintException` (or a
-  `SerdeException` of a declaration found by the walk) restores the values of the non-static fields of
-  the destination before raising it (R8b).
+  `SerdeException` of a declaration found by the walk) restores, before raising it, the values of the
+  non-static fields of the destination and of the section objects reachable from it, and the content of
+  the collections, maps and arrays that were updated in place (R8b; Jackson `@JsonMerge`).
 
 ## 9. Checking through the metadata layer (spec 003)
 
 - M10. `SerdeMetadata.planWrite(source)`: after the defaults of the `SERIALIZING` phase and **before**
   its assertions (same order as the default engine, whose constraints come before the assertions on
   write), `checkDeclarations` then the walk in the write direction, the value of an entry being
-  `plan.replacement(path)` when `plan.replaces(path)`; violations → `SerdeConstraintException`, before
-  any conversion.
+  `plan.replacement(path)` when `plan.replaces(path)`, the entries whose `writeSkip` is `CONDITIONAL`
+  left aside; violations → `SerdeConstraintException`, before any conversion. After the conversion, each
+  conditional entry whose key the engine wrote is checked with the value written (the inclusion rule of
+  the engine is kept: Jackson `NON_NULL` writes an empty text, which is checked; `NON_EMPTY` does not);
+  a violation of such an entry is raised then, and `serializeFields(source, destination)` leaves the
+  written entries in the destination (R8).
 - M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first; `planReadInto`
   also takes the snapshot of the destination (R8b).
 - M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction
@@ -404,7 +410,9 @@ Rules:
   (one per failed condition) takes this path. A check that passes at one path and fails at another is
   located correctly. Pre-order or post-order does not change the count: two occurrences of one instance
   are in disjoint subtrees, so the engine tests them in the order of the walk, and a read builds a new
-  instance for each occurrence. An instance that the walk does
+  instance for each occurrence. When a read stops on another error (E10), the walk cannot run (there is
+  no result): the failures collected by the default engine get the empty path ("not located", the
+  message names the class of the field); those of the metadata layer keep the path it knows. An instance that the walk does
   not reach (built by a deserializer of the developer, or a section given by a `@SerdeDefault` provider on
   write, which builds a new instance) gets an empty path; its message names the declaring class of the
   field instead of a path.

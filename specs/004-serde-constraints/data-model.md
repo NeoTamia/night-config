@@ -156,7 +156,7 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 |---|---|---|
 | `direction` | `WRITE` or `READ` | selects `KeyEntry.writeSkip` or `readSkip` |
 | `resolver` | `(Object instance, KeyEntry entry, Object fieldValue, List<Object> path) -> Object` | write: value written (default value or field value); read: the field value |
-| `source` | `Object` | read only: the raw source of the conversion, followed with `path` (presence of a key, R8) |
+| `source` | `Object` | read only: the raw source of the conversion, followed by the name actually present at each level (the key, else the first alternate name present, M8), separately from `path`, which keeps the written keys (presence of a key, R8) |
 | `described` | `Map<Class<?>, TypeKeys>` | memo of `describe` for one walk |
 | `path` | `ArrayList<Object>` | current path, push and pop |
 | `ancestors` | identity set | the values on the current path (cycles only, E11) |

@@ -225,10 +225,19 @@ it is redundant (R1).
     field is skipped, it is neither checked nor descended into, and the walk gives it no path. With
     `@SerdeSkipSerializingIf(IS_NULL)` and `@SerdeDefault(whenValue = IS_NULL)` on a null field, the
     engine writes nothing, so nothing is checked. Through the metadata layer, whose describer gives only `CONDITIONAL`,
-    a conditional entry whose raw value is null or empty (`Util.isEmpty`) is not checked: this covers the
-    conditions of Jackson (`@JsonInclude` `NON_NULL`, `NON_ABSENT`, `NON_EMPTY`); another condition
-    (`NON_DEFAULT`, a custom filter) is checked, documented gap;
-  - on read, an entry whose key (and every alternate name) is absent from the source, whose
+    the decision of the engine is not inferred: the walk before the conversion leaves the conditional
+    entries aside, and after the conversion it checks each conditional entry whose key the engine wrote
+    into the configuration, with the value written (the field value or `plan.replacement(path)`). Each
+    inclusion rule of the engine is thus kept as it is: with Jackson `@JsonInclude(NON_NULL)`, an empty
+    text is written and checked; with `NON_EMPTY` it is not written and not checked; `NON_DEFAULT` and
+    custom filters likewise. A violation of such an entry is raised after the conversion: `serialize`
+    discards its result, while `serializeFields(source, destination)` leaves the written entries in the
+    destination (documented; the default engine, which decides its skips itself, keeps raising before
+    anything is written);
+  - on read, the presence of a key is looked up in the source by the name actually present at each level:
+    the key of the entry, else the first of its alternate names that is present (rule M8 of spec 003),
+    for the entry and for every section above it; the path reported for a violation stays made of the
+    written keys (FR-051). An entry whose key (and every alternate name) is absent from the source, whose
     `writeSkip` is `CONDITIONAL` and which has no `@SerdeDefault` applicable to a missing key, is not
     checked: its value is the one implied by the skip (`SkippedOnSave`) or the one the object already
     had, not a value of the file.
@@ -263,10 +272,14 @@ an object alone does not have).
 `ReadPlan.complete` after `planReadInto`) ends with a `SerdeConstraintException`, or with a
 `SerdeException` of an inconsistent declaration found by the walk (R13, open types), the destination
 is restored: `ConstraintCheck` (and `SerdeMetadata.planReadInto`) takes a snapshot of the values of the
-non-static fields of the class of the destination and of its superclasses before the conversion, and
-writes them back before raising the error. A shallow snapshot is enough: the default engine and the
-engines of spec 003 assign new values to the fields of the destination (new sub-objects), they do not
-modify the old ones in place. Any other conversion error keeps its current behavior (the destination
+non-static fields of the destination and of every section object reachable from it (through the
+describer, with a set of ancestors), and the content of every collection, map and array reachable from
+these fields, before the conversion; on error it writes back the field values of each snapshotted
+object and, for a collection, a map or an array that is still the same instance after the read, its
+content (`clear` then `addAll` or `putAll`, element copy for an array). This covers an engine that
+updates a nested object or a container in place, as Jackson does with `@JsonMerge`, as well as the
+default engine and Gson, which assign new values. A container that cannot be modified cannot have been
+merged in place, so it never needs a restore. Any other conversion error keeps its current behavior (the destination
 may be partly assigned). Nothing is copied when the root cannot reach a constraint (fast path).
 
 **Rationale**: the user chose atomicity for the constraints: the reload of NTConfig
@@ -374,7 +387,20 @@ reimplements the reading and the semantics, refused by the user).
   `WritePlan.replacement(path)` (spec 003), which calls no provider again. The walk descends into the
   resolved value;
 - **read**: the walk also receives the raw source of the conversion (the configuration or the value
-  read) and follows it with the path, so that it knows whether the key of an entry was present (R8);
+  read) and follows it in parallel with the path, by the name actually present at each level (the key,
+  else the first alternate name present, M8), so that it knows whether the key of an entry was present
+  (R8); the reported path keeps the written keys;
+- **determinism of the code of the developer** (default engine, write): the walk before the conversion
+  and `SerializerContext` evaluate a custom skip predicate (`@SerdeSkip*` with a predicate) and call a
+  `@SerdeDefault` provider separately, so the value checked is the value written only if these are
+  deterministic for the duration of a write (same result for the same object). This is a documented
+  requirement (Javadoc of the constraint annotations, README), not a change of the engine: carrying the
+  decisions of the walk into the conversion would need new lines in `SerializerContext` and
+  `ObjectSerializer` (constitution I), the built-in conditions (`IS_NULL`, `IS_EMPTY`...) are
+  deterministic, a default provider is already expected to return the default of the field, and a
+  constraint applies to numbers, texts and sizes, which a time-based or random default rarely changes.
+  The engines of spec 003 are not concerned: `WritePlan` resolves each default once and the engine
+  writes that value;
 - `describe` is memoized per class within one walk (a describer of the default engine reads a mutable
   engine, so no global cache), and `ConfigKeyDescriber.of(engine)` is called once per walk;
 - a cycle in the object graph is not followed (set of the ancestors of the current value), which the
@@ -645,7 +671,7 @@ phases is the stack order.
   E1). Not a builder option: a conversion that does not raise must return its failures somewhere, which
   only the evaluator does, and an engine instance that stopped raising would accept invalid values in
   every other use (typed access included).
-- **Change of the two contexts**: the condition of `if (!assertField(field, source, value))` becomes
+- **Change of the two contexts** (and the kept cause of the write provider, below): the condition of `if (!assertField(field, source, value))` becomes
   `if (!EvaluationScope.checkAssertions(field, source, value, this::assertField))` in `SerializerContext`
   and `DeserializerContext`, one line each, the `throw` line unchanged. A method reference, not a lambda:
   `value` is reassigned before the test in `SerializerContext` (the default value), so a lambda that
@@ -710,7 +736,10 @@ phases is the stack order.
   tree, as the write of the engine (E11).
 - **`AnnotationProcessor`**: the kept cause also applies to `supplierFromMethod`, so the error of a static
   `@SerdeDefault` provider that throws now carries its exception as its cause too (visible outside an
-  evaluation; FR-015, FR-036, FR-061).
+  evaluation; FR-015, FR-036, FR-061). On write, `SerializerContext` catches the exception of a provider
+  and raises `new SerdeException("Error in default value provider for field " + field)` without it (its
+  read counterpart in `DeserializerContext` passes `e`): the same fix adds `e` there, one more changed line
+  in `SerializerContext` (two in all with the routed assertion test).
 - **Separate record**: an `AssertionFailure` is not a `ConstraintViolation`: its value may be `null`, it
   carries a cause and a condition of a `@SerdeAssert`, and an assertion has no schema; adding it to the
   sealed `FieldConstraints.Constraint` would make the exporters of NTConfig handle a kind without schema.

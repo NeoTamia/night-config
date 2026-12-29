@@ -878,9 +878,10 @@ its constant.
 
 Describing the keys of a type reads one key at a time, in a reader that refuses every value, so that
 a description never writes into the class it describes. An adapter of yours that builds its value
-without asking the reader for one cannot be refused: such a key is described as read, and a static
-field bound to it is assigned with the value of the adapter. An adapter that skips the value is
-refused like any other read, and the key it skips is the one the description calls skipped.
+without asking the reader for one, and one that catches `Throwable` around its read, cannot be
+refused: such a key is described as read, and a static field bound to it is assigned with the value
+of the adapter. An adapter that skips the value is refused like any other read, and the key it skips
+is the one the description calls skipped.
 
 A value of a type that says nothing about its contents comes back as a configuration, not as a
 dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard (`List<?>`,
@@ -895,9 +896,15 @@ and only its values become configurations. When you run Gson 2.15.0, whose untyp
 `java.util.LinkedHashMap` and not the internal class of 2.10.1, any `java.util.LinkedHashMap`
 already in an untyped place before the conversion is converted: a default of a constructor, a value
 an `InstanceCreator` set, including inside a typed map or list. A read into an existing instance is
-the exception: the dictionaries reachable from the destination before the read are left as they are,
-since the read does not touch them. A value held by a final field, a record component for example,
-cannot be replaced.
+the exception: it follows only the fields its configuration carries, and the containers reachable
+from it before the read are left as they are. A value held by a final field, a record component for
+example, cannot be replaced.
+
+The conversion never writes into a container it did not create. Only the list Gson builds for an
+untyped target is rebuilt, and only when one of its elements changed, so a `TreeSet`, a
+`CopyOnWriteArrayList` or a dictionary of yours keeps its class and its instance, even when it sits
+inside a shared static map. A graph deeper than 512 levels is a `SerdeException`, since the
+conversion is recursive.
 
 Numbers keep the type their literal is written with: `100` is read as an `Integer`, `1E2` as a
 `Double`, and a literal no double carries exactly, `1e400` or `12345678901234567890.5`, as a

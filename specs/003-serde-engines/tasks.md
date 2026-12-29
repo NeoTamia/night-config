@@ -193,10 +193,14 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   internal `LinkedTreeMap` of 2.10.1, every dictionary of that class already in an untyped place
   before the conversion is converted, a default of a constructor or a value an `InstanceCreator` set
   included, wherever it sits; and a value held by a final field, a record component for example,
-  cannot be replaced. `deserializeFields` converts too, since a section read into an untyped field
-  of an existing instance would otherwise stay a dictionary of Gson; it converts only the
-  dictionaries the read created, the ones reachable from the destination before the read being left
-  alone (they belong to its other fields, which the read does not touch). A configuration
+  cannot be replaced. The conversion never writes into a container it did not create: only the list
+  Gson builds for an untyped target is rebuilt, and only when one of its elements changed, so a
+  `TreeSet`, a `CopyOnWriteArrayList` or a dictionary of the developer keeps its class and its
+  instance, inside a shared static dictionary included. `deserializeFields` converts too, since a
+  section read into an untyped field of an existing instance would otherwise stay a dictionary of
+  Gson; it follows only the fields whose key the configuration carries (the read replaces those and
+  leaves the others alone) and keeps the containers reachable from them before the read. A graph
+  deeper than 512 levels is a `SerdeException` rather than a `StackOverflowError`. A configuration
   obtained this way is in memory:
   the format of the file is not reachable from an adapter, which Gson builds once for the whole
   instance. Tested by T017 (`anUntypedSectionIsAConfigurationAndNotAnEngineClass`,
@@ -210,7 +214,12 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `anUntypedValueOfAClassWhoseFactoryLeavesTheFieldsToGsonIsAConfiguration`,
   `anUntypedValueOfAFieldWhoseFactoryLeavesItToGsonIsAConfiguration`,
   `anUntypedFieldOfAnExistingInstanceIsAConfigurationToo`,
-  `theUntypedValuesTheReadDidNotTouchAreLeftAsTheyAre`, and
+  `theUntypedValuesTheReadDidNotTouchAreLeftAsTheyAre`,
+  `theCollectionsTheReadDidNotTouchAreLeftAsTheyAre`,
+  `aReadNeverWritesIntoTheDictionaryOfTheDeveloper`,
+  `aReadNeverWritesIntoTheCollectionsOfADeveloperDictionary`,
+  `aReadDoesNotWalkTheTransientGraphOfTheDestination`,
+  `aDeepGraphBehindATransientFieldIsNotWalked`, `aValueNestedTooDeepIsAnError`, and
   `theDictionaryOfAConstructorFollowsTheUntypedDictionaryOfTheBound`).
 - **E15: `NaN` and infinity.** The default engine writes `NaN` to TOML (its `supportsType` accepts a
   `double`); Gson refuses a special floating point value unless the instance is built with
@@ -1448,6 +1457,47 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
   configuration read every text and every number of the suite, so `models()` is empty there and the
   configuration carries `FallbackFields` (static keys, for the guard) and `FallbackSettings` (the
   same keys without statics, to check the values the adapters read).
+
+### Reds observed while fixing the seventh review (T001 to T033)
+
+- `theCollectionsTheReadDidNotTouchAreLeftAsTheyAre`: the `TreeSet` of the destination came back as
+  an `ArrayList`, its `CopyOnWriteArrayList` as an `ArrayList`, and the `LinkedList` inside its
+  `List<Object>` as an `ArrayList`, because `toConfigurationValue` rebuilt every collection.
+- `aReadNeverWritesIntoTheDictionaryOfTheDeveloper` (2.10.1 and 2.15.0) and
+  `aReadNeverWritesIntoTheCollectionsOfADeveloperDictionary` (through `deserialize`): the
+  `TreeSet` stored in a shared static dictionary became an `ArrayList`; at 2.15.0 the
+  `java.util.LinkedHashMap` of the same dictionary became a `SimpleConfig`, which
+  `aReadNeverWritesIntoTheDictionaryOfTheDeveloper` shows by running the conversion without the
+  filter of the fields of the read (`{k=1}` came back `SimpleConfig:{k=1}`).
+- `aReadDoesNotWalkTheTransientGraphOfTheDestination`: the snapshot iterated the list behind a
+  transient field once, and it holds two million objects in the probe.
+- `aDeepGraphBehindATransientFieldIsNotWalked`: `StackOverflowError` from the snapshot.
+- `aValueNestedTooDeepIsAnError`: nothing thrown, the conversion recursed without a limit. The
+  `SerdeException` of the limit was itself swallowed by the `catch (RuntimeException)` that keeps a
+  field the fork cannot replace, which is why those blocks rethrow a `SerdeException` first.
+- `theUntypedValuesTheReadDidNotTouchAreLeftAsTheyAre` failed again at 2.15.0 while the conversion
+  still followed every field, which is what the filter of the read fields fixes.
+
+### Deviations recorded while fixing the seventh review
+
+- **Only the list Gson builds is rebuilt, and only when an element changed**: `toConfigurationValue`
+  returns the instance it was given when nothing changed, and never converts a collection of another
+  class, so a set, a queue or a list of the developer keeps its class. `convertMapValues` and
+  `convertElements` no longer write into a container found in the snapshot of the read.
+- **A read into an existing instance follows only the fields its configuration carries**:
+  `GsonSerdeEngine.readFields` maps the members of the tree to the candidate fields with
+  `GsonFields.find`, and both the snapshot and the conversion use that set. The snapshot therefore
+  walks a bounded graph, which also keeps a deep or huge transient reference out of the read, and a
+  field the configuration does not carry keeps its value without even being read.
+- **The depth limit is 512 levels**: `UntypedValues.checkDepth` raises a `SerdeException` instead of
+  letting the recursive conversion lose the stack, and the four `catch (RuntimeException)` blocks of
+  the conversion rethrow a `SerdeException` first. The snapshot stops at the same depth, since the
+  conversion refuses before it converts anything deeper.
+- **The fields of a class are cached**: a `ClassValue` holds the fields a conversion looks at per
+  class, so a read of a file no longer calls `getDeclaredFields` for every value it meets.
+- **The limit of the description names the adapter that catches `Throwable`**:
+  `anAdapterThatCatchesEveryThrowableIsTheOtherDocumentedLimit` pins it next to the adapter that
+  never reads, in the Javadoc of `GsonFieldProbe` and in the README.
 
 ---
 

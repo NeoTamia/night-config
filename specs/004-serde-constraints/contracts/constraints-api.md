@@ -182,7 +182,7 @@ Example:
 ```text
 2 constraint violations:
   - port: must be at most 65535, found 70000
-  - servers: must have at most 5 elements, found 6 elements
+  - servers: must have between 1 and 5 elements, found 6 elements
 ```
 
 A pattern whose matching exhausts the stack (contract pattern-subset § 4) is not a violation: the

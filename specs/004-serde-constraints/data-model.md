@@ -17,7 +17,7 @@ All the types are in `core`, package `re.neotamia.nightconfig.core.serde` (the a
 | `SerdeDecimalMin` | `exclusive` | `boolean` | `false` | |
 | `SerdeDecimalMax` | `value`, `exclusive` | `double`, `boolean` | none, `false` | idem |
 | `SerdeLength` | `min`, `max` | `int`, `int` | `0`, `Integer.MAX_VALUE` | `0 <= min <= max`; text types |
-| `SerdeSize` | `min`, `max` | `int`, `int` | `0`, `Integer.MAX_VALUE` | `0 <= min <= max`; collections, maps, arrays |
+| `SerdeSize` | `min`, `max` | `int`, `int` | `0`, `Integer.MAX_VALUE` | `0 <= min <= max`; collections, maps, configurations (`UnmodifiableConfig`), arrays |
 | `SerdePattern` | `value` | `String` | none | portable subset ([contracts/pattern-subset.md](contracts/pattern-subset.md)); text types |
 | `SerdeAllowedValues` | `value` | `String[]` | none | non-empty, no repeat, each accepted by the `SerdeLength` and `SerdePattern` of the field; text types |
 

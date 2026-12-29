@@ -86,7 +86,7 @@ nested quantifiers (`(a+)+b`) can take a time exponential in the length of the t
 from the code of the model, the text from the file.
 
 - `PortablePattern.find` catches `StackOverflowError` and raises a `SerdeException` (contract
-  constraints-api § 7, "pattern exhausted the stack"), which the walk reports with the field, the path,
+  constraints-api § 6, "pattern exhausted the stack"), which the walk reports with the field, the path,
   the pattern and the length of the text: a long value never escapes as an `Error`.
 - The time of a match is not bounded. The README tells the developer to write a class rather than an
   alternation of single characters (`[ab]*`, which matches 1,000,000 characters, rather than

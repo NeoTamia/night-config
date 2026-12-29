@@ -33,11 +33,14 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -512,6 +515,19 @@ class GsonConversionTest {
         Object any = null;
     }
 
+    /** A dictionary of the developer, shared through a static field. */
+    static final Map<String, Object> SHARED = new LinkedHashMap<>();
+
+    /** A class whose untyped dictionary is the one of the developer. */
+    static class SharedDictionary {
+        Map<String, Object> options = SHARED;
+    }
+
+    /** A class that names itself: a value of it can be nested as deep as the file says. */
+    static class Chain {
+        Chain next = null;
+    }
+
     /** An untyped value written by an adapter of the developer. */
     static class AdaptedMapHolder {
         @JsonAdapter(UntypedMapAdapter.class)
@@ -761,6 +777,43 @@ class GsonConversionTest {
 
         Map<?, ?> value = assertInstanceOf(Map.class, read.data);
         assertEquals(1, value.get("a"));
+    }
+
+    @Test
+    void aReadNeverWritesIntoTheCollectionsOfADeveloperDictionary() {
+        SHARED.clear();
+        SHARED.put("tags", new TreeSet<>(Set.of("a")));
+        Object tags = SHARED.get("tags");
+
+        engine().deserialize(configWithSection("name", 1), SharedDictionary.class);
+
+        assertSame(tags, SHARED.get("tags"), "the read wrote into a shared dictionary");
+    }
+
+    @Test
+    void aValueNestedTooDeepIsAnError() {
+        Config source = configWithSection("value", 1);
+        for (int index = 0; index < 600; index++) {
+            Config parent = Config.inMemory();
+            parent.set("next", source);
+            source = parent;
+        }
+        Config root = Config.inMemory();
+        root.set("next", source);
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(root, Chain.class));
+
+        assertTrue(error.getMessage().contains("deep"), error.getMessage());
+    }
+
+    /** A configuration with one section under one key: what a read of a single key replaces. */
+    private static Config configWithSection(String key, int value) {
+        Config source = Config.inMemory();
+        Config section = source.createSubConfig();
+        section.set("key", value);
+        source.set(key, section);
+        return source;
     }
 
     @Test

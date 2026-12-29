@@ -8,6 +8,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.serde.SerdeException;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -49,16 +50,23 @@ import java.util.Set;
  * {@code TypeAdapterFactory} is converted like any other class, since such a factory may return
  * null, or the adapter of Gson, and leave the fields to Gson.
  * <p>
+ * The conversion never writes into a container it did not create. Only the list Gson builds for an
+ * untyped target is rebuilt, and only when one of its elements changed: a list, a set or a
+ * dictionary of the developer keeps its class and its instance, even inside a shared static
+ * dictionary. A read into an existing instance goes further: it follows only the fields whose key
+ * the configuration carries, since the read replaces those and leaves the others alone, and it
+ * keeps the containers that {@link #containersOfTheRead(Object, Set)} finds before it runs.
+ * <p>
  * Four limits, documented in the README. The dictionary of a target declared as a {@code Map} stays
  * the map Gson chose (its declared type is a map, not a configuration, and its <em>values</em> are
  * configurations). At Gson 2.15.0, the dictionary of an untyped target is a
  * {@code java.util.LinkedHashMap}, the class of the dictionaries of the developers: every
  * dictionary of that class already in an untyped place before the conversion is converted, a
- * default of a constructor or a value an {@code InstanceCreator} set included, wherever it sits. A
- * read into an existing instance is the exception: the dictionaries that
- * {@link #untypedMapsReachable(Object)} finds before the read are left as they are, since the read
- * does not touch them. A value held by a final field, a record component for example, cannot be
- * replaced.
+ * default of a constructor or a value an {@code InstanceCreator} set included, wherever it sits,
+ * which a read into an existing instance only escapes for the fields its configuration does not
+ * carry. A value held by a final field, a record component for example, cannot be replaced. A graph
+ * deeper than {@link #MAX_DEPTH} levels is a {@link SerdeException}: a conversion with Gson is
+ * recursive, and a deeper value would lose the stack instead of reporting the problem.
  * <p>
  * A configuration read this way is in memory: the format of the file is not reachable from an
  * adapter, which Gson builds once for the whole instance. The keys, their order and the values are
@@ -72,6 +80,39 @@ final class UntypedValues {
      */
     private static final Class<?> UNTYPED_MAP = new Gson().fromJson("{}", Object.class).getClass();
 
+    /** The class of the list Gson builds for an untyped target, probed once. */
+    private static final Class<?> UNTYPED_LIST = new Gson().fromJson("[]", Object.class).getClass();
+
+    /** The deepest graph a conversion follows: a deeper value is an error, not a lost stack. */
+    private static final int MAX_DEPTH = 512;
+
+    /**
+     * The fields a conversion looks at, by class: the ones of the class and of its superclasses
+     * that Gson can fill, which no annotation adapts. Computed once per class, since a read of a
+     * file converts many values of the same ones.
+     */
+    private static final ClassValue<List<Field>> FIELDS = new ClassValue<>() {
+
+        @Override
+        protected List<Field> computeValue(Class<?> type) {
+            List<Field> fields = new ArrayList<>();
+            for (Class<?> current = type; current != null && current != Object.class;
+                 current = current.getSuperclass()) {
+                for (Field field : current.getDeclaredFields()) {
+                    int modifiers = field.getModifiers();
+                    if (field.isSynthetic() || Modifier.isStatic(modifiers)
+                            || Modifier.isFinal(modifiers)
+                            || adapted(field.getAnnotation(JsonAdapter.class))
+                            || !field.trySetAccessible()) {
+                        continue;
+                    }
+                    fields.add(field);
+                }
+            }
+            return List.copyOf(fields);
+        }
+    };
+
     private UntypedValues() {
     }
 
@@ -83,88 +124,100 @@ final class UntypedValues {
      * @return the same graph, with the sections of the untyped values turned into configurations
      */
     static @Nullable Object toConfigValues(@Nullable Object value, @NotNull Type type) {
-        return toConfigValues(value, type, Set.of());
+        return toConfigValues(value, type, Set.of(), null);
     }
 
     /**
-     * Converts the untyped values of a graph, leaving the dictionaries that existed before the read
-     * alone: a read into an existing instance fills the fields whose key is in the configuration
-     * and keeps the others, and the dictionaries of the others are not the ones of Gson (E14).
+     * Converts the untyped values of a graph, leaving the containers that existed before the read
+     * alone, and following only the fields the read may fill: a read into an existing instance
+     * fills the fields whose key is in the configuration and keeps the others, whose values are
+     * the ones of the developer (E14).
      *
-     * @param value the value read by Gson, or the destination of a read into an existing instance
-     * @param type  the declared type of the value
-     * @param kept  the dictionaries that existed before the read, by identity
+     * @param value      the value read by Gson, or the destination of a read into an existing
+     *                   instance
+     * @param type       the declared type of the value
+     * @param kept       the dictionaries and lists that existed before the read, by identity
+     * @param onlyFields the fields of the value that the read may fill, by java name, or null for
+     *                   all of them
      * @return the same graph, with the sections of the untyped values turned into configurations
      */
     static @Nullable Object toConfigValues(@Nullable Object value, @NotNull Type type,
-                                           @NotNull Set<Object> kept) {
-        return convert(value, type, Map.of(),
-                Collections.newSetFromMap(new IdentityHashMap<>()), kept);
+                                           @NotNull Set<Object> kept,
+                                           @Nullable Set<String> onlyFields) {
+        return convert(value, type, Map.of(), Collections.newSetFromMap(new IdentityHashMap<>()),
+                kept, 0, onlyFields);
     }
 
     /**
-     * The untyped dictionaries reachable from a value, by identity.
+     * The dictionaries and lists reachable from the fields a read may fill, by identity: the read
+     * replaces those fields, so the containers they hold belong to the developer, and none of them
+     * is converted (E14).
      *
-     * @param value the value to inspect, before a read
-     * @return the dictionaries of the class Gson builds for an untyped target
+     * @param value  the destination of a read, before it runs
+     * @param fields the fields the read may fill, by java name
+     * @return the dictionaries and lists to leave as they are
      */
-    static @NotNull Set<Object> untypedMapsReachable(@NotNull Object value) {
+    static @NotNull Set<Object> containersOfTheRead(@NotNull Object value,
+                                                    @NotNull Set<String> fields) {
         Set<Object> found = Collections.newSetFromMap(new IdentityHashMap<>());
-        collectUntypedMaps(value, found, Collections.newSetFromMap(new IdentityHashMap<>()));
+        Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Field field : FIELDS.get(value.getClass())) {
+            if (!fields.contains(field.getName())) {
+                continue;
+            }
+            try {
+                collectContainers(field.get(value), found, visited, 0);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // a field the fork cannot read holds no container the read could replace
+            }
+        }
         return found;
     }
 
-    private static void collectUntypedMaps(Object value, Set<Object> found, Set<Object> visited) {
-        if (value == null || !visited.add(value)) {
+    private static void collectContainers(Object value, Set<Object> found, Set<Object> visited,
+                                          int depth) {
+        if (value == null || depth > MAX_DEPTH || !visited.add(value)) {
             return;
         }
         if (value instanceof Map<?, ?> map) {
-            if (value.getClass() == UNTYPED_MAP) {
-                found.add(value);
-            }
+            found.add(value);
             for (Map.Entry<?, ?> entry : map.entrySet()) {
-                collectUntypedMaps(entry.getValue(), found, visited);
+                collectContainers(entry.getValue(), found, visited, depth + 1);
             }
             return;
         }
         if (value instanceof Collection<?> collection) {
+            found.add(value);
             for (Object element : collection) {
-                collectUntypedMaps(element, found, visited);
+                collectContainers(element, found, visited, depth + 1);
             }
             return;
         }
         if (value.getClass().isArray()) {
             for (int index = 0; index < Array.getLength(value); index++) {
-                collectUntypedMaps(Array.get(value, index), found, visited);
+                collectContainers(Array.get(value, index), found, visited, depth + 1);
             }
             return;
         }
         if (!hasFields(value.getClass())) {
             return;
         }
-        for (Class<?> current = value.getClass(); current != null && current != Object.class;
-             current = current.getSuperclass()) {
-            for (Field field : current.getDeclaredFields()) {
-                if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())) {
-                    continue;
-                }
-                try {
-                    if (!field.canAccess(value)) {
-                        field.setAccessible(true);
-                    }
-                    collectUntypedMaps(field.get(value), found, visited);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {
-                    // a field the fork cannot read holds no dictionary it could replace
-                }
+        for (Field field : FIELDS.get(value.getClass())) {
+            try {
+                collectContainers(field.get(value), found, visited, depth + 1);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // a field the fork cannot read holds no container it could replace
             }
         }
     }
 
     private static Object convert(Object value, Type type, Map<TypeVariable<?>, Type> variables,
-                                  Set<Object> visited, Set<Object> kept) {
+                                  Set<Object> visited, Set<Object> kept, int depth,
+                                  @Nullable Set<String> onlyFields) {
+        checkDepth(depth);
         Type resolved = resolve(type, variables);
         if (value == null || resolved == Object.class) {
-            return toConfigurationValue(value, visited, kept);
+            return toConfigurationValue(value, visited, kept, depth);
         }
         if (adapted(resolved)) {
             // the adapter of the class decides what its fields hold: they are not Gson's values
@@ -180,37 +233,39 @@ final class UntypedValues {
             if (Map.class.isAssignableFrom(rawClass)) {
                 Type valueType = arguments.length == 0 ? Object.class
                         : arguments[arguments.length - 1];
-                convertMapValues(value, valueType, context, visited, kept);
+                convertMapValues(value, valueType, context, visited, kept, depth);
             } else if (Collection.class.isAssignableFrom(rawClass)
                     || Iterable.class.isAssignableFrom(rawClass)) {
                 convertElements(value, arguments.length == 0 ? Object.class : arguments[0],
-                        context, visited, kept);
+                        context, visited, kept, depth);
             } else if (hasFields(rawClass)) {
-                convertFields(value, context, visited, kept);
+                convertFields(value, context, visited, kept, depth, onlyFields);
             }
             return value;
         }
         if (resolved instanceof GenericArrayType array) {
-            convertElements(value, array.getGenericComponentType(), variables, visited, kept);
+            convertElements(value, array.getGenericComponentType(), variables, visited, kept,
+                    depth);
             return value;
         }
         if (resolved instanceof Class<?> rawClass) {
             if (rawClass.isArray()) {
-                convertElements(value, rawClass.getComponentType(), Map.of(), visited, kept);
+                convertElements(value, rawClass.getComponentType(), Map.of(), visited, kept,
+                        depth);
                 return value;
             }
             if (Map.class.isAssignableFrom(rawClass)) {
                 // a dictionary declared raw: its values are values of arbitrary type
-                convertMapValues(value, Object.class, Map.of(), visited, kept);
+                convertMapValues(value, Object.class, Map.of(), visited, kept, depth);
                 return value;
             }
             if (Collection.class.isAssignableFrom(rawClass)
                     || Iterable.class.isAssignableFrom(rawClass)) {
-                convertElements(value, Object.class, Map.of(), visited, kept);
+                convertElements(value, Object.class, Map.of(), visited, kept, depth);
                 return value;
             }
             if (hasFields(rawClass)) {
-                convertFields(value, variables(resolved), visited, kept);
+                convertFields(value, variables(resolved), visited, kept, depth, onlyFields);
             }
         }
         return value;
@@ -244,6 +299,18 @@ final class UntypedValues {
             return raw;
         }
         return null;
+    }
+
+    /**
+     * @param depth the depth of the value in the graph
+     * @throws SerdeException if the graph is deeper than {@link #MAX_DEPTH}, which a recursive
+     *                        conversion with Gson cannot follow without losing its stack
+     */
+    private static void checkDepth(int depth) {
+        if (depth > MAX_DEPTH) {
+            throw new SerdeException("The untyped values of the read are nested more than "
+                    + MAX_DEPTH + " levels deep, which Gson does not convert");
+        }
     }
 
     /**
@@ -341,7 +408,8 @@ final class UntypedValues {
 
     /** An {@code Object} value: a section becomes a configuration, a list a list of them. */
     private static Object toConfigurationValue(Object value, Set<Object> visited,
-                                               Set<Object> kept) {
+                                               Set<Object> kept, int depth) {
+        checkDepth(depth);
         if (value == null || value instanceof UnmodifiableConfig) {
             return value;
         }
@@ -357,36 +425,49 @@ final class UntypedValues {
             Config config = Config.inMemory();
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 config.set(List.of(String.valueOf(entry.getKey())),
-                        toConfigurationValue(entry.getValue(), visited, kept));
+                        toConfigurationValue(entry.getValue(), visited, kept, depth + 1));
             }
             return config;
         }
         if (value instanceof Collection<?> collection) {
+            if (kept.contains(collection) || value.getClass() != UNTYPED_LIST) {
+                // only the list Gson builds for an untyped target is converted, and a list that
+                // was there before the read keeps its elements (E14)
+                return value;
+            }
             if (!visited.add(collection)) {
                 return value;
             }
-            List<Object> list = new ArrayList<>(collection.size());
+            List<Object> converted = new ArrayList<>(collection.size());
+            boolean changed = false;
             for (Object element : collection) {
-                list.add(toConfigurationValue(element, visited, kept));
+                Object convertedElement = toConfigurationValue(element, visited, kept, depth + 1);
+                changed |= convertedElement != element;
+                converted.add(convertedElement);
             }
-            return list;
+            // the same list when no element changed, so a read never replaces what it leaves
+            return changed ? converted : value;
         }
         return value;
     }
 
     private static void convertMapValues(Object value, Type valueType,
                                          Map<TypeVariable<?>, Type> variables,
-                                         Set<Object> visited, Set<Object> kept) {
-        if (!(value instanceof Map<?, ?> map)) {
+                                         Set<Object> visited, Set<Object> kept, int depth) {
+        if (!(value instanceof Map<?, ?> map) || kept.contains(value)) {
+            // the read did not create this dictionary: it belongs to the developer
             return;
         }
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            Object converted = convert(entry.getValue(), valueType, variables, visited, kept);
+            Object converted = convert(entry.getValue(), valueType, variables, visited, kept,
+                    depth + 1, null);
             if (converted == entry.getValue()) {
                 continue;
             }
             try {
                 setEntry(map, entry.getKey(), converted);
+            } catch (SerdeException exception) {
+                throw exception;
             } catch (RuntimeException ignored) {
                 // an immutable dictionary keeps the value Gson gave it
             }
@@ -395,13 +476,20 @@ final class UntypedValues {
 
     private static void convertElements(Object value, Type elementType,
                                         Map<TypeVariable<?>, Type> variables,
-                                        Set<Object> visited, Set<Object> kept) {
+                                        Set<Object> visited, Set<Object> kept, int depth) {
         if (value instanceof List<?> list) {
+            if (kept.contains(value)) {
+                // the read did not create this list: it belongs to the developer
+                return;
+            }
             for (int i = 0; i < list.size(); i++) {
-                Object converted = convert(list.get(i), elementType, variables, visited, kept);
+                Object converted = convert(list.get(i), elementType, variables, visited, kept,
+                        depth + 1, null);
                 if (converted != list.get(i)) {
                     try {
                         setElement(list, i, converted);
+                    } catch (SerdeException exception) {
+                        throw exception;
                     } catch (RuntimeException ignored) {
                         // an immutable list keeps the value Gson gave it
                     }
@@ -412,10 +500,12 @@ final class UntypedValues {
         if (value.getClass().isArray()) {
             for (int i = 0; i < Array.getLength(value); i++) {
                 Object converted = convert(Array.get(value, i), elementType, variables, visited,
-                        kept);
+                        kept, depth + 1, null);
                 if (converted != Array.get(value, i)) {
                     try {
                         Array.set(value, i, converted);
+                    } catch (SerdeException exception) {
+                        throw exception;
                     } catch (RuntimeException ignored) {
                         // an array of another element type keeps the value Gson gave it
                     }
@@ -425,30 +515,24 @@ final class UntypedValues {
     }
 
     private static void convertFields(Object value, Map<TypeVariable<?>, Type> variables,
-                                      Set<Object> visited, Set<Object> kept) {
-        for (Class<?> current = value.getClass(); current != null && current != Object.class;
-             current = current.getSuperclass()) {
-            for (Field field : current.getDeclaredFields()) {
-                if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())
-                        || Modifier.isFinal(field.getModifiers())) {
-                    continue;
+                                      Set<Object> visited, Set<Object> kept, int depth,
+                                      @Nullable Set<String> onlyFields) {
+        for (Field field : FIELDS.get(value.getClass())) {
+            if (onlyFields != null && !onlyFields.contains(field.getName())) {
+                // the read does not fill this field: its value belongs to the developer
+                continue;
+            }
+            try {
+                Object current = field.get(value);
+                Object converted = convert(current, field.getGenericType(), variables, visited,
+                        kept, depth + 1, null);
+                if (converted != current) {
+                    field.set(value, converted);
                 }
-                if (adapted(field.getAnnotation(JsonAdapter.class))) {
-                    // the adapter of the field decides what the value is: it is not ours to convert
-                    continue;
-                }
-                try {
-                    if (!field.canAccess(value)) {
-                        field.setAccessible(true);
-                    }
-                    Object converted = convert(field.get(value), field.getGenericType(), variables,
-                            visited, kept);
-                    if (converted != field.get(value)) {
-                        field.set(value, converted);
-                    }
-                } catch (ReflectiveOperationException | RuntimeException ignored) {
-                    // a field the fork cannot replace keeps the value Gson gave it
-                }
+            } catch (SerdeException exception) {
+                throw exception;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // a field the fork cannot replace keeps the value Gson gave it
             }
         }
     }

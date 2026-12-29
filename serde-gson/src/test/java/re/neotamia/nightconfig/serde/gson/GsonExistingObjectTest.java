@@ -15,9 +15,15 @@ import re.neotamia.nightconfig.json.JsonFormat;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -81,6 +87,61 @@ class GsonExistingObjectTest {
         transient Object cache = new LinkedHashMap<>(Map.of("c", 1));
 
         transient OwnedMap owned = new OwnedMap();
+    }
+
+    /** A destination whose untyped values of other kinds must survive a read that ignores them. */
+    static class Containers {
+        String name = "n";
+
+        Object tags = new TreeSet<>(Set.of("b", "a"));
+
+        transient Object listeners = new CopyOnWriteArrayList<>(List.of("l"));
+
+        List<Object> nested = new ArrayList<>(List.of(new LinkedList<>(List.of(1))));
+    }
+
+    /** A dictionary of the developer, shared through a static field. */
+    static final Map<String, Object> DEFAULTS = new LinkedHashMap<>();
+
+    /** A destination whose dictionary is the one of the developer. */
+    static class Shared {
+        String name = "n";
+
+        Map<String, Object> options = DEFAULTS;
+    }
+
+    /** A list that counts the iterations, to prove that a read does not walk it. */
+    static final class CountingList extends ArrayList<Object> {
+        private final AtomicInteger iterations = new AtomicInteger();
+
+        @Override
+        public Iterator<Object> iterator() {
+            iterations.incrementAndGet();
+            return super.iterator();
+        }
+
+        private int iterations() {
+            return iterations.get();
+        }
+    }
+
+    /** A destination with a graph the read does not need, behind a transient field. */
+    static class Wide {
+        String name = "n";
+
+        transient CountingList big = new CountingList();
+    }
+
+    /** A node of a deep chain, behind a transient field. */
+    static class DeepNode {
+        DeepNode next;
+    }
+
+    /** A destination with a deep chain behind a transient field. */
+    static class Deep {
+        String name = "n";
+
+        transient DeepNode chain;
     }
 
     private static GsonSerdeEngine engine() {
@@ -151,6 +212,72 @@ class GsonExistingObjectTest {
                 "a dictionary the read did not touch was replaced");
         assertSame(data, destination.owned.data,
                 "a dictionary reachable from the destination was replaced");
+    }
+
+    @Test
+    void theCollectionsTheReadDidNotTouchAreLeftAsTheyAre() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("name", "x");
+        Containers destination = new Containers();
+        Object tags = destination.tags;
+        Object listeners = destination.listeners;
+        Object nested = destination.nested.get(0);
+
+        engine().deserializeFields(source, destination);
+
+        assertSame(tags, destination.tags, "a set the read did not touch was rebuilt");
+        assertSame(listeners, destination.listeners, "a list the read did not touch was rebuilt");
+        assertSame(nested, destination.nested.get(0),
+                "a list inside a list the read did not touch was rebuilt");
+    }
+
+    @Test
+    void aReadNeverWritesIntoTheDictionaryOfTheDeveloper() {
+        DEFAULTS.clear();
+        DEFAULTS.put("tags", new TreeSet<>(Set.of("a")));
+        DEFAULTS.put("dictionary", new LinkedHashMap<>(Map.of("k", 1)));
+        Object tags = DEFAULTS.get("tags");
+        Object dictionary = DEFAULTS.get("dictionary");
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("name", "x");
+
+        engine().deserializeFields(source, new Shared());
+
+        assertSame(tags, DEFAULTS.get("tags"), "a read wrote into a shared dictionary");
+        assertSame(dictionary, DEFAULTS.get("dictionary"),
+                "a read wrote into a shared dictionary");
+    }
+
+    @Test
+    void aReadDoesNotWalkTheTransientGraphOfTheDestination() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("name", "x");
+        Wide destination = new Wide();
+        for (int index = 0; index < 200_000; index++) {
+            destination.big.add(new Object());
+        }
+
+        engine().deserializeFields(source, destination);
+
+        assertEquals(0, destination.big.iterations(), "the read walked a transient graph");
+    }
+
+    @Test
+    void aDeepGraphBehindATransientFieldIsNotWalked() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("name", "x");
+        Deep destination = new Deep();
+        DeepNode head = new DeepNode();
+        DeepNode current = head;
+        for (int index = 0; index < 200_000; index++) {
+            current.next = new DeepNode();
+            current = current.next;
+        }
+        destination.chain = head;
+
+        engine().deserializeFields(source, destination);
+
+        assertSame(head, destination.chain);
     }
 
     @Test

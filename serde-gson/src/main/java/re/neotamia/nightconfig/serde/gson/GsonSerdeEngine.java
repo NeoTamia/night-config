@@ -16,6 +16,7 @@ import re.neotamia.nightconfig.core.serde.TypeKeys;
 
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -177,11 +178,13 @@ public final class GsonSerdeEngine
     public void deserializeFields(@NotNull UnmodifiableConfig source, @NotNull Object destination) {
         JsonElement tree = converter.toTree(source, new ArrayList<>());
         try {
-            // the dictionaries that exist before the read are not the ones of Gson: a field the
-            // read leaves alone keeps its own (E14)
-            Set<Object> kept = UntypedValues.untypedMapsReachable(destination);
+            // the read fills the fields whose key is in the tree, and leaves the others alone: the
+            // containers of the fields it may fill hold the values of the developer, not those of
+            // Gson, so they are recorded before the read and kept (E14)
+            Set<String> readFields = readFields(tree, destination.getClass());
+            Set<Object> kept = UntypedValues.containersOfTheRead(destination, readFields);
             new ExistingInstanceReader(gson).readInto(tree, destination);
-            UntypedValues.toConfigValues(destination, destination.getClass(), kept);
+            UntypedValues.toConfigValues(destination, destination.getClass(), kept, readFields);
         } catch (SerdeException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -198,6 +201,29 @@ public final class GsonSerdeEngine
                     + " is not the class of a record!");
         }
         return deserialize(source, recordClass);
+    }
+
+    /**
+     * The fields of a type that a read of this tree may fill: the ones whose key, or one of whose
+     * alternate names, is a member of the tree. A key the type does not know, or a field the
+     * instance of the developer does not keep, leaves a field as it is (E14).
+     *
+     * @param tree the tree of the configuration, read into the type
+     * @param type the type of the destination
+     * @return the java names of the fields the read may fill
+     */
+    private @NotNull Set<String> readFields(@NotNull JsonElement tree, @NotNull Class<?> type) {
+        if (!(tree instanceof JsonObject object)) {
+            return Set.of();
+        }
+        Set<String> names = new HashSet<>();
+        for (String key : object.keySet()) {
+            GsonFields.Candidate candidate = GsonFields.find(gson, type, key);
+            if (candidate != null) {
+                names.add(candidate.javaName());
+            }
+        }
+        return names;
     }
 
     private JsonElement toTree(Object value) {

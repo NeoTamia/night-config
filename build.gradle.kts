@@ -25,6 +25,13 @@ reporting {
 		create<JacocoCoverageReport>("testCodeCoverageReport") {
 			testSuiteName = "test"
 			reportTask {
+				// serde-gson runs its tests a second time at the upper bound of Gson: the code only that
+				// version reaches is covered there, so its execution data joins the report when it exists
+				executionData.from(
+					project(":serde-gson").layout.buildDirectory.file("jacoco/gsonUpperBound.exec")
+						.map { file -> files(file).filter { it.exists() } },
+				)
+				mustRunAfter(":serde-gson:gsonUpperBound")
 				reports.xml.required = true
 				reports.xml.outputLocation = layout.buildDirectory.file("reports/jacoco/aggregate/jacoco.xml")
 				reports.html.outputLocation = layout.buildDirectory.dir("reports/jacoco/aggregate/html")

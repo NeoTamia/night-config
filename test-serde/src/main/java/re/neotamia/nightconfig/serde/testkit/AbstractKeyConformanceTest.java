@@ -145,7 +145,8 @@ public abstract class AbstractKeyConformanceTest {
         String subject = sample.getClass().getSimpleName() + " is described as "
                 + keys.getClass().getSimpleName();
         if (keys instanceof TypeKeys.Section) {
-            assertInstanceOf(UnmodifiableConfig.class, written, subject + " and written as a section");
+            assertInstanceOf(UnmodifiableConfig.class, written,
+                    subject + " and written as a section");
         } else if (keys instanceof TypeKeys.EnumConstants constants) {
             assertEquals(constants.writtenNames().get(sample), written,
                     subject + " and written as the name of a constant");

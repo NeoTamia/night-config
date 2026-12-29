@@ -676,7 +676,8 @@ final class UntypedValues {
         return walkSupertype(raw, variables, viewed);
     }
 
-    private static @Nullable Type[] walkSupertype(Class<?> raw, Map<TypeVariable<?>, Type> variables,
+    private static @Nullable Type[] walkSupertype(Class<?> raw,
+                                                  Map<TypeVariable<?>, Type> variables,
                                                   Class<?> viewed) {
         List<Type> parents = new ArrayList<>(Arrays.asList(raw.getGenericInterfaces()));
         if (raw.getGenericSuperclass() != null) {

@@ -6,8 +6,12 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
+import com.google.gson.ExclusionStrategy;
+import com.google.gson.FieldAttributes;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
+import com.google.gson.annotations.Since;
+import com.google.gson.annotations.Until;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
@@ -25,6 +29,7 @@ import re.neotamia.nightconfig.toml.TomlFormat;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -607,6 +612,93 @@ class GsonConversionTest {
         }
     }
 
+    /** An enum whose constants are written under other names. */
+    enum Level {
+        LOW,
+        @SerializedName("hi") HIGH
+    }
+
+    /** An enum whose text of a constant is not its name: Gson still writes the name. */
+    enum Shout {
+        LOW;
+
+        @Override
+        public String toString() {
+            return "low!";
+        }
+    }
+
+    /** A value of a dictionary, whose constructor builds a deep graph of typed values. */
+    static class KeyedChain {
+        String name = "n";
+
+        transient Chain chain = chainOf(600);
+    }
+
+    /** A value of a dictionary, whose constructor sets a dictionary of the developer. */
+    static class KeyedDefaults {
+        String name = "n";
+
+        Map<String, Object> opts = NESTED_DEFAULTS;
+    }
+
+    /** A dictionary keyed by an enum whose constants have names of their own. */
+    static class LevelChainMap {
+        Map<Level, KeyedChain> by = null;
+    }
+
+    /** The same, with a value whose constructor sets a dictionary of the developer. */
+    static class LevelDefaultsMap {
+        Map<Level, KeyedDefaults> by = null;
+    }
+
+    /** A dictionary keyed by an enum that overrides the text of its constants. */
+    static class ShoutChainMap {
+        Map<Shout, KeyedChain> by = null;
+    }
+
+    /** A dictionary keyed by a number, written with another text by the configuration. */
+    static class DoubleChainMap {
+        Map<Double, KeyedChain> by = null;
+    }
+
+    /** A record whose containers hold untyped values. */
+    record Bag(String name, List<Object> items, Map<String, Object> extras) {
+    }
+
+    /** A holder of records, in a field and in a list. */
+    static class BagHolder {
+        Bag bag = null;
+
+        List<Bag> bags = null;
+    }
+
+    /** A class whose key moved between two fields across versions. */
+    static class Versioned {
+        @Since(2.0)
+        @SerializedName("data")
+        Object newData = new LinkedHashMap<>(Map.of("mine", 1));
+
+        @Until(2.0)
+        @SerializedName("data")
+        Object oldData = null;
+    }
+
+    /** A class whose key is shared by a transient field and by a field a strategy excludes. */
+    static class Swapped {
+        transient Object data = null;
+
+        @SerializedName("data")
+        Object payload = new LinkedHashMap<>(Map.of("mine", 1));
+    }
+
+    /** A configuration with one member. */
+    private static Config member(String key, Object value) {
+        Config config = Config.inMemory();
+        config.set(key, value);
+        return config;
+    }
+
     /** An untyped value written by an adapter of the developer. */
     static class AdaptedMapHolder {
         @JsonAdapter(UntypedMapAdapter.class)
@@ -956,6 +1048,113 @@ class GsonConversionTest {
 
         assertEquals(1, second - first,
                 "the second read probed the type again: " + first + " then " + second);
+    }
+
+    @Test
+    void aDictionaryKeyedByAnEnumDoesNotWalkTheGraphOfItsValues() {
+        Config source = member("by", member("hi", member("name", "x")));
+
+        LevelChainMap read = engine().deserialize(source, LevelChainMap.class);
+
+        assertEquals("x", read.by.get(Level.HIGH).name);
+    }
+
+    @Test
+    void aDictionaryKeyedByAnEnumLeavesTheDefaultsOfItsValues() {
+        Config source = member("by", member("hi", member("name", "x")));
+
+        LevelDefaultsMap read = engine().deserialize(source, LevelDefaultsMap.class);
+
+        assertEquals("x", read.by.get(Level.HIGH).name);
+        assertInstanceOf(LinkedHashMap.class, NESTED_DEFAULTS.get("m"),
+                "the read converted the dictionary of a default of a value of a dictionary");
+    }
+
+    @Test
+    void aDictionaryKeyedByAnEnumThatOverridesToStringFindsItsValues() {
+        Config source = member("by", member("LOW", member("name", "x")));
+
+        ShoutChainMap read = engine().deserialize(source, ShoutChainMap.class);
+
+        assertEquals("x", read.by.get(Shout.LOW).name);
+    }
+
+    @Test
+    void aDictionaryKeyedByANumberFindsItsValues() {
+        Config source = member("by", member("1", member("name", "x")));
+
+        DoubleChainMap read = engine().deserialize(source, DoubleChainMap.class);
+
+        assertEquals("x", read.by.get(Double.valueOf(1d)).name);
+    }
+
+    @Test
+    void aRecordHoldsConfigurationsInItsContainers() {
+        Config source = member("name", "r");
+        source.set("items", List.of(member("a", 1)));
+        source.set("extras", member("e", member("b", 2)));
+
+        Bag read = engine().deserializeToRecord(source, Bag.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.items().get(0),
+                "the list of the record holds a dictionary of Gson");
+        assertInstanceOf(UnmodifiableConfig.class, read.extras().get("e"),
+                "the dictionary of the record holds a dictionary of Gson");
+    }
+
+    @Test
+    void aRecordInsideAContainerHoldsConfigurationsToo() {
+        Config bag = member("name", "r");
+        bag.set("items", List.of(member("a", 1)));
+        bag.set("extras", member("e", member("b", 2)));
+        Config source = member("bag", bag);
+        source.set("bags", List.of(bag));
+
+        BagHolder read = engine().deserialize(source, BagHolder.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.bag.items().get(0),
+                "the record of a field holds a dictionary of Gson");
+        assertInstanceOf(UnmodifiableConfig.class, read.bags.get(0).extras().get("e"),
+                "the record of a list holds a dictionary of Gson");
+    }
+
+    @Test
+    void theVersionDecidesWhichFieldOfASharedKeyIsRead() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder().setVersion(1.0).create());
+        Config source = member("data", member("x", 1));
+
+        Versioned read = engine.deserialize(source, Versioned.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.oldData);
+        assertInstanceOf(LinkedHashMap.class, read.newData,
+                "the read converted the default of a field it does not read");
+    }
+
+    @Test
+    void theStrategyDecidesWhichFieldOfASharedKeyIsRead() {
+        ExclusionStrategy noPayload = new ExclusionStrategy() {
+            @Override
+            public boolean shouldSkipField(FieldAttributes attributes) {
+                return attributes.getName().equals("payload");
+            }
+
+            @Override
+            public boolean shouldSkipClass(Class<?> type) {
+                return false;
+            }
+        };
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.STATIC)
+                .setExclusionStrategies(noPayload)
+                .create());
+        Config source = member("data", member("x", 1));
+
+        Swapped read = engine.deserialize(source, Swapped.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.data,
+                "the field Gson binds kept the dictionary of Gson");
+        assertInstanceOf(LinkedHashMap.class, read.payload,
+                "the read converted the default of a field it does not read");
     }
 
     @Test

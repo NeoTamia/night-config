@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
@@ -14,7 +15,6 @@ import re.neotamia.nightconfig.core.serde.SerdeException;
 
 import java.io.IOException;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
@@ -63,14 +63,26 @@ final class GsonFieldProbe {
     }
 
     /**
-     * The keys Gson writes for a fresh instance of this type, in write order.
+     * What the write probe observes for a fresh instance of a type: the keys Gson writes, in write
+     * order, and the fields that hold the instance itself.
+     *
+     * @param keys           the keys Gson writes
+     * @param selfReferences the java names of the fields that hold the instance itself
+     */
+    record Written(@NotNull Set<String> keys, @NotNull Set<String> selfReferences) {
+    }
+
+    /**
+     * Writes a fresh instance of this type, once: the keys Gson writes and the fields that hold the
+     * instance are read from that one value, so that the constructor of the class, or the
+     * {@code InstanceCreator} of the developer, runs once for the write probe.
      *
      * @param type the type to probe
-     * @return the written keys
+     * @return the keys written and the fields that hold the instance itself
      * @throws SerdeException if the probe cannot build a fresh instance
      */
     @NotNull
-    Set<String> writtenKeys(@NotNull Type type) {
+    Written writtenOf(@NotNull Type type) {
         Class<?> raw = rawType(type);
         Object fresh = freshInstance(raw, type);
         Gson probe = gson.newBuilder()
@@ -88,48 +100,33 @@ final class GsonFieldProbe {
         if (tree instanceof JsonObject object) {
             keys.addAll(object.keySet());
         }
-        return keys;
+        return new Written(keys, selfReferencesOf(fresh));
     }
 
     /**
-     * The fields a fresh instance of this type points at itself: Gson writes a field that holds the
-     * object it writes as nothing, and writes the same field as soon as it holds another value, so
-     * its omission is one of the value, not one of the exclusions of the instance (code review of
-     * the PR, comment 5091409299).
+     * The fields a fresh instance points at itself: Gson writes a field that holds the object it
+     * writes as nothing, and writes the same field as soon as it holds another value, so its
+     * omission is one of the value, not one of the exclusions of the instance (code review of the
+     * PR, comment 5091409299).
      *
-     * @param type the type to probe
-     * @return the java names of the fields that hold the instance itself, empty when none does
+     * @param fresh the instance the write probe wrote
+     * @return the java names of the fields that hold it, empty when none does
      */
-    @NotNull
-    Set<String> selfReferenceFields(@NotNull Type type) {
+    private static Set<String> selfReferencesOf(@NotNull Object fresh) {
         Set<String> fields = new LinkedHashSet<>();
-        Object fresh;
-        try {
-            fresh = gson.fromJson(new JsonObject(), type);
-        } catch (RuntimeException ignored) {
-            // no instance to observe: the write probe reports the omission as usual
-            return fields;
-        }
-        if (fresh == null) {
-            return fields;
-        }
         for (Class<?> current = fresh.getClass();
              current != null && current != Object.class; current = current.getSuperclass()) {
             for (Field field : current.getDeclaredFields()) {
-                if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())) {
+                if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())
+                        || !field.trySetAccessible()) {
                     continue;
                 }
-                Object value;
                 try {
-                    if (!field.canAccess(fresh)) {
-                        field.setAccessible(true);
+                    if (field.get(fresh) == fresh) {
+                        fields.add(field.getName());
                     }
-                    value = field.get(fresh);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {
-                    continue;
-                }
-                if (value == fresh) {
-                    fields.add(field.getName());
+                } catch (IllegalAccessException ignored) {
+                    // the field was made accessible just above: this cannot be reached
                 }
             }
         }
@@ -183,16 +180,8 @@ final class GsonFieldProbe {
     }
 
     private static String singleKeyText(String key) {
-        StringWriter text = new StringWriter();
-        try (JsonWriter writer = new JsonWriter(text)) {
-            writer.beginObject();
-            writer.name(key);
-            writer.nullValue();
-            writer.endObject();
-        } catch (IOException exception) {
-            throw new IllegalStateException("Cannot build the probe text of the key " + key,
-                    exception);
-        }
+        JsonObject text = new JsonObject();
+        text.add(key, JsonNull.INSTANCE);
         return text.toString();
     }
 

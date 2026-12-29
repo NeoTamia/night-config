@@ -256,23 +256,21 @@ final class UntypedValues {
         }
         if (resolved instanceof ParameterizedType parameterized
                 && parameterized.getRawType() instanceof Class<?> rawClass) {
-            Type[] arguments = parameterized.getActualTypeArguments();
             Map<TypeVariable<?>, Type> context = variables(parameterized);
             if (Map.class.isAssignableFrom(rawClass)) {
                 // the arguments of the class need not be those of its dictionary: a subclass may
                 // declare its own (code review of the PR, comment 5091409332)
-                Type[] mapArguments = superArguments(resolved, Map.class);
+                Type[] mapArguments = superArguments(rawClass, resolved, Map.class);
                 Type keyType = mapArguments == null || mapArguments.length < 2
                         ? Object.class : mapArguments[0];
                 Type valueType = mapArguments == null || mapArguments.length < 2
                         ? Object.class : mapArguments[1];
                 convertMapValues(value, keyType, valueType, context, visited, kept, depth, member,
                         members);
-            } else if (Collection.class.isAssignableFrom(rawClass)
-                    || Iterable.class.isAssignableFrom(rawClass)) {
-                Type[] elementArguments = superArguments(resolved,
-                        Collection.class.isAssignableFrom(rawClass) ? Collection.class
-                                : Iterable.class);
+            } else if (Collection.class.isAssignableFrom(rawClass)) {
+                // a class that only implements Iterable is an object like another: Gson builds it
+                // from its fields, and those are the ones the conversion follows
+                Type[] elementArguments = superArguments(rawClass, resolved, Collection.class);
                 return convertElements(value,
                         elementArguments == null || elementArguments.length == 0
                                 ? Object.class : elementArguments[0],
@@ -298,8 +296,7 @@ final class UntypedValues {
                         depth, member, members);
                 return value;
             }
-            if (Collection.class.isAssignableFrom(rawClass)
-                    || Iterable.class.isAssignableFrom(rawClass)) {
+            if (Collection.class.isAssignableFrom(rawClass)) {
                 return convertElements(value, Object.class, Map.of(), visited, kept, depth, member,
                         members);
             }
@@ -510,8 +507,6 @@ final class UntypedValues {
             }
             try {
                 setEntry(map, entry.getKey(), converted);
-            } catch (SerdeException exception) {
-                throw exception;
             } catch (RuntimeException ignored) {
                 // an immutable dictionary keeps the value Gson gave it
             }
@@ -583,8 +578,6 @@ final class UntypedValues {
                 if (converted != list.get(i)) {
                     try {
                         setElement(list, i, converted);
-                    } catch (SerdeException exception) {
-                        throw exception;
                     } catch (RuntimeException ignored) {
                         // an immutable list keeps the value Gson gave it
                     }
@@ -601,8 +594,6 @@ final class UntypedValues {
                 if (converted != Array.get(value, i)) {
                     try {
                         Array.set(value, i, converted);
-                    } catch (SerdeException exception) {
-                        throw exception;
                     } catch (RuntimeException ignored) {
                         // an array of another element type keeps the value Gson gave it
                     }
@@ -658,22 +649,18 @@ final class UntypedValues {
      * The type arguments of a dictionary or of a collection, seen from a subclass: the class of the
      * value may declare arguments of its own, and the dictionary is one of its supertypes.
      *
+     * @param raw    the class of the declared type
      * @param type   the declared type
      * @param viewed the supertype whose arguments are wanted
-     * @return the arguments of the supertype, or {@code null} when the type does not reach it
+     * @return the arguments of the supertype, or {@code null} when one of its supertypes hides it
      */
-    private static @Nullable Type[] superArguments(Type type, Class<?> viewed) {
-        Class<?> raw = rawOf(type);
-        if (raw == null) {
-            return null;
-        }
+    private static @Nullable Type[] superArguments(@NotNull Class<?> raw, @NotNull Type type,
+                                                  @NotNull Class<?> viewed) {
         if (raw == viewed) {
             return type instanceof ParameterizedType parameterized
                     ? parameterized.getActualTypeArguments() : new Type[0];
         }
-        Map<TypeVariable<?>, Type> variables = raw instanceof Class<?>
-                ? variables(type) : Map.of();
-        return walkSupertype(raw, variables, viewed);
+        return walkSupertype(raw, variables(type), viewed);
     }
 
     private static @Nullable Type[] walkSupertype(Class<?> raw,

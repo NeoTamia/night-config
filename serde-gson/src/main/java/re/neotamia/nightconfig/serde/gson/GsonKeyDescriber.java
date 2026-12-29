@@ -115,7 +115,9 @@ final class GsonKeyDescriber {
     }
 
     private List<KeyEntry> entries(Type type, Class<?> raw) {
-        Set<String> written = probe.writtenKeys(type);
+        // one fresh instance gives both what Gson writes and the fields that hold it
+        GsonFieldProbe.Written observed = probe.writtenOf(type);
+        Set<String> written = observed.keys();
         // the read is observed for every candidate, statics included: a static field is not a key
         // by default, and is one as soon as the exclusions of the instance keep it on one side
         List<GsonFields.Candidate> candidates = GsonFields.candidates(gson, type);
@@ -123,7 +125,7 @@ final class GsonKeyDescriber {
                 .map(GsonFields.Candidate::key).toList());
         // a field that holds its own instance in the fresh object is omitted by Gson for its
         // value, not by an exclusion: Gson writes it as soon as the value is another one
-        Set<String> selfReferences = probe.selfReferenceFields(type);
+        Set<String> selfReferences = observed.selfReferences();
         List<KeyEntry> entries = new ArrayList<>(candidates.size());
         for (GsonFields.Candidate candidate : candidates) {
             if (Modifier.isStatic(candidate.field().getModifiers())

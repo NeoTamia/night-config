@@ -59,12 +59,19 @@ final class ExistingInstanceReader {
     void readInto(@NotNull JsonElement tree, @NotNull Object destination) {
         Class<?> type = destination.getClass();
         Gson reader = readers.computeIfAbsent(type, this::readerFor);
+        // an adapter of the read may start a read of its own on this thread: the slot of the
+        // enclosing read is put back, so that its own creator still finds its destination
+        Object enclosing = pending.get();
         pending.set(destination);
         Object result;
         try {
             result = reader.fromJson(tree, type);
         } finally {
-            pending.remove();
+            if (enclosing == null) {
+                pending.remove();
+            } else {
+                pending.set(enclosing);
+            }
         }
         if (result != destination) {
             throw new SerdeException("Cannot read into an existing " + type.getName()

@@ -113,6 +113,12 @@ final class DefaultKeyDescriber implements ConfigKeyDescriber {
             // rule K4 keeps ADAPTER for the adapters the developer registers
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.SCALAR);
         }
+        if (valueSerializer == null) {
+            // no provider of the serializer writes this class: an ADAPTER would claim one does
+            throw new SerdeException("The serializer of the engine has no value serializer for "
+                    + raw.getName() + ", so it cannot describe it as a single value, a section or "
+                    + "a collection");
+        }
         return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
     }
 

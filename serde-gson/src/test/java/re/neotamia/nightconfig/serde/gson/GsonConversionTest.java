@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -163,6 +164,67 @@ class GsonConversionTest {
                 }
             };
         }
+    }
+
+    /**
+     * A class whose adapter starts another read into an existing instance before it delegates: the
+     * nested read must not consume the destination of the enclosing one (code review of the PR,
+     * comment 5091409252).
+     */
+    @JsonAdapter(DelegatingReadFactory.class)
+    static class Enclosing {
+        String name = "n";
+    }
+
+    /** The instance of the nested read. */
+    static class NestedRead {
+        String text = "t";
+    }
+
+    /** The engine the adapter of {@link Enclosing} calls, once. */
+    static final AtomicReference<GsonSerdeEngine> NESTED_READ = new AtomicReference<>();
+
+    /** An adapter of {@link Enclosing} that delegates, after a nested read. */
+    static final class DelegatingReadFactory implements TypeAdapterFactory {
+
+        @Override
+        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+            TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
+            return new TypeAdapter<>() {
+                @Override
+                public void write(JsonWriter out, T value) throws IOException {
+                    delegate.write(out, value);
+                }
+
+                @Override
+                public T read(JsonReader in) throws IOException {
+                    GsonSerdeEngine engine = NESTED_READ.getAndSet(null);
+                    if (engine != null) {
+                        Config other = JsonFormat.fancyInstance().createConfig();
+                        other.set("text", "nested");
+                        engine.deserializeFields(other, new NestedRead());
+                    }
+                    return delegate.read(in);
+                }
+            };
+        }
+    }
+
+    @Test
+    void aNestedReadStartedByAnAdapterKeepsTheDestinationOfTheEnclosingRead() {
+        GsonSerdeEngine engine = engine();
+        Config config = JsonFormat.fancyInstance().createConfig();
+        config.set("name", "outer");
+        Enclosing destination = new Enclosing();
+
+        NESTED_READ.set(engine);
+        try {
+            engine.deserializeFields(config, destination);
+        } finally {
+            NESTED_READ.set(null);
+        }
+
+        assertEquals("outer", destination.name);
     }
 
     private static GsonSerdeEngine engine() {

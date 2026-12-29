@@ -42,8 +42,10 @@ public record KeyEntry(
      *
      * @throws NullPointerException     if an argument other than {@code field} is null, or if an
      *                                  alternate key is null
-     * @throws IllegalArgumentException if {@code key} is empty, or if an alternate key is empty,
-     *                                  equal to {@code key} or repeated
+     * @throws IllegalArgumentException if an alternate key is equal to {@code key} or repeated. An
+     *                                  empty key and an empty alternate key are allowed: a
+     *                                  configuration accepts them, and so does a serializer
+     *                                  ({@code @SerdeKey("")})
      */
     public KeyEntry {
         Objects.requireNonNull(javaName, "javaName");
@@ -53,15 +55,11 @@ public record KeyEntry(
         Objects.requireNonNull(valueType, "valueType");
         Objects.requireNonNull(writeSkip, "writeSkip");
         Objects.requireNonNull(readSkip, "readSkip");
-        if (key.isEmpty()) {
-            throw new IllegalArgumentException("The key of " + javaName + " is empty");
-        }
         alternateKeys = List.copyOf(alternateKeys);
         for (String alternate : alternateKeys) {
-            if (alternate.isEmpty() || alternate.equals(key)) {
+            if (alternate.equals(key)) {
                 throw new IllegalArgumentException("Invalid alternate key '" + alternate
-                        + "' for " + javaName + ": a key must be non-empty and distinct from '"
-                        + key + "'");
+                        + "' for " + javaName + ": a key must be distinct from '" + key + "'");
             }
         }
         if (alternateKeys.stream().distinct().count() != alternateKeys.size()) {

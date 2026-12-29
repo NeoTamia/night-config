@@ -48,6 +48,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class DefaultKeyDescriberTest {
 
+    /** A field whose annotated key is the empty string, which a configuration accepts. */
+    static class EmptyName {
+        @SerdeKey("")
+        String text = "v";
+    }
+
     static class Renamed {
         long maxHP = 1L;
 
@@ -256,6 +262,35 @@ class DefaultKeyDescriberTest {
 
         TypeKeys.Value value = asInstance(TypeKeys.Value.class, keys);
         assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
+    }
+
+    @Test
+    void aSerializerThatHandlesNoClassRefusesToDescribeOneInsteadOfCallingItAnAdapter() {
+        ObjectSerializer serializer = ObjectSerializer.blankBuilder().build();
+        ConfigKeyDescriber describer =
+                ConfigKeyDescriber.of(serializer).orElseThrow(() -> new AssertionError("none"));
+        SerdeException written = assertThrows(SerdeException.class,
+                () -> serializer.serialize(new Renamed(), Config::inMemory));
+
+        SerdeException described = assertThrows(SerdeException.class,
+                () -> describer.describe(Renamed.class));
+
+        assertTrue(described.getMessage().contains("Renamed"), described.getMessage());
+        assertTrue(written.getMessage().contains("Renamed"), written.getMessage());
+    }
+
+    @Test
+    void anEmptyKeyTheSerializerWritesIsDescribed() {
+        ConfigKeyDescriber describer = describer();
+
+        TypeKeys.Section section = sectionOf(EmptyName.class);
+        KeyEntry entry = entry(section, "");
+
+        Config written = Config.inMemory();
+        ObjectSerializer.standard().serializeFields(new EmptyName(), written);
+
+        assertEquals("v", written.get(List.of("")));
+        assertEquals("text", entry.javaName());
     }
 
     @Test

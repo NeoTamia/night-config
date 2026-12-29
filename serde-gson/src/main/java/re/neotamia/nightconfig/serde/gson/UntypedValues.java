@@ -53,20 +53,21 @@ import java.util.Set;
  * The conversion never writes into a container it did not create. Only the list Gson builds for an
  * untyped target is rebuilt, and only when one of its elements changed: a list, a set or a
  * dictionary of the developer keeps its class and its instance, even inside a shared static
- * dictionary. A read into an existing instance goes further: it follows only the fields whose key
- * the configuration carries, since the read replaces those and leaves the others alone, and it
- * keeps the containers that {@link #containersOfTheRead(Object, Set)} finds before it runs.
+ * dictionary. A read follows only the fields whose key the configuration carries, whether it
+ * fills a new instance or an existing one, and a read into an existing instance keeps the
+ * containers that {@link #containersOfTheRead(Object, Set)} finds before it runs.
  * <p>
  * Four limits, documented in the README. The dictionary of a target declared as a {@code Map} stays
  * the map Gson chose (its declared type is a map, not a configuration, and its <em>values</em> are
  * configurations). At Gson 2.15.0, the dictionary of an untyped target is a
  * {@code java.util.LinkedHashMap}, the class of the dictionaries of the developers: every
  * dictionary of that class already in an untyped place before the conversion is converted, a
- * default of a constructor or a value an {@code InstanceCreator} set included, wherever it sits,
- * which a read into an existing instance only escapes for the fields its configuration does not
- * carry. A value held by a final field, a record component for example, cannot be replaced. A graph
- * deeper than {@link #MAX_DEPTH} levels is a {@link SerdeException}: a conversion with Gson is
- * recursive, and a deeper value would lose the stack instead of reporting the problem.
+ * value an {@code InstanceCreator} set included, wherever it sits, which a read escapes for the
+ * fields its configuration does not carry. A value held by a final field, a record component for
+ * example, cannot be replaced. A static field is walked only when the read names it, since the
+ * exclusions of the instance may keep the statics. A graph deeper than {@link #MAX_DEPTH} levels
+ * is a {@link SerdeException}: a conversion with Gson is recursive, and a deeper value would lose
+ * the stack instead of reporting the problem.
  * <p>
  * A configuration read this way is in memory: the format of the file is not reachable from an
  * adapter, which Gson builds once for the whole instance. The keys, their order and the values are
@@ -88,8 +89,10 @@ final class UntypedValues {
 
     /**
      * The fields a conversion looks at, by class: the ones of the class and of its superclasses
-     * that Gson can fill, which no annotation adapts. Computed once per class, since a read of a
-     * file converts many values of the same ones.
+     * that Gson can fill, which no annotation adapts. A static field is among them, since the
+     * exclusions of the instance may keep the statics, and only a field the read names is walked
+     * when it is static. Computed once per class, since a read of a file converts many values of
+     * the same ones.
      */
     private static final ClassValue<List<Field>> FIELDS = new ClassValue<>() {
 
@@ -100,8 +103,7 @@ final class UntypedValues {
                  current = current.getSuperclass()) {
                 for (Field field : current.getDeclaredFields()) {
                     int modifiers = field.getModifiers();
-                    if (field.isSynthetic() || Modifier.isStatic(modifiers)
-                            || Modifier.isFinal(modifiers)
+                    if (field.isSynthetic() || Modifier.isFinal(modifiers)
                             || adapted(field.getAnnotation(JsonAdapter.class))
                             || !field.trySetAccessible()) {
                         continue;
@@ -154,15 +156,15 @@ final class UntypedValues {
      * is converted (E14).
      *
      * @param value  the destination of a read, before it runs
-     * @param fields the fields the read may fill, by java name
+     * @param fields the fields the read may fill, by java name, or null for all of them
      * @return the dictionaries and lists to leave as they are
      */
     static @NotNull Set<Object> containersOfTheRead(@NotNull Object value,
-                                                    @NotNull Set<String> fields) {
+                                                    @Nullable Set<String> fields) {
         Set<Object> found = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Field field : FIELDS.get(value.getClass())) {
-            if (!fields.contains(field.getName())) {
+            if (fields != null && !fields.contains(field.getName())) {
                 continue;
             }
             try {
@@ -518,7 +520,13 @@ final class UntypedValues {
                                       Set<Object> visited, Set<Object> kept, int depth,
                                       @Nullable Set<String> onlyFields) {
         for (Field field : FIELDS.get(value.getClass())) {
-            if (onlyFields != null && !onlyFields.contains(field.getName())) {
+            boolean named = onlyFields != null && onlyFields.contains(field.getName());
+            if (Modifier.isStatic(field.getModifiers()) && !named) {
+                // Gson binds a static field only when the exclusions of the instance keep it, and
+                // the description says which: only a field the read names is walked
+                continue;
+            }
+            if (onlyFields != null && !named) {
                 // the read does not fill this field: its value belongs to the developer
                 continue;
             }

@@ -5,6 +5,8 @@ import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.serde.KeyEntry;
+import re.neotamia.nightconfig.core.serde.TypeKeys;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -76,6 +78,11 @@ final class GsonFields {
     }
 
     /**
+     * The candidate a key names, for the callers that have no description of the class: it answers
+     * the written key and the alternate names of {@code @SerializedName}, so it cannot tell a field
+     * Gson binds from one it skips, nor an alternate name of the naming strategy. A caller that can
+     * describe the class uses {@link #readEntries} instead.
+     *
      * @param gson the instance that gives the keys
      * @param type the class to inspect
      * @param key  a key written by the engine, or one of its alternate names
@@ -89,6 +96,39 @@ final class GsonFields {
             }
         }
         return null;
+    }
+
+    /**
+     * The members a read binds a key as, taken from the description of a class: a candidate whose
+     * key, or one of whose alternate names, is the given key is not enough, since a field that Gson
+     * does not read may share it with the field it does read, and since the alternate names of the
+     * naming strategy only exist from Gson 2.13.1. The description answers what the read really
+     * binds (contract key-access K1, rule K7).
+     * <p>
+     * Two fields may share a key, and the description of a class is a list of keys: the verdicts of
+     * a key are those of the fields that carry it. Every entry is therefore given, so that a caller
+     * that fills a field gets the one Gson binds, and leaves the other alone.
+     *
+     * @param description the description of a class
+     * @param key         a key of the tree
+     * @return the entries the read binds the key as, empty when it binds no member for it: an
+     *         unknown key, a member skipped on read, or a key of a class written as a single value
+     */
+    static @NotNull List<KeyEntry> readEntries(@NotNull TypeKeys description,
+                                               @NotNull String key) {
+        if (!(description instanceof TypeKeys.Section section)) {
+            return List.of();
+        }
+        List<KeyEntry> entries = new ArrayList<>(1);
+        for (KeyEntry entry : section.entries()) {
+            if (entry.field() == null || entry.readSkip() != KeyEntry.Skip.NEVER) {
+                continue;
+            }
+            if (entry.key().equals(key) || entry.alternateKeys().contains(key)) {
+                entries.add(entry);
+            }
+        }
+        return entries;
     }
 
     /**

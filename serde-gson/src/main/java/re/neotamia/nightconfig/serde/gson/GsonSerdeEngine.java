@@ -10,6 +10,7 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
 import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
 import re.neotamia.nightconfig.core.serde.ConfigSerializer;
+import re.neotamia.nightconfig.core.serde.KeyEntry;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.core.serde.TypeKeys;
@@ -76,6 +77,7 @@ public final class GsonSerdeEngine
     private final JsonTreeConverter converter = new JsonTreeConverter();
     private final GsonKeyDescriber keyDescriber;
     private final GsonErrorLocator locator;
+    private final ExistingInstanceReader existingInstances;
     private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
 
     private GsonSerdeEngine(@NotNull Gson supplied) {
@@ -84,6 +86,9 @@ public final class GsonSerdeEngine
         // one locator per engine: it describes through the cache of the engine, and keeps one
         // default Gson for the comparisons of adapters
         this.locator = new GsonErrorLocator(gson, this);
+        // one reader per engine: it builds the instance of Gson it needs for a class once, and
+        // keeps it, since a read of a file fills many objects of the same classes
+        this.existingInstances = new ExistingInstanceReader(gson);
     }
 
     /**
@@ -163,8 +168,11 @@ public final class GsonSerdeEngine
     public <T> T deserialize(@NotNull Object configValue, @NotNull Type targetType) {
         JsonElement tree = converter.toTree(configValue, new ArrayList<>());
         try {
+            // only the fields the read fills are converted: a value the constructor of the type
+            // built for a key the configuration does not carry is not one Gson read (E14)
             @SuppressWarnings("unchecked")
-            T read = (T) UntypedValues.toConfigValues(gson.fromJson(tree, targetType), targetType);
+            T read = (T) UntypedValues.toConfigValues(gson.fromJson(tree, targetType), targetType,
+                    Set.of(), readFields(tree, targetType));
             return read;
         } catch (SerdeException exception) {
             throw exception;
@@ -182,8 +190,9 @@ public final class GsonSerdeEngine
             // containers of the fields it may fill hold the values of the developer, not those of
             // Gson, so they are recorded before the read and kept (E14)
             Set<String> readFields = readFields(tree, destination.getClass());
-            Set<Object> kept = UntypedValues.containersOfTheRead(destination, readFields);
-            new ExistingInstanceReader(gson).readInto(tree, destination);
+            Set<Object> kept = readFields == null ? Set.of()
+                    : UntypedValues.containersOfTheRead(destination, readFields);
+            existingInstances.readInto(tree, destination);
             UntypedValues.toConfigValues(destination, destination.getClass(), kept, readFields);
         } catch (SerdeException exception) {
             throw exception;
@@ -204,23 +213,39 @@ public final class GsonSerdeEngine
     }
 
     /**
-     * The fields of a type that a read of this tree may fill: the ones whose key, or one of whose
-     * alternate names, is a member of the tree. A key the type does not know, or a field the
-     * instance of the developer does not keep, leaves a field as it is (E14).
+     * The fields of a type that a read of this tree fills: the members the description of the type
+     * binds on read whose key, or one of whose alternate names, is a member of the tree (E14). The
+     * description decides, so every exclusion of the supplied instance is honoured: a transient
+     * field that a {@code @SerializedName} of another field shadows, a static field the exclusions
+     * keep, and an alternate name of the naming strategy are all read as Gson reads them.
      *
      * @param tree the tree of the configuration, read into the type
-     * @param type the type of the destination
-     * @return the java names of the fields the read may fill
+     * @param type the type the tree is read into, generic parameters included
+     * @return the java names of the fields the read fills, or null when the describer refuses the
+     *         type, in which case every field the conversion can convert is followed
      */
-    private @NotNull Set<String> readFields(@NotNull JsonElement tree, @NotNull Class<?> type) {
+    private @Nullable Set<String> readFields(@NotNull JsonElement tree, @NotNull Type type) {
         if (!(tree instanceof JsonObject object)) {
             return Set.of();
         }
+        TypeKeys description;
+        try {
+            description = describe(type);
+        } catch (RuntimeException exception) {
+            // a class the describer refuses (rule K5): its keys are unknown, so the conversion
+            // follows every field it can convert
+            return null;
+        }
+        if (!(description instanceof TypeKeys.Section)) {
+            // a class written as a single value has no members to name: the conversion follows
+            // every field it can convert, which is what a factory that leaves the fields to Gson
+            // needs
+            return null;
+        }
         Set<String> names = new HashSet<>();
         for (String key : object.keySet()) {
-            GsonFields.Candidate candidate = GsonFields.find(gson, type, key);
-            if (candidate != null) {
-                names.add(candidate.javaName());
+            for (KeyEntry entry : GsonFields.readEntries(description, key)) {
+                names.add(entry.javaName());
             }
         }
         return names;

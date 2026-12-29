@@ -390,17 +390,12 @@ reimplements the reading and the semantics, refused by the user).
   read) and follows it in parallel with the path, by the name actually present at each level (the key,
   else the first alternate name present, M8), so that it knows whether the key of an entry was present
   (R8); the reported path keeps the written keys;
-- **determinism of the code of the developer** (default engine, write): the walk before the conversion
-  and `SerializerContext` evaluate a custom skip predicate (`@SerdeSkip*` with a predicate) and call a
-  `@SerdeDefault` provider separately, so the value checked is the value written only if these are
-  deterministic for the duration of a write (same result for the same object). This is a documented
-  requirement (Javadoc of the constraint annotations, README), not a change of the engine: carrying the
-  decisions of the walk into the conversion would need new lines in `SerializerContext` and
-  `ObjectSerializer` (constitution I), the built-in conditions (`IS_NULL`, `IS_EMPTY`...) are
-  deterministic, a default provider is already expected to return the default of the field, and a
-  constraint applies to numbers, texts and sizes, which a time-based or random default rarely changes.
-  The engines of spec 003 are not concerned: `WritePlan` resolves each default once and the engine
-  writes that value;
+- **write of the default engine**: the walk before the conversion is not used to check the values
+  written; they are checked during the conversion, at the field hook of `SerializerContext` (R20), which
+  sees the value the engine writes, after its own skip decision and its own default value. Only
+  `ConstraintValidator.validate`, which predicts a write without converting, resolves the skips and the
+  defaults itself: its verdict equals the write only if the skip predicates and the default providers
+  are deterministic (documented, C6);
 - `describe` is memoized per class within one walk (a describer of the default engine reads a mutable
   engine, so no global cache), and `ConfigKeyDescriber.of(engine)` is called once per walk;
 - a cycle in the object graph is not followed (set of the ancestors of the current value), which the
@@ -447,9 +442,9 @@ is a closed leaf (JDK module) or a class that reaches no constraint. A class of 
 by an adapter and carrying constraint annotations on its own fields would still be walked: the case is
 documented.
 
-**Alternatives considered**: check inside `SerializerContext` and `DeserializerContext`, next to
-`assertField` (upstream files modified in several places, no path available without a path stack in
-the context, R12); check the raw values of the configuration before conversion (no default values, no
+**Alternatives considered**: check inside the loops of `SerializerContext` and `DeserializerContext`
+with a path stack (upstream files modified in several places, R12); the write does use the single hook
+of `SerializerContext` that the evaluation needs (R20), and locates its violations with this walk; check the raw values of the configuration before conversion (no default values, no
 final type, sizes of a `Config` against a `Map`).
 
 ## R12. Calls in the default engine
@@ -463,14 +458,15 @@ the conversion, its `return` routed through
 
 | File (upstream) | Entry point | Change |
 |---|---|---|
-| `ObjectSerializer` | `serialize(Object, Supplier)` | added first statement `ConstraintCheck.beforeWrite(this, value)` |
-| `ObjectSerializer` | `serializeFields(Object, Config)` (the other `serializeFields` delegates to it) | added first statement `ConstraintCheck.beforeWrite(this, source)` |
+| `ObjectSerializer` | `serialize(Object, Supplier)` | `return ctx.serializeValue(value)` routed as `return ConstraintCheck.write(this, value, null, () -> ctx.serializeValue(value))` (R20) |
+| `ObjectSerializer` | `serializeFields(Object, Config)` (the other `serializeFields` delegates to it) | `ctx.serializeFields(source, destination)` routed as `ConstraintCheck.write(this, source, destination, () -> ctx.serializeFields(source, destination))` (R20) |
 | `ObjectDeserializer` | `deserializeFields(UnmodifiableConfig, Object)` (the `Supplier` variant reaches it: `super.deserializeFields(source, supplier)` calls `deserializeFields(source, dest)`, dispatched to this override) | added `ConstraintCheck.beforeRead(this, destination, source)` before `super.deserializeFields(...)` and `ConstraintCheck.afterRead(this, destination, source)` after it |
 | `ObjectDeserializer` | `deserializeToCollection`, `deserializeToMap` | `return super.deserializeTo...(...)` routed as `ConstraintCheck.read(this, type, configValue, () -> super.deserializeTo...(...))`, the type built with `TypeConstraint.ManuallyParameterized` as the super method does |
 | `ObjectDeserializer` | `deserializeToRecord`, `deserialize` | `return` routed through `ConstraintCheck.read` |
 
-`beforeWrite` checks the declarations of the class of the source then validates it with the resolver
-of R11, and raises `SerdeConstraintException` before anything is written; `beforeRead` checks the
+`write` checks the declarations of the class of the source, opens a write frame, runs the conversion,
+whose field hook checks the constraints (R20), and raises `SerdeConstraintException` after restoring
+the destination; `beforeRead` checks the
 declarations of the target type (R13) and, for a destination, takes its snapshot (R8b); `afterRead`
 validates the result against the source (R8) and restores the destination on a constraint error. The nested conversions go
 through the contexts, never through these entry points: each conversion is walked once.
@@ -514,7 +510,8 @@ the describer, declared types of lists, arrays and map values included), by the 
 default engine before converting (R12: `checkDeclarations` of the target type on read, of the class of
 the source on write). A class reachable only through an open declared type (`Object`, an interface, an
 abstract class) cannot be found from the declarations: on read, its declarations are read when the
-walk meets its instance, after the conversion (FR-041). A refused field is not cached: every use fails the same way. A declaration bound
+walk meets its instance, after the conversion; on write, when the field hook meets the field (R20),
+the destination being restored before the error (FR-041). A refused field is not cached: every use fails the same way. A declaration bound
 wider than the type (`@SerdeMax(1000)` on a `byte`) is accepted (spec, edge cases).
 
 **Rationale**: NTConfig requires a failure at the first use of the model, before any file read
@@ -673,8 +670,9 @@ phases is the stack order.
   only the evaluator does, and an engine instance that stopped raising would accept invalid values in
   every other use (typed access included).
 - **Change of the two contexts** (and the kept cause of the write provider, below): the condition of `if (!assertField(field, source, value))` becomes
-  `if (!EvaluationScope.checkAssertions(field, source, value, this::assertField))` in `SerializerContext`
-  and `DeserializerContext`, one line each, the `throw` line unchanged. A method reference, not a lambda:
+  `if (!ConstraintCheck.checkField(field, source, value, this::assertField))` in `SerializerContext`
+  (Phase 4, it also checks the constraints of a write, R20) and `DeserializerContext` (Phase 5), one line
+  each, the `throw` line unchanged. A method reference, not a lambda:
   `value` is reassigned before the test in `SerializerContext` (the default value), so a lambda that
   captures it does not compile (checked by the review against the real sources). The functional
   interface is `AssertionTest` (`boolean test(Field, Object, Object)`).
@@ -756,3 +754,55 @@ verdict when an assertion fails; not chosen by the user); a public builder optio
 to go); a context parameter instead of a `ThreadLocal` (new constructors in both contexts); suppressed
 exceptions for the partial results (a failure is a record, not an exception); skipping the assignment of
 an unassignable failed value (a second change in `DeserializerContext`).
+
+## R20. Write check of the default engine at the field hook
+
+**Decision**: the default engine checks the constraints of a write during the conversion, at the hook
+that the evaluation already needs in `SerializerContext` (R19):
+`if (!ConstraintCheck.checkField(field, source, value, this::assertField))`.
+
+- **What the hook sees**: `SerializerContext.serializeFields` reads the field, decides the skip
+  (`skipField`, line 89), resolves the default (lines 101 to 106), tests the assertions (line 111), then
+  writes (line 121). The hook replaces the test of line 111, so it sees exactly the value that is
+  written, for exactly the fields that are written: the skip decision and the default value are those of
+  the conversion. A skip predicate or a default provider is called once, by the engine, and needs no
+  determinism (review of PR 57, threads 5090034447 and 5090034495).
+- **What the hook does**, outside an evaluation: in the write frame opened by `ConstraintCheck.write` (a
+  per-thread stack shared with the evaluation scope, so that a nested public entry has its own frame,
+  E4), it records the violations of `SerdeConstraints.of(field).violatedBy(value)`, then runs the
+  assertion test. If the assertion fails while the frame holds violations, the hook raises
+  `SerdeConstraintException` with them (the constraints of the fields converted before, and of this
+  field, come first, as before); otherwise it returns the result of the test, unchanged. Inside an
+  evaluation it records both (R19).
+- **Nothing left written**: `ConstraintCheck.write` takes a shallow snapshot of the destination before the
+  conversion (its entries, and its comments for a `CommentedConfig`; the nested configurations are
+  replaced by the engine, not modified), and on a `SerdeConstraintException` it clears the destination
+  and puts the snapshot back before raising. `serializeFields(source, destination)` into an existing
+  configuration thus leaves it as it was; `serialize` and `serializeFields(source, supplier)` return
+  nothing on an error. A conversion error that is not a constraint keeps its current behavior. The
+  snapshot is taken only when the root may reach a constraint (fast path).
+- **Paths**: the violations are located like the assertion failures (E7: the k-th test of an (instance,
+  field) at the k-th path of the walk on the source). The hook also records, when the value differs from
+  the field value (a default was applied), the edge from the default value to its (instance, field), so
+  that the walk descends into the value written; a section given by a `@SerdeDefault` provider is
+  located.
+- **Order on write**: field by field in the order of the conversion (pre-order); for one field, its
+  constraints before its assertions. Without a failed assertion, every violation of the written value is
+  raised at the end; at the first failed assertion, the write stops and raises the violations found
+  before it if there are any, else the assertion error, as today. The metadata layer follows the same
+  rule in `planWrite` (M10).
+- **Upstream cost**: unchanged in count. The hook line of `SerializerContext` was already planned
+  (R19); in `ObjectSerializer`, the two statements added at the entry points become two routed calls.
+- **What stays before the conversion**: `checkDeclarations` and the fast path. The walk before the
+  conversion is gone from the write of the default engine; `ConstraintValidator.validate` keeps it.
+
+**Rationale**: the value checked must be the value written. With the hook, it is by construction,
+without carrying decisions between two passes and without a new upstream line. The guarantee "nothing
+written on a violation" becomes "nothing left written": the destination is restored before the error.
+
+**Alternatives considered**: a determinism requirement on the code of the developer (rejected by the
+review of PR 57: a requirement that the engine cannot check); carrying the decisions of the walk into the
+conversion (new lines in `SerializerContext` and `ObjectSerializer`); converting into a scratch
+configuration and copying it into the destination (a copy of every entry on every write, and the
+comments of nested sections to copy too).
+

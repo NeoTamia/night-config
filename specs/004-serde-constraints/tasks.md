@@ -34,8 +34,9 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
   implementation; a compilation error due to a missing symbol counts as red. "Done when" gives the
   command that MUST succeed at the end of the task.
 - **Do not modify** the existing tests (SC-006), those of spec 003 included.
-- **Upstream files**: only the changes of T024 in `ObjectSerializer.java` and `ObjectDeserializer.java`
-  (research R12) and of T031 in `SerializerContext.java` (two lines), `DeserializerContext.java` (one line)
+- **Upstream files**: only the changes of T024 in `ObjectSerializer.java`, `ObjectDeserializer.java`
+  (research R12) and `SerializerContext.java` (the field hook, one line, R20), and of T031 in
+  `SerializerContext.java` (the cause of a provider, one line), `DeserializerContext.java` (one line)
   and `AnnotationProcessor.java` (the cause of an invoked method, two lines; research R19), without
   reformatting nor touching other lines (constitution I). Do not modify
   `AbstractObjectDeserializer.java`, the `conversion/Spec*.java`
@@ -294,8 +295,12 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     paths `["port"]`, `["limits", "players"]`, `["backups", 1, "port"]` in this order (US1-7); the map
     (`["weights"]`) and the array (`["tags"]`); the default value refused (US1-9); the record `Point`
     (US1-10); null values not reported (US1-11); the field of `Base` (inheritance);
-  - write: same object refused before anything is written, destination still empty (US1-8); the
-    `SERIALIZING` default checked in place of the empty text (R8);
+  - write: same object refused, destination left empty (US1-8); `serializeFields` into an existing
+    `CommentedConfig` with entries and comments: after the error, the same entries, values and comments
+    (R20); the `SERIALIZING` default checked in place of the empty text (R8); a default provider that
+    returns `1` then `70000` on successive calls, under `@SerdeMax(100)`, is called once and its written
+    value is the one checked; a custom skip predicate that answers "skip" then "write" is evaluated once
+    and the written value is checked; a section given by a `@SerdeDefault` provider is located (R20);
   - skip (C3): the field skipped always is never reported in this direction; on write,
     `@SerdeSkipSerializingIf(IS_EMPTY) @SerdeSize(min = 1) List<String> tags = List.of()` is not
     reported (nothing written), while `tags = List.of("a")` under `@SerdeSize(min = 2)` is written and
@@ -304,8 +309,9 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   - restore (C7, FR-017, R8b): a read into an existing `ServerConfig` with three violations leaves every
     field (`port`, `limits`, `backups`) at its value before the read; a read with a type error (not a
     constraint) keeps the current behavior;
-  - order on write: an object that violates a constraint and a `@SerdeAssert(NOT_NULL)` raises
-    `SerdeConstraintException` (constraints before assertions on write, C5);
+  - order on write (C5, R20): a constraint violation in a field before a failed `@SerdeAssert(NOT_NULL)`
+    raises `SerdeConstraintException` with the violations found before the assertion; a failed assertion
+    before any violation raises `SerdeAssertException`; with no failed assertion, every violation;
   - every entry point of R12: `serialize`, both `serializeFields`, both `deserializeFields`,
     `deserializeToRecord`, `deserialize` with a `Class` and with a `ParameterizedType`
     (`List<Backup>`), `deserializeToCollection`, `deserializeToMap`, and the typed access of a
@@ -318,7 +324,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     `BadLength`, `BadAllowed`, `BadInterval`): read into an existing object raises the error of R13 and
     leaves all its fields at their initial values (US3-1, SC-004);
   - `HolderOfBad` (FR-041, open type): the read raises the error of R13 when the walk meets the
-    `BadShape`, and the destination is restored (R8b); the write raises it before anything is written;
+    `BadShape`, and the destination is restored (R8b); the write raises it when the field hook meets the `BadShape` (open type, R13), with the destination
+    restored, so nothing is left written;
   - restore of nested state (C7): with a `ValueDeserializer` registered for `Limits` that updates the
     existing `Limits` instance in place and a list updated in place, a read with a violation leaves the
     nested fields and the list content as before;
@@ -356,10 +363,13 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
 - [ ] T023 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintCheck.java`
   (package-private, final; R11 fast path and caches, R12, R13; contract constraints-api § 8):
   `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, closure computed with
-  an explicit visited set), `beforeWrite(ObjectSerializer, Object)` (declarations of the class of the
-  source, then the walk in the write direction with the resolver
-  `findDefaultValueSupplier(fieldValue, field, instance)` of `ObjectSerializer`, then
-  `SerdeConstraintException`), `beforeRead(ObjectDeserializer, ...)` (declarations through the
+  an explicit visited set), `write(ObjectSerializer, source, destination, conversion)` (declarations of
+  the class of the source, a write frame on the per-thread stack, a shallow snapshot of the destination
+  config with its comments, the conversion, then on violations the destination restored and
+  `SerdeConstraintException`; R20), the field hook `checkField(Field, Object, Object, AssertionTest)`
+  (in a write frame: records `SerdeConstraints.of(field).violatedBy(value)` and the default-value edge,
+  then runs the assertion test and, if it fails while violations are pending, raises
+  `SerdeConstraintException`; elsewhere runs the test unchanged), `beforeRead(ObjectDeserializer, ...)` (declarations through the
   describer `ConfigKeyDescriber.of(deserializer)`), `afterRead(ObjectDeserializer, ...)` (walk
   in the read direction, with the raw source of the read, R8), `read(deserializer, type, source,
   Supplier<T>)` (the three in order), the snapshot and restore of a destination (R8b) and the write
@@ -369,14 +379,19 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintCheckTest'`.
   Depends on T022.
 - [ ] T024 [US1] Modify the upstream files exactly as the table of R12, and nothing else:
-  - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java`: first statement of
-    `serialize(Object, Supplier)` and of `serializeFields(Object, Config)`;
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java`: the conversion call of
+    `serialize(Object, Supplier)` and of `serializeFields(Object, Config)` routed through
+    `ConstraintCheck.write` (R12, R20);
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java`: the condition of
+    `if (!assertField(field, source, value))` becomes
+    `if (!ConstraintCheck.checkField(field, source, value, this::assertField))` (a method reference:
+    `value` is reassigned before the test, a lambda would not compile), the `throw` line unchanged (R20);
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`: a statement before
     and after `super.deserializeFields(source, destination)`; the `return` of `deserializeToCollection`,
     `deserializeToMap`, `deserializeToRecord` and `deserialize` routed through `ConstraintCheck.read`.
   Keep the indentation of each file (tabs in `ObjectDeserializer`, spaces in `ObjectSerializer`).
   **Done when**: `./gradlew :core:test` (the test of T020 and the whole existing suite pass),
-  `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java | awk '{s+=$1+$2} END{exit s>16}'`
+  `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java | awk '{s+=$1+$2} END{exit s>16}'`
   exits `0`, and
   `git diff --quiet dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`
   exits `0`.
@@ -493,7 +508,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   `ModelEvaluation.java` (public records, canonical constructors of data-model § 5b),
   `SerdeEvaluationException.java` (public final, transient partial evaluation), `EvaluationScope.java`
   (package-private; per-thread stack, `finally`, suspension while the checks run, `AssertionTest`,
-  `checkAssertions`, each condition resolved and tested once on a one-condition view of the annotation,
+  `checkField` in a scope, each condition resolved and tested once on a one-condition view of the annotation,
   `CUSTOM` skipped for null with a primitive parameter, only `InvocationTargetException` as "the check
   threw", cause unwrapped through the shapes, a count of the tests per (instance, field), flag
   "constraints checked" and a count of entries per frame; E1, E2, E4 to E7; data-model § 6),
@@ -506,13 +521,12 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   the cases of the default engine (it raises at the first assertion until T031).
   Depends on T029.
 - [ ] T031 [US2] Modify the upstream files of R19 and nothing else:
-  - `core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java` and
-    `core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java`: the condition of
-    `if (!assertField(field, <instance>, <value>))` becomes
-    `if (!EvaluationScope.checkAssertions(field, <instance>, <value>, this::assertField))` (a method
-    reference: `value` is reassigned before the test in `SerializerContext`, a lambda would not compile),
-    the `throw` line unchanged; in `SerializerContext`, `e` passed as the cause of
-    `new SerdeException("Error in default value provider for field " + field)`;
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java`: the condition of
+    `if (!assertField(field, destination, deserialized))` becomes
+    `if (!ConstraintCheck.checkField(field, destination, deserialized, this::assertField))`, the `throw`
+    line unchanged; `ConstraintCheck.checkField` now also serves the evaluation scope (R19, E2);
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java`: `e` passed as the
+    cause of `new SerdeException("Error in default value provider for field " + field)`;
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/AnnotationProcessor.java`: `e` passed as the
     cause of the two `new SerdeException(String.format("Could not invoke the %s `%s`", label, e))`
     (`supplierFromMethod`, `predicateFromMethod`).
@@ -546,9 +560,9 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   constrained field is renamed by the engine, with its expected key); parameterised on `Formats.all()`
   and on a list of cases (configuration or object, expected violations as `path`, constraint and value):
   read and write by the default engine and by the tested engine; both raise
-  `SerdeConstraintException` with the expected violations, in order, or both succeed; a mixed case (an
-  object that violates a constraint and a `@SerdeAssert`) gives `SerdeConstraintException` on write
-  with both engines (M10); a read into an existing object restores it with both engines (M12); the
+  `SerdeConstraintException` with the expected violations, in order, or both succeed; the two mixed
+  cases of T020 (a violation before a failed assertion, and the reverse) give the same error with both
+  engines (M10); a read into an existing object restores it with both engines (M12); the
   evaluation cases (`SerdeConstraints.evaluator` of a context of each engine): `evaluateRead` and
   `evaluateWrite` give the same assertion failures and constraint violations, in the same order, as with
   the default engine, a `CUSTOM` that throws included, the parent-plus-child case of T029 in the order of

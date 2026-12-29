@@ -215,21 +215,26 @@ Rules (research R8, R11, R12):
   conversion; after it, the walk in the read direction on the result; violations →
   `SerdeConstraintException`.
 - C2. **Write** (`ObjectSerializer.serialize`, `serializeFields`): `checkDeclarations(class of the
-  source)`, then the walk in the write direction, the value of an entry being its `SERIALIZING`
-  default value when `@SerdeDefault` applies; violations → `SerdeConstraintException` before anything
-  is written.
+  source)`, then the conversion, whose field hook (`ConstraintCheck.checkField`, R20) checks the value
+  that is written, after the skip decision and the default value of the engine; violations →
+  `SerdeConstraintException`, after the destination is restored to its state before the write (entries
+  and comments), so nothing is left written.
 - C3. **Skip**: an entry skipped `ALWAYS` in the direction is not checked; a `CONDITIONAL` write skip
   is not checked on write, nor descended into, when its predicate holds for the raw value of the field
-  (before any default value, as the engine decides it; the predicates and the default providers must be
-  deterministic during a write, R11), nor on read when its key is
+  (before any default value; with the default engine this is the decision of the conversion itself, R20),
+  nor on read when its key is
   absent from the source and no default applies to a missing key (R8).
 - C4. **Fast path**: no declaration check and no walk when the root reaches no constraint and no open
   type; the walk never descends into a class that cannot reach a constraint nor into a JDK module, and
   stops without error at a field it cannot make accessible (R11).
-- C5. **Assertions**: unchanged; on read, a `SerdeAssertException` raised by the conversion comes before
-  the walk.
-- C6. **Equality of the verdicts**: for every object, `ConstraintValidator.validate(object)` gives the
-  same violations as the exception of a write of the object (`serializeFields`), or none when the write
+- C5. **Assertions**: on read, a `SerdeAssertException` raised by the conversion comes before the walk.
+  On write, field by field: a field's constraints before its assertions; at the first failed assertion
+  the write stops and raises the violations found before it if any, else the `SerdeAssertException`
+  (R20).
+- C6. **Equality of the verdicts**: for every object whose skip predicates and default providers are
+  deterministic (`validate` resolves them itself, the write lets the engine do it),
+  `ConstraintValidator.validate(object)` gives the same violations as the exception of a write of the
+  object (`serializeFields`) without failed assertion, or none when the write
   succeeds.
 - C7. **Restore**: a read into an existing object that ends with a `SerdeConstraintException` (or a
   `SerdeException` of a declaration found by the walk) restores, before raising it, the values of the
@@ -238,9 +243,11 @@ Rules (research R8, R11, R12):
 
 ## 9. Checking through the metadata layer (spec 003)
 
-- M10. `SerdeMetadata.planWrite(source)`: after the defaults of the `SERIALIZING` phase and **before**
-  its assertions (same order as the default engine, whose constraints come before the assertions on
-  write), `checkDeclarations` then the walk in the write direction, the value of an entry being
+- M10. `SerdeMetadata.planWrite(source)`: after the defaults of the `SERIALIZING` phase,
+  `checkDeclarations`, then constraints and assertions in one walk in the write direction, in the order of
+  the default engine (R20): field by field, a field's constraints before its assertions; at the first
+  failed assertion, the violations found before it are raised if any, else the assertion error; without
+  a failed assertion, every violation at the end. The walk runs the value of an entry being
   `plan.replacement(path)` when `plan.replaces(path)`, the entries whose `writeSkip` is `CONDITIONAL`
   left aside; violations → `SerdeConstraintException`, before any conversion. After the conversion, each
   conditional entry whose key the engine wrote is checked with the value written (the inclusion rule of
@@ -349,9 +356,10 @@ Rules:
     itself converts on another thread, the evaluation gets the error of that thread and stops (E10);
   - virtual threads need nothing special: the scope belongs to the virtual thread that runs the call.
 - E2. **Default engine**: `SerializerContext` and `DeserializerContext` test the assertions of a field
-  through `EvaluationScope.checkAssertions(field, instance, value, this::assertField)`, whose last
-  parameter is an `AssertionTest` (`boolean test(Field, Object, Object)`). Outside a scope, it returns
-  `test.test(field, instance, value)`: same result, same exceptions. Inside, it evaluates the
+  through `ConstraintCheck.checkField(field, instance, value, this::assertField)`, whose last
+  parameter is an `AssertionTest` (`boolean test(Field, Object, Object)`). Outside a scope, on read it
+  returns `test.test(field, instance, value)` (same result, same exceptions); on write it also checks the
+  constraints of the value (R20). Inside, it evaluates the
   assertions itself (E5), records the failures and returns `true`, so that the value is assigned (read)
   or written (write) and the conversion goes on. One `ThreadLocal` read per converted field outside an
   evaluation.
@@ -405,7 +413,7 @@ Rules:
   `@SerdeConfig.asserts`), and it is not subject to the fast path of C4. It keeps an
   `IdentityHashMap` from each instance to the list of its paths in walk order, with a set of ancestors
   against cycles (a shared instance gets each of its paths). The scope counts the tests of each
-  (instance, field), that is every `checkAssertions` call, whether a condition fails or not: the k-th test
+  (instance, field), that is every `checkField` call, whether a condition fails or not: the k-th test
   gets the k-th path of the instance followed by the key of the field, and every failure of that test
   (one per failed condition) takes this path. A check that passes at one path and fails at another is
   located correctly. Pre-order or post-order does not change the count: two occurrences of one instance

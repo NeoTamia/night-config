@@ -54,6 +54,13 @@ class DefaultKeyDescriberTest {
         String text = "v";
     }
 
+    /** A generic holder of an array, of a wildcard and of a type variable. */
+    static class Generics<T> {
+        T[] plain;
+
+        java.util.List<? extends Number> numbers;
+    }
+
     static class Renamed {
         long maxHP = 1L;
 
@@ -469,6 +476,61 @@ class DefaultKeyDescriberTest {
 
         TypeKeys.Value value = asInstance(TypeKeys.Value.class, describer.describe(Opaque.class));
         assertEquals(TypeKeys.Value.Reason.ADAPTER, value.reason());
+    }
+
+    @Test
+    void aDeserializerAloneDescribesTheShapeOfAValue() {
+        ConfigKeyDescriber describer = ConfigKeyDescriber.of(ObjectDeserializer.standard())
+                .orElseThrow(() -> new AssertionError("no describer"));
+
+        assertInstanceOf(TypeKeys.EnumConstants.class, describer.describe(Mode.class));
+        assertEquals(TypeKeys.Value.Reason.MAP,
+                asInstance(TypeKeys.Value.class, describer.describe(Map.class)).reason());
+        assertEquals(TypeKeys.Value.Reason.COLLECTION,
+                asInstance(TypeKeys.Value.class, describer.describe(List.class)).reason());
+        assertInstanceOf(TypeKeys.Section.class, describer.describe(Generated.class));
+    }
+
+    @Test
+    void theClassOfAGenericArrayAWildcardAndATypeVariableIsKnown() {
+        ConfigKeyDescriber describer = describer();
+
+        // a raw generic holder: its array field is still a T[]
+        TypeKeys.Section section = asInstance(TypeKeys.Section.class,
+                describer.describe(Generics.class));
+        assertTrue(entry(section, "plain").valueType().getTypeName().endsWith("[]"),
+                "the array of the holder is still an array");
+
+        // a wildcard and a type variable are described as their bound
+        Type wildcard = ((ParameterizedType) fieldOf(Generics.class, "numbers").getGenericType())
+                .getActualTypeArguments()[0];
+        assertEquals(describer.describe(Number.class).getClass(),
+                describer.describe(wildcard).getClass(),
+                "the wildcard is described as its bound");
+        assertEquals(describer.describe(Object.class).getClass(),
+                describer.describe(Generics.class.getTypeParameters()[0]).getClass(),
+                "the variable is described as its bound");
+    }
+
+    @Test
+    void aTypeWithoutAClassCannotBeDescribed() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> describer().describe(new Type() {
+                }));
+
+        assertTrue(error.getMessage().contains("Cannot describe the type"), error.getMessage());
+    }
+
+    private static Field fieldOf(Class<?> type, String name) {
+        try {
+            return type.getDeclaredField(name);
+        } catch (NoSuchFieldException exception) {
+            throw new AssertionError("no field " + name, exception);
+        }
+    }
+
+    /** A class without a declared field, taken as a section. */
+    static class Generated {
     }
 
     @Test

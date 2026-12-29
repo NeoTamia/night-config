@@ -204,7 +204,16 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   conversion never writes into a container it did not create: only the list
   Gson builds for an untyped target is rebuilt, and only when one of its elements changed, so a
   `TreeSet`, a `CopyOnWriteArrayList` or a dictionary of the developer keeps its class and its
-  instance, inside a shared static dictionary included. `deserialize` and `deserializeFields` both
+  instance, inside a shared static dictionary included; a collection that is not a list is rebuilt
+  in its own kind when one of its elements changed, since it cannot be walked in place. A sorted
+  set of sections is the one container that cannot hold the conversion: Gson reads its elements
+  into a `TreeSet` of its own whose `add` compares them, and a dictionary is not `Comparable`, so
+  the read fails there and the engine turns the `ClassCastException` of Gson into a `SerdeException`
+  that says a sorted set needs comparable elements or a comparator (the seventeenth review). A
+  sorted set of scalars reads and stays sorted, and the comparator of a `TreeSet` already held is
+  not reused, since Gson builds the set of the read. A class that implements `Iterable` without
+  being a `Collection` is an object like another, and the conversion follows its fields, which
+  Gson builds; the conversion used to take it for a collection and leave its fields alone. `deserialize` and `deserializeFields` both
   follow only the fields their configuration carries at each level, taken from the description of
   the type rather than from the candidates of `GsonFields`, so that a member Gson skips on read
   (transient, static,
@@ -1826,6 +1835,83 @@ The 22 threads of CodeRabbit, plus the count of E14 found by NTReview.
   the developer's map for one of Gson (comment 5091409309). The earlier evidence of this section
   was wrong: the probe builds its instance with `gson.fromJson`, so a constructor that refuses the
   default values does make the description fail, and `readInto` reads the destination anyway.
+
+### The coverage of the PR, round seventeen
+
+Merged JaCoCo of the lower and the upper bound, after the removal of the dead code this round found
+and the tests of `GsonProbeReadingTest` and `GsonUntypedConversionTest`.
+
+| File | Lines before | Lines after | Branches before | Branches after |
+|---|---|---|---|---|
+| `GsonSerdeEngine` | 138/143 (96.5%) | 147/148 (99.3%) | 40/48 (83.3%) | 45/54 (83.3%) |
+| core `DefaultKeyDescriber` | 132/136 (97.1%) | 132/136 (97.1%) | 133/154 (86.4%) | 133/154 (86.4%) |
+| `GsonFields` | 57/59 (96.6%) | 57/59 (96.6%) | 38/44 (86.4%) | 38/44 (86.4%) |
+| `IntegralNumbers` | 61/63 (96.8%) | 61/63 (96.8%) | 44/48 (91.7%) | 44/48 (91.7%) |
+| `StrictEnums` | 45/47 (95.7%) | 45/47 (95.7%) | 18/22 (81.8%) | 18/22 (81.8%) |
+| `UntypedValues` | 277/308 (89.9%) | 278/292 (95.2%) | 230/292 (78.8%) | 237/282 (84.0%) |
+| `GsonKeyDescriber` | 104/111 (93.7%) | 104/111 (93.7%) | 90/100 (90.0%) | 90/100 (90.0%) |
+| `GsonErrorLocator` | 139/153 (90.8%) | 139/153 (90.8%) | 86/102 (84.3%) | 86/102 (84.3%) |
+| `ExactNumberStrategy` | 28/32 (87.5%) | 28/32 (87.5%) | 36/40 (90.0%) | 36/40 (90.0%) |
+| `GsonFieldProbe` | 88/120 (73.3%) | 82/105 (78.1%) | 30/40 (75.0%) | 30/38 (78.9%) |
+
+The tests are the reads of the probe (`GsonProbeReadingTest`: one adapter per token, an adapter that
+swallows the refusal and skips the value it was denied, the statics of a description, a field that
+holds its own instance, an instance Gson cannot build) and the containers of the conversion
+(`GsonUntypedConversionTest`: a set of scalars, a set and a dictionary the read does not touch, a
+list of another kind, a set and a collection an adapter built, an immutable list, a raw box, a graph
+an adapter nested too deeply), plus the refusal of an unknown type and the mode probe of an engine
+whose dictionary adapter cannot write (`GsonDescriptionCoverageTest`) and a dictionary key whose
+adapter cannot write (`GsonConversionTest`).
+
+**What stays uncovered, and why.**
+
+- `GsonFieldProbe` 280 to 318: the refusal of a value a member adapter reads without peeking the
+  token. The refusal is the last statement of the line and it always throws, so JaCoCo reports the
+  line as missed even though it runs, which the six reads of `GsonProbeReadingTest` show (each of
+  them is described as read, and no static is written); the `super` call after it is unreachable,
+  and it is what the compiler needs. 149 and 152 are the same artifact on the loop and on the read
+  of a key. 122 and 128 are the skip of a static field and the catch of an unreadable field, which no
+  description reaches. 220 is the read of the write-only adapter of the write probe. 265 and 266 are
+  the skip of the root of the probe, which the probe never asks for.
+- `UntypedValues` 198 and 236: a field the fork cannot read, which `FIELDS` already leaves out.
+  437: a declaration that is neither a class nor a parameterized type, which no field declares.
+  460 and 476: a value an adapter shares between two fields, whose second walk the visited set stops.
+  497 and 605: the kept branch of the dictionary and of the collection walks, which a read that fills
+  the field replaces with its own container. 510: the catch of an immutable dictionary, which the
+  conversion reaches only through an adapter, and only when the value of a key changed. 571: the
+  kept branch of a list. 597: the catch of `Array.set`, which an array of the conversion never
+  refuses. 640: the fallback of `collectionLike` for a sorted set, which cannot happen, since a
+  sorted set cannot hold a converted element (Gson fails first). 687 and 688: the end of the walk of
+  the supertypes, which a type that reaches the viewed one does not take. 717: the catch of a field
+  the fork cannot replace.
+- `GsonKeyDescriber` 197, 199 and 200: a naming strategy whose `alternateNames` throws or returns a
+  value that is not a list, which Gson itself would fail on before the description. 220: an enum
+  written as an object by an adapter, which makes the type a value of its adapter before the names
+  are read. 249 and 252: the catch of a type the plain Gson cannot adapt while the derived adapter
+  is not the reflective one, which no type of the suite combines. 333: the fallback of `rawType` for
+  a type `TypeToken` refuses, which `describe` refuses before.
+- `GsonErrorLocator` 79, 80, 93 and 94: the outer guards of the two entries, which a diagnosis
+  reaches only if the locator itself fails. 141, 174, 183 and 225: the end of a container whose
+  members all convert, which a diagnosis reaches only when the failure is the container itself.
+  265: the return of `writes` for a field that is neither of the description nor a key. 329 and 330:
+  the catch of a field value the locator cannot read. 360, 361 and 370: the fallback of `rawOf` and
+  the type of a value without a declaration.
+- `GsonSerdeEngine` 448: the array branch of the mode probe, which the key of the probe (an enum
+  written as a string) never produces: it is kept as a guard for another Gson and documented.
+- `GsonFields` 75: the synthetic field of an inner class, which a candidate skips. 189: the catch of
+  the recording strategy, which no field of a described class reaches.
+- `ExactNumberStrategy` 39 and 40: a token that parses as a number but is not a numeric primitive,
+  which the parser cannot give. 106 and 107: the fallback of `approximate` for a literal
+  `Double.parseDouble` refuses, which a decimal accepts always.
+- `IntegralNumbers` 110 and 116: the two delegations to the built-in adapter, which the
+  description of every integral type answers first (the keys are probed before any value is read).
+- `JsonTreeConverter` 311: the root as the text of a path, which the format only names in a message
+  of a refusal at the root.
+- `StrictEnums` 150 and 151: the catch of `serializedName` for a constant whose field the enum does
+  not declare, which Java does not make.
+- core `DefaultKeyDescriber` 188 to 190: a record without a field for one of its components, which
+  Java does not make. 348: the class of a generic array taken from the type itself, which the
+  resolution of a field answers first.
 
 ### The coverage of the PR, round sixteen
 

@@ -925,8 +925,19 @@ converted like an instance field.
 The conversion never writes into a container it did not create. Only the list Gson builds for an
 untyped target is rebuilt, and only when one of its elements changed, so a `TreeSet`, a
 `CopyOnWriteArrayList` or a dictionary of yours keeps its class and its instance, even when it sits
-inside a shared static map. A graph deeper than 512 levels is a `SerdeException`, since the
-conversion is recursive.
+inside a shared static map. A collection that is not a list is rebuilt in the same kind when one of
+its elements changed, so the elements of a `Set` become configurations too; a collection an adapter
+of yours built, which cannot be rebuilt, keeps its kind when it is a set, and comes back as a list
+otherwise. A graph deeper than 512 levels is a `SerdeException`, since the conversion is recursive.
+
+A sorted set is the one container of an untyped element that cannot hold a section: Gson reads its
+elements into a `TreeSet` of its own, whose `add` compares them, and a dictionary is not
+`Comparable`. Such a set of sections is an error, with a message that says a sorted set needs
+comparable elements or a comparator; a sorted set of scalars reads and stays sorted. The comparator
+of a `TreeSet` you already hold is not reused either, since Gson builds the set of the read.
+
+A class that implements `Iterable` without being a `Collection` is an object like another: Gson
+builds it from its fields, and the conversion follows those fields.
 
 Numbers keep the type their literal is written with: `100` is read as an `Integer`, `1E2` as a
 `Double`, and a literal no double carries exactly, `1e400` or `12345678901234567890.5`, as a

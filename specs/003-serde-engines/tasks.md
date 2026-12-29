@@ -187,19 +187,24 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `JsonSerializer` or a `JsonDeserializer`, are left to their adapter, since the value it builds is
   not the dictionary of Gson; a field or a class whose annotation names a `TypeAdapterFactory` is
   converted like any other, since such a factory may return null or the adapter of Gson and leave
-  the fields to Gson. Four limits remain, documented in T041: a target declared as a `Map` keeps the map
-  class Gson chose (its values are configurations); at Gson 2.15.0, where an untyped dictionary is a
-  `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather than the
+  the fields to Gson. Four limits remain, documented in T041: a target declared as a `Map` keeps the
+  map class Gson chose (its values are configurations); at Gson 2.15.0, where an untyped dictionary
+  is a `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather than the
   internal `LinkedTreeMap` of 2.10.1, every dictionary of that class already in an untyped place
-  before the conversion is converted, a default of a constructor or a value an `InstanceCreator` set
-  included, wherever it sits; and a value held by a final field, a record component for example,
-  cannot be replaced. The conversion never writes into a container it did not create: only the list
+  before the conversion is converted, a value an `InstanceCreator` set included, wherever it sits;
+  and a value held by a final field, a record component for example, cannot be replaced. The
+  conversion never writes into a container it did not create: only the list
   Gson builds for an untyped target is rebuilt, and only when one of its elements changed, so a
   `TreeSet`, a `CopyOnWriteArrayList` or a dictionary of the developer keeps its class and its
-  instance, inside a shared static dictionary included. `deserializeFields` converts too, since a
-  section read into an untyped field of an existing instance would otherwise stay a dictionary of
-  Gson; it follows only the fields whose key the configuration carries (the read replaces those and
-  leaves the others alone) and keeps the containers reachable from them before the read. A graph
+  instance, inside a shared static dictionary included. `deserialize` and `deserializeFields` both
+  follow only the fields their configuration carries, taken from the description of the type rather
+  than from the candidates of `GsonFields`, so that a member Gson skips on read (transient, static,
+  excluded by `@Expose`, an exclusion strategy or a version), a field that another field shadows
+  through the same key, and an alternate name of the naming strategy are read as Gson reads them,
+  and so that the value a constructor built for a key the file does not carry keeps its value at
+  both bounds. `deserializeFields` also keeps the containers reachable from those fields before the
+  read, and a static field Gson binds (an instance whose exclusions keep the statics) is converted
+  like an instance field. A graph
   deeper than 512 levels is a `SerdeException` rather than a `StackOverflowError`. A configuration
   obtained this way is in memory:
   the format of the file is not reachable from an adapter, which Gson builds once for the whole
@@ -1498,6 +1503,56 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
 - **The limit of the description names the adapter that catches `Throwable`**:
   `anAdapterThatCatchesEveryThrowableIsTheOtherDocumentedLimit` pins it next to the adapter that
   never reads, in the Javadoc of `GsonFieldProbe` and in the README.
+
+### Reds observed while fixing the eighth review (T001 to T033)
+
+- `aKeyOfATransientFieldGoesToTheFieldGsonBinds`, `aKeyOfAStaticFieldGoesToTheFieldGsonBinds`: the
+  dictionary of Gson stayed in `payload`, because `GsonFields.find` answered the first candidate
+  whose key matched, which was the transient or static field of the same key.
+- `aKeyOfAnAlternateNameOfTheNamingStrategyIsConverted` (2.15.0): `extras` kept the dictionary of
+  Gson, because `find` only knew the key of the strategy, not its alternate names.
+- `aDeepChainOfTypedValuesThatTheReadDoesNotCarryIsNotAnError` and
+  `aDeepChainBehindATransientFieldIsNotAnError`: `SerdeException: The untyped values of the read are
+  nested more than 512 levels deep`, from a chain of typed `Chain` values the read never fills,
+  because `deserialize` followed every field.
+- `aReadNeverWritesIntoTheDictionariesOfADeveloperDictionary` (2.15.0): the read turned the
+  `java.util.LinkedHashMap` of the shared static dictionary into a `SimpleConfig`, for the same
+  reason.
+- `theDictionaryOfAConstructorIsLeftAsItIs` (2.15.0): the default of the constructor was converted
+  although the configuration carried no key for it.
+- `aStaticFieldThatGsonBindsIsConvertedToo`: the static field kept the dictionary of Gson, because the
+  fields of the conversion skipped every static field.
+- `theGsonOfAReadIsBuiltOncePerClass`: three instances of Gson built for three reads of two classes.
+
+### Deviations recorded while fixing the eighth review
+
+- **The fields of a read come from the description**: `GsonFields.readEntries` answers every entry of
+  `describe(type)` that binds a key on read, alternate names included, and `GsonSerdeEngine.readFields`
+  collects their java names. Two fields may share a key, and the description of a class describes
+  keys, so every entry of a key is returned: the read fills the field Gson binds, and the other one
+  keeps its value, which the snapshot of the read also protects. A class the describer refuses, and a
+  class it writes as a single value (a `TypeAdapterFactory` that leaves the fields to Gson), have no
+  members to name: the conversion then follows every field it can convert, as before.
+- **`deserialize` follows only the fields its configuration carries too**: it passes the same set of
+  fields as `deserializeFields`, so a value the constructor built for a key the file does not mention
+  is left as it is at both bounds, and a typed graph the read does not fill is never walked. This
+  replaces the previous behaviour, where the untyped values of a constructor were converted at
+  2.15.0 (the test `theDictionaryOfAConstructorFollowsTheUntypedDictionaryOfTheBound` became
+  `theDictionaryOfAConstructorIsLeftAsItIs`).
+- **The depth limit still counts the levels the read follows**, typed or not: `deserialize` now
+  follows only the keys of the tree, which is what the two reds above needed, and the limit keeps
+  protecting the recursive conversion from a graph the read really fills
+  (`aValueNestedTooDeepIsAnError` still passes). Counting only the untyped levels, as the review
+  suggested, would have removed that protection without a replacement.
+- **A static field is walked when the read names it**: `UntypedValues.FIELDS` no longer skips the
+  static fields, and `convertFields` visits one only when the set of the read names it, so the
+  default Gson (which skips them) is unaffected and an instance whose exclusions keep the statics
+  gets them converted. `containersOfTheRead` takes a nullable set for the same reason.
+- **`ExistingInstanceReader` keeps one Gson per class**: the reader is built once per engine and
+  caches `gson.newBuilder().registerTypeAdapter(...).create()` per destination class, with the
+  destination of the running read carried by a `ThreadLocal` that the creator consumes. Measured on
+  a two-field class: `deserializeFields` went from 34.3 ms per call to 9.1 ms, the instance of Gson
+  being 30 of the 34 ms. `theGsonOfAReadIsBuiltOncePerClass` pins the cache structurally.
 
 ---
 

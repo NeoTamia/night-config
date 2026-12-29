@@ -894,11 +894,16 @@ the work to `gson.getDelegateAdapter`, leaves the fields to Gson, whose values a
 the configuration. Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
 and only its values become configurations. When you run Gson 2.15.0, whose untyped dictionary is a
 `java.util.LinkedHashMap` and not the internal class of 2.10.1, any `java.util.LinkedHashMap`
-already in an untyped place before the conversion is converted: a default of a constructor, a value
-an `InstanceCreator` set, including inside a typed map or list. A read into an existing instance is
-the exception: it follows only the fields its configuration carries, and the containers reachable
-from it before the read are left as they are. A value held by a final field, a record component for
-example, cannot be replaced.
+already in an untyped place before the conversion is converted: a value an `InstanceCreator` set,
+including inside a typed map or list. A read follows only the fields its configuration carries,
+whether it fills a new instance or an existing one, so a value the constructor of the type built for
+a key the file does not mention keeps its value at both bounds, and the containers reachable from
+the fields a read into an existing instance replaces are left as they are. A value held by a final
+field, a record component for example, cannot be replaced.
+
+A static field is the business of Gson: the default exclusions skip it, and one that Gson binds (an
+instance built with `excludeFieldsWithModifiers(Modifier.TRANSIENT)`, for example) is read and
+converted like an instance field.
 
 The conversion never writes into a container it did not create. Only the list Gson builds for an
 untyped target is rebuilt, and only when one of its elements changed, so a `TreeSet`, a

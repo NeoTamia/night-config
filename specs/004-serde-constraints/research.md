@@ -625,7 +625,8 @@ types), `ConstraintValidator`, `ConstraintViolation`, `SerdeConstraintException`
 `SerdeEvaluator`, `ModelEvaluation`, `AssertionFailure`, `FieldViolation`, `SerdeEvaluationException`.
 The upstream files
 `ObjectSerializer` and `ObjectDeserializer` receive the calls of R12 (`AbstractObjectDeserializer` is
-not touched), `SerializerContext` and `DeserializerContext` the routed condition of R19, `AnnotationProcessor` the
+not touched), `SerializerContext` and `DeserializerContext` the routed condition of R19 (and `SerializerContext` the
+kept cause of a write provider), `AnnotationProcessor` the
 kept cause of R19, no
 signature change. The metadata layer of spec 003 (fork files) receives calls, no
 signature change. japicmp stays green without new exclusion.

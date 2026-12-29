@@ -203,20 +203,27 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   the adapter of the declared type of its keys, so a dictionary keyed by an enum, renamed with
   `@SerializedName` or not, or by a number the configuration writes `1` for `1.0`, finds its
   values. The
-  conversion never writes into a container it did not create: only the list
-  Gson builds for an untyped target is rebuilt, and only when one of its elements changed, so a
-  `TreeSet`, a `CopyOnWriteArrayList` or a dictionary of the developer keeps its class and its
-  instance, inside a shared static dictionary included; a collection that is not a list is rebuilt
-  in its own kind when one of its elements changed, since it cannot be walked in place. A sorted set of untyped
-  elements is read with an order of value (`UntypedSortedSets`): two numbers compare by the value of
-  their literal, since the exact number policy of the engine gives an `Integer` and a `Double` for
-  `[1, 2.5]` where a plain Gson gives two `Double`s, and `[1, 1.0]` is the one element Gson keeps
-  (the eighteenth review). Its elements are never sections, which no order compares, so a section
-  is refused with a `SerdeException` that says to declare the type of the elements, or to use a set
-  that does not sort. A sorted set of a declared element type is left to Gson, and when its
-  elements are not comparable the engine turns the `ClassCastException` of Gson into a
-  `SerdeException` that says a sorted set needs comparable elements or a comparator. The comparator
-  of a `TreeSet` already held is not reused, since Gson builds the set of the read. A class that implements `Iterable` without
+  conversion never writes into a container it did not create: a list of the read is edited in
+  place, element by element, so a `CopyOnWriteArrayList` or a list of the developer keeps its class
+  and its instance, inside a shared static dictionary included; a collection that is not a list
+  cannot be walked in place, so it is rebuilt in its own kind when one of its elements changed, and
+  a collection the read did not create is left alone. A sorted set declared
+  `SortedSet`, `NavigableSet` or `TreeSet`, whose element type is untyped, is read with an order of
+  value (`UntypedSortedSets`): two numbers compare by the value of their literal, since the exact
+  number policy of the engine gives an `Integer` and a `Double` for `[1, 2.5]` where a plain Gson
+  gives two `Double`s, and `[1, 1.0]` is the one element Gson keeps (the eighteenth review). A
+  subclass of those declarations, and a set an adapter of the developer reads, keep the order of
+  Gson: the factory steps aside as soon as the delegate is not Gson's own collection adapter, or is
+  of another declaration (the nineteenth review, comments 5092373573 and 5092373553). Its elements
+  are never sections, which no order compares, so a section is refused with a `SerdeException` that
+  says to declare the type of the elements, or to use a set that does not sort. Because the set
+  reorders its elements, the conversion of an element is not given the member it was read from, so
+  every field of an element is followed, unlike the rest of the read (comment 5092373579). A sorted
+  set of a declared element type is left to Gson, and when its elements are not comparable the
+  engine turns the `ClassCastException` of Gson into a `SerdeException` that says a sorted set needs
+  comparable elements or a comparator. A collection an adapter built that cannot be built again is
+  a `SerdeException` naming it, and not a collection of another kind (comment 5092373583). The
+  comparator of a `TreeSet` already held is not reused, since Gson builds the set of the read. A class that implements `Iterable` without
   being a `Collection` is an object like another, and the conversion follows its fields, which
   Gson builds; the conversion used to take it for a collection and leave its fields alone. `deserialize` and `deserializeFields` both
   follow only the fields their configuration carries at each level, taken from the description of
@@ -1871,10 +1878,9 @@ adapter cannot write (`GsonConversionTest`).
 ### The coverage of the PR, round eighteen
 
 `UntypedSortedSets` (the order of an untyped sorted set) is at 41/43 lines and 27/32 branches on the
-merged report. Two lines stay uncovered: the fallback of `compareNumbers` for a number with no
-decimal form, a `NaN` or an infinity, which a configuration does not carry (Gson refuses to write
-one unless `serializeSpecialFloatingPointValues` is on, E14), so the decimal order answers first. The
-branch misses are the same guard and the null checks a set of one element does not ask for.
+merged report at the time of the round. Two lines were uncovered then: the fallback of
+`compareNumbers` for a number with no decimal form, a `NaN` or an infinity, which the round nineteen
+covers (see below). The branch misses are the null checks a set of one element does not ask for.
 
 **What stays uncovered, and why.**
 
@@ -1893,8 +1899,7 @@ branch misses are the same guard and the null checks a set of one element does n
   the field replaces with its own container. 510: the catch of an immutable dictionary, which the
   conversion reaches only through an adapter, and only when the value of a key changed. 571: the
   kept branch of a list. 597: the catch of `Array.set`, which an array of the conversion never
-  refuses. 640: the fallback of `collectionLike` for a sorted set, which cannot happen, since a
-  sorted set cannot hold a converted element (Gson fails first). 687 and 688: the end of the walk of
+  refuses. 687 and 688: the end of the walk of
   the supertypes, which a type that reaches the viewed one does not take. 717: the catch of a field
   the fork cannot replace.
 - `GsonKeyDescriber` 197, 199 and 200: a naming strategy whose `alternateNames` throws or returns a
@@ -1910,7 +1915,8 @@ branch misses are the same guard and the null checks a set of one element does n
   the catch of a field value the locator cannot read. 360, 361 and 370: the fallback of `rawOf` and
   the type of a value without a declaration.
 - `GsonSerdeEngine` 448: the array branch of the mode probe, which the key of the probe (an enum
-  written as a string) never produces: it is kept as a guard for another Gson and documented.
+  written as a string) never produced at either bound; the round nineteen deletes it, since a branch
+  no input reaches is dead code.
 - `GsonFields` 75: the synthetic field of an inner class, which a candidate skips. 189: the catch of
   the recording strategy, which no field of a described class reaches.
 - `ExactNumberStrategy` 39 and 40: a token that parses as a number but is not a numeric primitive,
@@ -1925,6 +1931,28 @@ branch misses are the same guard and the null checks a set of one element does n
 - core `DefaultKeyDescriber` 188 to 190: a record without a field for one of its components, which
   Java does not make. 348: the class of a generic array taken from the type itself, which the
   resolution of a field answers first.
+
+### The coverage of the PR, round nineteen
+
+The round adds the step-aside of the sorted-set factory (comment 5092373573), the refusal of a
+container that cannot be built again (5092373583), the self-bound and the bounded type variable
+(5092373558), the adapter-first key of a dictionary (5092373569) and the skips of the conformance
+kit (5092373587). On the merged report of the two bounds, `UntypedSortedSets` is at 48/48 lines and
+29/34 branches, `GsonSerdeEngine` at 144/145 and 45/50, and `UntypedValues` at 267/280 and 238/280.
+
+- `UntypedSortedSets`: the fallback of `compareNumbers` for a number with no decimal form is covered
+  by `aSpecialNumberOfASortedSetIsOrderedWithoutADecimalForm`, which reads `[NaN, 1]`: the tree of
+  the conversion writes a `NaN` as a `JsonPrimitive`, and the set of the read orders it after the
+  numbers. The branch misses left are the null checks a set of one element does not ask for.
+- `GsonSerdeEngine`: the array branch of `writesAdapterKeys` is deleted, since the probe key writes a
+  single value at both bounds and the dictionary is an object either way; its catch is covered by
+  `aFactoryThatRefusesTheDictionaryLeavesTheSimpleMode`. The fallback of `writtenKey` for a key its
+  adapter writes as a structure is covered by `aKeyItsAdapterWritesAsAStructureIsNamedByItsText`, and
+  the text fallback of `readKey` by the integer key `abc` of
+  `aKeyOfADictionaryIsPairedByTheNameOfItsMode`.
+- `UntypedValues`: the bounded variable of `boundOf` is covered by
+  `aFreeVariableWhoseBoundNamesItIsKeptAsTheVariable`, which describes
+  `Bounded<T extends Comparable<T>>`; the self-bound case keeps its own test.
 
 ### The coverage of the PR, round sixteen
 

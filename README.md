@@ -922,25 +922,29 @@ A static field is the business of Gson: the default exclusions skip it, and one 
 instance built with `excludeFieldsWithModifiers(Modifier.TRANSIENT)`, for example) is read and
 converted like an instance field.
 
-The conversion never writes into a container it did not create. Only the list Gson builds for an
-untyped target is rebuilt, and only when one of its elements changed, so a `TreeSet`, a
-`CopyOnWriteArrayList` or a dictionary of yours keeps its class and its instance, even when it sits
-inside a shared static map. A collection that is not a list is rebuilt in the same kind when one of
-its elements changed, so the elements of a `Set` become configurations too; a collection an adapter
-of yours built, which cannot be rebuilt, keeps its kind when it is a set, and comes back as a list
-otherwise. A graph deeper than 512 levels is a `SerdeException`, since the conversion is recursive.
+The conversion never writes into a container it did not create. A list of the read is edited in
+place, element by element, so a `CopyOnWriteArrayList` or a list of yours keeps its class and its
+instance, even when it sits inside a shared static map. A collection that is not a list cannot be
+edited in place: it is rebuilt in its own kind, and only when one of its elements changed, so the
+elements of a `Set` become configurations too. A collection of yours is left alone, and one an
+adapter of yours built that cannot be built again is a `SerdeException` naming it, rather than a
+collection of another kind that would lose the elements the conversion changed. A graph deeper than
+512 levels is a `SerdeException`, since the conversion is recursive.
 
 A sorted set orders its elements, which is where the number policy of the engine shows: with exact
 numbers, `[1, 2.5]` is an `Integer` and a `Double`, which no natural order compares, where a plain
-Gson reads two `Double`s. The engine therefore reads a sorted set whose element type is untyped
-(`SortedSet<Object>`, or one declared raw) with an order of value: two numbers compare by the value
-of their literal, so `1` and `2.5` are ordered, and `1` and `1.0` are the one element Gson keeps.
-The elements of such a set are never sections, which no order compares: a section is an error that
-says to declare the type of the elements, or to use a set that does not sort. A sorted set of a
-declared element type is left to Gson, whose `TreeSet` orders it, and when those elements are not
-comparable the engine says that a sorted set needs comparable elements or a comparator. The
-comparator of a `TreeSet` you already hold is not reused either, since Gson builds the set of the
-read.
+Gson reads two `Double`s. A set declared `SortedSet`, `NavigableSet` or `TreeSet`, whose element type
+is untyped (`SortedSet<Object>`, or one declared raw), is therefore read with an order of value: two
+numbers compare by the value of their literal, so `1` and `2.5` are ordered, and `1` and `1.0` are
+the one element Gson keeps. A subclass of those declarations keeps the order of Gson, and so does a
+set an adapter of yours reads: `[1, 2.5]` then fails as it would without this engine. The elements
+of such a set are never sections, which no order compares: a section is an error that says to
+declare the type of the elements, or to use a set that does not sort. A sorted set of a declared
+element type is left to Gson, whose `TreeSet` orders it, and when those elements are not comparable
+the engine says that a sorted set needs comparable elements or a comparator. Because a sorted set
+reorders its elements, the conversion of its elements is not told which member of the file each of
+them came from, so it follows all of their fields, unlike the rest of the read. The comparator of a
+`TreeSet` you already hold is not reused either, since Gson builds the set of the read.
 
 A class that implements `Iterable` without being a `Collection` is an object like another: Gson
 builds it from its fields, and the conversion follows those fields.

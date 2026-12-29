@@ -31,7 +31,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedSet;
 
 /**
  * Turns the sections Gson builds for untyped targets ({@code Object}, the values of a
@@ -660,9 +659,10 @@ final class UntypedValues {
         }
         // a collection that is not a list cannot be walked in place: the elements are converted
         // into a collection of the same kind, and the original is kept when nothing changed
-        // a sorted set orders its elements itself, so the index of an element says nothing of the
-        // member it was read from: none is followed (code review of the PR, comment 5092373579)
-        JsonArray tree = collection instanceof SortedSet<?> || !(member instanceof JsonArray array)
+        // a set orders or drops its elements itself, so the index of an element says nothing of the
+        // member it was read from: none is followed (code review of the PR, comments 5092373579 and
+        // 5092561437)
+        JsonArray tree = collection instanceof Set<?> || !(member instanceof JsonArray array)
                 ? null : array;
         List<Object> converted = new ArrayList<>(collection.size());
         boolean changed = false;

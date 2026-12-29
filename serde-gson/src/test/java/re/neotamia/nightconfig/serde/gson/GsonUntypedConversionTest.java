@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
@@ -113,7 +114,7 @@ class GsonUntypedConversionTest {
         }
     }
 
-    /** A value of a sorted set, ordered by its name, holding an untyped section. */
+    /** A value of a set, ordered and equal to another by its name, holding an untyped section. */
     static class Named implements Comparable<Named> {
 
         String name = "n";
@@ -124,6 +125,26 @@ class GsonUntypedConversionTest {
         public int compareTo(Named other) {
             return name.compareTo(other.name);
         }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Named named && name.equals(named.name);
+        }
+
+        @Override
+        public int hashCode() {
+            return name.hashCode();
+        }
+    }
+
+    /** A set of such values, which drops a duplicate and orders them its own way. */
+    static class HashNamed {
+        Set<Named> items = new HashSet<>();
+    }
+
+    /** A set of such values that keeps the order of the read, and drops a duplicate too. */
+    static class OrderedNamed {
+        Set<Named> items = new LinkedHashSet<>();
     }
 
     /** A sorted set of such values. */
@@ -319,6 +340,32 @@ class GsonUntypedConversionTest {
         assertEquals(1, ((UnmodifiableConfig) read.items.last().extra).entrySet().size(),
                 "the section of an element the set reordered is converted");
         assertNull(read.items.first().extra, "the element without a section keeps none");
+    }
+
+    @Test
+    void theElementsOfASetThatDroppedADuplicateAreConvertedToo() {
+        Config duplicate = JsonFormat.fancyInstance().createConfig();
+        duplicate.set("name", "a");
+        Config named = JsonFormat.fancyInstance().createConfig();
+        named.set("name", "b");
+        named.set("extra", section());
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("items", List.of(duplicate, duplicate, named));
+
+        OrderedNamed ordered = engine().deserialize(source, OrderedNamed.class);
+        HashNamed hashed = engine().deserialize(source, HashNamed.class);
+
+        for (Set<Named> items : List.of(ordered.items, hashed.items)) {
+            assertEquals(2, items.size(), "the duplicate is one element of the set");
+            for (Named element : items) {
+                if (element.name.equals("b")) {
+                    assertInstanceOf(UnmodifiableConfig.class, element.extra,
+                            "the element after the duplicate keeps the section of its own member");
+                } else {
+                    assertNull(element.extra);
+                }
+            }
+        }
     }
 
     @Test

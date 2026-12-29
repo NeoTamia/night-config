@@ -1657,6 +1657,105 @@ Each case failed before its fix, in the `fix(...)` commit named beside it:
   read value is converted. The probe of a read refuses every member value, so a static is still
   never written by a description (rule K7).
 
+### Reds observed while fixing the twelfth review (coverage and the finding of NTReview)
+
+- `aNumberOfTheDeveloperIsASectionBecauseGsonWritesItsFields`: `AssertionError: expected
+  TypeKeys.Section but was Value[Amount, SCALAR]`, since `isScalar` answered true for every
+  `Number`, while a `Number` of the developer without an adapter is written by Gson as an object
+  of its fields (`{"text": "5"}`). Dropping `Number.class` from `isScalar` makes the case a
+  `Section`, and the built-in numbers stay scalars through `!isReflective(actual)`.
+
+### A bug found while raising the coverage
+
+- **`isScalar` treated a `Number` of the developer as a scalar** (comment 5090973601 of
+  NTReview): `describe(Amount.class)` answered `Value(SCALAR)` where Gson writes the fields of
+  `Amount`. The built-in numbers (`Integer`, `Long`, `Double`, `BigInteger`, `BigDecimal`,
+  `AtomicInteger`, `AtomicLong`, `LazilyParsedNumber`) stay `SCALAR` through
+  `!isReflective(actual)`, and a `Number` with an adapter of the developer stays `ADAPTER`
+  (`Number` is not a scalar by itself any more, so the adapter branch answers first).
+
+### Coverage of the PR
+
+Local JaCoCo, lower bound (`:serde-gson:jacocoTestReport`, `:core:jacocoTestReport`, minus the
+default excluded classes). Lines and branches, covered / total. The Codecov figure of the PR
+aggregates the `test` suite only, so the code that is reachable only with Gson 2.13.1 or later
+(the alternate names of a naming strategy) is counted as uncovered here, although the
+`gsonUpperBound` suite runs it.
+
+| File | Lines before | Lines after | Branches before | Branches after |
+|---|---|---|---|---|
+| `UntypedValues` | 225/254 (88.6%) | 233/254 (91.7%) | 190/240 (79.2%) | 199/240 (82.9%) |
+| `GsonErrorLocator` | 125/152 (82.2%) | 135/152 (88.8%) | 77/104 (74.0%) | 85/104 (81.7%) |
+| `GsonKeyDescriber` | 81/106 (76.4%) | 82/105 (78.1%) | 77/100 (77.0%) | 77/98 (78.6%) |
+| `GsonFieldProbe` | 72/99 (72.7%) | 72/99 (72.7%) | 17/24 (70.8%) | 17/24 (70.8%) |
+| `GsonFields` | 47/52 (90.4%) | 48/52 (92.3%) | 32/42 (76.2%) | 34/42 (81.0%) |
+| `IntegralNumbers` | 48/53 (90.6%) | 53/53 (100%) | 38/44 (86.4%) | 41/44 (93.2%) |
+| `JsonTreeConverter` | 111/114 (97.4%) | 113/114 (99.1%) | 57/64 (89.1%) | 61/64 (95.3%) |
+| `StrictEnums` | 44/47 (93.6%) | 45/47 (95.7%) | 17/22 (77.3%) | 18/22 (81.8%) |
+| `ExactNumberStrategy` | 28/32 (87.5%) | 28/32 (87.5%) | 36/40 (90.0%) | 36/40 (90.0%) |
+| `core` `DefaultKeyDescriber` | 119/133 (89.5%) | 120/133 (90.2%) | 118/152 (77.6%) | 120/152 (78.9%) |
+
+The tests added for these numbers are behaviour tests: they read and write real configurations
+(`GsonConversionTest`, `GsonErrorTest`, `GsonKeyAccessTest`, `core` `DefaultKeyDescriberTest`),
+assert the value or the path they get, and name no private member.
+
+**What stays uncovered, and why.**
+
+- **Upper bound only** (`GsonKeyDescriber` 158 to 186): the alternate names of a
+  `FieldNamingStrategy` are looked up reflectively and Gson only answers `alternateNames` from
+  2.13.1. The merge runs in the `gsonUpperBound` suite
+  (`theAlternateNamesOfTheNamingStrategyAreAcceptedKeys`), which the aggregated report of the
+  lower bound does not include.
+- **A defensive guard of the locator** (`GsonErrorLocator` 75, 76, 89, 90): the outer `catch` of
+  the two entry points, which answers an empty path when the root itself cannot be described.
+  Every failure a real input produces happens inside the descent, which reports the path; the
+  catch only protects the caller from a `RuntimeException` of a third-party adapter that would
+  escape before the descent. Kept as a guard.
+- **A container that fails on its own** (`GsonErrorLocator` 115, 133, 166, 187, 211): the return
+  of the path of the container itself, when none of its members failed. It needs an adapter that
+  refuses the container after writing its members (a `Map` refusing a key, an iterator that
+  throws at its end). No such input was built: the two attempts (a null key, a key with a
+  refusing adapter) both write without error, so the case is left listed rather than guessed.
+- **Locator fallbacks on a type it cannot bind** (`GsonErrorLocator` 251, 269, 314, 315, 345,
+  346, 355): the answers for a member whose key has no bindable field, a value whose type is not
+  a section, and the reflective lookups that fail. Each one needs a description that broke
+  between the tree and the locator, which the probe prevents.
+- **The probe of a read only ever writes `null`** (`GsonFieldProbe` 221, 229, 230, 244 to 282):
+  the refusal of `nextNull`, `nextString`, `nextInt` and the other reads, and of
+  `skipValue` at a member. The probe text of a key is `{"key": null}`, so Gson reaches the
+  refusal of `nextNull` only when the field has no adapter that consumes the value first; the
+  adapters that do are the documented limit (`anAdapterThatNeverTouchesTheReaderWritesTheStatic`).
+  The remaining methods are the other half of the same guard and cannot be reached separately.
+- **`NullValue.read`** (`GsonFieldProbe` 184): an abstract method of the `TypeAdapter` the write
+  probe uses, which the probe never calls. It throws, it cannot be removed.
+- **The description of an unresolvable type** (`GsonKeyDescriber` 319, 320, 321, `GsonFields`
+  128, `ExactNumberStrategy` 106, 107): a `TypeToken` that refuses a wildcard or a type variable,
+  a `find` without a candidate, and a decimal that `BigDecimal` cannot hold. Reached only through
+  a type the public API cannot express.
+- **Reflection that cannot fail** (`UntypedValues` 194, 232, 630, `GsonFields` 67, 186, 188):
+  the `catch` of a field lookup on a class that was just read, and the `catch` of the bindings
+  of a description. Kept as guards around reflection.
+- **Unresolved generic positions** (`UntypedValues` 258, 259, 265, 368, 372, 387, 398, 399):
+  the fallbacks to `Object` for a raw map, a raw collection and a type variable without a bound.
+  A test would need a raw or wildcard type that a read reaches; E14 lists the ones that are
+  known to be unresolvable.
+- **The end of a conversion that changed something** (`UntypedValues` 430, 449, 453, 466, 469,
+  490, 566, 586, 588, 503 to 505, 576 to 578, 594 to 596): the branch that keeps the original
+  container or returns the value untouched, and the `SerdeException` that a nested conversion
+  raises. They need a container whose members are partly converted and an error inside a
+  conversion; both are covered by behaviour at the level above (`theContainersOfTheFieldsAReadFillsAreWalked`), not branch by branch.
+- **`StrictEnums` 108, 137, 150, 151**: a written name that is not a primitive, and the lookup of
+  a constant that a renamed enum does not declare. The first needs an enum adapter that writes
+  an object, the second a constant Gson writes that the enum does not have.
+- **`JsonTreeConverter` 278, 293**: the message of a value without a type, and the name of the
+  root. Both are strings of an error path that the tests reach by their message
+  (`aValueWithoutJsonRepresentationNamesThePathAndTheType`), not by the branch.
+- **`core` `DefaultKeyDescriber` 129, 135, 139, 182 to 184, 321, 341 to 350**: the branches of
+  the built-in shapes and of the record component lookup, and the resolution of a generic
+  array, a wildcard and a type variable. They belong to the key access of the default engine,
+  which T033 and T034 exercise from the configuration side; the classes they need (a record
+  without a field for a component, a `GenericArrayType`) cannot be built from a test.
+
 ---
 
 ## Left open

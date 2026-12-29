@@ -16,7 +16,7 @@
 - [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
-- [x] Success criteria are technology-agnostic (no implementation details), except the names that are the subject of the feature: SC-003 names ECMA-262 (the pattern dialect that JSON Schema imposes), SC-005 and SC-008 the Gson and Jackson engines of spec 003, SC-006 the compatibility check that the constitution requires; no other technology is named
+- [x] Success criteria are technology-agnostic (no implementation details), except the names that are the subject of the feature: SC-003 names ECMA-262 (the pattern dialect that JSON Schema imposes), SC-005 and SC-008 the Gson and Jackson engines of spec 003, SC-006 the compatibility check that the constitution requires, SC-007 the deprecated `@Spec*` annotations and Bean Validation that the target developer already knows; no other technology is named
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
 - [x] Scope is clearly bounded

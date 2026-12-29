@@ -234,8 +234,13 @@ it is redundant (R1).
     destination is restored first: the engines call `SerdeMetadata.planWrite(source, destination)` (an
     overload added by this spec, one call in each engine module), which takes the same shallow snapshot as
     `ConstraintCheck.write` (R20); `WritePlan.applyComments(written)`, the call that the protocol already
-    makes after the conversion, runs this check and restores the destination before raising. `serialize`
-    has no destination to restore: its result is discarded;
+    makes after the conversion, runs this check and restores the destination before raising. So that the
+    error follows the order of the default engine, a conditional entry that violates a constraint is a
+    candidate kept in field order: when there is one, `planWrite` raises nothing before the conversion
+    and `applyComments` chooses the error over the whole list once the written keys are known (contract
+    M10). `serialize` has no destination to restore: its result is discarded. `validate`, which has only
+    the key description, cannot know the inclusion decision of such an engine: it checks a conditional
+    entry as if written (C6, over-report only);
   - on read, the presence of a key is looked up in the source by the name actually present at each level:
     the key of the entry, else the first of its alternate names that is present (rule M8 of spec 003),
     for the entry and for every section above it; the path reported for a violation stays made of the
@@ -278,10 +283,18 @@ non-static fields of the destination and of every section object reachable from 
 describer, with a set of ancestors), and the content of every collection, map and array reachable from
 these fields, before the conversion; on error it writes back the field values of each snapshotted
 object and, for a collection, a map or an array that is still the same instance after the read, its
-content (`clear` then `addAll` or `putAll`, element copy for an array). This covers an engine that
-updates a nested object or a container in place, as Jackson does with `@JsonMerge`, as well as the
-default engine and Gson, which assign new values. A container that cannot be modified cannot have been
-merged in place, so it never needs a restore. Any other conversion error keeps its current behavior (the destination
+content, by the least intrusive operation: nothing when its content is unchanged (same size and the
+same elements by identity, in order; for a map, the same keys mapped to the same values by identity);
+element-wise `set` (`List`) or `put` (`Map`, same key set) when only elements changed, which a
+fixed-size list such as `Arrays.asList` accepts; `clear` then `addAll` or `putAll` only when the size
+or the key set changed; element copy for an array. An unmodifiable container (`List.of`, an
+unmodifiable view) cannot have been changed in place, so its content is always equal to the snapshot
+and it is never touched; a container that a read changed in a way that its own operations refuse
+(cannot happen through the default engine, Gson or Jackson, which only change mutable containers)
+would surface as the original constraint error with the `UnsupportedOperationException` as a
+suppressed exception, after the other containers are restored. This covers an engine that updates a
+nested object or a container in place, as Jackson does with `@JsonMerge`, as well as the default
+engine and Gson, which assign new values. Any other conversion error keeps its current behavior (the destination
 may be partly assigned). Nothing is copied when the root cannot reach a constraint (fast path).
 
 **Rationale**: the user chose atomicity for the constraints: the reload of NTConfig
@@ -731,7 +744,8 @@ phases is the stack order.
 - **Other errors** (E10): wrapped in `SerdeEvaluationException` with the partial evaluation, so that what
   was collected is not lost; an inconsistent declaration found after the read (through an open type)
   too. A stopped read holds assertion failures only (its constraints are walked after the conversion), a
-  stopped write holds every constraint violation (walked first) and the assertion failures so far.
+  stopped write holds the constraint violations and the assertion failures collected before the error
+  (with the default engine, those of the fields converted before it, R20).
   After a serialization of the exception, the transient partial evaluation is empty. A failed `NOT_NULL` whose null value cannot be assigned to a primitive stops
   the evaluation at the assignment, with its failure in the partial evaluation: the contexts are not
   changed beyond one line to skip the assignment. The raw `NullPointerException` of a null read into an
@@ -783,8 +797,14 @@ that the evaluation already needs in `SerializerContext` (R19):
   evaluation it records both (R19).
 - **Nothing left written**: `ConstraintCheck.write` takes a shallow snapshot of the destination before the
   conversion (its entries, and its comments for a `CommentedConfig`; the nested configurations are
-  replaced by the engine, not modified), and on a `SerdeConstraintException` it clears the destination
-  and puts the snapshot back before raising. `serializeFields(source, destination)` into an existing
+  replaced by the engine, not modified), and on a constraint error it clears the destination and puts
+  the snapshot back before raising. The error may come wrapped: when the hook raises
+  `SerdeConstraintException` for a field of a nested section, the `SerializerContext` of the enclosing
+  section catches it and raises `new SerdeException("Error during serialization of field ...", ex)`
+  (lines 118 to 126). So the frame keeps the `SerdeConstraintException` it raised, and `write` catches any
+  exception, looks for that instance in its cause chain, and when it finds it restores the destination
+  and raises that `SerdeConstraintException` itself, not the wrapper. An exception without it keeps its
+  current behavior. `serializeFields(source, destination)` into an existing
   configuration thus leaves it as it was; `serialize` and `serializeFields(source, supplier)` return
   nothing on an error. A conversion error that is not a constraint keeps its current behavior. The
   snapshot is taken only when the root may reach a constraint (fast path).

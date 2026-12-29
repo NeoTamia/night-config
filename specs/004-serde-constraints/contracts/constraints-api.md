@@ -235,11 +235,20 @@ Rules (research R8, R11, R12):
   deterministic (`validate` resolves them itself, the write lets the engine do it),
   `ConstraintValidator.validate(object)` gives the same violations as the exception of a write of the
   object (`serializeFields`) without failed assertion, or none when the write
-  succeeds.
+  succeeds. This holds for the default engine, whose conditional skips are annotations of the fork that
+  `validate` evaluates itself (R8). For an engine whose key description reports an inclusion decided by
+  the engine (`CONDITIONAL` from Jackson `@JsonInclude`), `validate` cannot know the decision: it checks
+  such an entry as if it were written, so it may report a violation that the write would not (an empty
+  text under `NON_EMPTY`), never miss one. The exact verdict of such an engine is
+  `SerdeEvaluator.evaluateWrite`, which runs the real conversion (§ 10).
 - C7. **Restore**: a read into an existing object that ends with a `SerdeConstraintException` (or a
   `SerdeException` of a declaration found by the walk) restores, before raising it, the values of the
   non-static fields of the destination and of the section objects reachable from it, and the content of
-  the collections, maps and arrays that were updated in place (R8b; Jackson `@JsonMerge`).
+  the collections, maps and arrays that were updated in place, by the least intrusive operation: an
+  unchanged container is not touched, a changed same-size `List` is restored element by element (so a
+  fixed-size `Arrays.asList` works), `clear` then `addAll` only when the size changed (R8b; Jackson
+  `@JsonMerge`). On write, the destination configuration is restored to its snapshot, the constraint
+  error being found in the cause chain when a nested `SerializerContext` wrapped it (R20).
 
 ## 9. Checking through the metadata layer (spec 003)
 
@@ -248,14 +257,22 @@ Rules (research R8, R11, R12):
   the default engine (R20): field by field, a field's constraints before its assertions; at the first
   failed assertion, the violations found before it are raised if any, else the assertion error; without
   a failed assertion, every violation at the end. The walk takes as the value of an entry
-  `plan.replacement(path)` when `plan.replaces(path)`, the entries whose `writeSkip` is `CONDITIONAL`
-  left aside; violations → `SerdeConstraintException`, before any conversion. After the conversion, each
-  conditional entry whose key the engine wrote is checked with the value written (the inclusion rule of
-  the engine is kept: Jackson `NON_NULL` writes an empty text, which is checked; `NON_EMPTY` does not);
-  a violation of such an entry is raised then, from `WritePlan.applyComments(written)`, after the
-  destination given to the overload `planWrite(source, destination)` (which the engines call in
-  `serializeFields`) is restored to its snapshot (entries and comments), as with the default engine (R8,
-  R20); `serialize` discards its result.
+  `plan.replacement(path)` when `plan.replaces(path)`. An entry whose `writeSkip` is `CONDITIONAL` and
+  whose value violates a constraint is a candidate: whether it counts depends on the inclusion decision
+  of the engine, known only after the conversion (Jackson `NON_NULL` writes an empty text, `NON_EMPTY`
+  does not). The walk keeps the failures (violations, candidates, failed assertions) in field order,
+  without raising:
+  - without any candidate, the error is chosen at once by the rule above and raised before any
+    conversion, as before;
+  - with a candidate, `planWrite` raises nothing and lets the conversion run; then
+    `WritePlan.applyComments(written)` keeps each candidate whose key the engine wrote, drops the others,
+    chooses the error by the same rule over the whole list in field order (a later failed assertion is
+    preceded by the candidate violations that were written; a later violation is listed too), restores
+    the destination given to the overload `planWrite(source, destination)` (which the engines call in
+    `serializeFields`) to its snapshot (entries and comments), and raises. If the conversion itself
+    raises another error while failures are pending, the destination is restored and the error chosen
+    from the pending failures is raised in its place, with the conversion error as a suppressed
+    exception (candidates unresolved are dropped). `serialize` discards its result (R8, R20).
 - M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first; `planReadInto`
   also takes the snapshot of the destination (R8b).
 - M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction
@@ -443,8 +460,8 @@ Rules:
   assignment fails (`Could not assign`): the evaluation stops there with this failure in the partial
   evaluation. What a partial evaluation holds depends on where the evaluation stopped: on read, the
   assertion failures collected so far and no constraint violation (the constraints of the read are
-  walked after the conversion); on write, every constraint violation (walked first) and the assertion
-  failures collected so far. Known gap, outside the evaluation too: a `null` value read into an `int` field raises a raw
+  walked after the conversion); on write, the constraint violations and the assertion failures collected
+  before the error (with the default engine, those of the fields converted before it, R20). Known gap, outside the evaluation too: a `null` value read into an `int` field raises a raw
   `NullPointerException` from the standard deserializers (`ObjectDeserializerBuilder`); the evaluator
   reports it as the cause of a `SerdeEvaluationException`.
 - E11. **Shared instances**: an instance reached by several paths is checked, and reported, at each path,

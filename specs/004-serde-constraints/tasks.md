@@ -299,8 +299,12 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     `CommentedConfig` with entries and comments: after the error, the same entries, values and comments
     (R20); the `SERIALIZING` default checked in place of the empty text (R8); a default provider that
     returns `1` then `70000` on successive calls, under `@SerdeMax(100)`, is called once and its written
-    value is the one checked; a custom skip predicate that answers "skip" then "write" is evaluated once
-    and the written value is checked; a section given by a `@SerdeDefault` provider is located (R20);
+    value is the one checked; a custom skip predicate that answers "write" on its first call and "skip" after is
+    evaluated once, the field is written and its written value is checked; one that answers "skip" first
+    and "write" after is evaluated once, the field is not written and nothing is checked; a nested
+    section whose field fails an assertion after a constraint violation of an earlier field (the
+    `SerdeConstraintException` of the hook wrapped by the enclosing `SerializerContext`): the caller gets
+    `SerdeConstraintException`, not the wrapper, and an existing destination keeps its entries (R20); a section given by a `@SerdeDefault` provider is located (R20);
   - skip (C3): the field skipped always is never reported in this direction; on write,
     `@SerdeSkipSerializingIf(IS_EMPTY) @SerdeSize(min = 1) List<String> tags = List.of()` is not
     reported (nothing written), while `tags = List.of("a")` under `@SerdeSize(min = 2)` is written and
@@ -328,7 +332,10 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     restored, so nothing is left written;
   - restore of nested state (C7): with a `ValueDeserializer` registered for `Limits` that updates the
     existing `Limits` instance in place and a list updated in place, a read with a violation leaves the
-    nested fields and the list content as before;
+    nested fields and the list content as before; a destination with an `Arrays.asList` field and a
+    `List.of` field, unchanged by the read, and a constraint error on another field: the error is
+    `SerdeConstraintException` (no `UnsupportedOperationException`) and both lists are as before; an
+    `Arrays.asList` field changed element-wise by the read is restored element-wise;
   - assertions (C5): a `@SerdeAssert(NOT_NULL)` failure on read is raised as `SerdeAssertException`,
     before the constraints;
   - `Plain` and the models without constraint of the existing tests: same results as before (FR-015).
@@ -492,7 +499,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     another thread during an evaluation raises;
   - E10: a wrong type (`slots = "x"`) raises `SerdeEvaluationException` whose partial evaluation holds the
     assertion failures found before it and no constraint violation; on write, a stopped evaluation holds
-    every constraint violation; the assertion failures of a stopped read have the empty path and a message
+    the constraint violations of the fields converted before the error, not those after it; the assertion failures of a stopped read have the empty path and a message
     that names the class (E7); `HolderOfBad` read stops with `SerdeEvaluationException` whose cause is the
     inconsistent declaration; after Java serialization, `getPartialEvaluation()` is empty;
   - E4: the adapter's nested `deserialize` neither records nor marks: with a test engine that checks no
@@ -571,7 +578,10 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   SC-008); a normal read of the parent-plus-child case raises the nested failure first with each engine
   (requirement on spec 003, R14); Jackson `@JsonInclude(NON_NULL)` on `@SerdeLength(min = 1) String s = ""`
   is reported (the empty text is written) and `serializeFields` into an existing `CommentedConfig` leaves
-  its entries and comments as before, `NON_EMPTY` is not reported (M10); with both engines, a write with a
+  its entries and comments as before, `NON_EMPTY` is not reported (M10); that empty `NON_NULL` field
+  followed by a field whose assertion fails gives `SerdeConstraintException` (the written candidate comes
+  first), and followed by a field that violates a constraint gives both violations, in field order (M10);
+  `validate` with the Jackson describer reports the `NON_EMPTY` candidate (C6, over-report only); with both engines, a write with a
   violation into an existing configuration leaves it as before (FR-050); a read into an existing object with a
   Jackson `@JsonMerge` nested object and a `@JsonMerge` list that ends with a violation leaves the nested
   object's fields and the list content as before (C7); with Gson, a parent section read under its
@@ -605,8 +615,10 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   The normal mode is not changed: the post-order of the read assertions is a requirement on spec 003
   (R14), proven by the parent-plus-child case of T033. Add the overload
   `SerdeMetadata.planWrite(source, destination)` (snapshot of the destination, R20) and, in
-  `core/src/main/java/re/neotamia/nightconfig/core/serde/WritePlan.java`, the check of the conditional keys
-  written and the restore in `applyComments` (M10); in
+  `core/src/main/java/re/neotamia/nightconfig/core/serde/WritePlan.java`, the candidates of the
+  conditional keys kept in field order, the choice of the error over the whole list once the written keys
+  are known, the restore in `applyComments`, and the pending error raised in place of a conversion error
+  (M10); in
   `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonSerdeEngine.java` and
   `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonSerdeEngine.java`, one call:
   `serializeFields(source, destination)` calls `planWrite(source, destination)`.

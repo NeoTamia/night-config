@@ -662,6 +662,17 @@ class GsonConversionTest {
         Map<Double, KeyedChain> by = null;
     }
 
+    /** An enum whose constant is written under another name. */
+    enum RenamedConstant {
+        @SerializedName("low") LOW,
+        HIGH
+    }
+
+    /** A holder of a constant of that enum, set by the configuration under its written name. */
+    static class ConstantHolder {
+        RenamedConstant level = null;
+    }
+
     /** A record whose containers hold untyped values. */
     record Bag(String name, List<Object> items, Map<String, Object> extras) {
     }
@@ -1197,6 +1208,16 @@ class GsonConversionTest {
                 "the field Gson binds kept the dictionary of Gson");
         assertInstanceOf(LinkedHashMap.class, read.payload,
                 "the field of a nested type made the excluded field of its holder bound");
+    }
+
+    @Test
+    void anEnumValueOfTheConfigurationIsReadUnderItsWrittenName() {
+        Config source = Config.inMemory();
+        source.set("level", RenamedConstant.LOW);
+
+        ConstantHolder read = engine().deserialize(source, ConstantHolder.class);
+
+        assertEquals(RenamedConstant.LOW, read.level);
     }
 
     @Test

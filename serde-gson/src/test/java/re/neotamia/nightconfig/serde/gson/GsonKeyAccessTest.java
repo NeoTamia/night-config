@@ -185,8 +185,33 @@ class GsonKeyAccessTest {
         }
     }
 
+    /** A class whose static field Gson reads but never writes. */
+    static class ReadOnlyStatic {
+        static Object data = null;
+
+        String name = "n";
+    }
+
     private static GsonSerdeEngine engine() {
         return GsonSerdeEngine.of(new Gson());
+    }
+
+    private static GsonSerdeEngine readingStaticsEngine() {
+        ExclusionStrategy skipOnWrite = new ExclusionStrategy() {
+            @Override
+            public boolean shouldSkipField(FieldAttributes attributes) {
+                return attributes.getName().equals("data");
+            }
+
+            @Override
+            public boolean shouldSkipClass(Class<?> type) {
+                return false;
+            }
+        };
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .addSerializationExclusionStrategy(skipOnWrite)
+                .create());
     }
 
     private static TypeKeys.Section section(GsonSerdeEngine engine, Class<?> type) {
@@ -201,6 +226,16 @@ class GsonKeyAccessTest {
         }
         throw new AssertionError("no entry for the key " + key + " in "
                 + section.entries().stream().map(KeyEntry::key).toList());
+    }
+
+    @Test
+    void aStaticFieldGsonReadsButNeverWritesIsDescribed() {
+        TypeKeys.Section section = section(readingStaticsEngine(), ReadOnlyStatic.class);
+
+        KeyEntry entry = entry(section, "data");
+
+        assertEquals(KeyEntry.Skip.ALWAYS, entry.writeSkip());
+        assertEquals(KeyEntry.Skip.NEVER, entry.readSkip());
     }
 
     @Test

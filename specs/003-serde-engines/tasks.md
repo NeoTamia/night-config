@@ -205,13 +205,16 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   Gson builds for an untyped target is rebuilt, and only when one of its elements changed, so a
   `TreeSet`, a `CopyOnWriteArrayList` or a dictionary of the developer keeps its class and its
   instance, inside a shared static dictionary included; a collection that is not a list is rebuilt
-  in its own kind when one of its elements changed, since it cannot be walked in place. A sorted
-  set of sections is the one container that cannot hold the conversion: Gson reads its elements
-  into a `TreeSet` of its own whose `add` compares them, and a dictionary is not `Comparable`, so
-  the read fails there and the engine turns the `ClassCastException` of Gson into a `SerdeException`
-  that says a sorted set needs comparable elements or a comparator (the seventeenth review). A
-  sorted set of scalars reads and stays sorted, and the comparator of a `TreeSet` already held is
-  not reused, since Gson builds the set of the read. A class that implements `Iterable` without
+  in its own kind when one of its elements changed, since it cannot be walked in place. A sorted set of untyped
+  elements is read with an order of value (`UntypedSortedSets`): two numbers compare by the value of
+  their literal, since the exact number policy of the engine gives an `Integer` and a `Double` for
+  `[1, 2.5]` where a plain Gson gives two `Double`s, and `[1, 1.0]` is the one element Gson keeps
+  (the eighteenth review). Its elements are never sections, which no order compares, so a section
+  is refused with a `SerdeException` that says to declare the type of the elements, or to use a set
+  that does not sort. A sorted set of a declared element type is left to Gson, and when its
+  elements are not comparable the engine turns the `ClassCastException` of Gson into a
+  `SerdeException` that says a sorted set needs comparable elements or a comparator. The comparator
+  of a `TreeSet` already held is not reused, since Gson builds the set of the read. A class that implements `Iterable` without
   being a `Collection` is an object like another, and the conversion follows its fields, which
   Gson builds; the conversion used to take it for a collection and leave its fields alone. `deserialize` and `deserializeFields` both
   follow only the fields their configuration carries at each level, taken from the description of
@@ -1862,6 +1865,14 @@ list of another kind, a set and a collection an adapter built, an immutable list
 an adapter nested too deeply), plus the refusal of an unknown type and the mode probe of an engine
 whose dictionary adapter cannot write (`GsonDescriptionCoverageTest`) and a dictionary key whose
 adapter cannot write (`GsonConversionTest`).
+
+### The coverage of the PR, round eighteen
+
+`UntypedSortedSets` (the order of an untyped sorted set) is at 41/43 lines and 27/32 branches on the
+merged report. Two lines stay uncovered: the fallback of `compareNumbers` for a number with no
+decimal form, a `NaN` or an infinity, which a configuration does not carry (Gson refuses to write
+one unless `serializeSpecialFloatingPointValues` is on, E14), so the decimal order answers first. The
+branch misses are the same guard and the null checks a set of one element does not ask for.
 
 **What stays uncovered, and why.**
 

@@ -930,11 +930,17 @@ its elements changed, so the elements of a `Set` become configurations too; a co
 of yours built, which cannot be rebuilt, keeps its kind when it is a set, and comes back as a list
 otherwise. A graph deeper than 512 levels is a `SerdeException`, since the conversion is recursive.
 
-A sorted set is the one container of an untyped element that cannot hold a section: Gson reads its
-elements into a `TreeSet` of its own, whose `add` compares them, and a dictionary is not
-`Comparable`. Such a set of sections is an error, with a message that says a sorted set needs
-comparable elements or a comparator; a sorted set of scalars reads and stays sorted. The comparator
-of a `TreeSet` you already hold is not reused either, since Gson builds the set of the read.
+A sorted set orders its elements, which is where the number policy of the engine shows: with exact
+numbers, `[1, 2.5]` is an `Integer` and a `Double`, which no natural order compares, where a plain
+Gson reads two `Double`s. The engine therefore reads a sorted set whose element type is untyped
+(`SortedSet<Object>`, or one declared raw) with an order of value: two numbers compare by the value
+of their literal, so `1` and `2.5` are ordered, and `1` and `1.0` are the one element Gson keeps.
+The elements of such a set are never sections, which no order compares: a section is an error that
+says to declare the type of the elements, or to use a set that does not sort. A sorted set of a
+declared element type is left to Gson, whose `TreeSet` orders it, and when those elements are not
+comparable the engine says that a sorted set needs comparable elements or a comparator. The
+comparator of a `TreeSet` you already hold is not reused either, since Gson builds the set of the
+read.
 
 A class that implements `Iterable` without being a `Collection` is an object like another: Gson
 builds it from its fields, and the conversion follows those fields.

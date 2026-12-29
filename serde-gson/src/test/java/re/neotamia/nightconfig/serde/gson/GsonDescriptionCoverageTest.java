@@ -20,6 +20,7 @@ import re.neotamia.nightconfig.json.JsonFormat;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -53,6 +54,13 @@ class GsonDescriptionCoverageTest {
         Bounded<T> next;
 
         T bound;
+    }
+
+    /** Two variables the declaration swaps, so resolving one by the other comes back to it. */
+    static class Pair<A, B> {
+        A first;
+
+        B second;
     }
 
     /** Two fields of one key: Gson refuses the class, so no binding is observed. */
@@ -302,6 +310,19 @@ class GsonDescriptionCoverageTest {
         TypeKeys described = engine().describe(selfBound);
 
         assertInstanceOf(TypeKeys.Section.class, described);
+    }
+
+    /** A cycle of type variables is not followed for ever: the variable it comes back to stays. */
+    @Test
+    void aCycleOfVariablesIsNotFollowedForEver() {
+        TypeVariable<?>[] parameters = Pair.class.getTypeParameters();
+        Type swapped = TypeToken.getParameterized(Pair.class, parameters[1], parameters[0]).getType();
+
+        TypeKeys described = engine().describe(swapped);
+
+        TypeKeys.Section section = assertInstanceOf(TypeKeys.Section.class, described);
+        assertEquals(List.of("first", "second"),
+                section.entries().stream().map(KeyEntry::key).toList());
     }
 
     /** A variable the declaration leaves free keeps the bound its own declaration names. */

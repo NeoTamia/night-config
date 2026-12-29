@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -382,6 +383,18 @@ final class UntypedValues {
      * @return the type to work with
      */
     static Type resolve(Type type, Map<TypeVariable<?>, Type> variables) {
+        return resolve(type, variables, new HashSet<>());
+    }
+
+    /**
+     * @param type      the declared type
+     * @param variables the type arguments of the declaration, by variable
+     * @param followed  the variables this resolution already followed, which it removes on the way
+     *                  back up: a mapping that comes back to one of them is a cycle
+     * @return the type to work with
+     */
+    private static Type resolve(Type type, Map<TypeVariable<?>, Type> variables,
+                                Set<TypeVariable<?>> followed) {
         if (type instanceof TypeVariable<?> variable) {
             Type declared = variables.get(variable);
             if (declared == null || declared == variable) {
@@ -389,11 +402,21 @@ final class UntypedValues {
                 // gives: followed, it resolves to itself for ever (comment 5092373558)
                 return boundOf(variable);
             }
-            return resolve(declared, variables);
+            if (!followed.add(variable)) {
+                // a cycle of mappings, `A` to `B` and `B` to `A`, which `Pair<B, A>` gives: the
+                // variable it comes back to stays as it is, and Gson builds the type
+                // (comment 5092373558)
+                return variable;
+            }
+            try {
+                return resolve(declared, variables, followed);
+            } finally {
+                followed.remove(variable);
+            }
         }
         if (type instanceof WildcardType wildcard) {
             Type[] upper = wildcard.getUpperBounds();
-            return upper.length == 0 ? Object.class : resolve(upper[0], variables);
+            return upper.length == 0 ? Object.class : resolve(upper[0], variables, followed);
         }
         if (type instanceof ParameterizedType parameterized
                 && parameterized.getRawType() instanceof Class<?> raw) {
@@ -401,13 +424,13 @@ final class UntypedValues {
             Type[] resolved = new Type[arguments.length];
             boolean changed = false;
             for (int i = 0; i < arguments.length; i++) {
-                resolved[i] = resolve(arguments[i], variables);
+                resolved[i] = resolve(arguments[i], variables, followed);
                 changed |= resolved[i] != arguments[i];
             }
             return changed ? TypeToken.getParameterized(raw, resolved).getType() : type;
         }
         if (type instanceof GenericArrayType array) {
-            Type component = resolve(array.getGenericComponentType(), variables);
+            Type component = resolve(array.getGenericComponentType(), variables, followed);
             return component == array.getGenericComponentType() ? type
                     : TypeToken.getArray(component).getType();
         }

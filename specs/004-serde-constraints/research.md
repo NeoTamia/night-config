@@ -230,10 +230,12 @@ it is redundant (R1).
     into the configuration, with the value written (the field value or `plan.replacement(path)`). Each
     inclusion rule of the engine is thus kept as it is: with Jackson `@JsonInclude(NON_NULL)`, an empty
     text is written and checked; with `NON_EMPTY` it is not written and not checked; `NON_DEFAULT` and
-    custom filters likewise. A violation of such an entry is raised after the conversion: `serialize`
-    discards its result, while `serializeFields(source, destination)` leaves the written entries in the
-    destination (documented; the default engine, which decides its skips itself, keeps raising before
-    anything is written);
+    custom filters likewise. A violation of such an entry is raised after the conversion, and the
+    destination is restored first: the engines call `SerdeMetadata.planWrite(source, destination)` (an
+    overload added by this spec, one call in each engine module), which takes the same shallow snapshot as
+    `ConstraintCheck.write` (R20); `WritePlan.applyComments(written)`, the call that the protocol already
+    makes after the conversion, runs this check and restores the destination before raising. `serialize`
+    has no destination to restore: its result is discarded;
   - on read, the presence of a key is looked up in the source by the name actually present at each level:
     the key of the entry, else the first of its alternate names that is present (rule M8 of spec 003),
     for the entry and for every section above it; the path reported for a violation stays made of the
@@ -306,7 +308,8 @@ by the user); not atomic (the live object keeps the refused values, refused by t
 - Message of a violation: `<display path>: <reason>, found <value>` (formats in
   [contracts/constraints-api.md](contracts/constraints-api.md) § 6). Message of the exception: the
   count, then one line per violation.
-- The default engine raises it at the end of the walk of the converted value. The check that returns
+- The default engine raises it on read at the end of the walk of the converted value, on write at the
+  end of the conversion, or at the first failed assertion with the violations found before it (R20). The check that returns
   the list without raising it is `ConstraintValidator.validate`.
 
 **Rationale**: the user chose the complete report: an administrator fixes every error in one pass,
@@ -541,12 +544,13 @@ the calls).
   failure) already implies it. The parent-plus-child case of the shared suite (T033) proves it with Gson
   and Jackson, in a normal read as in an evaluation; a red that comes from the normal mode is a gap of
   spec 003, sent back to it, not fixed here.
-- The Gson and Jackson engines check the constraints through the metadata layer of spec 003, with no
-  change to their modules: `SerdeMetadata.planWrite` checks the declarations and validates the source
+- The Gson and Jackson engines check the constraints through the metadata layer of spec 003, with one
+  call changed in each module (`planWrite(source, destination)` in `serializeFields`, R8): `SerdeMetadata.planWrite` checks the declarations and validates the source
   with the resolver `WritePlan.replacement` (after its defaults, before its assertions, M10); `ReadPlan.complete` validates the
   result after its defaults and assertions; `SerdeMetadata.planRead` and `planReadInto` check the
-  declarations of the target first. The two files changed, `SerdeMetadata` and `ReadPlan`, are fork
-  files of spec 003.
+  declarations of the target first. The files changed, `SerdeMetadata`, `WritePlan`, `ReadPlan` and the
+  `serializeFields` of `GsonSerdeEngine` and `JacksonSerdeEngine`, are fork files of spec 003; no
+  upstream line.
 - A shared suite `AbstractConstraintEquivalenceTest` in `test-serde`, run by `serde-gson` and
   `serde-jackson`; each case runs the default engine too and compares both with its expected
   violations, like the equivalence suites of spec 003.

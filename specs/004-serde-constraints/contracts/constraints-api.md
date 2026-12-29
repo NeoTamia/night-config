@@ -247,13 +247,15 @@ Rules (research R8, R11, R12):
   `checkDeclarations`, then constraints and assertions in one walk in the write direction, in the order of
   the default engine (R20): field by field, a field's constraints before its assertions; at the first
   failed assertion, the violations found before it are raised if any, else the assertion error; without
-  a failed assertion, every violation at the end. The walk runs the value of an entry being
+  a failed assertion, every violation at the end. The walk takes as the value of an entry
   `plan.replacement(path)` when `plan.replaces(path)`, the entries whose `writeSkip` is `CONDITIONAL`
   left aside; violations → `SerdeConstraintException`, before any conversion. After the conversion, each
   conditional entry whose key the engine wrote is checked with the value written (the inclusion rule of
   the engine is kept: Jackson `NON_NULL` writes an empty text, which is checked; `NON_EMPTY` does not);
-  a violation of such an entry is raised then, and `serializeFields(source, destination)` leaves the
-  written entries in the destination (R8).
+  a violation of such an entry is raised then, from `WritePlan.applyComments(written)`, after the
+  destination given to the overload `planWrite(source, destination)` (which the engines call in
+  `serializeFields`) is restored to its snapshot (entries and comments), as with the default engine (R8,
+  R20); `serialize` discards its result.
 - M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first; `planReadInto`
   also takes the snapshot of the destination (R8b).
 - M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction

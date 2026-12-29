@@ -15,9 +15,10 @@ description of spec 003 (`ConfigKeyDescriber`), collects every violation with it
 that meets one raises a single `SerdeConstraintException`, and `ConstraintValidator.validate` returns
 the same list without raising it.
 
-The default engine calls the check at its public entry points (one added statement each, in three
-upstream files); the Gson and Jackson engines get it through the metadata layer of spec 003, without
-change to their modules. Patterns are a portable subset of ECMA-262, translated to
+The default engine calls the check at its public entry points (`ObjectSerializer`, `ObjectDeserializer`)
+and at the field hook of `SerializerContext` and `DeserializerContext`, which also serves the evaluation
+of the assertions; the Gson and Jackson engines get it through the metadata layer of spec 003, with one
+call changed in each engine module. Patterns are a portable subset of ECMA-262, translated to
 `java.util.regex` with the ECMA-262 meaning and proven against a committed corpus of ECMA-262
 verdicts.
 
@@ -39,7 +40,7 @@ verdicts.
 
 **Constraints**: no API break (japicmp); upstream files changed only at the places of research R12 and R19 (constitution I, Complexity Tracking); behavior unchanged for the models without constraint (FR-015); tests first (constitution V); spec 003 merged first (research R14).
 
-**Scale/Scope**: 8 annotations, 10 public types (and the nested types of `FieldConstraints`), 7 package-private classes in `core.serde` (`ConstraintReader`, `PortablePattern`, `ConstraintWalker`, `ConstraintCheck`, `EvaluationScope`, `AssertionTest`, `EvaluationPaths`); `AnnotationProcessor` keeps the cause of an invoked method (2 changed lines, R19); 2 upstream files changed at their public entry points (`ObjectSerializer`: 2 routed calls (R20); `ObjectDeserializer`: 2 added statements, 4 routed `return`; research R12); 2 fork files of spec 003 changed (`SerdeMetadata`, `ReadPlan`); 1 shared suite and 2 engine tests.
+**Scale/Scope**: 8 annotations, 10 public types (and the nested types of `FieldConstraints`), 7 package-private classes in `core.serde` (`ConstraintReader`, `PortablePattern`, `ConstraintWalker`, `ConstraintCheck`, `EvaluationScope`, `AssertionTest`, `EvaluationPaths`); `AnnotationProcessor` keeps the cause of an invoked method (2 changed lines, R19); 2 upstream files changed at their public entry points (`ObjectSerializer`: 2 routed calls (R20); `ObjectDeserializer`: 2 added statements, 4 routed `return`; research R12); fork files of spec 003 changed: `SerdeMetadata`, `WritePlan`, `ReadPlan`, and one call in each engine module; 1 shared suite and 2 engine tests.
 
 No "NEEDS CLARIFICATION" remains: the six decisions of the user are in the spec (Clarifications),
 the other choices in [research.md](research.md) (R1 to R20).
@@ -110,7 +111,9 @@ core/src/main/java/re/neotamia/nightconfig/core/serde/
 ├── ObjectSerializer.java          # upstream: 2 routed calls (R12, R20)
 ├── ObjectDeserializer.java        # upstream: 2 added statements, 4 routed return (R12)
 ├── SerdeMetadata.java             # fork (spec 003): declarations and walk in planWrite, planRead, planReadInto
+├── WritePlan.java                 # fork (spec 003): conditional keys checked and destination restored in applyComments
 └── ReadPlan.java                  # fork (spec 003): walk in complete
+serde-gson/.../GsonSerdeEngine.java, serde-jackson/.../JacksonSerdeEngine.java   # fork (spec 003): planWrite(source, destination) in serializeFields
 
 core/src/test/java/re/neotamia/nightconfig/core/serde/
 ├── annotations/ConstraintAnnotationsTest.java

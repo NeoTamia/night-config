@@ -569,7 +569,9 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   E8, and a shared instance on write whose field fails two conditions at each of its paths (E7) (E3,
   SC-008); a normal read of the parent-plus-child case raises the nested failure first with each engine
   (requirement on spec 003, R14); Jackson `@JsonInclude(NON_NULL)` on `@SerdeLength(min = 1) String s = ""`
-  is reported (the empty text is written), `NON_EMPTY` is not (M10); a read into an existing object with a
+  is reported (the empty text is written) and `serializeFields` into an existing `CommentedConfig` leaves
+  its entries and comments as before, `NON_EMPTY` is not reported (M10); with both engines, a write with a
+  violation into an existing configuration leaves it as before (FR-050); a read into an existing object with a
   Jackson `@JsonMerge` nested object and a `@JsonMerge` list that ends with a violation leaves the nested
   object's fields and the list content as before (C7); with Gson, a parent section read under its
   `@SerializedName(alternate = ...)` name whose conditional child key is present gets the child checked,
@@ -600,8 +602,13 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   recorded with their path instead of raised, the scope is marked "constraints checked", and no
   destination is restored (E3, E4); only the outermost entry of a scope frame records and marks (E4).
   The normal mode is not changed: the post-order of the read assertions is a requirement on spec 003
-  (R14), proven by the parent-plus-child case of T033. No change in `serde-gson` nor
-  `serde-jackson`.
+  (R14), proven by the parent-plus-child case of T033. Add the overload
+  `SerdeMetadata.planWrite(source, destination)` (snapshot of the destination, R20) and, in
+  `core/src/main/java/re/neotamia/nightconfig/core/serde/WritePlan.java`, the check of the conditional keys
+  written and the restore in `applyComments` (M10); in
+  `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonSerdeEngine.java` and
+  `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonSerdeEngine.java`, one call:
+  `serializeFields(source, destination)` calls `planWrite(source, destination)`.
   **Done when**: `./gradlew :core:test :test-serde:test :serde-gson:check :serde-jackson:test` (the tests
   of the metadata layer of spec 003 unchanged and green).
   Depends on T034 and T035.
@@ -628,7 +635,7 @@ verification.
   of a map key (R11), the check of a write on the value actually written, each `@SerdeDefault` provider called once (R20), the restored read
   into an existing object (R8b, nested objects and containers updated in place included), the requirement
   that custom skip predicates and write default providers be deterministic for `validate` to predict a write, a real write needing none (C6, R20), the
-  conditional keys of Jackson checked after the conversion (M10), the evaluator of the assertions and constraints (quickstart § 2b, R19), the unsupported Kotlin unsigned types (R15), and the replacement table of the
+  conditional keys of Jackson checked after the conversion with the destination restored (M10), the evaluator of the assertions and constraints (quickstart § 2b, R19), the unsupported Kotlin unsigned types (R15), and the replacement table of the
   `@Spec*` annotations (R16, FR-060).
   **Done when**:
   `for a in SerdeMin SerdeMax SerdeDecimalMin SerdeDecimalMax SerdeLength SerdeSize SerdePattern SerdeAllowedValues SpecIntInRange SpecStringInArray SpecValidator; do grep -q "@$a" README.md || echo "missing $a"; done`

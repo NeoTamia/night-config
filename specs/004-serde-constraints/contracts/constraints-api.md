@@ -421,9 +421,10 @@ Rules:
   instance for each occurrence. When a read stops on another error (E10), the walk cannot run (there is
   no result): the failures collected by the default engine get the empty path ("not located", the
   message names the class of the field); those of the metadata layer keep the path it knows. An instance that the walk does
-  not reach (built by a deserializer of the developer, or a section given by a `@SerdeDefault` provider on
-  write, which builds a new instance) gets an empty path; its message names the declaring class of the
-  field instead of a path.
+  not reach (built by a deserializer of the developer) gets an empty path; its message names the declaring
+  class of the field instead of a path. A section given by a `@SerdeDefault` provider on write is reached:
+  the field hook records the edge from the default value to its (instance, field), and the walk descends
+  into it (R20).
 - E8. **Order**: `constraintViolations` in pre-order (a field before the fields of its value), in both
   directions. `assertionFailures` in the order of the conversion: on write, pre-order (a field is
   asserted before its value is written); on read, post-order (the fields of a nested section before the

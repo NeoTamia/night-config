@@ -71,14 +71,30 @@ final class JsonTreeConverter {
         }
     }
 
-    private final Decisions decisions;
-
-    JsonTreeConverter() {
-        this(Decisions.NONE);
+    /**
+     * How an enum value of the configuration is written: Gson writes a constant under the name its
+     * adapter gives it, which {@code @SerializedName} changes, and the read of the tree is the read
+     * of Gson.
+     */
+    interface Enums {
+        /**
+         * @param constant a constant of an enum
+         * @return the value Gson writes for it
+         */
+        @NotNull
+        JsonElement written(@NotNull Enum<?> constant);
     }
 
-    JsonTreeConverter(@NotNull Decisions decisions) {
+    private final Decisions decisions;
+    private final Enums enums;
+
+    JsonTreeConverter(@NotNull Enums enums) {
+        this(Decisions.NONE, enums);
+    }
+
+    JsonTreeConverter(@NotNull Decisions decisions, @NotNull Enums enums) {
         this.decisions = decisions;
+        this.enums = enums;
     }
 
     /**
@@ -180,7 +196,7 @@ final class JsonTreeConverter {
             return new JsonPrimitive(String.valueOf(character));
         }
         if (value instanceof Enum<?> constant) {
-            return new JsonPrimitive(constant.name());
+            return enums.written(constant);
         }
         throw new SerdeException("No JSON representation for the value at " + render(path) + ": "
                 + value.getClass().getName(), null, path);

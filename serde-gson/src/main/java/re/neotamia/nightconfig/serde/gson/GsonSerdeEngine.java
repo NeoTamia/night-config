@@ -78,7 +78,7 @@ public final class GsonSerdeEngine
         implements ConfigSerializer, ConfigDeserializer, ConfigKeyDescriber {
 
     private final Gson gson;
-    private final JsonTreeConverter converter = new JsonTreeConverter();
+    private final JsonTreeConverter converter;
     private final GsonKeyDescriber keyDescriber;
     private final GsonErrorLocator locator;
     private final ExistingInstanceReader existingInstances;
@@ -104,6 +104,10 @@ public final class GsonSerdeEngine
 
     private GsonSerdeEngine(@NotNull Gson supplied) {
         this.gson = derive(supplied);
+        // an enum value of the configuration is written as Gson writes the constant, so that a
+        // @SerializedName is used and the read of the tree is the read of Gson
+        this.converter = new JsonTreeConverter(
+                constant -> gson.toJsonTree(constant, constant.getDeclaringClass()));
         this.keyDescriber = new GsonKeyDescriber(gson);
         // one locator per engine: it describes through the cache of the engine, and keeps one
         // default Gson for the comparisons of adapters

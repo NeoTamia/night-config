@@ -116,19 +116,19 @@ final class GsonKeyDescriber {
 
     private List<KeyEntry> entries(Type type, Class<?> raw) {
         Set<String> written = probe.writtenKeys(type);
-        List<GsonFields.Candidate> candidates = new ArrayList<>();
-        for (GsonFields.Candidate candidate : GsonFields.candidates(gson, raw)) {
-            // a static field is not a key by default, and is one when the exclusions of the
-            // instance keep the static fields: the probe says which it is
-            if (!Modifier.isStatic(candidate.field().getModifiers())
-                    || written.contains(candidate.key())) {
-                candidates.add(candidate);
-            }
-        }
+        // the read is observed for every candidate, statics included: a static field is not a key
+        // by default, and is one as soon as the exclusions of the instance keep it on one side
+        List<GsonFields.Candidate> candidates = GsonFields.candidates(gson, raw);
         Set<String> skipped = probe.skippedOnRead(type, candidates.stream()
                 .map(GsonFields.Candidate::key).toList());
         List<KeyEntry> entries = new ArrayList<>(candidates.size());
         for (GsonFields.Candidate candidate : candidates) {
+            if (Modifier.isStatic(candidate.field().getModifiers())
+                    && !written.contains(candidate.key())
+                    && skipped.contains(candidate.key())) {
+                // a static field neither written nor read is not a key at all
+                continue;
+            }
             entries.add(new KeyEntry(candidate.javaName(), kindOf(raw), candidate.key(),
                     alternateKeys(candidate), candidate.valueType(),
                     written.contains(candidate.key()) ? KeyEntry.Skip.NEVER : KeyEntry.Skip.ALWAYS,

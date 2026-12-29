@@ -380,10 +380,12 @@ reimplements the reading and the semantics, refused by the user).
 - the path of a violation is made of the `KeyEntry.key` of each section, the index or the map key;
 - **write**: the value checked for an entry is given by a resolver
   `(Object instance, KeyEntry entry, Object fieldValue, List<Object> path) -> Object`: the value of the
-  field, or its default value (R8). The default engine resolves it with
-  `ObjectSerializer.findDefaultValueSupplier` (package-private, existing), so a `@SerdeDefault`
-  provider is called once by the check and once by the conversion (documented in the Javadoc of the
-  annotations: a provider must not have side effects); the metadata layer resolves it with
+  field, or its default value (R8). This resolver serves `ConstraintValidator.validate` only, which
+  predicts a write without converting: with the default engine it resolves the default with
+  `ObjectSerializer.findDefaultValueSupplier` (package-private, existing), so its verdict equals the
+  write only if the default providers and skip predicates are deterministic (C6). A real write of the
+  default engine does not use it: the value is checked at the field hook of `SerializerContext`, on the
+  value the engine writes, and each provider is called once (R20). The metadata layer resolves it with
   `WritePlan.replacement(path)` (spec 003), which calls no provider again. The walk descends into the
   resolved value;
 - **read**: the walk also receives the raw source of the conversion (the configuration or the value

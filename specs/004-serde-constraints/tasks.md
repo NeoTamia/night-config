@@ -625,9 +625,9 @@ verification.
   access and the check (the snippets of [quickstart.md](quickstart.md) § 2), the Kotlin and record notes
   (R15), the limit of the describer of a deserializer alone (R11), the cost of a match and the patterns to
   avoid (contract pattern-subset § 4), the exactness against the editors (R3), the path of a `Set` and
-  of a map key (R11), the second call of a `@SerdeDefault` provider on write (R11), the restored read
+  of a map key (R11), the check of a write on the value actually written, each `@SerdeDefault` provider called once (R20), the restored read
   into an existing object (R8b, nested objects and containers updated in place included), the requirement
-  that custom skip predicates and write default providers be deterministic during a write (R11), the
+  that custom skip predicates and write default providers be deterministic for `validate` to predict a write, a real write needing none (C6, R20), the
   conditional keys of Jackson checked after the conversion (M10), the evaluator of the assertions and constraints (quickstart § 2b, R19), the unsupported Kotlin unsigned types (R15), and the replacement table of the
   `@Spec*` annotations (R16, FR-060).
   **Done when**:

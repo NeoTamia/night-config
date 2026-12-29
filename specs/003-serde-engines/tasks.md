@@ -231,7 +231,7 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   `aReadNeverWritesIntoTheCollectionsOfADeveloperDictionary`,
   `aReadDoesNotWalkTheTransientGraphOfTheDestination`,
   `aDeepGraphBehindATransientFieldIsNotWalked`, `aValueNestedTooDeepIsAnError`, and
-  `theDictionaryOfAConstructorFollowsTheUntypedDictionaryOfTheBound`).
+  `theDictionaryOfAConstructorIsLeftAsItIs`).
 - **E15: `NaN` and infinity.** The default engine writes `NaN` to TOML (its `supportsType` accepts a
   `double`); Gson refuses a special floating point value unless the instance is built with
   `serializeSpecialFloatingPointValues()`, which FR-004 forbids adding (it would change what the

@@ -355,6 +355,79 @@ class GsonConversionTest {
         assertFalse(read.parentData() instanceof UnmodifiableConfig);
     }
 
+    /** A dictionary whose keys are enums renamed by Gson. */
+    static class RenamedDictionary {
+        Map<RenamedLevelForMap, Integer> entries = new LinkedHashMap<>();
+    }
+
+    /** An enum written under another name, used as a key. */
+    enum RenamedLevelForMap {
+        @SerializedName("low")
+        LOW,
+        @SerializedName("hi")
+        HIGH
+    }
+
+    /** A field with a primary key and an alternate one, whose value is a section. */
+    static class BothKeys {
+        @SerializedName(value = "first", alternate = {"second"})
+        Filled payload = null;
+    }
+
+    @Test
+    void aDictionaryIsWrittenWithTheTextOfItsKeysUnlessGsonWritesTheirAdapter() {
+        RenamedDictionary source = new RenamedDictionary();
+        source.entries.put(RenamedLevelForMap.HIGH, 2);
+
+        Config simple = writeFields(engine(), source);
+        Config complex = writeFields(GsonSerdeEngine.of(new GsonBuilder()
+                .enableComplexMapKeySerialization()
+                .create()), source);
+
+        assertEquals((Object) 2, simple.get("entries.HIGH"));
+        assertNull(simple.get("entries.hi"));
+        assertEquals((Object) 2, complex.get("entries.hi"));
+        assertNull(complex.get("entries.HIGH"));
+    }
+
+    @Test
+    void aKeyOfADictionaryIsPairedByTheNameOfItsMode() {
+        assertEquals((Object) RenamedLevelForMap.HIGH,
+                engine().readKey("HIGH", RenamedLevelForMap.class));
+        assertEquals((Object) RenamedLevelForMap.HIGH,
+                GsonSerdeEngine.of(new GsonBuilder().enableComplexMapKeySerialization().create())
+                        .readKey("hi", RenamedLevelForMap.class));
+    }
+
+    @Test
+    void aFieldFilledByItsPrimaryKeyAndItsAlternateKeyKeepsTheLastValueRead() {
+        BothKeys first = engine().deserialize(bothKeys("a", "b"), BothKeys.class);
+        BothKeys second = engine().deserialize(bothKeys("b", "a"), BothKeys.class);
+
+        assertEquals("b", valueOf(first.payload));
+        assertEquals("a", valueOf(second.payload));
+    }
+
+    private static Config bothKeys(String firstMember, String secondMember) {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("first", extra(firstMember));
+        source.set("second", extra(secondMember));
+        return source;
+    }
+
+    private static Config extra(String member) {
+        Config section = JsonFormat.fancyInstance().createConfig();
+        Config extra = JsonFormat.fancyInstance().createConfig();
+        extra.set(member, 1);
+        section.set("extra", extra);
+        return section;
+    }
+
+    private static Object valueOf(Filled filled) {
+        assertInstanceOf(UnmodifiableConfig.class, filled.extra);
+        return ((UnmodifiableConfig) filled.extra).entrySet().iterator().next().getKey();
+    }
+
     private static GsonSerdeEngine engine() {
         return GsonSerdeEngine.of(new Gson());
     }

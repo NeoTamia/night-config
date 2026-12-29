@@ -225,6 +225,22 @@ class GsonErrorTest {
         SerdeException error = assertThrows(SerdeException.class,
                 () -> failingEngine().serializeFields(source, config()));
 
+        // a simple dictionary key is written with the text of the key, not with its adapter
+        assertEquals(List.of("entries", "HIGH"), error.getConfigPath());
+    }
+
+    @Test
+    void aKeyOfAComplexDictionaryIsNamedAsItsAdapterWritesIt() {
+        GsonSerdeEngine engine = GsonSerdeEngine.of(new GsonBuilder()
+                .registerTypeAdapter(Failing.class, failingAdapter())
+                .enableComplexMapKeySerialization()
+                .create());
+        RenamedKeyMap source = new RenamedKeyMap();
+        source.entries.put(RenamedLevel.HIGH, new Failing(2));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(source, config()));
+
         assertEquals(List.of("entries", "hi"), error.getConfigPath());
     }
 

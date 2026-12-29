@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.TypeAdapter;
+import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -22,6 +23,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -100,11 +102,19 @@ public final class GsonSerdeEngine
             return GsonSerdeEngine.this.readKey(name, keyType);
         }
     };
+    /**
+     * Whether the instance of Gson writes a dictionary as pairs of key and value, which
+     * {@code enableComplexMapKeySerialization()} turns on: a simple key is written with its text,
+     * whatever its adapter writes.
+     */
+    private final boolean complexMapKeys;
+
     /** The types the describer refuses: the fallback of a read is decided once per type. */
     private final Set<Type> unreadable = ConcurrentHashMap.newKeySet();
 
     private GsonSerdeEngine(@NotNull Gson supplied) {
         this.gson = derive(supplied);
+        this.complexMapKeys = writesAdapterKeys(gson);
         // an enum value of the configuration is written as Gson writes the constant, so that a
         // @SerializedName is used and the read of the tree is the read of Gson
         this.converter = new JsonTreeConverter(
@@ -289,7 +299,7 @@ public final class GsonSerdeEngine
         for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
             for (KeyEntry key : GsonFields.readEntries(description, entry.getKey(),
                     boundFields)) {
-                fields.putIfAbsent(key.field(), entry.getValue());
+                fields.put(key.field(), entry.getValue());
             }
         }
         return fields;
@@ -332,6 +342,11 @@ public final class GsonSerdeEngine
      */
     @SuppressWarnings("unchecked")
     @NotNull String writtenKey(@NotNull Object key, @NotNull Type keyType) {
+        if (!complexMapKeys) {
+            // Gson writes a simple key with the text of the key, which is the name of an enum
+            // constant and not its @SerializedName (code review of the PR, comment 5091600239)
+            return String.valueOf(key);
+        }
         try {
             TypeAdapter<Object> adapter =
                     (TypeAdapter<Object>) gson.getAdapter(TypeToken.get(keyType));
@@ -339,7 +354,7 @@ public final class GsonSerdeEngine
             return tree != null && tree.isJsonPrimitive()
                     ? tree.getAsString() : String.valueOf(key);
         } catch (RuntimeException exception) {
-            // a key the adapter cannot write is named by its text, as before
+            // a key the adapter cannot write is named by its text
             return String.valueOf(key);
         }
     }
@@ -363,12 +378,76 @@ public final class GsonSerdeEngine
      */
     @SuppressWarnings("unchecked")
     @Nullable Object readKey(@NotNull String name, @NotNull Type keyType) {
+        if (!complexMapKeys) {
+            // the name of a simple key is the text of the key: an enum pairs with the constant
+            // whose text it is, before the adapter is asked for the written name
+            Object byText = keyOfText(name, keyType);
+            if (byText != null) {
+                return byText;
+            }
+        }
         try {
             TypeAdapter<?> adapter = gson.getAdapter(TypeToken.get(keyType));
             return ((TypeAdapter<Object>) adapter).fromJsonTree(new JsonPrimitive(name));
         } catch (RuntimeException exception) {
             // a name Gson cannot read is a key of none of the values of the dictionary
             return null;
+        }
+    }
+
+    /**
+     * @param name    the name of a key of a dictionary written by a simple mode
+     * @param keyType the declared type of the keys
+     * @return the key whose text is that name, or null when none of them has that text
+     */
+    private @Nullable Object keyOfText(@NotNull String name, @NotNull Type keyType) {
+        Class<?> raw = UntypedValues.rawOf(keyType);
+        if (raw != null && raw.isEnum()) {
+            for (Object constant : raw.getEnumConstants()) {
+                if (String.valueOf(constant).equals(name)) {
+                    return constant;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A key whose text and written form differ, so that the mode of a dictionary is observed
+     * rather than guessed: the mode has no public accessor.
+     */
+    private enum ModeProbe {
+        @SerializedName("written")
+        TEXT;
+
+        @Override
+        public String toString() {
+            return "text";
+        }
+    }
+
+    /**
+     * The mode of the dictionaries of an instance of Gson, observed on a one entry dictionary
+     * whose key writes another text than its own: a simple key is named by its text, and
+     * {@code enableComplexMapKeySerialization()} makes Gson name it by what its adapter writes.
+     *
+     * @param gson an instance of Gson
+     * @return true if a simple key is written with the form of its adapter
+     */
+    private static boolean writesAdapterKeys(@NotNull Gson gson) {
+        Map<ModeProbe, Integer> probe = new LinkedHashMap<>();
+        probe.put(ModeProbe.TEXT, 1);
+        try {
+            JsonElement tree = gson.toJsonTree(probe,
+                    new TypeToken<Map<ModeProbe, Integer>>() {
+                    }.getType());
+            if (tree instanceof JsonObject object) {
+                return object.has("written");
+            }
+            // a dictionary of complex keys is written as pairs, which is the mode of the adapter
+            return tree != null && tree.isJsonArray();
+        } catch (RuntimeException exception) {
+            return false;
         }
     }
 

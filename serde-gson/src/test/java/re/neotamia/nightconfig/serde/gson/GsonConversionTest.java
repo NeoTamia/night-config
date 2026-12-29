@@ -39,6 +39,7 @@ import java.util.TreeSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -528,6 +529,29 @@ class GsonConversionTest {
         Chain next = null;
     }
 
+    /** A destination whose constructor builds a deep chain of typed nodes. */
+    static class DeepChain {
+        Chain chain = chainOf(600);
+        String name = "n";
+
+        private static Chain chainOf(int length) {
+            Chain head = new Chain();
+            Chain current = head;
+            for (int index = 0; index < length; index++) {
+                current.next = new Chain();
+                current = current.next;
+            }
+            return head;
+        }
+    }
+
+    /** The same, behind a transient field. */
+    static class TransientDeepChain {
+        String name = "n";
+
+        transient Chain chain = DeepChain.chainOf(600);
+    }
+
     /** An untyped value written by an adapter of the developer. */
     static class AdaptedMapHolder {
         @JsonAdapter(UntypedMapAdapter.class)
@@ -791,6 +815,40 @@ class GsonConversionTest {
     }
 
     @Test
+    void aReadNeverWritesIntoTheDictionariesOfADeveloperDictionary() {
+        SHARED.clear();
+        SHARED.put("dictionary", new LinkedHashMap<>(Map.of("k", 1)));
+        Object dictionary = SHARED.get("dictionary");
+
+        engine().deserialize(configWithSection("name", 1), SharedDictionary.class);
+
+        assertSame(dictionary, SHARED.get("dictionary"),
+                "the read wrote into a shared dictionary");
+    }
+
+    @Test
+    void aDeepChainOfTypedValuesThatTheReadDoesNotCarryIsNotAnError() {
+        Config source = Config.inMemory();
+        source.set("name", "x");
+
+        DeepChain read = engine().deserialize(source, DeepChain.class);
+
+        assertEquals("x", read.name);
+        assertNotNull(read.chain);
+    }
+
+    @Test
+    void aDeepChainBehindATransientFieldIsNotAnError() {
+        Config source = Config.inMemory();
+        source.set("name", "x");
+
+        TransientDeepChain read = engine().deserialize(source, TransientDeepChain.class);
+
+        assertEquals("x", read.name);
+        assertNotNull(read.chain);
+    }
+
+    @Test
     void aValueNestedTooDeepIsAnError() {
         Config source = configWithSection("value", 1);
         for (int index = 0; index < 600; index++) {
@@ -847,18 +905,15 @@ class GsonConversionTest {
     }
 
     @Test
-    void theDictionaryOfAConstructorFollowsTheUntypedDictionaryOfTheBound() {
+    void theDictionaryOfAConstructorIsLeftAsItIs() {
         Config source = Config.inMemory();
-        boolean untypedIsALinkedHashMap =
-                new Gson().fromJson("{}", Object.class).getClass() == LinkedHashMap.class;
 
         WithDefaultMap read = engine().deserialize(source, WithDefaultMap.class);
 
-        // Gson 2.15.0 represents an untyped dictionary with java.util.LinkedHashMap, the class of
-        // this constructor default, so the value is converted like the one Gson read; 2.10.1 uses
-        // an internal class and keeps the default (E14)
-        assertEquals(untypedIsALinkedHashMap, read.anything instanceof UnmodifiableConfig,
-                "the dictionary of the constructor: " + read.anything.getClass().getName());
+        // the configuration carries no key for the field: the read replaces nothing there, so the
+        // dictionary of the constructor is not one Gson built (E14)
+        assertInstanceOf(LinkedHashMap.class, read.anything,
+                "the read replaced the dictionary of the constructor");
     }
 
     @Test

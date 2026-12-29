@@ -1,10 +1,13 @@
 package re.neotamia.nightconfig.serde.gson;
 
+import com.google.gson.FieldNamingStrategy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.InstanceCreator;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.TypeAdapter;
+import com.google.gson.annotations.SerializedName;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.junit.jupiter.api.Test;
@@ -14,6 +17,8 @@ import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.json.JsonFormat;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -31,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Reading into an existing object (contract engine-modules G4, FR-018): Gson has no merge, the
@@ -144,8 +150,48 @@ class GsonExistingObjectTest {
         transient DeepNode chain;
     }
 
+    /** A destination whose untyped field shares its key with a field Gson does not read. */
+    static class CollidingTransient {
+        transient Object data = null;
+
+        @SerializedName("data")
+        Object payload = null;
+    }
+
+    /** The same, the field that Gson does not read being static. */
+    static class CollidingStatic {
+        static Object data = null;
+
+        @SerializedName("data")
+        Object payload = null;
+    }
+
+    /** A destination whose field the naming strategy gives an alternate name. */
+    static class Aliased {
+        Object extras = null;
+    }
+
+    /** A destination whose static field Gson binds, since the exclusions keep the statics. */
+    static class BindingStatic {
+        static Object shared = null;
+
+        String name = "n";
+    }
+
     private static GsonSerdeEngine engine() {
         return GsonSerdeEngine.of(new Gson());
+    }
+
+    private static GsonSerdeEngine bindingStaticsEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .excludeFieldsWithModifiers(Modifier.TRANSIENT)
+                .create());
+    }
+
+    private static GsonSerdeEngine aliasingEngine() {
+        return GsonSerdeEngine.of(new GsonBuilder()
+                .setFieldNamingStrategy(new AliasingStrategy())
+                .create());
     }
 
     @Test
@@ -384,5 +430,98 @@ class GsonExistingObjectTest {
 
         assertEquals(5, destination.a);
         assertEquals(6, destination.b);
+    }
+
+    @Test
+    void aKeyOfATransientFieldGoesToTheFieldGsonBinds() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        Config section = source.createSubConfig();
+        section.set("a", 1);
+        source.set("data", section);
+        CollidingTransient destination = new CollidingTransient();
+
+        engine().deserializeFields(source, destination);
+
+        assertInstanceOf(UnmodifiableConfig.class, destination.payload,
+                "the read filled the transient field of the same key");
+    }
+
+    @Test
+    void aKeyOfAStaticFieldGoesToTheFieldGsonBinds() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        Config section = source.createSubConfig();
+        section.set("a", 1);
+        source.set("data", section);
+        CollidingStatic destination = new CollidingStatic();
+
+        engine().deserializeFields(source, destination);
+
+        assertInstanceOf(UnmodifiableConfig.class, destination.payload,
+                "the read filled the static field of the same key");
+    }
+
+    @Test
+    void aKeyOfAnAlternateNameOfTheNamingStrategyIsConverted() {
+        assumeTrue(hasAlternateNames(),
+                "FieldNamingStrategy.alternateNames appears in Gson 2.13.1");
+        Config source = JsonFormat.fancyInstance().createConfig();
+        Config section = source.createSubConfig();
+        section.set("a", 1);
+        source.set("legacyExtras", section);
+        Aliased destination = new Aliased();
+
+        aliasingEngine().deserializeFields(source, destination);
+
+        assertInstanceOf(UnmodifiableConfig.class, destination.extras,
+                "the alternate name of the naming strategy was not bound");
+    }
+
+    @Test
+    void aStaticFieldThatGsonBindsIsConvertedToo() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        Config section = source.createSubConfig();
+        section.set("a", 1);
+        source.set("shared", section);
+        source.set("name", "x");
+        BindingStatic.shared = null;
+
+        bindingStaticsEngine().deserialize(source, BindingStatic.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, BindingStatic.shared,
+                "the static field Gson binds kept the dictionary of Gson");
+    }
+
+    @Test
+    void theGsonOfAReadIsBuiltOncePerClass() {
+        ExistingInstanceReader reader = new ExistingInstanceReader(new Gson());
+
+        reader.readInto(new JsonObject(), new Partial());
+        reader.readInto(new JsonObject(), new Partial());
+        reader.readInto(new JsonObject(), new Node());
+
+        assertEquals(2, reader.builds(), "a Gson was built for every read");
+    }
+
+    private static boolean hasAlternateNames() {
+        try {
+            FieldNamingStrategy.class.getMethod("alternateNames", Field.class);
+            return true;
+        } catch (NoSuchMethodException exception) {
+            return false;
+        }
+    }
+
+    /** A naming strategy that declares the method added in Gson 2.13.1, without overriding it. */
+    static class AliasingStrategy implements FieldNamingStrategy {
+
+        @Override
+        public String translateName(Field field) {
+            return field.getName();
+        }
+
+        @SuppressWarnings("unused")
+        public List<String> alternateNames(Field field) {
+            return field.getName().equals("extras") ? List.of("legacyExtras") : List.of();
+        }
     }
 }

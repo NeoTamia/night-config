@@ -470,7 +470,29 @@ public final class GsonSerdeEngine
                                            List<Object> path) {
         String where = path.isEmpty() ? "" : " at " + JsonTreeConverter.render(path);
         return new SerdeException("Error while converting " + action + " with Gson" + where + ": "
-                + cause.getMessage(), cause, path);
+                + cause.getMessage() + sortedSetHint(cause), cause, path);
+    }
+
+    /**
+     * The explanation a sorted set is missing when Gson fails on one: it reads the elements of a
+     * {@code SortedSet} into a {@code TreeSet} of its own, whose {@code add} compares them, and the
+     * sections of an untyped element are dictionaries, which are not {@code Comparable}. Gson
+     * reports nothing but a {@code ClassCastException} naming {@code Comparable}, so the hint is
+     * added on that message, at both bounds of Gson (E14).
+     *
+     * @param cause the failure of Gson
+     * @return the sentence to append to the message, empty when the failure is another one
+     */
+    private static String sortedSetHint(@NotNull RuntimeException cause) {
+        for (Throwable current = cause; current != null; current = current.getCause()) {
+            if (current instanceof ClassCastException
+                    && String.valueOf(current.getMessage()).contains("java.lang.Comparable")) {
+                return ". A sorted set orders its elements, and the sections Gson reads for an"
+                        + " untyped element are not Comparable: declare the type of the elements,"
+                        + " or use a set that does not sort (E14)";
+            }
+        }
+        return "";
     }
 
     private static Gson derive(@NotNull Gson supplied) {

@@ -334,7 +334,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   (package-private, final; R11; data-model § 6.1 `ConstraintWalker.direction`,
   `ConstraintWalker.resolver`, `ConstraintWalker.path`, `ConstraintWalker.ancestors`,
   `ConstraintWalker.violations`, `ConstraintWalker.source`, `ConstraintWalker.described`): walk with a
-  `ConfigKeyDescriber`, depth first in the order of `TypeKeys.Section.entries()`, skips of R8, value of
+  `ConfigKeyDescriber`, depth first in the order of `TypeKeys.Section.entries()`, skips of R8 (write skip
+  predicates on the raw value, before the default; a skipped entry is not descended), value of
   a record component read from its private field, descent only into a class that may reach a
   constraint and never into a JDK module, `trySetAccessible()` failure stops the descent, descent into
   collections, arrays and map values (path element `String.valueOf(key)`), `describe` memoized for the
@@ -393,7 +394,9 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   - `validate` of a valid `ServerConfig` gives `[]`; of an invalid one, the same violations (paths,
     constraints, values, order) as the `SerdeConstraintException` of `serializeFields` of the same
     object (C6); never raises it; `WithDefault` (an empty text replaced by its `SERIALIZING` default)
-    and `WithSkip` give the write verdict; a cycle (`a.next = a`) terminates; one `Backup` instance put at two indexes of `backups` is reported at both paths (E11);
+    and `WithSkip` give the write verdict; `@SerdeSkipSerializingIf(IS_NULL)` with
+    `@SerdeDefault(whenValue = IS_NULL)` on a null field reports nothing (skip decided on the raw value,
+    R8); a cycle (`a.next = a`) terminates; one `Backup` instance put at two indexes of `backups` is reported at both paths (E11);
   - for 100% of a corpus of values per constraint kind, `FieldConstraints.violatedBy` agrees with the
     read of a configuration that holds the value (US2-5, SC-002);
   - `checkDeclarations(ServerConfigWithBadNested.class)` (an inconsistent field in a section reached
@@ -425,8 +428,13 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   next to a failing `NOT_EMPTY`; an assertion of phase `SERIALIZING` only; `CUSTOM` checks that throw as a
   static method of `customClass`, as an instance method and as a `Predicate` field; a check whose name is
   not found; a parent field with a `CUSTOM` check that holds a nested section with a failing field; one
-  instance shared by two keys on write; a record with a nested class; a `@SerdeDefault` provider that
-  returns null for an `int` field with `NOT_NULL`):
+  instance shared by two keys on write; one `Inner` shared at a field of a superclass, two fields, a
+  `List` element and a `Map` value, whose field fails `NOT_EMPTY` and `CUSTOM` (10 failures over 5 paths),
+  and a stateful check that passes at its first path and fails at its second; a record with a nested
+  class; a `@SerdeDefault` provider that returns null for an `int` field with `NOT_NULL`;
+  `@SerdeAssert({NOT_NULL, CUSTOM}, customCheck = "isEven") @SerdeDefault(provider = "nothing") int slots`
+  with a provider that returns null; an adapter that calls `ObjectDeserializer.deserialize` on a nested
+  value; a field with a custom `@SerdeSkipSerializingIf` predicate; `HolderOfBad` of T019):
   - `evaluateRead`: one failure per failed condition of the `DESERIALIZING` and `BOTH` phases, with its
     annotation, its condition, its value (`null` for `NOT_NULL`) and its path (`["owner"]`,
     `["limits", "players"]`, `["backups", 1, "name"]`); the section with assertions only and the model
@@ -438,9 +446,13 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     field (post-order); on write the reverse (pre-order); constraint violations pre-order in both;
   - `evaluateWrite`: the constraint violations of the write, then the failures of the `SERIALIZING` and
     `BOTH` phases; the shared instance gets one failure per path, at its two paths, and its constraint
-    violations are reported at both paths too (E11); a section given by a `@SerdeDefault` provider gets an
+    violations are reported at both paths too (E11); the shared `Inner` gets its two failures at each of
+    its five paths, none "not located", and the stateful check fails at its second path only (E7, test
+    counting); a section given by a `@SerdeDefault` provider gets an
     empty path and a message that names the class (E7); `result()` is null; `evaluateWrite(null)` is empty;
-  - `{NOT_NULL, CUSTOM}` on null: one failure, condition `NOT_NULL`; `CUSTOM` that throws next to a
+  - `{NOT_NULL, CUSTOM}` on null: one failure, condition `NOT_NULL`; the `slots` case: one `NOT_NULL`
+    failure, `isEven` called 0 times, no `CUSTOM` failure (E5); a check made inaccessible stops the
+    evaluation as a "not called" error (E6); `CUSTOM` that throws next to a
     failing `NOT_EMPTY`: two failures (E5); each check is called once per value (a counting check);
   - the three throwing shapes: each failure's `cause()` is the exception thrown by the check, the fields
     after it still evaluated (E6, FR-036); outside an evaluation, the static check's error has the
@@ -453,7 +465,12 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     result and the outer evaluation goes on; a normal conversion inside a check raises; a conversion on
     another thread during an evaluation raises;
   - E10: a wrong type (`slots = "x"`) raises `SerdeEvaluationException` whose partial evaluation holds the
-    failures found before it; the `@SerdeDefault` null for an `int` stops at the assignment with the
+    assertion failures found before it and no constraint violation; on write, a stopped evaluation holds
+    every constraint violation; `HolderOfBad` read stops with `SerdeEvaluationException` whose cause is the
+    inconsistent declaration; after Java serialization, `getPartialEvaluation()` is empty;
+  - E4: the adapter's nested `deserialize` neither records nor marks: with a test engine that checks no
+    constraint itself, the outer violations are still computed by the fallback walk; a nested constraint
+    violation stops the evaluation; the `@SerdeDefault` null for an `int` stops at the assignment with the
     `NOT_NULL` failure in the partial evaluation;
   - `SerdeConstraints.evaluator` is empty for a context of a test engine without describer; with a test
     engine that has a describer and checks no constraint itself, the evaluator computes the constraint
@@ -466,7 +483,9 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   `SerdeEvaluationException.java` (public final, transient partial evaluation), `EvaluationScope.java`
   (package-private; per-thread stack, `finally`, suspension while the checks run, `AssertionTest`,
   `checkAssertions`, each condition resolved and tested once on a one-condition view of the annotation,
-  cause unwrapped through the three shapes, flag "constraints checked"; E1, E2, E5, E6; data-model § 6),
+  `CUSTOM` skipped for null with a primitive parameter, only `InvocationTargetException` as "the check
+  threw", cause unwrapped through the shapes, a count of the tests per (instance, field), flag
+  "constraints checked" and a count of entries per frame; E1, E2, E4 to E7; data-model § 6),
   `EvaluationPaths.java` (package-private; `mayReachCheck`, `IdentityHashMap` of paths, ancestors; E7,
   E11), `SerdeEvaluator.java` (public final; R19; order E8; E4 fallback walk; E10 wrapping),
   `SerdeConstraints.evaluator(SerdeContext)`; in `ConstraintCheck.java`, record the violations in an
@@ -520,8 +539,10 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   with both engines (M10); a read into an existing object restores it with both engines (M12); the
   evaluation cases (`SerdeConstraints.evaluator` of a context of each engine): `evaluateRead` and
   `evaluateWrite` give the same assertion failures and constraint violations, in the same order, as with
-  the default engine, a `CUSTOM` that throws included, and the parent-plus-child case of T029 in the order
-  of E8 (E3, SC-008); the renamed field
+  the default engine, a `CUSTOM` that throws included, the parent-plus-child case of T029 in the order of
+  E8, and a shared instance on write whose field fails two conditions at each of its paths (E7) (E3,
+  SC-008); a normal read of the parent-plus-child case raises the nested failure first with each engine
+  (requirement on spec 003, R14); the renamed field
   is reported under the key of the engine (US4-3, FR-051). Add
   `test-serde/src/test/java/re/neotamia/nightconfig/serde/testkit/DefaultEngineConstraintEquivalenceTest.java`,
   which runs the suite with the default engine as the tested engine (`@SerdeKey` for the rename).
@@ -546,8 +567,9 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   at the end of `complete`, with the source kept by the plan; restore of the destination on a
   violation); in an active `EvaluationScope`, the assertions of M3 and the constraint violations are
   recorded with their path instead of raised, the scope is marked "constraints checked", and no
-  destination is restored (E3, E4); on read, the assertions of M3 are evaluated in post-order in both
-  modes, so that the order and the first failure are those of the default engine (E8). No change in `serde-gson` nor
+  destination is restored (E3, E4); only the outermost entry of a scope frame records and marks (E4).
+  The normal mode is not changed: the post-order of the read assertions is a requirement on spec 003
+  (R14), proven by the parent-plus-child case of T033. No change in `serde-gson` nor
   `serde-jackson`.
   **Done when**: `./gradlew :core:test :test-serde:test :serde-gson:check :serde-jackson:test` (the tests
   of the metadata layer of spec 003 unchanged and green).

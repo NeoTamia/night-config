@@ -104,9 +104,11 @@ only from a valid declaration. `equals`, `hashCode` and `toString` by value (the
 public final class ConstraintValidator {
 
     /**
-     * Every violation that a write of value would raise (R8): sections reachable from it (R11), in
-     * walk order, the SERIALIZING default values resolved, the keys skipped on write not checked.
-     * Empty if none.
+     * The violations that a write of value would raise (R8, C6): sections reachable from it (R11),
+     * in walk order, the SERIALIZING default values resolved and the skip annotations of the fork
+     * evaluated, a key they skip not checked. A key whose inclusion the engine decides from its value
+     * (CONDITIONAL from Jackson @JsonInclude) is checked as if written, so it may be reported where the
+     * write would not raise it (over-report, never a miss; C6). Empty if none.
      * @throws SerdeException if a declaration is inconsistent (§ 7), or if describe fails
      */
     public @NotNull List<ConstraintViolation> validate(@Nullable Object value);

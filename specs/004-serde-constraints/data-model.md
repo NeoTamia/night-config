@@ -96,8 +96,8 @@ Immutable set of the described constraints of one member.
 
 | Field | Type | Constraint |
 |---|---|---|
-| `violations` | `List<ConstraintViolation>` | unmodifiable, non-empty, walk order (R9) |
-| `getConfigPath()` | `List<Object>` | `violations.get(0).path()` (constructor of `SerdeException` with path, spec 003) |
+| `violations` | `List<ConstraintViolation>` | unmodifiable, walk order (R9); non-empty when the exception is thrown; `transient`, so `getViolations()` returns an empty list after a Java deserialization |
+| `getConfigPath()` | `List<Object>` | the path of the first violation, given to the constructor of `SerdeException` with path (spec 003) and stored there, so it is kept after a Java deserialization |
 | `getMessage()` | `String` | count line + one line per violation (§ 6 of the contract) |
 
 Extends `SerdeException`; `final`; `serialVersionUID` declared.

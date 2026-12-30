@@ -164,7 +164,7 @@ class GsonUntypedConversionTest {
 
         @Override
         public Tagged get(int index) {
-            throw new UnsupportedOperationException("a list is walked with its iterator, not by index");
+            throw new UnsupportedOperationException("a list is walked with its iterator");
         }
     }
 

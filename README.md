@@ -902,8 +902,11 @@ declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays inclu
 dictionary is the one Gson read, not the text of the java key: a dictionary keyed by an enum whose
 constants are renamed with `@SerializedName`, by an enum that overrides `toString()`, or by a number
 the file writes `1` for `1.0`, finds the values of each of its keys. A field that
-carries `@JsonAdapter`, and a class whose `@JsonAdapter` names an adapter, a `JsonSerializer` or a
-`JsonDeserializer`, keep whatever that adapter produced. A class whose `@JsonAdapter` names a
+carries `@JsonAdapter`, a class whose `@JsonAdapter` names an adapter, a `JsonSerializer` or a
+`JsonDeserializer`, and a type whose value an adapter of yours registered on the instance builds
+(`registerTypeAdapter`, a `JsonDeserializer`, a `TypeAdapterFactory`) keep whatever that adapter
+produced: the description of such a type says it is written as a single value of its adapter, so no
+field of the instance is walked. A class whose `@JsonAdapter` names a
 `TypeAdapterFactory` is converted like any other class: a factory that returns null, or that hands
 the work to `gson.getDelegateAdapter`, leaves the fields to Gson, whose values are then the ones of
 the configuration. Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
@@ -913,19 +916,32 @@ already in an untyped place before the conversion is converted: a value an `Inst
 including inside a typed map or list. A read follows only the fields its configuration carries,
 whether it fills a new instance or an existing one, so a value the constructor of the type built for
 a key the file does not mention keeps its value at both bounds, and the containers reachable from
-the fields a read into an existing instance replaces are left as they are. A value held by a final
-field, a record component for example, cannot be replaced, but the containers it holds are converted
-in place: the elements of a list, or the values of a dictionary, of a record come back as
+the fields a read into an existing instance replaces are left as they are. A final field of a normal
+class is replaced like any other field, since Gson sets it by reflection, so a Kotlin `val x: Any?`
+comes back as a configuration. Only a value the JVM refuses to assign, a component of a record or a
+static final for example, keeps the value Gson gave it, and the containers it holds are converted in
+place: the elements of a list, or the values of a dictionary, of a record come back as
 configurations. A graph deeper than 512 levels is a `SerdeException`, as said below.
+
+A configuration is a section, not an object of its class: a value of `Config`, `UnmodifiableConfig`
+or `CommentedConfig`, held by a field or sitting inside an untyped place, is written as the members
+it holds, and a field declared as one of those classes reads the section of the file. The engine
+gives you such values itself, since every untyped section of a read becomes an in-memory
+configuration, so a model with untyped fields and a `Config` field is written back as the sections
+it came from. A `Number` whose text is not a decimal, a fraction of yours for example, is refused
+with a `SerdeException` that names it and its path, and a write error inside a subclass names the
+path through the class the value really has.
 
 A static field is the business of Gson: the default exclusions skip it, and one that Gson binds (an
 instance built with `excludeFieldsWithModifiers(Modifier.TRANSIENT)`, for example) is read and
 converted like an instance field.
 
 The conversion never writes into a container it did not create. A list of the read is edited in
-place, element by element, so a `CopyOnWriteArrayList` or a list of yours keeps its class and its
-instance, even when it sits inside a shared static map. A collection that is not a list cannot be
-edited in place: it is rebuilt in its own kind, and only when one of its elements changed, so the
+place, element by element, and a value of a dictionary is replaced in its entry, so a
+`CopyOnWriteArrayList`, an access ordered `LinkedHashMap` or a list of yours keeps its class, its
+instance and its order, even when it sits inside a shared static map. A collection that is not a
+list cannot be edited in place: it is rebuilt in its own kind, and only when one of its elements
+changed, so the
 elements of a `Set` become configurations too. A collection of yours is left alone, and one an
 adapter of yours built that cannot be built again is a `SerdeException` naming it, rather than a
 collection of another kind that would lose the elements the conversion changed. A graph deeper than

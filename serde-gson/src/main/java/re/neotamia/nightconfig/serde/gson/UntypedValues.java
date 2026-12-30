@@ -72,10 +72,11 @@ import java.util.Set;
  * {@code java.util.LinkedHashMap}, the class of the dictionaries of the developers: every
  * dictionary of that class already in an untyped place before the conversion is converted, a
  * value an {@code InstanceCreator} set included, wherever it sits, which a read escapes for the
- * fields its configuration does not carry. A value held by a final field, a record component for
- * example, cannot be replaced, but the containers it holds are converted in place, so the elements
- * of a list or of a dictionary of a record are configurations too. A static field is walked only
- * when the read names it, since the exclusions of the instance may keep the statics. A graph
+ * fields its configuration does not carry. A final field of a normal class is replaced, since Gson
+ * sets it by reflection; only a value the JVM refuses to assign, a component of a record for
+ * example, keeps the one Gson gave, and the containers it holds are converted in place, so the
+ * elements of a list or of a dictionary of a record are configurations too. A static field is walked
+ * only when the read names it, since the exclusions of the instance may keep the statics. A graph
  * deeper than {@link #MAX_DEPTH} levels is a {@link SerdeException}: a conversion with Gson is
  * recursive, and a deeper value would lose the stack instead of reporting the problem.
  * <p>

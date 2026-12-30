@@ -193,21 +193,33 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   is a `java.util.LinkedHashMap` (the class of the dictionaries of the developers) rather than the
   internal `LinkedTreeMap` of 2.10.1, every dictionary of that class already in an untyped place
   before the conversion is converted, a value an `InstanceCreator` set included, wherever it sits;
-  a value held by a final field, a record component for example, cannot be replaced, although
-  the containers it holds are converted in place, so the elements of a list or the values of a
-  dictionary of a record are configurations; a graph deeper than 512 levels is a `SerdeException`.
+  a value the JVM refuses to assign, a component of a record or a static final for example, cannot be
+  replaced, although the containers it holds are converted in place, so the elements of a list or
+  the values of a dictionary of a record are configurations (a final field of a normal class is
+  replaced, since Gson sets it); a graph deeper than 512 levels is a `SerdeException`.
   A field of a fresh instance that points at the
   instance itself is omitted by Gson for its value and not by an exclusion, so the description
   reports `writeSkip = CONDITIONAL` for it, which `KeyEntry.Skip` expresses (the twelfth review of
-  the PR, comment 5091409299). The key of a dictionary is the one Gson read, through
+  the PR, comment 5091409299). A configuration is a section and not an object of its class: the
+  derived instance registers a hierarchy adapter for `UnmodifiableConfig`, which writes the tree of
+  the configuration and reads a section back into one, so a field declared `Config`,
+  `UnmodifiableConfig` or `CommentedConfig`, and a configuration the engine built for an untyped
+  section, are written as the members they hold (the round twenty-one review). A value whose
+  description is `Value(ADAPTER)` is kept as its adapter built it, and no field of it is walked, as
+  for a class whose `@JsonAdapter` decides; the field-by-field fallback stays for a description the
+  describer refuses and for the elements of a set. The key of a dictionary is the one Gson read, through
   the adapter of the declared type of its keys, so a dictionary keyed by an enum, renamed with
   `@SerializedName` or not, or by a number the configuration writes `1` for `1.0`, finds its
   values. The
   conversion never writes into a container it did not create: a list of the read is edited in
-  place, element by element, so a `CopyOnWriteArrayList` or a list of the developer keeps its class
-  and its instance, inside a shared static dictionary included; a collection that is not a list
-  cannot be walked in place, so it is rebuilt in its own kind when one of its elements changed, and
-  a collection the read did not create is left alone. A sorted set declared
+  place, element by element, with a `ListIterator`, and a value of a dictionary replaces the one of
+  its entry, so a `CopyOnWriteArrayList`, an access ordered `LinkedHashMap` or a list of the
+  developer keeps its class, its instance and its order, inside a shared static dictionary included;
+  a collection that is not a list cannot be walked in place, so it is rebuilt in its own kind when
+  one of its elements changed, and a collection the read did not create is left alone. A container
+  whose element type holds no untyped value is not walked at all, and a string, a number, a boolean,
+  a character or a constant is returned before the walk records it, so the elements of a primitive
+  array are neither boxed nor recorded (the round twenty-one review). A sorted set declared
   `SortedSet`, `NavigableSet` or `TreeSet`, whose element type is untyped, is read with an order of
   value (`UntypedSortedSets`): two numbers compare by the value of their literal, since the exact
   number policy of the engine gives an `Integer` and a `Double` for `[1, 2.5]` where a plain Gson
@@ -2043,6 +2055,55 @@ Two replies of the nineteenth review asked for more. Both were red at the bounds
   Gson in its untyped fields. Every set now converts its elements without a member, which the test
   `theElementsOfASetThatDroppedADuplicateAreConvertedToo` pins at both bounds, with a
   `LinkedHashSet` and a `HashSet`.
+
+### The independent review of PR #58, round twenty-one
+
+Eight problems, each proved with a probe of the reviewer at both bounds. Every one has a test that
+was red before its fix, at both Gson bounds, and each fix is its own commit:
+
+- **A configuration was written as the internals of `SimpleConfig`** (`GsonSerdeEngine`): Gson
+  wrote `configFormat`, `mapCreator`, `map` and `serdeContext` instead of the entries, so a model
+  with an `Object` field, a dictionary, a list or a `Config` field could not be read and written
+  back, and a `Config` field could not even be read ("Interfaces can't be instantiated"). The
+  derived instance registers a hierarchy adapter for `UnmodifiableConfig`, which writes the tree of
+  the configuration and reads a section into one. The kit gains the model `Untyped` and the case
+  `readsThenWritesTheUntypedValuesOfTheFile`, in the four formats. Red:
+  `aConfigurationHeldByAnObjectIsWrittenAsASection`, `aConfigurationFieldIsReadFromTheSectionOfTheFile`,
+  `aConfigurationReadFromAFileIsWrittenBackAsTheSectionItCameFrom`, and the four kit cases.
+- **A value an adapter builds was walked field by field** (`GsonSerdeEngine`): a chain of 600 nodes
+  behind a `JsonDeserializer` reached the depth limit, and the dictionary the adapter set itself was
+  replaced by a configuration at 2.15.0. A description of `Value(ADAPTER)` now means that no field is
+  followed. Red: `aValueAnAdapterBuildsIsLeftAsItIs`.
+- **A `LinkedList` was read by index, twice per element** (`UntypedValues`): 100,000 strings took
+  5.5 s against 2 ms for a plain Gson. The list is walked with a `ListIterator` and an element is
+  replaced with `set`; a container whose element type holds no untyped value is not walked at all,
+  and the element type of a collection declared as a class now comes from the supertype it extends.
+  Red: `aListOfUntypedValuesIsWalkedWithItsIterator` (the list refuses `get`),
+  `aListOfScalarsIsNotWalkedAtAll` (it counts the reads and the walks).
+- **A final field of a normal class kept the dictionary of Gson** (`UntypedValues`): Gson sets such
+  a field by reflection, and every Kotlin `val x: Any?` is one. The conversion now tries the
+  assignment and keeps the value of Gson only when the JVM refuses it. Red:
+  `aFinalFieldOfANormalClassIsReplacedByTheConfiguration`.
+- **An access ordered dictionary lost its values and its order** (`UntypedValues`): the conversion
+  put each value back by key while it iterated the entries, and a put moves the entry of an access
+  ordered `LinkedHashMap`. The value replaces the one of its entry. Red:
+  `aDictionaryAnInstanceCreatorBuildsKeepsItsValuesAndItsOrder`.
+- **A `Number` whose text is not a decimal escaped as a raw `NumberFormatException`**
+  (`JsonTreeConverter`): it is now a `SerdeException` that names the value, its class and the path.
+  Red: `aNumberOfTheDeveloperThatIsNotADecimalIsAnErrorAtItsPath`.
+- **A write error stopped above a field whose runtime class is a subclass** (`GsonErrorLocator`):
+  Gson writes such a field with the adapter of the runtime class, so the path of a `Circle` held by
+  a `Shape` field is `mid.shape.radius` and not `mid`. The locator descends with the runtime class
+  of a declared type that is not final. Red:
+  `aWriteErrorOfASubclassNamesThePathThroughItsDeclaredType`.
+- **The elements of a primitive array were boxed and recorded** (`UntypedValues`): a leaf is now
+  returned before the walk records it, and a container of leaves is not walked. The test
+  `theLeavesOfAValueAreNeitherWalkedNorRecorded` is a behaviour test, as the review allowed.
+
+The kit sample `Untyped` is not part of `Models.all()`: the key conformance suite describes the
+`section` field of the default engine as a single value while the conversion writes a section, a
+deviation of the default engine that this round does not change (it is out of scope of the Gson
+engine and is left for a round of core).
 
 ## Left open
 

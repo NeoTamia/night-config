@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.TypeAdapter;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -332,15 +333,15 @@ final class GsonErrorLocator {
     }
 
     /**
-     * Gson writes a value of a declared type that is not final with the adapter of its runtime
-     * class, so the locator descends with that class too: a field declared as a shape and filled
-     * with a circle fails inside the circle, not at the field (comment 5092561437).
+     * Mirrors Gson's runtime adapter selection. A subtype's reflective adapter takes over
+     * for a reflective or untyped declaration. An explicitly adapted declaration keeps its
+     * writer when the subtype has only the reflective adapter.
      *
      * @param declared the type the declaration gives to a value
      * @param value    the value read, used when the declaration does not decide alone
      * @return the type to descend with
      */
-    private static Type valueType(Type declared, @Nullable Object value) {
+    private Type valueType(Type declared, @Nullable Object value) {
         if (value == null || !(declared instanceof Class<?> raw)) {
             // a parameterized declaration is the one of the element: its arguments are what the
             // locator needs, and a value of no declared type is any class
@@ -350,7 +351,13 @@ final class GsonErrorLocator {
             return declared;
         }
         Class<?> runtime = value.getClass();
-        return raw.isAssignableFrom(runtime) ? runtime : declared;
+        if (!raw.isAssignableFrom(runtime) || raw == runtime) {
+            return declared;
+        }
+        TypeAdapter<?> declaredAdapter = gson.getAdapter(TypeToken.get(declared));
+        TypeAdapter<?> runtimeAdapter = gson.getAdapter(runtime);
+        return raw == Object.class || GsonKeyDescriber.isReflective(declaredAdapter)
+                || !GsonKeyDescriber.isReflective(runtimeAdapter) ? runtime : declared;
     }
 
     private static Type elementType(Type type) {

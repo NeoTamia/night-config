@@ -241,7 +241,7 @@ final class GsonKeyDescriber {
      */
     private boolean isBuiltIn(Type type, TypeAdapter<?> actual) {
         Class<?> derived = unwrap(actual).getClass();
-        if (derived == reflectiveAdapter()) {
+        if (derived == REFLECTIVE_ADAPTER) {
             return true;
         }
         try {
@@ -275,17 +275,13 @@ final class GsonKeyDescriber {
      * @return true if it is the reflective adapter, therefore if the type is a section rather than
      *         a value its own adapter writes
      */
-    private boolean isReflective(TypeAdapter<?> actual) {
-        return unwrap(actual).getClass() == reflectiveAdapter();
+    static boolean isReflective(TypeAdapter<?> actual) {
+        return unwrap(actual).getClass() == REFLECTIVE_ADAPTER;
     }
 
-    /**
-     * @return the class of the adapter a plain Gson uses for a class without any adapter of its
-     *         own
-     */
-    private Class<?> reflectiveAdapter() {
-        return defaults.getAdapter(TypeToken.get(PlainProbe.class)).getClass();
-    }
+    /** The adapter used for an ordinary class with no registered adapter. */
+    private static final Class<?> REFLECTIVE_ADAPTER =
+            new Gson().getAdapter(PlainProbe.class).getClass();
 
     /**
      * The method a naming strategy declares from Gson 2.13.1, resolved on the interface once: an

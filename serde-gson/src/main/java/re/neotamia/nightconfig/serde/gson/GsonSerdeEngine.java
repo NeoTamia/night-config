@@ -2,11 +2,14 @@ package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import com.google.gson.TypeAdapterFactory;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.TypeAdapter;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
@@ -19,6 +22,7 @@ import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.core.serde.TypeKeys;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -118,12 +122,17 @@ public final class GsonSerdeEngine
     private final Set<Type> unreadable = ConcurrentHashMap.newKeySet();
 
     private GsonSerdeEngine(@NotNull Gson supplied) {
-        this.gson = derive(supplied);
+        // a configuration is written by the engine itself, as the section it is, so the adapters of
+        // the derived instance need the converter, which needs the instance: the adapter holds it
+        // once both exist
+        ConfigAdapters configAdapters = new ConfigAdapters();
+        this.gson = derive(supplied, configAdapters);
         this.complexMapKeys = writesAdapterKeys(gson);
         // an enum value of the configuration is written as Gson writes the constant, so that a
         // @SerializedName is used and the read of the tree is the read of Gson
         this.converter = new JsonTreeConverter(
                 constant -> gson.toJsonTree(constant, constant.getDeclaringClass()));
+        configAdapters.converter(converter);
         this.keyDescriber = new GsonKeyDescriber(gson);
         // one locator per engine: it describes through the cache of the engine, and keeps one
         // default Gson for the comparisons of adapters
@@ -519,7 +528,7 @@ public final class GsonSerdeEngine
         return "";
     }
 
-    private static Gson derive(@NotNull Gson supplied) {
+    private static Gson derive(@NotNull Gson supplied, @NotNull ConfigAdapters configAdapters) {
         return supplied.newBuilder()
                 .serializeNulls()
                 .setObjectToNumberStrategy(ExactNumberStrategy.INSTANCE)
@@ -527,8 +536,81 @@ public final class GsonSerdeEngine
                 .registerTypeAdapterFactory(IntegralNumbers.INSTANCE)
                 .registerTypeAdapterFactory(StrictEnums.INSTANCE)
                 .registerTypeAdapterFactory(new UntypedSortedSets())
+                .registerTypeAdapterFactory(configAdapters)
                 .disableJdkUnsafe()
                 .create();
+    }
+
+    /**
+     * Writes a configuration as the section it is, and reads a section back into one, so that a
+     * configuration the engine built, or the developer holds, is not written as the fields of
+     * {@code SimpleConfig} (rule S1, E14). A field declared as a {@link Config}, a
+     * {@link UnmodifiableConfig} or a commented configuration holds the section of the file.
+     */
+    private static final class ConfigAdapters implements TypeAdapterFactory {
+
+        private @Nullable JsonTreeConverter converter;
+
+        /**
+         * @param converter the converter of the engine, which exists once the instance does
+         */
+        void converter(@NotNull JsonTreeConverter converter) {
+            this.converter = converter;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public <T> @Nullable TypeAdapter<T> create(@NotNull Gson gson,
+                                                   @NotNull TypeToken<T> type) {
+            if (!UnmodifiableConfig.class.isAssignableFrom(type.getRawType())) {
+                return null;
+            }
+            return (TypeAdapter<T>) new Adapter(gson, this);
+        }
+
+        @NotNull
+        JsonTreeConverter converter() {
+            return Objects.requireNonNull(converter, "converter");
+        }
+    }
+
+    /** The adapter of a configuration: the tree of its members, and back. */
+    private static final class Adapter extends TypeAdapter<UnmodifiableConfig> {
+
+        private final Gson gson;
+
+        private final ConfigAdapters owner;
+
+        private Adapter(@NotNull Gson gson, @NotNull ConfigAdapters owner) {
+            this.gson = gson;
+            this.owner = owner;
+        }
+
+        @Override
+        public void write(@NotNull JsonWriter out, @Nullable UnmodifiableConfig value)
+                throws IOException {
+            if (value == null) {
+                out.nullValue();
+                return;
+            }
+            JsonElement tree = owner.converter().toTree(value, new ArrayList<>());
+            gson.getAdapter(JsonElement.class).write(out, tree);
+        }
+
+        @Override
+        public @Nullable UnmodifiableConfig read(@NotNull JsonReader in) throws IOException {
+            JsonElement tree = gson.getAdapter(JsonElement.class).read(in);
+            if (tree == null || tree.isJsonNull()) {
+                return null;
+            }
+            if (!(tree instanceof JsonObject object)) {
+                throw new SerdeException("A configuration is a section, but the file gives "
+                        + tree.getClass().getSimpleName() + " at " + in.getPath()
+                        + ", so it cannot fill a configuration");
+            }
+            return (UnmodifiableConfig) owner.converter()
+                    .toConfigValue(object, Config::inMemory, new ArrayList<>());
+        }
     }
 
     /**

@@ -326,6 +326,14 @@ class GsonConversionTest {
         AdaptedHandle handle;
     }
 
+    /** A configuration the engine built, or the developer holds, next to untyped values. */
+    static class WithConfigurations {
+        Object any;
+        Map<String, Object> map = new LinkedHashMap<>();
+        List<Object> list = new ArrayList<>();
+        Config section = Config.inMemory();
+    }
+
     /** A sorted set declared raw, whose elements have no declared type either. */
     @SuppressWarnings("rawtypes")
     static class RawSorted {
@@ -1947,6 +1955,63 @@ class GsonConversionTest {
         assertEquals(3, ((Number) written.get("whole")).intValue());
         assertEquals(4L, ((Number) written.get("wide")).longValue());
         assertNull(written.get("nullable"));
+    }
+
+    @Test
+    void aConfigurationHeldByAnObjectIsWrittenAsASection() {
+        Config nested = JsonFormat.fancyInstance().createConfig();
+        nested.set("a", 1);
+        WithConfigurations holder = new WithConfigurations();
+        holder.any = nested;
+        holder.map.put("k", nested);
+        holder.list.add(nested);
+        holder.section.set("b", 2);
+
+        Config written = JsonFormat.fancyInstance().createConfig();
+        engine().serializeFields(holder, written);
+
+        assertEquals(1, written.getInt("any.a"),
+                "a configuration is written as the section it is, not as its fields");
+        assertEquals(1, written.getInt("map.k.a"));
+        List<?> writtenList = written.get("list");
+        assertEquals(1, assertInstanceOf(UnmodifiableConfig.class, writtenList.get(0)).getInt("a"));
+        assertEquals(2, written.getInt("section.b"));
+    }
+
+    @Test
+    void aConfigurationFieldIsReadFromTheSectionOfTheFile() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("any.a", 1);
+        source.set("section.b", 2);
+
+        WithConfigurations read = engine().deserialize(source, WithConfigurations.class);
+
+        UnmodifiableConfig any = assertInstanceOf(UnmodifiableConfig.class, read.any);
+        assertEquals(1, any.getInt("a"));
+        assertEquals(2, read.section.getInt("b"),
+                "a field declared as a configuration holds the section of the file");
+    }
+
+    @Test
+    void aConfigurationReadFromAFileIsWrittenBackAsTheSectionItCameFrom() {
+        Config element = JsonFormat.fancyInstance().createConfig();
+        element.set("d", 4);
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("any.a", 1);
+        source.set("map.k.b", 2);
+        source.set("list", List.of(element));
+        source.set("section.c", 3);
+
+        WithConfigurations read = engine().deserialize(source, WithConfigurations.class);
+        Config written = JsonFormat.fancyInstance().createConfig();
+        engine().serializeFields(read, written);
+
+        assertEquals(1, written.getInt("any.a"),
+                "the section of an untyped value is written back as a section");
+        assertEquals(2, written.getInt("map.k.b"));
+        List<?> writtenList = written.get("list");
+        assertEquals(4, assertInstanceOf(UnmodifiableConfig.class, writtenList.get(0)).getInt("d"));
+        assertEquals(3, written.getInt("section.c"));
     }
 
     @Test

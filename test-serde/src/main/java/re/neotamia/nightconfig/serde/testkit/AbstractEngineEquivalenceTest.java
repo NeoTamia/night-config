@@ -7,11 +7,13 @@ import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
 import re.neotamia.nightconfig.core.serde.ConfigSerializer;
+import re.neotamia.nightconfig.core.serde.ObjectDeserializer;
 import re.neotamia.nightconfig.core.serde.ObjectSerializer;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.serde.testkit.Formats.Format;
 import re.neotamia.nightconfig.serde.testkit.model.Models;
 import re.neotamia.nightconfig.serde.testkit.model.Point;
+import re.neotamia.nightconfig.serde.testkit.model.Untyped;
 
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -161,6 +163,42 @@ public abstract class AbstractEngineEquivalenceTest {
         config.setTyped("l", points);
 
         assertEquals(points, config.getTyped("l", LIST_OF_POINTS));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("formats")
+    void readsThenWritesTheUntypedValuesOfTheFile(Format format) {
+        // the sections of the file become configurations in both engines, and a configuration
+        // held by the model, or by a field declared as a Config, is written back as the section it
+        // came from, never as the fields of its class (rule S1, E14)
+        Config file = format.createConfig();
+        Config any = file.createSubConfig();
+        any.set("value", 1);
+        file.set("any", any);
+        Config mapped = file.createSubConfig();
+        mapped.set("value", 2);
+        Config dictionary = file.createSubConfig();
+        dictionary.set("k", mapped);
+        file.set("map", dictionary);
+        Config listed = file.createSubConfig();
+        listed.set("value", 3);
+        file.set("list", List.of(listed));
+        Config section = file.createSubConfig();
+        section.set("value", 4);
+        file.set("section", section);
+
+        Untyped expected = ObjectDeserializer.standard().deserialize(file, Untyped.class);
+        Untyped actual = engineDeserializer().deserialize(file, Untyped.class);
+
+        assertEquals(expected, actual, "both engines read the same configurations");
+
+        Config expectedWritten = format.createConfig();
+        ObjectSerializer.standard().serializeFields(expected, expectedWritten);
+        Config actualWritten = format.createConfig();
+        engineSerializer().serializeFields(actual, actualWritten);
+
+        ConfigAssertions.assertSameConfig(expectedWritten, actualWritten);
+        ConfigAssertions.assertNoClassesFrom(actualWritten, ENGINE_PACKAGES);
     }
 
     @ParameterizedTest(name = "{0}: {1}")

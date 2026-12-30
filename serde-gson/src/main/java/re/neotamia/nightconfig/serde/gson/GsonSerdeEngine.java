@@ -106,7 +106,7 @@ public final class GsonSerdeEngine
         @Override
         public boolean isOpaque(@NotNull Type type) {
             return opaqueTypes.computeIfAbsent(type, key ->
-                    registeredAdapters.isExplicit(gson, key));
+                    registeredAdapters.ownsRead(gson, key));
         }
 
         @Override
@@ -139,9 +139,9 @@ public final class GsonSerdeEngine
         // a configuration is written by the engine itself, as the section it is, so the adapters of
         // the derived instance need the converter, which needs the instance: the adapter holds it
         // once both exist
-        ConfigAdapters configAdapters = new ConfigAdapters();
-        this.gson = derive(supplied, configAdapters);
         this.registeredAdapters = new GsonRegisteredAdapters(supplied);
+        ConfigAdapters configAdapters = new ConfigAdapters(registeredAdapters);
+        this.gson = derive(supplied, configAdapters);
         this.complexMapKeys = writesAdapterKeys(gson);
         // an enum value of the configuration is written as Gson writes the constant, so that a
         // @SerializedName is used and the read of the tree is the read of Gson
@@ -557,9 +557,14 @@ public final class GsonSerdeEngine
      */
     private static final class ConfigAdapters implements TypeAdapterFactory {
 
-        private @Nullable JsonTreeConverter converter;
+        private final GsonRegisteredAdapters registeredAdapters;
         private final Map<Class<?>, Optional<TypeAdapter<UnmodifiableConfig>>> interfaceWriters =
                 new ConcurrentHashMap<>();
+        private @Nullable JsonTreeConverter converter;
+
+        private ConfigAdapters(GsonRegisteredAdapters registeredAdapters) {
+            this.registeredAdapters = registeredAdapters;
+        }
 
         /**
          * @param converter the converter of the engine, which exists once the instance does
@@ -575,15 +580,25 @@ public final class GsonSerdeEngine
             if (!UnmodifiableConfig.class.isAssignableFrom(type.getRawType())) {
                 return null;
             }
+            TypeAdapter<UnmodifiableConfig> reader = null;
+            TypeAdapter<UnmodifiableConfig> writer = null;
             try {
-                if (!GsonKeyDescriber.isReflective(gson.getDelegateAdapter(this, type))) {
+                TypeAdapter<UnmodifiableConfig> delegate =
+                        (TypeAdapter<UnmodifiableConfig>) gson.getDelegateAdapter(this, type);
+                if (registeredAdapters.ownsRead(type, delegate)) {
+                    reader = delegate;
+                }
+                if (registeredAdapters.ownsWrite(type, delegate)) {
+                    writer = delegate;
+                }
+                if (reader != null && writer != null) {
                     return null;
                 }
             } catch (JsonIOException inaccessible) {
                 // A config implementation can hold JVM internals that Gson cannot reflect on.
                 // The default config adapter only needs the public configuration API.
             }
-            return (TypeAdapter<T>) new Adapter(gson, this, type.getRawType());
+            return (TypeAdapter<T>) new Adapter(gson, this, type.getRawType(), reader, writer);
         }
 
         @Nullable TypeAdapter<UnmodifiableConfig> interfaceWriter(Gson gson, Class<?> raw) {
@@ -601,8 +616,9 @@ public final class GsonSerdeEngine
             for (Class<?> contract : List.of(CommentedConfig.class,
                     UnmodifiableCommentedConfig.class, Config.class, UnmodifiableConfig.class)) {
                 if (contract != raw && contract.isAssignableFrom(raw)) {
-                    TypeAdapter<?> delegate = gson.getDelegateAdapter(this, TypeToken.get(contract));
-                    if (GsonRegisteredAdapters.hasWriter(delegate)) {
+                    TypeToken<?> type = TypeToken.get(contract);
+                    TypeAdapter<?> delegate = gson.getDelegateAdapter(this, type);
+                    if (registeredAdapters.ownsWrite(type, delegate)) {
                         return (TypeAdapter<UnmodifiableConfig>) delegate;
                     }
                 }
@@ -624,23 +640,33 @@ public final class GsonSerdeEngine
         private final ConfigAdapters owner;
 
         private final Class<?> raw;
+        private final @Nullable TypeAdapter<UnmodifiableConfig> reader;
+        private final @Nullable TypeAdapter<UnmodifiableConfig> writer;
 
-        private Adapter(@NotNull Gson gson, @NotNull ConfigAdapters owner, @NotNull Class<?> raw) {
+        private Adapter(Gson gson, ConfigAdapters owner, Class<?> raw,
+                        @Nullable TypeAdapter<UnmodifiableConfig> reader,
+                        @Nullable TypeAdapter<UnmodifiableConfig> writer) {
             this.gson = gson;
             this.owner = owner;
             this.raw = raw;
+            this.reader = reader;
+            this.writer = writer;
         }
 
         @Override
         public void write(@NotNull JsonWriter out, @Nullable UnmodifiableConfig value)
                 throws IOException {
+            if (writer != null) {
+                writer.write(out, value);
+                return;
+            }
             if (value == null) {
                 out.nullValue();
                 return;
             }
-            TypeAdapter<UnmodifiableConfig> writer = owner.interfaceWriter(gson, raw);
-            if (writer != null) {
-                writer.write(out, value);
+            TypeAdapter<UnmodifiableConfig> interfaceWriter = owner.interfaceWriter(gson, raw);
+            if (interfaceWriter != null) {
+                interfaceWriter.write(out, value);
                 return;
             }
             JsonElement tree = owner.converter().toTree(value, new ArrayList<>());
@@ -649,6 +675,9 @@ public final class GsonSerdeEngine
 
         @Override
         public @Nullable UnmodifiableConfig read(@NotNull JsonReader in) throws IOException {
+            if (reader != null) {
+                return reader.read(in);
+            }
             JsonElement tree = gson.getAdapter(JsonElement.class).read(in);
             if (tree == null || tree.isJsonNull()) {
                 return null;

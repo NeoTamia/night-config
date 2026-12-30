@@ -27,7 +27,8 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
   from `dev` (research R18). Phase 1 changes no file: its tasks run on the branch of Phase 2, which
   opens the stack. Each later phase starts with its `gh stack add` task. Never push nor submit: `gh
   stack submit` is a decision of the user, after the review. Merge order (R18): the pull requests of
-  Phases 3 and 4 are merged together, so that `dev` never holds unchecked annotations.
+  Phases 3 and 4 are merged together, so that `dev` never holds unchecked annotations, and no release is
+  cut between the merges of Phase 4 and Phase 6.
 - **JDK**: any JDK that runs the Gradle wrapper; the modules compile with the toolchain 21. Add
   `--console=plain` for readable logs.
 - **Red / green**: "Expected red" gives a command that MUST fail with the stated symptom before the
@@ -35,9 +36,9 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
   command that MUST succeed at the end of the task.
 - **Do not modify** the existing tests (SC-006), those of spec 003 included.
 - **Upstream files**: only the changes of T024 in `ObjectSerializer.java`, `ObjectDeserializer.java`
-  (research R12) and `SerializerContext.java` (the field hook, one line, R20), and of T031 in
-  `SerializerContext.java` (the cause of a provider, one line), `DeserializerContext.java` (one line)
-  and `AnnotationProcessor.java` (the cause of an invoked method, two lines; research R19), without
+  (research R12), `SerializerContext.java` and `DeserializerContext.java` (the field hook, one line each,
+  R20, R21), and of T031 in `SerializerContext.java` (the cause of a provider, one line) and
+  `AnnotationProcessor.java` (the cause of an invoked method, two lines; research R19), without
   reformatting nor touching other lines (constitution I). Do not modify
   `AbstractObjectDeserializer.java`, the `conversion/Spec*.java`
   annotations, `ObjectConverter`, `ObjectBinder` nor `ConfigSpec` (FR-060).
@@ -70,7 +71,9 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
 - [ ] T001 Check that spec 003 is in `dev` (R14), at the root of the repository, on an up-to-date `dev`:
   **Done when**:
   `for f in ConfigKeyDescriber TypeKeys KeyEntry SerdeMetadata WritePlan ReadPlan; do test -f core/src/main/java/re/neotamia/nightconfig/core/serde/$f.java || echo "missing $f"; done; for m in serde-gson serde-jackson test-serde; do test -d $m || echo "missing $m"; done; grep -q getConfigPath core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeException.java || echo "missing getConfigPath"`
-  prints nothing. Otherwise stop: the implementation waits for spec 003 (or, with the agreement of the
+  prints nothing, and
+  `grep -n 'post-order' specs/003-serde-engines/contracts/metadata-layer-api.md` finds the read rule of M3
+  (R14). Otherwise stop: the implementation waits for spec 003 (or, with the agreement of the
   user, Phases 2 to 5 are stacked on `feat/003-serde-engines`, R14).
 - [ ] T002 Establish the baseline: `./gradlew test-everything japicmp --continue`.
   **Done when**: the command has run and its result is recorded: green, or the list of failing tests
@@ -103,7 +106,8 @@ FR-022, SC-003).
   a class, a negated class and `{2}`; `\d` against `\u0663`, `\w` and `\b` against `é`; `a\b`,
   `\b\u0301` and `x\B` against `a\u0301` and `x\u0301` (combining marks, P12); `[{}]` and `[a-b-c]`
   (P8, P9); anchoring (`^`,
-  `$`, a match in the middle of the text). In `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv`, one line or more per row of § 3, with the
+  `$`, a match in the middle of the text). In `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv`, one line or more per row of § 3 (including `^*a`, `a$+`, `\b+a`, `\B?a` and `\B{2}` for the quantified
+  assertions), with the
   name and the 0-based position.
   **Done when**:
   `awk -F'\t' '!/^#/ && NF!=2' scripts/pattern-corpus/input.tsv | wc -l` and
@@ -320,6 +324,14 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     `deserializeToRecord`, `deserialize` with a `Class` and with a `ParameterizedType`
     (`List<Backup>`), `deserializeToCollection`, `deserializeToMap`, and the typed access of a
     configuration through `new SerdeContext(ObjectSerializer.standard(), ObjectDeserializer.standard())`;
+  - not located (R21): a `Box<Backup>` field converted by a `TypeAdapter` whose serializer returns
+    `ctx.serializeValue(value.getValue())` (and whose deserializer reads it back through the context), with
+    `port = 0`: the write and the read raise `SerdeConstraintException` whose violation has an empty path
+    and the message `port of <Backup class> (not located)`, `getConfigPath()` empty; no `box.value.port`
+    path is ever reported;
+  - read skips (C3): `@SerdeSkipDeserializingIf(IS_MISSING) @SerdeMin(1) int port = 0` with the key absent,
+    and a field whose read skip predicate holds, are not reported; an instance shared by a field skipped on
+    write and a written field gets one failure, at the path of the written field (R21);
   - `Holder` (open type), on write: the `ServerConfig` it holds is checked (C4); on read an `Object`
     field receives a `Config`, which holds no model;
   - `WithDuration`: read and write succeed with a valid `port` (no `InaccessibleObjectException` from
@@ -364,7 +376,14 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   constraint and never into a JDK module, `trySetAccessible()` failure stops the descent, descent into
   collections, arrays and map values (path element `String.valueOf(key)`), `describe` memoized for the
   walk, set of ancestors against cycles (a shared instance is checked at each of its paths, E11), violations built by the factory of T018, `SerdeException` of `describe` surfaced
-  with the path of the section (like rule M9 of spec 003).
+  with the path of the section (like rule M9 of spec 003). Create also
+  `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintLocator.java` (package-private, final;
+  R21, contract E7; data-model § 6): after a conversion, the walk on the result (read) or the source
+  (write) that maps the hook tests to paths, an `IdentityHashMap` from instance to its paths in walk
+  order with a set of ancestors, the k-th test of an (instance, field) to the k-th path, following only
+  the fields the hook tested plus the record components (a skipped field is not followed), the edge of a
+  default value recorded by the hook followed in place of the field value, the absent-key rule of C3 on
+  read, and an empty path for a test whose instance it does not reach (R21).
   **Done when**: `./gradlew :core:compileJava`.
   Depends on T021.
 - [ ] T023 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintCheck.java`
@@ -373,12 +392,15 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   an explicit visited set), `write(ObjectSerializer, source, destination, conversion)` (declarations of
   the class of the source, a write frame on the per-thread stack, a shallow snapshot of the destination
   config with its comments, the conversion, then on violations the destination restored and
-  `SerdeConstraintException`; R20), the field hook `checkField(Field, Object, Object, AssertionTest)`
-  (in a write frame: records `SerdeConstraints.of(field).violatedBy(value)` and the default-value edge,
-  then runs the assertion test and, if it fails while violations are pending, raises
-  `SerdeConstraintException`; elsewhere runs the test unchanged), `beforeRead(ObjectDeserializer, ...)` (declarations through the
-  describer `ConfigKeyDescriber.of(deserializer)`), `afterRead(ObjectDeserializer, ...)` (walk
-  in the read direction, with the raw source of the read, R8), `read(deserializer, type, source,
+  `SerdeConstraintException`; R20), the nested interface `AssertionTest` (`boolean test(Field, Object,
+  Object)`) and the field hook `checkField(Field, Object, Object, AssertionTest)` of both contexts (in a
+  frame of `write` or `read`: counts the test of the (instance, field), records
+  `SerdeConstraints.of(field).violatedBy(value)` and, on write, the default-value edge, then runs the
+  assertion test and, on write, if it fails while violations are pending, raises
+  `SerdeConstraintException`; without a frame runs the test unchanged; R21), `beforeRead(ObjectDeserializer, ...)` (declarations through the
+  describer `ConfigKeyDescriber.of(deserializer)`), `afterRead(ObjectDeserializer, ...)` (the
+  locating walk of T022 on the result, with the raw source of the read, which also checks the record
+  components; R8, R21), `read(deserializer, type, source,
   Supplier<T>)` (the three in order), the snapshot and restore of a destination (R8b) and the write
   skip predicates read through `AnnotationProcessor` (R8, read-only use). The declaration
   check of a type walks the declared types (data-model `ConstraintValidator.checkDeclarations`) and is
@@ -393,12 +415,16 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     `if (!assertField(field, source, value))` becomes
     `if (!ConstraintCheck.checkField(field, source, value, this::assertField))` (a method reference:
     `value` is reassigned before the test, a lambda would not compile), the `throw` line unchanged (R20);
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java`: the condition of
+    `if (!assertField(field, destination, deserialized))` becomes
+    `if (!ConstraintCheck.checkField(field, destination, deserialized, this::assertField))`, the `throw`
+    line unchanged (R21);
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`: a statement before
     and after `super.deserializeFields(source, destination)`; the `return` of `deserializeToCollection`,
     `deserializeToMap`, `deserializeToRecord` and `deserialize` routed through `ConstraintCheck.read`.
   Keep the indentation of each file (tabs in `ObjectDeserializer`, spaces in `ObjectSerializer`).
   **Done when**: `./gradlew :core:test` (the test of T020 and the whole existing suite pass),
-  `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java | awk '{s+=$1+$2} END{exit s>16}'`
+  `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java | awk '{s+=$1+$2} END{exit s>18}'`
   exits `0`, and
   `git diff --quiet dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`
   exits `0`.
@@ -515,24 +541,20 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   (public sealed interface; `ConstraintViolation` now implements it), `AssertionFailure.java` and
   `ModelEvaluation.java` (public records, canonical constructors of data-model § 5b),
   `SerdeEvaluationException.java` (public final, transient partial evaluation), `EvaluationScope.java`
-  (package-private; per-thread stack, `finally`, suspension while the checks run, `AssertionTest`,
-  `checkField` in a scope, each condition resolved and tested once on a one-condition view of the annotation,
+  (package-private; per-thread stack shared with the frames of `ConstraintCheck`, `finally`, suspension
+  while the checks run, the recording of the assertion failures by `checkField` in a scope, each condition resolved and tested once on a one-condition view of the annotation,
   `CUSTOM` skipped for null with a primitive parameter, only `InvocationTargetException` as "the check
-  threw", cause unwrapped through the shapes, a count of the tests per (instance, field), flag
-  "constraints checked" and a count of entries per frame; E1, E2, E4 to E7; data-model § 6),
-  `EvaluationPaths.java` (package-private; `mayReachCheck`, `IdentityHashMap` of paths, ancestors; E7,
-  E11), `SerdeEvaluator.java` (public final; R19; order E8; E4 fallback walk; E10 wrapping),
+  threw", cause unwrapped through the shapes, flag "constraints checked" and a count of entries per
+  frame; E1, E2, E4 to E6; data-model § 6), `mayReachCheck` in `ConstraintLocator.java` (the reachability
+  of E7 for constraints or assertions, the test counter and the paths being those of T022), `SerdeEvaluator.java` (public final; R19; order E8; E4 fallback walk; E10 wrapping),
   `SerdeConstraints.evaluator(SerdeContext)`; in `ConstraintCheck.java`, record the violations in an
   active scope instead of raising, mark the scope, without restore (E4).
   **Done when**: `./gradlew :core:compileTestJava` succeeds, and
   `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.SerdeEvaluatorTest'` still fails on
-  the cases of the default engine (it raises at the first assertion until T031).
+  the cases of the kept causes (a static `CUSTOM` check, a write default provider), which need T031.
   Depends on T029.
-- [ ] T031 [US2] Modify the upstream files of R19 and nothing else:
-  - `core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java`: the condition of
-    `if (!assertField(field, destination, deserialized))` becomes
-    `if (!ConstraintCheck.checkField(field, destination, deserialized, this::assertField))`, the `throw`
-    line unchanged; `ConstraintCheck.checkField` now also serves the evaluation scope (R19, E2);
+- [ ] T031 [US2] Modify the upstream files of R19 and nothing else (the field hooks are in place since
+  T024):
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java`: `e` passed as the
     cause of `new SerdeException("Error in default value provider for field " + field)`;
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/AnnotationProcessor.java`: `e` passed as the
@@ -576,7 +598,7 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   the default engine, a `CUSTOM` that throws included, the parent-plus-child case of T029 in the order of
   E8, and a shared instance on write whose field fails two conditions at each of its paths (E7) (E3,
   SC-008); a normal read of the parent-plus-child case raises the nested failure first with each engine
-  (requirement on spec 003, R14); Jackson `@JsonInclude(NON_NULL)` on `@SerdeLength(min = 1) String s = ""`
+  (rule M3 of spec 003, R14); Jackson `@JsonInclude(NON_NULL)` on `@SerdeLength(min = 1) String s = ""`
   is reported (the empty text is written) and `serializeFields` into an existing `CommentedConfig` leaves
   its entries and comments as before, `NON_EMPTY` is not reported (M10); that empty `NON_NULL` field
   followed by a field whose assertion fails gives `SerdeConstraintException` (the written candidate comes
@@ -612,13 +634,12 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   violation); in an active `EvaluationScope`, the assertions of M3 and the constraint violations are
   recorded with their path instead of raised, the scope is marked "constraints checked", and no
   destination is restored (E3, E4); only the outermost entry of a scope frame records and marks (E4).
-  The normal mode is not changed: the post-order of the read assertions is a requirement on spec 003
-  (R14), proven by the parent-plus-child case of T033. Add the overload
+  The normal mode is not changed: the post-order of the read assertions is rule M3 of spec 003 (R14),
+  checked again by the parent-plus-child case of T033. Add the overload
   `SerdeMetadata.planWrite(source, destination)` (snapshot of the destination, R20) and, in
   `core/src/main/java/re/neotamia/nightconfig/core/serde/WritePlan.java`, the candidates of the
   conditional keys kept in field order, the choice of the error over the whole list once the written keys
-  are known, the restore in `applyComments`, and the pending error raised in place of a conversion error
-  (M10); in
+  are known and the restore in `applyComments`; a conversion error wins and nothing is restored (M10); in
   `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonSerdeEngine.java` and
   `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonSerdeEngine.java`, one call:
   `serializeFields(source, destination)` calls `planWrite(source, destination)`.

@@ -86,7 +86,7 @@ Immutable set of the described constraints of one member.
 
 | Field | Type | Constraint |
 |---|---|---|
-| `path` | `List<Object>` | unmodifiable; elements `String` (key) or `Integer` (index); non-empty for a field reached by the walk |
+| `path` | `List<Object>` | unmodifiable; elements `String` (key) or `Integer` (index); non-empty for a located violation, empty when the walk cannot reach its instance (R21) |
 | `field` | `Field` | the field that carries the constraint (the private field of a record component) |
 | `constraint` | `FieldConstraints.Constraint` | one of `SerdeConstraints.of(field).all()` |
 | `value` | `Object` | the Java value checked, never null (FR-013) |
@@ -97,7 +97,7 @@ Immutable set of the described constraints of one member.
 | Field | Type | Constraint |
 |---|---|---|
 | `violations` | `List<ConstraintViolation>` | unmodifiable, walk order (R9); non-empty when the exception is thrown; `transient`, so `getViolations()` returns an empty list after a Java deserialization |
-| `getConfigPath()` | `List<Object>` | the path of the first violation, given to the constructor of `SerdeException` with path (spec 003) and stored there, so it is kept after a Java deserialization |
+| `getConfigPath()` | `List<Object>` | the path of the first located violation (empty if none is located, R21), given to the constructor of `SerdeException` with path (spec 003) and stored there, so it is kept after a Java deserialization |
 | `getMessage()` | `String` | count line + one line per violation (§ 6 of the contract) |
 
 Extends `SerdeException`; `final`; `serialVersionUID` declared.
@@ -147,8 +147,8 @@ Extends `SerdeException`; `final`; `serialVersionUID` declared.
 | `PortablePattern` | parse, refuse (construct and 0-based position in UTF-16 units of the pattern), translate to Java, `find` |
 | `ConstraintWalker` | walk of R11: direction, resolver of the value written, set of ancestors, path |
 | `EvaluationScope` | collecting mode (R19, E1): per-thread stack of scopes (`ThreadLocal`), opened and closed in `finally` by the evaluator, suspended while it runs the checks; evaluates each condition once (E5); records the assertion failures (instance, field, condition, value, cause) and the constraint violations; flag "constraints checked" and a count of the entries of `ConstraintCheck` and of the metadata layer per frame, only the outermost recording (E4); a count of the tests per (instance, field) for the paths (E7); inactive outside an evaluation |
-| `EvaluationPaths` | walk of E7 for the default engine: `mayReachCheck` (`ClassValue<Boolean>`), `IdentityHashMap` from instance to paths, set of ancestors |
-| `ConstraintCheck` | calls of the default engine (R12): `write` (write frame that keeps the `SerdeConstraintException` its hook raised, snapshot of the destination config, restore when that exception is found in the cause chain of the error, R20), `beforeRead`, `afterRead`; the field hook `checkField(Field, Object, Object, AssertionTest)` with `AssertionTest` = `boolean test(Field, Object, Object)` (constraints of a write, R20; evaluation, R19); snapshot and restore of a destination, recursive over its section objects and the containers updated in place (R8b); `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, R11) |
+| `ConstraintLocator` | locating walk of R21 and E7 (Phase 4): `IdentityHashMap` from instance to paths, set of ancestors, follows only the fields tested by the hook plus the record components, k-th test to k-th path; the evaluation adds `mayReachCheck` (`ClassValue<Boolean>`, constraints or assertions, E7) |
+| `ConstraintCheck` | calls of the default engine (R12): `write` and `read` (frames on a per-thread stack shared with the evaluation scope; on write, the frame keeps the `SerdeConstraintException` its hook raised, snapshots the destination config and restores it when that exception is found in the cause chain of the error, R20), `beforeRead`, `afterRead`; snapshot and restore of a read destination, recursive over its section objects and the containers updated in place (R8b); the field hook `checkField(Field, Object, Object, AssertionTest)` of both contexts, with the nested interface `ConstraintCheck.AssertionTest` (`boolean test(Field, Object, Object)`): records the tests per (instance, field) and the constraint violations of the value (R21), then runs the test; `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, R11) |
 
 ### 6.1 `ConstraintWalker` state per walk
 

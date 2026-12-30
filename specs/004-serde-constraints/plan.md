@@ -40,10 +40,10 @@ verdicts.
 
 **Constraints**: no API break (japicmp); upstream files changed only at the places of research R12 and R19 (constitution I, Complexity Tracking); behavior unchanged for the models without constraint (FR-015); tests first (constitution V); spec 003 merged first (research R14).
 
-**Scale/Scope**: 8 annotations, 10 public types (and the nested types of `FieldConstraints`), 7 package-private classes in `core.serde` (`ConstraintReader`, `PortablePattern`, `ConstraintWalker`, `ConstraintCheck`, `EvaluationScope`, `AssertionTest`, `EvaluationPaths`); `AnnotationProcessor` keeps the cause of an invoked method (2 changed lines, R19); 2 upstream files changed at their public entry points (`ObjectSerializer`: 2 routed calls (R20); `ObjectDeserializer`: 2 added statements, 4 routed `return`; research R12); fork files of spec 003 changed: `SerdeMetadata`, `WritePlan`, `ReadPlan`, and one call in each engine module; 1 shared suite and 2 engine tests.
+**Scale/Scope**: 8 annotations, 10 public types (and the nested types of `FieldConstraints`), 6 package-private classes in `core.serde` (`ConstraintReader`, `PortablePattern`, `ConstraintWalker`, `ConstraintCheck` with its nested interface `AssertionTest`, `ConstraintLocator`, `EvaluationScope`); `AnnotationProcessor` keeps the cause of an invoked method (2 changed lines, R19); 2 upstream files changed at their public entry points (`ObjectSerializer`: 2 routed calls (R20); `ObjectDeserializer`: 2 added statements, 4 routed `return`; research R12); fork files of spec 003 changed: `SerdeMetadata`, `WritePlan`, `ReadPlan`, and one call in each engine module; 1 shared suite and 2 engine tests.
 
 No "NEEDS CLARIFICATION" remains: the six decisions of the user are in the spec (Clarifications),
-the other choices in [research.md](research.md) (R1 to R20).
+the other choices in [research.md](research.md) (R1 to R21).
 
 ## Constitution Check
 
@@ -67,7 +67,7 @@ the other choices in [research.md](research.md) (R1 to R20).
 specs/004-serde-constraints/
 ├── spec.md
 ├── plan.md                       # this file
-├── research.md                   # R1 to R20
+├── research.md                   # R1 to R21
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
@@ -97,17 +97,17 @@ core/src/main/java/re/neotamia/nightconfig/core/serde/
 ├── ConstraintReader.java          # NEW (package-private): annotations, consistency, cache
 ├── PortablePattern.java           # NEW (package-private): parse, refuse, translate, find
 ├── ConstraintWalker.java          # NEW (package-private): walk, paths, resolver
-├── ConstraintCheck.java           # NEW (package-private): calls of the default engine, fast path
+├── ConstraintCheck.java           # NEW (package-private): calls of the default engine, field hook, AssertionTest, fast path
 ├── SerdeEvaluator.java            # NEW (public): evaluateRead, evaluateWrite (R19)
 ├── ModelEvaluation.java           # NEW (public record)
 ├── AssertionFailure.java          # NEW (public record)
 ├── FieldViolation.java            # NEW (public sealed interface)
 ├── SerdeEvaluationException.java  # NEW (public): partial evaluation of a stopped evaluation
-├── EvaluationScope.java           # NEW (package-private): collecting mode, AssertionTest
-├── EvaluationPaths.java           # NEW (package-private): paths of the failures of the default engine
+├── EvaluationScope.java           # NEW (package-private): collecting mode of an evaluation (Phase 5)
+├── ConstraintLocator.java         # NEW (package-private): locating walk of the hook tests (Phase 4, R21)
 ├── AnnotationProcessor.java       # upstream: the cause of an invoked method kept, 2 changed lines (R19)
-├── SerializerContext.java         # upstream: 2 changed lines, the field hook (constraints of a write and assertions, R20, R19) and the cause of a provider kept
-├── DeserializerContext.java       # upstream: 1 changed line, the assertion test routed (R19)
+├── SerializerContext.java         # upstream: 2 changed lines, the field hook (constraints and assertions, R20, R21, R19) and the cause of a provider kept
+├── DeserializerContext.java       # upstream: 1 changed line, the field hook (constraints of a read and assertions, R21, R19)
 ├── ObjectSerializer.java          # upstream: 2 routed calls (R12, R20)
 ├── ObjectDeserializer.java        # upstream: 2 added statements, 4 routed return (R12)
 ├── SerdeMetadata.java             # fork (spec 003): declarations and walk in planWrite, planRead, planReadInto
@@ -189,6 +189,6 @@ the declarations; the public check reuses the walk; the engines reuse the check)
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
 | Calls at the public entry points of the upstream files `ObjectSerializer` (2 routed calls, R20) and `ObjectDeserializer` (2 added statements, 4 routed `return`) | The default engine must check the constraints of every conversion (FR-010); the entry points are the only places that see a whole conversion once: the result on read, the destination to snapshot and restore on write (R20) | A check inside `SerializerContext` and `DeserializerContext` changes the loops of two upstream files in several places and needs a path stack there (R11); a wrapper engine forces every user to change their code (R12) |
-| One changed line in each of the upstream files `SerializerContext` and `DeserializerContext`: the condition of `if (!assertField(...))` routed through `EvaluationScope.checkAssertions` | The user chose a collecting mode of the engines (R19): only the place that tests the assertions can let the real conversion go on after a failure; outside an evaluation, the routed test behaves exactly as before | An evaluator that reads by itself from the raw configuration changes no upstream file but gives `CUSTOM` predicates another object than a normal read (not chosen by the user); a context parameter needs new constructors in both contexts |
+| One changed line in each of the upstream files `SerializerContext` and `DeserializerContext`: the condition of `if (!assertField(...))` routed through `ConstraintCheck.checkField` | The constraints are checked on the value that the engine converts, after its own skip decision and default (R20, R21), and the collecting mode of the engines chosen by the user (R19) needs the same place to let the real conversion go on after a failure; without a frame of `ConstraintCheck` nor an evaluation scope, the routed test behaves exactly as before | An evaluator that reads by itself from the raw configuration changes no upstream file but gives `CUSTOM` predicates another object than a normal read (not chosen by the user); a context parameter needs new constructors in both contexts |
 | One more changed line in `SerializerContext`: `e` passed as the cause of `Error in default value provider` | The write counterpart of the kept cause of `AnnotationProcessor`: without it the exception of a default provider is lost on write (its read counterpart in `DeserializerContext` already keeps it) | Leaving the gap (an asymmetry between read and write that FR-036 and FR-061 would not cover) |
 | Two changed lines in the upstream file `AnnotationProcessor`: `e` passed as the cause of the `SerdeException` of `supplierFromMethod` and `predicateFromMethod` | The exception of a static `CUSTOM` check is dropped today, so FR-036 cannot report it; it is an upstream bug of two tokens | Unwrapping the message text (the exception is gone, nothing to unwrap); refusing static checks (a regression for their users) |

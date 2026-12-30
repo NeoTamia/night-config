@@ -151,7 +151,8 @@ public final class SerdeConstraintException extends SerdeException {
 }
 ```
 
-`getConfigPath()` (inherited, spec 003) returns the path of the first violation; `getCause()` is null.
+`getConfigPath()` (inherited, spec 003) returns the path of the first located violation, empty when none
+is located (R21); `getCause()` is null.
 The list of violations is a `transient` field: `ConstraintViolation` holds a `Field` and the value
 checked, which are not serializable; a deserialized exception keeps its message and its path, and
 `getViolations()` returns an empty list.
@@ -161,7 +162,8 @@ checked, which are not serializable; a deserialized exception keeps its message 
 Display path: keys joined by `.`, indexes in brackets, e.g. `servers[1].port`. A key that contains
 `.`, `[` or `]` is written between double quotes.
 
-Message of a violation: `<display path>: <reason>, found <value>`, where `<value>` is the number as
+Message of a violation: `<display path>: <reason>, found <value>`; when the violation is not located
+(R21), `<display path>` is `<field> of <declaring class> (not located)`. `<value>` is the number as
 `toString`, a text between double quotes (cut after 100 code points with `...`), or for a sized value
 its count (`6 elements`, `4 entries`).
 
@@ -214,8 +216,10 @@ check raises a `SerdeException` whose path is the path of the entry and whose me
 Rules (research R8, R11, R12):
 
 - C1. **Read** (`ObjectDeserializer` entry points): `checkDeclarations(target type)` before the
-  conversion; after it, the walk in the read direction on the result; violations →
-  `SerdeConstraintException`.
+  conversion; during it, the field hook of `DeserializerContext` checks the value the engine assigns to
+  each field it converts (R21); after it, the walk in the read direction on the result locates these
+  violations, checks the record components (which the hook does not see) and applies the absent-key rule
+  of C3; violations → `SerdeConstraintException`.
 - C2. **Write** (`ObjectSerializer.serialize`, `serializeFields`): `checkDeclarations(class of the
   source)`, then the conversion, whose field hook (`ConstraintCheck.checkField`, R20) checks the value
   that is written, after the skip decision and the default value of the engine; violations →
@@ -225,7 +229,11 @@ Rules (research R8, R11, R12):
   is not checked on write, nor descended into, when its predicate holds for the raw value of the field
   (before any default value; with the default engine this is the decision of the conversion itself, R20),
   nor on read when its key is
-  absent from the source and no default applies to a missing key (R8).
+  absent from the source and no default applies to a missing key (R8). On read, an entry that the engine
+  skips (`@SerdeSkipDeserializingIf(IS_MISSING)` on an absent key, a read skip predicate that holds) is not
+  checked either: with the default engine only the fields that the hook tests are checked, and the
+  locating walk does not follow the others (R21); with Gson and Jackson, the skip annotations of the fork
+  are refused (spec 003, FR-019), so a read skip is `ALWAYS` or `NEVER`.
 - C4. **Fast path**: no declaration check and no walk when the root reaches no constraint and no open
   type; the walk never descends into a class that cannot reach a constraint nor into a JDK module, and
   stops without error at a field it cannot make accessible (R11).
@@ -272,9 +280,9 @@ Rules (research R8, R11, R12):
     preceded by the candidate violations that were written; a later violation is listed too), restores
     the destination given to the overload `planWrite(source, destination)` (which the engines call in
     `serializeFields`) to its snapshot (entries and comments), and raises. If the conversion itself
-    raises another error while failures are pending, the destination is restored and the error chosen
-    from the pending failures is raised in its place, with the conversion error as a suppressed
-    exception (candidates unresolved are dropped). `serialize` discards its result (R8, R20).
+    raises another error, that error wins and nothing is restored, as with the default engine (R20): the
+    protocol of spec 003 gives the plan no call on a failed conversion. `serialize` discards its result
+    (R8, R20).
 - M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first; `planReadInto`
   also takes the snapshot of the destination (R8b).
 - M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction
@@ -282,7 +290,12 @@ Rules (research R8, R11, R12):
   then `SerdeConstraintException`.
 - M13. **Equivalence**: for the same configuration or object, an engine that follows the protocol of the
   metadata layer gives the same violations as the default engine (same paths, constraints, values, order),
-  the keys being those of its describer.
+  the keys being those of its describer. One divergence on write: with a violation in an earlier field
+  and an error that is not a constraint nor an assertion in a later field (an adapter that fails), the
+  default engine raises the later error (it checks field by field during the conversion), while Gson and
+  Jackson without a candidate raise `SerdeConstraintException` from `planWrite`, before converting. Both
+  leave nothing written in that case: the default engine because a conversion error keeps today's
+  behavior in a new configuration, the engines because they did not convert.
 
 ## 10. Evaluation of the reads and writes (assertions and constraints)
 
@@ -291,7 +304,7 @@ Decisions: [research.md](../research.md) R19. Requirements: FR-035, FR-036, SC-0
 ```java
 /** A failed constraint or a failed assertion. */
 public sealed interface FieldViolation permits ConstraintViolation, AssertionFailure {
-    /** Keys and indexes; empty only for an AssertionFailure whose instance is not located (E7). */
+    /** Keys and indexes; empty only when the instance is not located (E7, R21). */
     @NotNull List<Object> path();
     @NotNull Field field();
     /** The value checked; null only for an AssertionFailure (NOT_NULL). */
@@ -378,17 +391,18 @@ Rules:
   - virtual threads need nothing special: the scope belongs to the virtual thread that runs the call.
 - E2. **Default engine**: `SerializerContext` and `DeserializerContext` test the assertions of a field
   through `ConstraintCheck.checkField(field, instance, value, this::assertField)`, whose last
-  parameter is an `AssertionTest` (`boolean test(Field, Object, Object)`). Outside a scope, on read it
-  returns `test.test(field, instance, value)` (same result, same exceptions); on write it also checks the
-  constraints of the value (R20). Inside, it evaluates the
+  parameter is a `ConstraintCheck.AssertionTest` (`boolean test(Field, Object, Object)`). Outside a scope, in a frame of
+  `ConstraintCheck.write` or `ConstraintCheck.read`, it records the test and the constraint violations of
+  the value, then returns `test.test(field, instance, value)` (same result, same exceptions), except on
+  write when an assertion fails after violations were recorded (R20); without a frame, it only runs the
+  test. Inside, it evaluates the
   assertions itself (E5), records the failures and returns `true`, so that the value is assigned (read)
   or written (write) and the conversion goes on. One `ThreadLocal` read per converted field outside an
   evaluation.
 - E3. **Metadata layer** (spec 003, rule M3): inside a scope, a failed condition is recorded with its path
-  and the conversion goes on; outside, it raises as today. On read, its assertions must be evaluated in
-  post-order (E8): this is a requirement on spec 003, whose rule M7 already needs the same first failure
-  as the default engine, which is post-order on read (dependency recorded in research R14). This spec
-  changes nothing in the normal mode of the layer.
+  and the conversion goes on; outside, it raises as today. On read, its assertions are evaluated in
+  post-order (E8), as rule M3 of spec 003 requires (post-order on read, like the default engine; research
+  R14). This spec changes nothing in the normal mode of the layer.
 - E4. **Constraints**: the constraint violations are produced during the conversion, by `ConstraintCheck`
   (default engine, C1, C2) and by the metadata layer (M10, M12). Only the outermost entry of a scope
   frame does so: `ConstraintCheck` and the metadata layer count their entries per frame, and the
@@ -427,7 +441,10 @@ Rules:
     of the check;
   - a `Predicate` field: `SerdeException` → exception of the check.
   The field keeps its value; the other conditions and fields are still evaluated.
-- E7. **Paths**: given by the metadata layer for its engines. For the default engine, the evaluator walks
+- E7. **Paths**: given by the metadata layer for its engines. For the default engine, the locating walk
+  of R21 (`ConstraintLocator`, Phase 4) serves the constraint violations and the assertion failures
+  alike: it follows only the fields the hook tested, plus the record components, so a field the engine
+  skipped is not followed and a shared instance under it gets no extra path. For the default engine, the evaluator walks
   the result (read) or the source (write) after the conversion with the describer, with its own
   reachability: it descends into a class that can reach a constraint **or an assertion**
   (`mayReachCheck`, a `ClassValue<Boolean>` like `mayReachConstraint`, counting `@SerdeAssert` and

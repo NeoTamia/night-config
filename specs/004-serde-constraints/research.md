@@ -404,6 +404,9 @@ reimplements the reading and the semantics, refused by the user).
   value the engine writes, and each provider is called once (R20). The metadata layer resolves it with
   `WritePlan.replacement(path)` (spec 003), which calls no provider again. The walk descends into the
   resolved value;
+- **read of the default engine**: the values are checked at the field hook of `DeserializerContext`,
+  on the value the engine assigns, and this walk only locates them and adds the record components, which
+  the hook never sees (R21);
 - **read**: the walk also receives the raw source of the conversion (the configuration or the value
   read) and follows it in parallel with the path, by the name actually present at each level (the key,
   else the first alternate name present, M8), so that it knows whether the key of an entry was present
@@ -552,11 +555,11 @@ the calls).
   `ReadPlan`) and the modules `serde-gson`, `serde-jackson`, `test-serde`. T001 checks it. If NTConfig
   needs the default engine part sooner, phases 2 to 5 can be stacked on `feat/003-serde-engines`
   after its Phase 4 (key access) instead of `dev`; the engines phase still waits for its Phase 6.
-- **Requirement on spec 003**: its metadata layer evaluates the read assertions (rule M3) in post-order,
-  a nested section before the field that holds it, like the default engine; its rule M7 (same first
-  failure) already implies it. The parent-plus-child case of the shared suite (T033) proves it with Gson
-  and Jackson, in a normal read as in an evaluation; a red that comes from the normal mode is a gap of
-  spec 003, sent back to it, not fixed here.
+- **Rule of spec 003 this spec relies on**: rule M3 of the metadata layer of spec 003 (contract
+  `metadata-layer-api.md`) evaluates the read assertions in post-order, a nested section before the
+  field that holds it, like the default engine, and its tasks test a model where both fail. The
+  parent-plus-child case of the shared suite (T033) checks it again with Gson and Jackson, in a normal
+  read as in an evaluation. T001 checks that the rule is in the merged spec 003.
 - The Gson and Jackson engines check the constraints through the metadata layer of spec 003, with one
   call changed in each module (`planWrite(source, destination)` in `serializeFields`, R8): `SerdeMetadata.planWrite` checks the declarations and validates the source
   with the resolver `WritePlan.replacement` (after its defaults, before its assertions, M10); `ReadPlan.complete` validates the
@@ -669,7 +672,9 @@ builds and passes its tests on its own (`./gradlew build`).
 put in `dev`, and in any release cut from it, annotations that the engine does not check yet, which
 a developer would trust. Phases 5, 6 and 7 can then be merged one by one; until Phase 6 is merged, the
 README section (Phase 7) is not, so the documentation never promises the checks of Gson and Jackson
-before they exist.
+before they exist. No release is cut between the merge of Phase 4 and the merge of Phase 6: in that
+window the Gson and Jackson engines already in `dev` ignore the constraint annotations without an
+error, the trap that User Story 4 names; release-please PRs stay unmerged until Phase 6 is in `dev`.
 
 **Rationale**: small pull requests that a reviewer reads in one sitting; the dependency order of the
 phases is the stack order.
@@ -690,11 +695,11 @@ phases is the stack order.
   every other use (typed access included).
 - **Change of the two contexts** (and the kept cause of the write provider, below): the condition of `if (!assertField(field, source, value))` becomes
   `if (!ConstraintCheck.checkField(field, source, value, this::assertField))` in `SerializerContext`
-  (Phase 4, it also checks the constraints of a write, R20) and `DeserializerContext` (Phase 5), one line
-  each, the `throw` line unchanged. A method reference, not a lambda:
+  and `DeserializerContext`, both in Phase 4 (they also check the constraints of a write and of a read,
+  R20, R21), one line each, the `throw` line unchanged. A method reference, not a lambda:
   `value` is reassigned before the test in `SerializerContext` (the default value), so a lambda that
   captures it does not compile (checked by the review against the real sources). The functional
-  interface is `AssertionTest` (`boolean test(Field, Object, Object)`).
+  interface is `ConstraintCheck.AssertionTest` (`boolean test(Field, Object, Object)`).
 - **Change of `AnnotationProcessor`**: `supplierFromMethod` and `predicateFromMethod` raise
   `new SerdeException(String.format("Could not invoke the %s `%s`", label, e))` without the cause, so
   the exception of a static `CUSTOM` check (or of a static default provider) is lost. The fix passes `e`
@@ -738,9 +743,8 @@ phases is the stack order.
   assertion failures. The validator (`validate`) follows the same rule.
 - **Order** (E8): measured on the default engine: on read the assertions are post-order (a nested section
   is converted, and its fields asserted, before the field that holds it), on write pre-order; the
-  constraint walk is pre-order in both directions. The metadata layer of spec 003 must evaluate the read
-  assertions in post-order: its rule M7 already needs the first failure of the default engine, so this
-  is a gap of spec 003, recorded as a dependency (R14), not a change made by this spec.
+  constraint walk is pre-order in both directions. The metadata layer of spec 003 evaluates the read
+  assertions in post-order, by its rule M3 (R14).
 - **Other errors** (E10): wrapped in `SerdeEvaluationException` with the partial evaluation, so that what
   was collected is not lost; an inconsistent declaration found after the read (through an open type)
   too. A stopped read holds assertion failures only (its constraints are walked after the conversion), a
@@ -809,7 +813,8 @@ that the evaluation already needs in `SerializerContext` (R19):
   nothing on an error. A conversion error that is not a constraint keeps its current behavior. The
   snapshot is taken only when the root may reach a constraint (fast path).
 - **Paths**: the violations are located like the assertion failures (E7: the k-th test of an (instance,
-  field) at the k-th path of the walk on the source). The hook also records, when the value differs from
+  field) at the k-th path of the walk on the source), by the locating walk of R21, which prunes the
+  fields the hook never tested; a violation the walk cannot reach is not located (R21). The hook also records, when the value differs from
   the field value (a default was applied), the edge from the default value to its (instance, field), so
   that the walk descends into the value written; a section given by a `@SerdeDefault` provider is
   located.
@@ -832,4 +837,50 @@ review of PR 57: a requirement that the engine cannot check); carrying the decis
 conversion (new lines in `SerializerContext` and `ObjectSerializer`); converting into a scratch
 configuration and copying it into the destination (a copy of every entry on every write, and the
 comments of nested sections to copy too).
+
+## R21. Checks at the field hooks of the default engine, a walk that only locates
+
+**Decision**: with the default engine, the constraints are checked where the engine converts each
+field, in both directions, and the walk of R11 only gives the paths:
+
+- **Hooks**: `ConstraintCheck.checkField(field, instance, value, this::assertField)` replaces the
+  assertion test of `SerializerContext` (line 111) and of `DeserializerContext` (line 103), both in Phase
+  4 (the line of `DeserializerContext` was planned for Phase 5; the count of upstream lines does not
+  change). In a frame opened by an entry point (`ConstraintCheck.write`, `ConstraintCheck.read`), the
+  hook records the test of the (instance, field) (the counter of E7) and the violations of
+  `SerdeConstraints.of(field).violatedBy(value)`, then runs the assertion test. `AssertionTest`
+  (`boolean test(Field, Object, Object)`) is a nested interface of `ConstraintCheck`.
+- **What is checked**: exactly the fields the engine converts, with the value it writes or assigns: a
+  field it skips (on write, or on read with `@SerdeSkipDeserializingIf(IS_MISSING)` or a skip predicate
+  that holds) is never tested, so never checked (contract C3); a skip predicate and a default provider
+  are called once, by the engine. The components of a record are not converted through the field hook
+  (`ConfigToPojoDeserializer` builds the record with its constructor), so the read walk checks them
+  itself, as before.
+- **Locating walk**: after the conversion (read) or at its end (write), the walk of R11 runs on the result
+  or the source and maps each (instance, field) test to its path (the k-th test to the k-th path, E7). It
+  follows only the fields that the hook tested, plus the record components: a field the engine skipped
+  is not followed, so an instance shared by a skipped field and a written one gets only the path of the
+  written one. On read, the absent-key rule of R8 is applied here (a conditional write skip whose key is
+  absent from the source, without default for a missing key, is dropped).
+- **Not located**: a violation whose instance the walk does not reach is reported with an empty path,
+  for a `ConstraintViolation` as for an `AssertionFailure`; its message names the field and its declaring
+  class (`port of com.example.Backup (not located)`), and `getConfigPath()` of the exception is then the
+  path of the first located violation, or empty if none is located. This covers a section converted by
+  an adapter of the developer through the context (`TypeAdapter` that returns
+  `ctx.serializeValue(value.getValue())` for a `Box<Backup>`: the describer answers `Value(ADAPTER)` for
+  `Box`, so the walk stops there), on write as on read (on read the describer of a deserializer alone
+  describes `Box` by its class, but `Box.value` was never tested by the hook, so it is not followed and no
+  key that is not in the file, such as `box.value.port`, is invented).
+- **Order**: the located violations in the order of the walk (pre-order, keys depth first), then the not
+  located ones in the order of the hook.
+- **Metadata layer**: unchanged (its walk checks and locates at once, with the keys of its describer).
+
+**Rationale**: the value checked is the value converted, in both directions, and a field the engine does
+not convert is not checked, without evaluating its skip a second time. The walk can no longer invent a
+path, and it cannot miss a violation, since every converted field is checked at the hook.
+
+**Alternatives considered**: evaluating the read skip predicates again in the walk (a second call, the
+determinism that the review of PR 57 refused on write); the path of the nearest located ancestor (the
+hook does not know when a nested conversion ends, which would need more upstream lines); not checking
+what the walk cannot locate (a silent miss).
 

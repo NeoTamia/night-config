@@ -74,6 +74,7 @@ in these constructs: `.`, a class and a quantifier apply to a whole supplementar
 | class escape as the end of a range (`[\d-z]`) | `class escape in a range` |
 | `\uD800` to `\uDFFF` escaped | `surrogate escape` |
 | quantified lookahead (`(?=a)*`) | `quantified lookahead` |
+| quantified assertion (`^*`, `$+`, `\b?`, `\B{2}`: an anchor or a word boundary followed by a quantifier; a syntax error in ECMA-262 `u`, while the Java translation compiles) | `quantified assertion` |
 | quantifier without an atom (`*a`, `a**`, `\|*`) | `nothing to repeat` |
 | lone `{`, `}` or `]` | `lone brace or bracket` |
 | `{n,m}` with `n > m`; unbalanced parentheses; unterminated class or escape | invalid pattern (detail in the message) |

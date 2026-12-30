@@ -859,7 +859,9 @@ with their equivalent.
     `ObjectSerializer.standard()` / `ObjectDeserializer.standard()`, and assertion errors
     equivalent in the sense of M7 (same message for the first `SerdeAssertException` of the cause
     chain, top-level field and nested field), the layer raising a `SerdeAssertException`
-    with its path (M1 to M4, M7);
+    with its path (M1 to M4, M7); a model where a top-level field and a field of its nested
+    section both fail their `@SerdeAssert` on read: the first error is the one of the nested field,
+    with the default engine and with the engine under test (M3, M7);
     `@SerdeConfig` replaces the `@SerdeComment` (M1); `IS_EMPTY` on an empty string towards an `int`
     never converts the string (M2); record written with comments and default values, record
     read without (E3, M5); alternate name present in place of the key (M8, with a test describer

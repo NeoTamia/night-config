@@ -398,6 +398,17 @@ class GsonErrorTest {
     }
 
     @Test
+    void aWriteErrorOfASubclassNamesThePathThroughItsDeclaredType() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> GsonSerdeEngine.of(new Gson()).serializeFields(new Drawing(),
+                        JsonFormat.fancyInstance()::createConfig));
+
+        assertEquals(List.of("mid", "shape", "radius"), error.getConfigPath(),
+                "Gson writes a value of a declared type that is not final with the adapter of its"
+                        + " runtime class, so the locator descends with it");
+    }
+
+    @Test
     void anAdapterErrorOnWriteNamesThePath() {
         Gson gson = new GsonBuilder()
                 .registerTypeAdapter(Failing.class, new com.google.gson.TypeAdapter<Failing>() {
@@ -419,6 +430,24 @@ class GsonErrorTest {
 
         assertEquals(List.of("field"), error.getConfigPath());
         assertCause(error, IllegalStateException.class, "this type cannot be written");
+    }
+
+    /** A shape whose runtime class is a subclass, which Gson writes with the subclass adapter. */
+    static class Shape {
+        String name = "s";
+    }
+
+    static class Circle extends Shape {
+        double radius = Double.NaN;
+    }
+
+    static class Mid {
+        String label = "m";
+        Shape shape = new Circle();
+    }
+
+    static class Drawing {
+        Mid mid = new Mid();
     }
 
     /** A type a field writes with an adapter of its own: the locator must not descend into it. */

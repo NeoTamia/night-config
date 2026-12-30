@@ -146,8 +146,8 @@ final class GsonErrorLocator {
                 }
                 Object fieldValue = fieldValue(candidate.field(), value);
                 path.add(candidate.key());
-                List<Object> deeper = deepestWrite(fieldValue, candidate.valueType(), path, visited,
-                        depth + 1);
+                List<Object> deeper = deepestWrite(fieldValue,
+                        valueType(candidate.valueType(), fieldValue), path, visited, depth + 1);
                 if (!deeper.isEmpty()) {
                     return deeper;
                 }
@@ -332,15 +332,25 @@ final class GsonErrorLocator {
     }
 
     /**
+     * Gson writes a value of a declared type that is not final with the adapter of its runtime
+     * class, so the locator descends with that class too: a field declared as a shape and filled
+     * with a circle fails inside the circle, not at the field (comment 5092561437).
+     *
      * @param declared the type the declaration gives to a value
-     * @param value    the value read, used when the declaration is erased
+     * @param value    the value read, used when the declaration does not decide alone
      * @return the type to descend with
      */
     private static Type valueType(Type declared, @Nullable Object value) {
-        if (declared == Object.class && value != null) {
-            return value.getClass();
+        if (value == null || !(declared instanceof Class<?> raw)) {
+            // a parameterized declaration is the one of the element: its arguments are what the
+            // locator needs, and a value of no declared type is any class
+            return declared;
         }
-        return declared;
+        if (Modifier.isFinal(raw.getModifiers())) {
+            return declared;
+        }
+        Class<?> runtime = value.getClass();
+        return raw.isAssignableFrom(runtime) ? runtime : declared;
     }
 
     private static Type elementType(Type type) {

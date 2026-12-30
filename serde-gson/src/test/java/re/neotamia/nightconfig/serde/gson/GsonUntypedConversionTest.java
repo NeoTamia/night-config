@@ -471,6 +471,171 @@ class GsonUntypedConversionTest {
                 "Gson sets a final field of a normal class, so the conversion replaces it");
     }
 
+    record RecordWithUntypedValues(Object any, List<Object> nested) {
+    }
+
+    static class ReusedContainers {
+        List<Object> list;
+        Map<String, Object> map;
+    }
+
+    static final class MapWithReadOnlyEntries extends LinkedHashMap<String, Object> {
+
+        @Override
+        public Set<Map.Entry<String, Object>> entrySet() {
+            Set<Map.Entry<String, Object>> readonly = new LinkedHashSet<>();
+            for (Map.Entry<String, Object> entry : super.entrySet()) {
+                readonly.add(new AbstractMap.SimpleImmutableEntry<>(entry));
+            }
+            return Collections.unmodifiableSet(readonly);
+        }
+    }
+
+    static final class NarrowArrayValues extends BuiltFactory {
+
+        @Override
+        Object built() {
+            return new Map<?, ?>[] {(Map<?, ?>) new Gson().fromJson("{\"k\":1}", Object.class)};
+        }
+    }
+
+    static class NarrowArray {
+        @JsonAdapter(value = NarrowArrayValues.class, nullSafe = false)
+        Object[] values;
+    }
+
+    static final class CyclicValues extends BuiltFactory {
+
+        @Override
+        @SuppressWarnings("unchecked")
+        Object built() {
+            Gson gson = new Gson();
+            Map<String, Object> map = (Map<String, Object>) gson.fromJson("{}", Object.class);
+            List<Object> list = (List<Object>) gson.fromJson("[]", Object.class);
+            map.put("self", map);
+            list.add(list);
+            list.add(map);
+            return list;
+        }
+    }
+
+    static class CyclicField {
+        @JsonAdapter(value = CyclicValues.class, nullSafe = false)
+        Object value;
+    }
+
+    @Test
+    void aRecordKeepsItsUnassignableFieldAndConvertsTheListItHolds() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("any.k", 1);
+        source.set("nested", List.of(section()));
+
+        RecordWithUntypedValues read = engine().deserialize(source, RecordWithUntypedValues.class);
+
+        assertInstanceOf(Map.class, read.any());
+        assertInstanceOf(UnmodifiableConfig.class, read.nested().get(0));
+    }
+
+    @Test
+    void reusedTypedContainersKeepTheirContentsDuringAnExistingInstanceRead() {
+        Gson untyped = new Gson();
+        Object oldMap = untyped.fromJson("{\"a\":1}", Object.class);
+        Object oldListMember = untyped.fromJson("{\"b\":2}", Object.class);
+        ReusedContainers model = new ReusedContainers();
+        List<Object> oldList = new ArrayList<>(List.of(oldListMember));
+        Map<String, Object> oldDictionary = new LinkedHashMap<>(Map.of("old", oldMap));
+        model.list = oldList;
+        model.map = oldDictionary;
+        Gson gson = new GsonBuilder()
+                .registerTypeAdapter(new TypeToken<List<Object>>() {}.getType(),
+                        (InstanceCreator<List<Object>>) type -> oldList)
+                .registerTypeAdapter(new TypeToken<Map<String, Object>>() {}.getType(),
+                        (InstanceCreator<Map<String, Object>>) type -> oldDictionary)
+                .create();
+        Config input = JsonFormat.fancyInstance().createConfig();
+        input.set("list", List.of(section()));
+        input.set("map.new", section());
+
+        GsonSerdeEngine.of(gson).deserializeFields(input, model);
+
+        assertSame(oldList, model.list);
+        assertSame(oldListMember, model.list.get(0));
+        assertInstanceOf(Map.class, model.list.get(1));
+        assertSame(oldDictionary, model.map);
+        assertSame(oldMap, model.map.get("old"));
+        assertInstanceOf(Map.class, model.map.get("new"));
+    }
+
+    @Test
+    void aMapWhoseEntriesCannotBeSetKeepsTheValuesGsonRead() {
+        Gson gson = new GsonBuilder()
+                .registerTypeAdapter(new TypeToken<Map<String, Object>>() {}.getType(),
+                        (InstanceCreator<Map<String, Object>>) type -> new MapWithReadOnlyEntries())
+                .create();
+        Config input = JsonFormat.fancyInstance().createConfig();
+        input.set("entries.value.a", 1);
+
+        Dictionaries read = GsonSerdeEngine.of(gson).deserialize(input, Dictionaries.class);
+
+        assertInstanceOf(MapWithReadOnlyEntries.class, read.entries);
+        assertEquals(1, assertInstanceOf(Map.class, read.entries.get("value")).get("a"));
+    }
+
+    @Test
+    void anArrayKeepsTheValueWhenItsRuntimeComponentRejectsAConfiguration() {
+        Config input = JsonFormat.fancyInstance().createConfig();
+        input.set("values", List.of(section()));
+
+        NarrowArray read = engine().deserialize(input, NarrowArray.class);
+
+        assertInstanceOf(Map[].class, read.values);
+        assertEquals(1.0, assertInstanceOf(Map.class, read.values[0]).get("k"));
+    }
+
+    @Test
+    void theUntypedWalkStopsAtRepeatedMapsAndLists() {
+        Config input = JsonFormat.fancyInstance().createConfig();
+        input.set("value", 1);
+
+        CyclicField read = engine().deserialize(input, CyclicField.class);
+
+        List<?> converted = assertInstanceOf(List.class, read.value);
+        List<?> original = assertInstanceOf(List.class, converted.get(0));
+        UnmodifiableConfig config = assertInstanceOf(UnmodifiableConfig.class, converted.get(1));
+        Map<?, ?> raw = assertInstanceOf(Map.class, config.get("self"));
+        assertSame(raw, raw.get("self"));
+        assertSame(original, original.get(0));
+    }
+
+    static final class SharedTaggedValues extends BuiltFactory {
+
+        @Override
+        Object built() {
+            Tagged tagged = new Tagged();
+            tagged.extra = new Gson().fromJson("{\"k\":1}", Object.class);
+            return new ArrayList<>(List.of(tagged, tagged));
+        }
+    }
+
+    static class SharedTaggedList {
+        @JsonAdapter(value = SharedTaggedValues.class, nullSafe = false)
+        List<Tagged> items;
+    }
+
+    @Test
+    void theTypedWalkKeepsSharedValuesAndConvertsTheirFields() {
+        Config input = JsonFormat.fancyInstance().createConfig();
+        Config entry = JsonFormat.fancyInstance().createConfig();
+        entry.set("extra", section());
+        input.set("items", List.of(entry, entry));
+
+        SharedTaggedList read = engine().deserialize(input, SharedTaggedList.class);
+
+        assertSame(read.items.get(0), read.items.get(1));
+        assertEquals(1, assertInstanceOf(UnmodifiableConfig.class, read.items.get(0).extra)
+                .getInt("k"));
+    }
+
     @Test
     void readsPrimitiveArraysAndScalarListsWithoutChangingTheirValues() {
         Config source = JsonFormat.fancyInstance().createConfig();

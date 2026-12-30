@@ -203,6 +203,16 @@ class GsonUntypedConversionTest {
         Map<String, Object> cache = new LinkedHashMap<>();
     }
 
+    /** A normal class whose field is final: Gson sets it by reflection, like any other. */
+    static class FinalHolder {
+
+        final Object any;
+
+        FinalHolder() {
+            any = "orig";
+        }
+    }
+
     /** A holder of a primitive array and of a list of leaves. */
     static class Leaves {
         double[] values = new double[0];
@@ -428,6 +438,17 @@ class GsonUntypedConversionTest {
                 }
             }
         }
+    }
+
+    @Test
+    void aFinalFieldOfANormalClassIsReplacedByTheConfiguration() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("any.a", 1);
+
+        FinalHolder read = engine().deserialize(source, FinalHolder.class);
+
+        assertInstanceOf(UnmodifiableConfig.class, read.any,
+                "Gson sets a final field of a normal class, so the conversion replaces it");
     }
 
     @Test

@@ -787,16 +787,27 @@ final class UntypedValues {
                 Object current = field.get(value);
                 Object converted = convert(current, field.getGenericType(), variables, visited,
                         kept, depth + 1, member, members);
-                if (converted != current && !Modifier.isFinal(field.getModifiers())) {
-                    // a final field, a component of a record for example, keeps the container
-                    // Gson filled: the conversion worked inside it
-                    field.set(value, converted);
+                if (converted != current) {
+                    // a final field of a normal class is set by Gson itself, so the conversion
+                    // replaces it too: only a component of a record, a static final, or anything
+                    // else the JVM refuses keeps the value Gson gave it, and a container it holds
+                    // was converted in place by the walk above (E14)
+                    trySet(field, value, converted);
                 }
             } catch (SerdeException exception) {
                 throw exception;
             } catch (ReflectiveOperationException | RuntimeException ignored) {
                 // a field the fork cannot replace keeps the value Gson gave it
             }
+        }
+    }
+
+    private static void trySet(Field field, Object instance, Object value) {
+        try {
+            field.set(instance, value);
+        } catch (ReflectiveOperationException | RuntimeException refused) {
+            // a record component, a static final, a hidden class: the field keeps the value Gson
+            // gave it, and the containers it holds were converted in place
         }
     }
 

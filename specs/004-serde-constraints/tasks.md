@@ -330,8 +330,11 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     and the message `port of <Backup class> (not located): must be at least 1, found 0`, `getConfigPath()`
     empty; with another violation at the located key `port`, the not located one comes last (R21); no `box.value.port`
     path is ever reported;
-  - read skips (C3): `@SerdeSkipDeserializingIf(IS_MISSING) @SerdeMin(1) int port = 0` with the key absent,
-    and a field whose read skip predicate holds, are not reported; an instance shared by a field skipped on
+  - read skips (C3): in a section that also has a converted field, `@SerdeSkipDeserializingIf(IS_MISSING)
+    @SerdeMin(1) int port = 0` with the key absent, and a field whose read skip predicate holds, are not
+    reported; on write, a section whose fields are all skipped is not checked and its predicates are
+    called once; the read limit of C3: a section whose fields are all skipped on read is checked by the
+    walk and its `port = 0` is reported not located (pinned, contract E7); an instance shared by a field skipped on
     write and a written field gets one failure, at the path of the written field (R21);
   - `Holder` (open type), on write: the `ServerConfig` it holds is checked (C4); on read an `Object`
     field receives a `Config`, which holds no model;
@@ -385,8 +388,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintLocator.java` (package-private, final;
   R21, contract E7; data-model § 6): after a conversion, the walk on the result (read) or the source
   (write) that maps the hook tests (counted by the frame of `ConstraintCheck`, T023) to paths, checks
-  the record components and the instances that the engine did not convert (no field tested), and reports
-  not located what it finds in or below them, an `IdentityHashMap` from instance to its paths in walk
+  the record components and, on read only, the instances that the engine did not convert (no field
+  tested), and reports not located what it finds in or below them (contract E7), an `IdentityHashMap` from instance to its paths in walk
   order with a set of ancestors, the k-th test of an (instance, field) to the k-th path, following only
   the fields the hook tested plus the record components (a skipped field is not followed), the edge of a
   default value recorded by the hook followed in place of the field value, the absent-key rule of C3 on
@@ -501,7 +504,8 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   `@SerdeAssert({NOT_NULL, CUSTOM}, customCheck = "isEven") @SerdeDefault(provider = "nothing") int slots`
   with a provider that returns null; an adapter that calls `ObjectDeserializer.deserialize` on a nested
   value; a field with a custom `@SerdeSkipSerializingIf` predicate; `HolderOfBad` of T019):
-  - `evaluateRead`: one failure per failed condition of the `DESERIALIZING` and `BOTH` phases, with its
+  - `evaluateRead`: an instance built by a deserializer of the developer gets failures with an empty path
+    and a message that names the field and its declaring class (E7); one failure per failed condition of the `DESERIALIZING` and `BOTH` phases, with its
     annotation, its condition, its value (`null` for `NOT_NULL`) and its path (`["owner"]`,
     `["limits", "players"]`, `["backups", 1, "name"]`); the section with assertions only and the model
     with assertions only get their real paths (E7, not subject to the fast path); then the constraint
@@ -509,14 +513,14 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     `SERIALIZING`-only assertion is not evaluated; the components of the record are not asserted, its
     nested class is (E9);
   - order (E8): on read, the failure of the nested field comes before the `CUSTOM` failure of the parent
-    field (post-order); on write the reverse (pre-order); constraint violations pre-order in both;
+    field (post-order); on write the reverse (pre-order); constraint violations pre-order in both, the not
+    located ones last;
   - `evaluateWrite`: the constraint violations of the write, then the failures of the `SERIALIZING` and
     `BOTH` phases; the shared instance gets one failure per path, at its two paths, and its constraint
     violations are reported at both paths too (E11); the shared `Inner` gets its two failures at each of
     its five paths, none "not located", and the stateful check fails at its second path only (E7, test
     counting); a section given by a `@SerdeDefault` provider on write is
-    located at its real path (E7, R20); an instance built by a deserializer of the developer gets an empty
-    path and a message that names the class (E7); `result()` is null; `evaluateWrite(null)` is empty;
+    located at its real path (E7, R20); `result()` is null; `evaluateWrite(null)` is empty;
   - `{NOT_NULL, CUSTOM}` on null: one failure, condition `NOT_NULL`; the `slots` case: one `NOT_NULL`
     failure, `isEven` called 0 times, no `CUSTOM` failure (E5); a check made inaccessible stops the
     evaluation as a "not called" error (E6); `CUSTOM` that throws next to a

@@ -86,7 +86,7 @@ Immutable set of the described constraints of one member.
 
 | Field | Type | Constraint |
 |---|---|---|
-| `path` | `List<Object>` | unmodifiable; elements `String` (key) or `Integer` (index); non-empty for a located violation, empty when the walk cannot reach its instance (R21) |
+| `path` | `List<Object>` | unmodifiable; elements `String` (key) or `Integer` (index); non-empty for a located violation, empty for a violation that is not located, in the cases of contract E7 |
 | `field` | `Field` | the field that carries the constraint (the private field of a record component) |
 | `constraint` | `FieldConstraints.Constraint` | one of `SerdeConstraints.of(field).all()` |
 | `value` | `Object` | the Java value checked, never null (FR-013) |

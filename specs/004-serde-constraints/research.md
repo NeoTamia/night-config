@@ -858,9 +858,12 @@ field, in both directions, and the walk of R11 only gives the paths:
   constructor), and the described entries of an instance that the engine did not convert, recognized
   by having no field tested by the hook (a `Limits` built by a `ValueDeserializer` of the developer, the
   `BadShape` of an open type): the walk reads its declarations (R13) and checks its entries, as before
-  R21, and follows them. An instance of the engine whose every field it skipped looks the same and is
-  checked too (documented limit; a skipped field in an instance with at least one tested field stays
-  unfollowed).
+  R21, and follows them. This self-check runs on read only: on write, a section written by code of the
+  developer sits behind the `Value(ADAPTER)` of the describer, so the walk does not reach it, and an
+  instance of the engine whose fields are all skipped is not checked (no skip predicate called twice,
+  R20). On read, an instance of the engine whose every field it skipped looks the same and is checked too
+  (documented limit, contract C3 and E7; a skipped field in an instance with at least one tested field
+  stays unfollowed).
 - **Locating walk**: after the conversion (read) or at its end (write), the walk of R11 runs on the result
   or the source and maps each (instance, field) test to its path (the k-th test to the k-th path, E7). It
   follows only the fields that the hook tested, plus the record components: a field the engine skipped
@@ -876,8 +879,9 @@ field, in both directions, and the walk of R11 only gives the paths:
   an adapter of the developer through the context (`TypeAdapter` that returns
   `ctx.serializeValue(value.getValue())` for a `Box<Backup>`: the describer answers `Value(ADAPTER)` for
   `Box`, so the walk stops there), on write as on read (on read the describer of a deserializer alone
-  describes `Box` by its class, but `Box.value` was never tested by the hook, so it is not followed and no
-  key that is not in the file, such as `box.value.port`, is invented).
+  describes `Box` by its class, but no field of `Box` was tested by the hook: `Box` is an instance that the
+  engine did not convert, so what the walk finds in or below it, the `Backup` included, is not located, and
+  no key that is not in the file, such as `box.value.port`, is invented).
 - **Order**: the located violations in the order of the walk (pre-order, keys depth first), then the not
   located ones in the order of the hook.
 - **Metadata layer**: unchanged (its walk checks and locates at once, with the keys of its describer).

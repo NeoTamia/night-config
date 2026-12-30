@@ -231,7 +231,7 @@ Rules (research R8, R11, R12):
   (before any default value; with the default engine this is the decision of the conversion itself, R20),
   nor on read when its key is
   absent from the source and no default applies to a missing key (R8); this absent-key rule needs the path
-  in the source, so it does not apply to a violation that is not located (E7), which is kept. On read, an entry that the engine
+  in the source, so it does not apply to a violation that is not located (E7), which is kept. Limit, on read only: an instance whose fields the engine all skipped on read (skip predicates that hold, or absent keys that keep the value) has no tested field either, so the walk takes it for one the engine did not convert and checks it (E7). On read, an entry that the engine
   skips (`@SerdeSkipDeserializingIf(IS_MISSING)` on an absent key, a read skip predicate that holds) is not
   checked either: with the default engine only the fields that the hook tests are checked, and the
   locating walk does not follow the others (R21); with Gson and Jackson, the skip annotations of the fork
@@ -297,7 +297,10 @@ Rules (research R8, R11, R12):
   the keys being those of its describer. One divergence on write: with a violation in an earlier field
   and an error that is not a constraint nor an assertion in a later field (an adapter that fails), the
   default engine raises the later error (it checks field by field during the conversion), while Gson and
-  Jackson without a candidate raise `SerdeConstraintException` from `planWrite`, before converting. With
+  Jackson without a candidate raise `SerdeConstraintException` from `planWrite`, before converting.
+  Second divergence: for a section built by code of the developer (an adapter or a deserializer of the
+  developer), the default engine reports its violations with an empty path (E7), while the metadata layer
+  keeps the paths it knows; these cases stay out of the shared suite (SC-005). With
   `serialize`, nothing is written in either case. With `serializeFields` into an existing configuration,
   Gson and Jackson leave it untouched (they did not convert), while the default engine may leave the
   earlier fields written, since a conversion error that is not a constraint keeps today's behavior.
@@ -465,14 +468,20 @@ Rules:
     that passes at one path and fails at another is located correctly; pre-order or post-order does not
     change the count, since two occurrences of one instance are in disjoint subtrees and a read builds a
     new instance for each occurrence;
+  - **self-check, on read only**: the walk checks the described entries of an instance that the engine
+    did not convert itself (no field of it tested by the hook: built by a deserializer of the developer, the
+    `BadShape` of an open type), as it checks the record components. On write it never does: a section
+    that code of the developer writes sits behind the `Value(ADAPTER)` of the describer, so the walk does
+    not reach it, and an instance of the engine without tested field (all its fields skipped) is not
+    checked, so no skip predicate is called twice (R20). Limit on read: an instance whose fields the engine all skipped on read (skip predicates that hold, or absent keys that keep the value) has no tested field either, so the walk takes it for one the engine did not convert and checks it (C3);
   - **not located** (empty path, the message names the field and its declaring class): a test whose
     instance the walk does not reach; everything the walk meets in or below an instance that the engine
-    did not convert itself (no field of it tested by the hook: built by a deserializer of the developer,
-    or converted inside a `TypeAdapter`), since the keys of the file are not known there (R21); and the
+    did not convert itself on read, since the keys of the file are not known there (R21); and the
     failures of a read that stopped on another error (E10), since there is no result to walk. The
     metadata layer keeps the paths it knows in all these cases.
 - E8. **Order**: `constraintViolations` in pre-order (a field before the fields of its value), in both
-  directions. `assertionFailures` in the order of the conversion: on write, pre-order (a field is
+  directions, the ones the walk finds itself (record components, instances checked on read) in walk
+  order with the others, and the not located ones last, in the order of the conversion (R21). `assertionFailures` in the order of the conversion: on write, pre-order (a field is
   asserted before its value is written); on read, post-order (the fields of a nested section before the
   field that holds it, which is asserted once its value is read). Within a field, the order of E5.
   `all()` as stated above.

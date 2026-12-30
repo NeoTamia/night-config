@@ -901,15 +901,11 @@ dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard 
 declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays included). A key of a
 dictionary is the one Gson read, not the text of the java key: a dictionary keyed by an enum whose
 constants are renamed with `@SerializedName`, by an enum that overrides `toString()`, or by a number
-the file writes `1` for `1.0`, finds the values of each of its keys. A field that
-carries `@JsonAdapter`, a class whose `@JsonAdapter` names an adapter, a `JsonSerializer` or a
-`JsonDeserializer`, and a type whose value an adapter of yours registered on the instance builds
-(`registerTypeAdapter`, a `JsonDeserializer`, a `TypeAdapterFactory`) keep whatever that adapter
-produced: the description of such a type says it is written as a single value of its adapter, so no
-field of the instance is walked. A class whose `@JsonAdapter` names a
-`TypeAdapterFactory` is converted like any other class: a factory that returns null, or that hands
-the work to `gson.getDelegateAdapter`, leaves the fields to Gson, whose values are then the ones of
-the configuration. Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
+the file writes `1` for `1.0`, finds the values of each of its keys. An explicit `TypeAdapter`,
+`JsonSerializer` or `JsonDeserializer` registered on Gson or named with `@JsonAdapter` owns the
+values it builds, including elements of a set. A `TypeAdapterFactory`, registered or named with
+`@JsonAdapter`, may wrap or return Gson's delegate. The conversion walks the fields in that case
+to turn untyped dictionaries into configurations. Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
 and only its values become configurations. When you run Gson 2.15.0, whose untyped dictionary is a
 `java.util.LinkedHashMap` and not the internal class of 2.10.1, any `java.util.LinkedHashMap`
 already in an untyped place before the conversion is converted: a value an `InstanceCreator` set,
@@ -923,12 +919,12 @@ static final for example, keeps the value Gson gave it, and the containers it ho
 place: the elements of a list, or the values of a dictionary, of a record come back as
 configurations. A graph deeper than 512 levels is a `SerdeException`, as said below.
 
-A configuration is a section, not an object of its class: a value of `Config`, `UnmodifiableConfig`
-or `CommentedConfig`, held by a field or sitting inside an untyped place, is written as the members
-it holds, and a field declared as one of those classes reads the section of the file. The engine
-gives you such values itself, since every untyped section of a read becomes an in-memory
-configuration, so a model with untyped fields and a `Config` field is written back as the sections
-it came from. A `Number` whose text is not a decimal, a fraction of yours for example, is refused
+The Gson engine writes a held configuration as a section. A field declared as `Config`,
+`UnmodifiableConfig` or `CommentedConfig` reads an in-memory configuration of the corresponding
+kind. A concrete configuration type needs a Gson adapter if the in-memory implementation is
+incompatible with it. When Gson has a registered configuration adapter, its read or write takes
+precedence. The JSON tree carries the section's keys and values. Comments are lost when a held
+configuration passes through that tree. A `Number` whose text is not a decimal, a fraction of yours for example, is refused
 with a `SerdeException` that names it and its path, and a write error inside a subclass names the
 path through the class the value really has.
 

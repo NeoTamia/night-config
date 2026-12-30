@@ -201,13 +201,12 @@ own PR before this implementation (T001). The corrections of the spec (E1, E2, E
   instance itself is omitted by Gson for its value and not by an exclusion, so the description
   reports `writeSkip = CONDITIONAL` for it, which `KeyEntry.Skip` expresses (the twelfth review of
   the PR, comment 5091409299). A configuration is a section and not an object of its class: the
-  derived instance registers a hierarchy adapter for `UnmodifiableConfig`, which writes the tree of
-  the configuration and reads a section back into one, so a field declared `Config`,
-  `UnmodifiableConfig` or `CommentedConfig`, and a configuration the engine built for an untyped
-  section, are written as the members they hold (the round twenty-one review). A value whose
-  description is `Value(ADAPTER)` is kept as its adapter built it, and no field of it is walked, as
-  for a class whose `@JsonAdapter` decides; the field-by-field fallback stays for a description the
-  describer refuses and for the elements of a set. The key of a dictionary is the one Gson read, through
+  derived instance writes and reads held configurations through the JSON tree. A configuration
+  declared as `Config`, `UnmodifiableConfig` or `CommentedConfig` uses the corresponding in-memory
+  implementation. A custom configuration adapter takes precedence, and comments are lost through
+  the tree. Explicitly registered adapters own the values they build, including set elements.
+  A type adapter factory can wrap Gson's reflective adapter, so a factory registration alone
+  leaves the fields eligible for conversion. The key of a dictionary is the one Gson read, through
   the adapter of the declared type of its keys, so a dictionary keyed by an enum, renamed with
   `@SerializedName` or not, or by a number the configuration writes `1` for `1.0`, finds its
   values. The
@@ -859,8 +858,8 @@ with their equivalent.
     `ObjectSerializer.standard()` / `ObjectDeserializer.standard()`, and assertion errors
     equivalent in the sense of M7 (same message for the first `SerdeAssertException` of the cause
     chain, top-level field and nested field), the layer raising a `SerdeAssertException`
-    with its path (M1 to M4, M7); a model where a top-level field and a field of its nested
-    section both fail their `@SerdeAssert` on read: the first error is the one of the nested field,
+    with its path (M1 to M4, M7); a model where the field that holds a nested section and a field
+    of that section both fail their `@SerdeAssert` on read: the first error is the nested field's,
     with the default engine and with the engine under test (M3, M7);
     `@SerdeConfig` replaces the `@SerdeComment` (M1); `IS_EMPTY` on an empty string towards an `int`
     never converts the string (M2); record written with comments and default values, record
@@ -2126,3 +2125,30 @@ HOCON writer, not in a conversion engine: it concerns every user of
   the empty string for JSON, TOML and YAML only
   (`GsonConversionTest.anEmptyStringSurvivesEveryFormatThatAcceptsIt`).
 
+
+
+### The independent review of PR #58, round twenty-two
+
+- N1: a snapshot iterator can refuse replacement even when its list is mutable. The conversion
+  falls back to indexed replacement for `CopyOnWriteArrayList` and keeps the linear iterator walk
+  for linked lists.
+- N2 and N3: explicit registrations own their read results, including the elements of sets.
+  Registered and annotated factories that delegate still allow untyped-field conversion. Gson has
+  no public registration provenance API. The engine probes the Gson adapter classes and checks
+  the builder registration list when reflective access is available. If Gson runs in a closed
+  named module, a shared adapter instance can be ambiguous between a factory and a direct
+  registration.
+- N4: the configuration adapter steps aside for developer adapters. When the runtime adapter
+  would shadow an exact configuration interface writer, it uses the most specific applicable
+  interface writer it can identify. If Gson cannot create a reflective delegate for an
+  implementation such as `StampedConfig`, the section adapter can still use the config API. In a closed named
+  module, Gson tree adapters hide the distinction between an exact interface writer and a
+  deserializer-only registration. Hierarchy and concrete registrations take precedence directly.
+- N5 and N7: the declared configuration interface determines whether the result supports
+  comments. An incompatible concrete type or a non-section input yields a conversion error with
+  the section's path. Comments are unavailable in the JSON tree and are lost on either direction
+  through it.
+- N6: the write-error locator uses the runtime class when Gson would select it. A declared
+  custom writer continues to take precedence over a subtype's reflective writer.
+- The scalar-leaf test now inspects the walk's identity set. Removing the leaf guard turns that
+  test red at both bounds. The primitive-array test additionally checks its values.

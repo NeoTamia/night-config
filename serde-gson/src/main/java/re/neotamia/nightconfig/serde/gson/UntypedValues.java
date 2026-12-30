@@ -279,20 +279,23 @@ final class UntypedValues {
         if (!visited.add(value)) {
             return value;
         }
+        Class<?> raw = rawOf(resolved);
+        if (raw != null && Map.class.isAssignableFrom(raw)) {
+            // A concrete subclass can bind Map's arguments in a supertype without declaring
+            // any type parameters of its own.
+            Type[] mapArguments = superArguments(raw, resolved, Map.class);
+            Type keyType = mapArguments == null || mapArguments.length < 2
+                    ? Object.class : mapArguments[0];
+            Type valueType = mapArguments == null || mapArguments.length < 2
+                    ? Object.class : mapArguments[1];
+            convertMapValues(value, keyType, valueType, variables(resolved), visited, kept, depth,
+                    member, members);
+            return value;
+        }
         if (resolved instanceof ParameterizedType parameterized
                 && parameterized.getRawType() instanceof Class<?> rawClass) {
             Map<TypeVariable<?>, Type> context = variables(parameterized);
-            if (Map.class.isAssignableFrom(rawClass)) {
-                // the arguments of the class need not be those of its dictionary: a subclass may
-                // declare its own (code review of the PR, comment 5091409332)
-                Type[] mapArguments = superArguments(rawClass, resolved, Map.class);
-                Type keyType = mapArguments == null || mapArguments.length < 2
-                        ? Object.class : mapArguments[0];
-                Type valueType = mapArguments == null || mapArguments.length < 2
-                        ? Object.class : mapArguments[1];
-                convertMapValues(value, keyType, valueType, context, visited, kept, depth, member,
-                        members);
-            } else if (Collection.class.isAssignableFrom(rawClass)) {
+            if (Collection.class.isAssignableFrom(rawClass)) {
                 // a class that only implements Iterable is an object like another: Gson builds it
                 // from its fields, and those are the ones the conversion follows
                 Type[] elementArguments = superArguments(rawClass, resolved, Collection.class);
@@ -314,12 +317,6 @@ final class UntypedValues {
             if (rawClass.isArray()) {
                 return convertElements(value, rawClass.getComponentType(), Map.of(), visited, kept,
                         depth, member, members);
-            }
-            if (Map.class.isAssignableFrom(rawClass)) {
-                // a dictionary declared raw: its values are values of arbitrary type
-                convertMapValues(value, Object.class, Object.class, Map.of(), visited, kept,
-                        depth, member, members);
-                return value;
             }
             if (Collection.class.isAssignableFrom(rawClass)) {
                 // a collection declared as a class may still declare its element type, in the

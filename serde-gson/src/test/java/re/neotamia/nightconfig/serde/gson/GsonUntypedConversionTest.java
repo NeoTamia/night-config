@@ -16,6 +16,7 @@ import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.json.JsonFormat;
 
 import java.io.IOException;
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -157,6 +158,25 @@ class GsonUntypedConversionTest {
         String name = "n";
 
         Object extra = null;
+    }
+
+    static final class TaggedMap extends AbstractMap<String, Tagged> {
+
+        private final Map<String, Tagged> entries = new LinkedHashMap<>();
+
+        @Override
+        public Tagged put(String key, Tagged value) {
+            return entries.put(key, value);
+        }
+
+        @Override
+        public Set<Entry<String, Tagged>> entrySet() {
+            return entries.entrySet();
+        }
+    }
+
+    static class TaggedDictionary {
+        TaggedMap map;
     }
 
     /** A list that refuses to be read by index: the conversion has to walk it with its iterator. */
@@ -484,6 +504,18 @@ class GsonUntypedConversionTest {
             assertInstanceOf(UnmodifiableConfig.class, value,
                     "every value of the dictionary is converted");
         }
+    }
+
+    @Test
+    void aConcreteMapSubclassConvertsUntypedFieldsOfItsValues() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("map.k.extra.a", 1);
+
+        TaggedDictionary read = engine().deserialize(source, TaggedDictionary.class);
+
+        UnmodifiableConfig extra = assertInstanceOf(UnmodifiableConfig.class,
+                read.map.get("k").extra);
+        assertEquals(1, extra.getInt("a"));
     }
 
     @Test

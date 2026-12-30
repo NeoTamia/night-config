@@ -2133,11 +2133,8 @@ HOCON writer, not in a conversion engine: it concerns every user of
   falls back to indexed replacement for `CopyOnWriteArrayList` and keeps the linear iterator walk
   for linked lists.
 - N2 and N3: explicit registrations own their read results, including the elements of sets.
-  Registered and annotated factories that delegate still allow untyped-field conversion. Gson has
-  no public registration provenance API. The engine probes the Gson adapter classes and checks
-  the builder registration list when reflective access is available. If Gson runs in a closed
-  named module, a shared adapter instance can be ambiguous between a factory and a direct
-  registration.
+  Registered and annotated factories that delegate still allow untyped-field conversion. Round
+  twenty-three replaces the original builder-registration probe with the shared-instance rule.
 - N4: the configuration adapter steps aside for developer adapters. When the runtime adapter
   would shadow an exact configuration interface writer, it uses the most specific applicable
   interface writer it can identify. If Gson cannot create a reflective delegate for an
@@ -2152,3 +2149,21 @@ HOCON writer, not in a conversion engine: it concerns every user of
   custom writer continues to take precedence over a subtype's reflective writer.
 - The scalar-leaf test now inspects the walk's identity set. Removing the leaf guard turns that
   test red at both bounds. The primitive-array test additionally checks its values.
+
+
+### The independent review of PR #58, round twenty-three
+
+- F1: a general factory that wraps the delegate for each Gson no longer takes over configuration
+  sections. A targeted configuration adapter can take over reading, writing, or both.
+- F2: a serializer-only registration leaves the model read eligible for untyped conversion. For
+  configuration types, the engine handles whichever direction the tree adapter leaves open.
+  Gson has no public accessor for tree adapter directions. If reflection is blocked by a closed
+  named module, the engine conservatively treats a tree adapter as owning its reads, while
+  direction-specific config writing can fall back to the section writer.
+- F3: a `TypeAdapter` registered for a type hierarchy owns its results, including the values in
+  typed lists and sets. The engine identifies Gson's hierarchy wrapper using a public registration
+  probe.
+- F4: shared adapter instances own their results. This covers exact `TypeAdapter` registrations
+  and factories that return one shared adapter. A factory that creates a fresh adapter for each
+  Gson leaves the read walk enabled, even when that adapter constructs its own values. The engine
+  no longer inspects Gson's private builder registration list.

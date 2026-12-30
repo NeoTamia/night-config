@@ -901,11 +901,14 @@ dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard 
 declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays included). A key of a
 dictionary is the one Gson read, not the text of the java key: a dictionary keyed by an enum whose
 constants are renamed with `@SerializedName`, by an enum that overrides `toString()`, or by a number
-the file writes `1` for `1.0`, finds the values of each of its keys. An explicit `TypeAdapter`,
-`JsonSerializer` or `JsonDeserializer` registered on Gson or named with `@JsonAdapter` owns the
-values it builds, including elements of a set. A `TypeAdapterFactory`, registered or named with
-`@JsonAdapter`, may wrap or return Gson's delegate. The conversion walks the fields in that case
-to turn untyped dictionaries into configurations. Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
+the file writes `1` for `1.0`, finds the values of each of its keys. An explicit `TypeAdapter`
+or `JsonDeserializer` owns the values it reads, including elements of a set. A factory that
+returns the same adapter instance for both the supplied and derived Gson owns its results too.
+A factory that creates a fresh adapter for each Gson leaves post-read conversion enabled, even
+if that adapter builds its own values. This lets factories that wrap Gson's delegate keep
+converting untyped dictionaries into configurations. A serializer-only Gson registration also
+leaves the read walk enabled when Gson exposes the registration's direction. Four limits remain.
+A target declared as a `Map` keeps the map class Gson chose,
 and only its values become configurations. When you run Gson 2.15.0, whose untyped dictionary is a
 `java.util.LinkedHashMap` and not the internal class of 2.10.1, any `java.util.LinkedHashMap`
 already in an untyped place before the conversion is converted: a value an `InstanceCreator` set,
@@ -922,11 +925,13 @@ configurations. A graph deeper than 512 levels is a `SerdeException`, as said be
 The Gson engine writes a held configuration as a section. A field declared as `Config`,
 `UnmodifiableConfig` or `CommentedConfig` reads an in-memory configuration of the corresponding
 kind. A concrete configuration type needs a Gson adapter if the in-memory implementation is
-incompatible with it. When Gson has a registered configuration adapter, its read or write takes
-precedence. The JSON tree carries the section's keys and values. Comments are lost when a held
-configuration passes through that tree. A `Number` whose text is not a decimal, a fraction of yours for example, is refused
-with a `SerdeException` that names it and its path, and a write error inside a subclass names the
-path through the class the value really has.
+incompatible with it. A registered configuration adapter takes precedence in the direction it
+handles. A general factory that creates a fresh wrapper around Gson's delegate leaves section
+conversion to the engine. A closed Gson named module can hide the direction of tree adapter
+registrations. The JSON tree carries the section's keys and values. Comments are lost when a held
+configuration passes through that tree. A `Number` whose text is not a decimal, such as a
+fraction, raises a `SerdeException` that names it and its path. A write error inside a subclass
+names the path through the class the value really has.
 
 A static field is the business of Gson: the default exclusions skip it, and one that Gson binds (an
 instance built with `excludeFieldsWithModifiers(Modifier.TRANSIENT)`, for example) is read and

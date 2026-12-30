@@ -26,18 +26,6 @@ public final class Untyped {
     public Config section = Config.inMemory();
 
     /**
-     * @return an instance whose untyped values are all configurations
-     */
-    public static Untyped filled() {
-        Untyped untyped = new Untyped();
-        untyped.any = section(1);
-        untyped.map.put("k", section(2));
-        untyped.list.add(section(3));
-        untyped.section = section(4);
-        return untyped;
-    }
-
-    /**
      * @param value the value of the section
      * @return a configuration of one entry
      */

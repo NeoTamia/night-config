@@ -452,7 +452,7 @@ class GsonUntypedConversionTest {
     }
 
     @Test
-    void theLeavesOfAValueAreNeitherWalkedNorRecorded() {
+    void readsPrimitiveArraysAndScalarListsWithoutChangingTheirValues() {
         Config source = JsonFormat.fancyInstance().createConfig();
         source.set("values", List.of(0.5, 1.5));
         source.set("names", List.of("a", "b"));

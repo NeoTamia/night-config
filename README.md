@@ -907,8 +907,14 @@ returns the same adapter instance for both the supplied and derived Gson owns it
 A factory that creates a fresh adapter for each Gson leaves post-read conversion enabled, even
 if that adapter builds its own values. This lets factories that wrap Gson's delegate keep
 converting untyped dictionaries into configurations. A serializer-only Gson registration also
-leaves the read walk enabled when Gson exposes the registration's direction. Four limits remain.
-A target declared as a `Map` keeps the map class Gson chose,
+leaves the read walk enabled when Gson exposes the registration's direction.
+
+A field-level `@JsonAdapter` naming a `TypeAdapter`, `JsonSerializer`, or `JsonDeserializer` leaves
+the field value as Gson supplied it. The same rule applies to these class-level annotations.
+An annotation naming a `TypeAdapterFactory` leaves post-read conversion enabled at either level,
+including when the factory builds the value itself.
+
+Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
 and only its values become configurations. When you run Gson 2.15.0, whose untyped dictionary is a
 `java.util.LinkedHashMap` and not the internal class of 2.10.1, any `java.util.LinkedHashMap`
 already in an untyped place before the conversion is converted: a value an `InstanceCreator` set,

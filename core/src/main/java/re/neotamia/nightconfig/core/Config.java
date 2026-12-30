@@ -143,42 +143,7 @@ public interface Config extends UnmodifiableConfig {
 	 * @return an Unmodifiable view of the config.
 	 */
 	default UnmodifiableConfig unmodifiable() {
-		return new UnmodifiableConfig() {
-			@Override
-			public <T> T getRaw(@NotNull List<String> path) {
-				return Config.this.getRaw(path);
-			}
-
-			@Override
-			public boolean contains(@NotNull List<String> path) {
-				return Config.this.contains(path);
-			}
-
-			@Override
-			public int size() {
-				return Config.this.size();
-			}
-
-			@Override
-			public Map<String, Object> valueMap() {
-				return Collections.unmodifiableMap(Config.this.valueMap());
-			}
-
-			@Override
-			public Set<? extends Entry> entrySet() {
-				return Config.this.entrySet();
-			}
-
-			@Override
-			public ConfigFormat<?> configFormat() {
-				return Config.this.configFormat();
-			}
-
-            @Override
-            public @Nullable SerdeContext getSerdeContext() {
-                return Config.this.getSerdeContext();
-            }
-        };
+		return new UnmodifiableConfigView<>(this);
 	}
 
 	/**

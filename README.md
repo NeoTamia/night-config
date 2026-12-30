@@ -923,6 +923,9 @@ place: the elements of a list, or the values of a dictionary, of a record come b
 configurations. A graph deeper than 512 levels is a `SerdeException`, as said below.
 
 The Gson engine writes held configurations, including live unmodifiable views, as sections.
+At Gson 2.10.1, a configuration whose class is anonymous or local (a `new UnmodifiableConfig() { ... }`
+of your own) is still written as null, because that version of Gson skips such classes before any
+adapter runs; Gson 2.15.0 writes it as a section. Give such a configuration a named class.
 A field declared as `Config`, `UnmodifiableConfig` or `CommentedConfig` reads an in-memory
 configuration of the corresponding kind. A concrete configuration type needs a Gson adapter if the in-memory implementation is
 incompatible with it. A registered configuration adapter takes precedence in the direction it
@@ -934,8 +937,8 @@ When Gson's named module blocks inspection of tree adapter directions, the engin
 directions to Gson. A combined serializer and deserializer handles both directions. A
 serializer-only registration handles writes, while Gson can fail to instantiate a `Config`
 interface on read. A deserializer-only registration handles reads, while Gson writes through its
-delegate and may emit an empty object for a declared `Config` interface instead of the section's
-contents. This fallback also leaves model instances returned by tree adapters as Gson built them.
+delegate and may emit an empty object instead of the section's contents, for a declared `Config`
+interface as for a configuration held in an `Object` field. This fallback also leaves model instances returned by tree adapters as Gson built them.
 
 The JSON tree carries the section's keys and values. Comments are lost when a held
 configuration passes through that tree. A `Number` whose text is not a decimal, such as a

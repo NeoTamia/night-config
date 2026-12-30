@@ -657,7 +657,7 @@ final class UntypedValues {
                 Object converted = convert(element, elementType, variables, visited, kept,
                         depth + 1, child, members);
                 if (converted != element) {
-                    setNext(elements, converted);
+                    setNext(list, elements, index, converted);
                 }
             }
             return value;
@@ -824,11 +824,16 @@ final class UntypedValues {
     }
 
     @SuppressWarnings("unchecked")
-    private static void setNext(ListIterator<?> iterator, Object value) {
+    private static void setNext(List<?> list, ListIterator<?> iterator, int index, Object value) {
         try {
             ((ListIterator<Object>) iterator).set(value);
-        } catch (RuntimeException immutable) {
-            // an immutable list keeps the value Gson gave it
+        } catch (UnsupportedOperationException unsupported) {
+            // Snapshot iterators cannot replace elements even when the list can.
+            try {
+                ((List<Object>) list).set(index, value);
+            } catch (UnsupportedOperationException immutable) {
+                // An immutable list keeps the value Gson gave it.
+            }
         }
     }
 

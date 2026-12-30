@@ -136,10 +136,14 @@ public final class GsonSerdeEngine
     private final Set<Type> unreadable = ConcurrentHashMap.newKeySet();
 
     private GsonSerdeEngine(@NotNull Gson supplied) {
+        this(supplied, new GsonRegisteredAdapters(supplied));
+    }
+
+    GsonSerdeEngine(@NotNull Gson supplied, @NotNull GsonRegisteredAdapters registeredAdapters) {
         // a configuration is written by the engine itself, as the section it is, so the adapters of
         // the derived instance need the converter, which needs the instance: the adapter holds it
         // once both exist
-        this.registeredAdapters = new GsonRegisteredAdapters(supplied);
+        this.registeredAdapters = registeredAdapters;
         ConfigAdapters configAdapters = new ConfigAdapters(registeredAdapters);
         this.gson = derive(supplied, configAdapters);
         this.complexMapKeys = writesAdapterKeys(gson);

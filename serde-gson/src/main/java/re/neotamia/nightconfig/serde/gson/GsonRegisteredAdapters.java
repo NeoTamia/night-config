@@ -40,9 +40,20 @@ final class GsonRegisteredAdapters {
     private static final @Nullable Method DELEGATE = delegateMethod();
 
     private final Gson supplied;
+    private final @Nullable Field serializer;
+    private final @Nullable Field deserializer;
+    private final @Nullable Method delegate;
 
     GsonRegisteredAdapters(Gson supplied) {
+        this(supplied, SERIALIZER, DESERIALIZER, DELEGATE);
+    }
+
+    GsonRegisteredAdapters(Gson supplied, @Nullable Field serializer,
+                           @Nullable Field deserializer, @Nullable Method delegate) {
         this.supplied = supplied;
+        this.serializer = serializer;
+        this.deserializer = deserializer;
+        this.delegate = delegate;
     }
 
     boolean ownsRead(Gson gson, Type type) {
@@ -59,18 +70,19 @@ final class GsonRegisteredAdapters {
     }
 
     boolean ownsRead(TypeToken<?> type, TypeAdapter<?> adapter) {
-        return ownsDirection(type, adapter, DESERIALIZER, true);
+        return ownsDirection(type, adapter, deserializer);
     }
 
     boolean ownsWrite(TypeToken<?> type, TypeAdapter<?> adapter) {
-        return ownsDirection(type, adapter, SERIALIZER, false);
+        return ownsDirection(type, adapter, serializer);
     }
 
     private boolean ownsDirection(TypeToken<?> type, TypeAdapter<?> adapter,
-                                  @Nullable Field direction, boolean fallback) {
+                                  @Nullable Field direction) {
+        int delegated = 0;
         while (adapter.getClass() == TREE_ADAPTER) {
             if (direction == null) {
-                return fallback;
+                return true;
             }
             try {
                 if (direction.get(adapter) != null) {
@@ -78,27 +90,28 @@ final class GsonRegisteredAdapters {
                 }
                 // A serializer and a deserializer can be registered separately. Gson tries
                 // the earlier registration when the most recent one has no matching direction.
-                if (DELEGATE == null) {
-                    return fallback;
+                if (delegate == null) {
+                    return true;
                 }
-                adapter = (TypeAdapter<?>) DELEGATE.invoke(adapter);
+                adapter = (TypeAdapter<?>) delegate.invoke(adapter);
+                delegated++;
             } catch (IllegalAccessException inaccessible) {
-                return fallback;
+                return true;
             } catch (InvocationTargetException unavailable) {
                 // A missing direction may delegate to a type the reflective adapter cannot use.
                 return false;
             }
         }
-        return ownsBoth(type, adapter);
+        return ownsBoth(type, adapter, delegated);
     }
 
-    private boolean ownsBoth(TypeToken<?> type, TypeAdapter<?> adapter) {
+    private boolean ownsBoth(TypeToken<?> type, TypeAdapter<?> adapter, int delegated) {
         if (GsonKeyDescriber.isReflective(adapter)) {
             return false;
         }
         // Direct TypeAdapter registrations and factories returning a shared adapter reuse the
         // instance. Gson itself creates a fresh wrapper for hierarchy TypeAdapter registrations.
-        if (adapter.getClass() != HIERARCHY_ADAPTER && supplied.getAdapter(type) != adapter) {
+        if (adapter.getClass() != HIERARCHY_ADAPTER && !isShared(type, adapter, delegated)) {
             return false;
         }
         try {
@@ -108,6 +121,23 @@ final class GsonRegisteredAdapters {
                         || builtIn.getClass() != HIERARCHY_ADAPTER);
         } catch (RuntimeException unavailable) {
             return true;
+        }
+    }
+
+    private boolean isShared(TypeToken<?> type, TypeAdapter<?> adapter, int delegated) {
+        TypeAdapter<?> original = supplied.getAdapter(type);
+        try {
+            // Compare the same registration in both Gsons, including when a one-direction
+            // tree registration delegates to an earlier TypeAdapter.
+            for (int step = 0; step < delegated; step++) {
+                if (delegate == null || original.getClass() != TREE_ADAPTER) {
+                    return false;
+                }
+                original = (TypeAdapter<?>) delegate.invoke(original);
+            }
+            return original == adapter;
+        } catch (ReflectiveOperationException unavailable) {
+            return false;
         }
     }
 

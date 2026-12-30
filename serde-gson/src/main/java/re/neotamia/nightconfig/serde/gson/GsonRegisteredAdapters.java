@@ -130,7 +130,7 @@ final class GsonRegisteredAdapters {
             // Compare the same registration in both Gsons, including when a one-direction
             // tree registration delegates to an earlier TypeAdapter.
             for (int step = 0; step < delegated; step++) {
-                if (delegate == null || original.getClass() != TREE_ADAPTER) {
+                if (original.getClass() != TREE_ADAPTER) {
                     return false;
                 }
                 original = (TypeAdapter<?>) delegate.invoke(original);

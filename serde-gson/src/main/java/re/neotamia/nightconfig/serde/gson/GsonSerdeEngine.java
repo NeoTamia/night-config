@@ -116,11 +116,6 @@ public final class GsonSerdeEngine
         }
 
         @Override
-        public @Nullable Object readKey(@NotNull String name, @NotNull Type keyType) {
-            return GsonSerdeEngine.this.readKey(name, keyType);
-        }
-
-        @Override
         public @Nullable Object readKeyAsGson(@NotNull String name, @NotNull Type keyType) {
             return GsonSerdeEngine.this.readKeyAsGson(name, keyType);
         }

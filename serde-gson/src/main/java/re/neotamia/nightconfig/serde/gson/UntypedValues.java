@@ -137,9 +137,7 @@ final class UntypedValues {
     interface Members {
 
         /** @return whether the registered adapter owns the value and its fields */
-        default boolean isOpaque(@NotNull Type type) {
-            return false;
-        }
+        boolean isOpaque(@NotNull Type type);
 
         /**
          * @param member the member of the tree the object comes from, or null when the read does
@@ -150,14 +148,6 @@ final class UntypedValues {
          */
         @Nullable
         Map<Field, JsonElement> fieldsOf(@Nullable JsonElement member, @NotNull Type type);
-
-        /**
-         * @param name    a key of the tree, as the configuration writes it
-         * @param keyType the declared type of the keys of the dictionary it belongs to
-         * @return the key Gson reads that name as, or null when Gson cannot read it
-         */
-        @Nullable
-        Object readKey(@NotNull String name, @NotNull Type keyType);
 
         /**
          * Reads a key exactly as the dictionary adapter of Gson does, with the adapter of the key

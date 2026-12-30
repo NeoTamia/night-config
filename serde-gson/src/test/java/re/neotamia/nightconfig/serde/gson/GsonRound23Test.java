@@ -101,6 +101,19 @@ class GsonRound23Test {
         assertAdapterOwnsResults(gson, adapter);
     }
 
+    @Test
+    void aSerializerAboveATypeAdapterKeepsItsReaderForHandles() {
+        HandleAdapter adapter = new HandleAdapter();
+        Gson gson = new GsonBuilder()
+                .registerTypeAdapter(GsonConversionTest.AdaptedHandle.class, adapter)
+                .registerTypeAdapter(GsonConversionTest.AdaptedHandle.class,
+                        (JsonSerializer<GsonConversionTest.AdaptedHandle>) (value, type, context) ->
+                                new JsonPrimitive(value.name))
+                .create();
+
+        assertAdapterOwnsResults(gson, adapter);
+    }
+
     private static void assertAdapterOwnsResults(Gson gson, HandleAdapter adapter) {
         Config input = section("field", "field");
         input.set("set", List.of("set"));

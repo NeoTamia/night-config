@@ -85,6 +85,7 @@ public final class GsonSerdeEngine
         implements ConfigSerializer, ConfigDeserializer, ConfigKeyDescriber {
 
     private final Gson gson;
+    private final GsonRegisteredAdapters registeredAdapters;
     private final JsonTreeConverter converter;
     private final GsonKeyDescriber keyDescriber;
     private final GsonErrorLocator locator;
@@ -92,8 +93,16 @@ public final class GsonSerdeEngine
     private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
     /** The fields each class binds on read, observed once: they decide a key two fields share. */
     private final ConcurrentHashMap<Class<?>, Set<Field>> bound = new ConcurrentHashMap<>();
+    private final Map<Type, Boolean> opaqueTypes = new ConcurrentHashMap<>();
+
     /** The members of a read, which the conversion asks at every level of the tree. */
     private final UntypedValues.Members members = new UntypedValues.Members() {
+
+        @Override
+        public boolean isOpaque(@NotNull Type type) {
+            return opaqueTypes.computeIfAbsent(type, key ->
+                    registeredAdapters.isExplicit(gson, key));
+        }
 
         @Override
         public @Nullable Map<Field, JsonElement> fieldsOf(@Nullable JsonElement member,
@@ -127,6 +136,7 @@ public final class GsonSerdeEngine
         // once both exist
         ConfigAdapters configAdapters = new ConfigAdapters();
         this.gson = derive(supplied, configAdapters);
+        this.registeredAdapters = new GsonRegisteredAdapters(supplied);
         this.complexMapKeys = writesAdapterKeys(gson);
         // an enum value of the configuration is written as Gson writes the constant, so that a
         // @SerializedName is used and the read of the tree is the read of Gson
@@ -301,13 +311,6 @@ public final class GsonSerdeEngine
             // follows every field it can convert, and the refusal is kept for the next reads
             unreadable.add(type);
             return null;
-        }
-        if (description instanceof TypeKeys.Value value
-                && value.reason() == TypeKeys.Value.Reason.ADAPTER) {
-            // the value is the one its adapter built, so its fields are not those of the tree:
-            // none is followed, and the conversion leaves the value as it is, as it does for a
-            // class whose @JsonAdapter decides (E14, code review of the PR, comment 5092561437)
-            return Map.of();
         }
         if (!(description instanceof TypeKeys.Section)) {
             // a class written as a single value has no members to name: the conversion follows

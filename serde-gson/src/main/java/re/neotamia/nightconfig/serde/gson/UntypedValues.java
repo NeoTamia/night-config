@@ -136,6 +136,11 @@ final class UntypedValues {
      */
     interface Members {
 
+        /** @return whether the registered adapter owns the value and its fields */
+        default boolean isOpaque(@NotNull Type type) {
+            return false;
+        }
+
         /**
          * @param member the member of the tree the object comes from, or null when the read does
          *               not say where the object comes from
@@ -261,14 +266,14 @@ final class UntypedValues {
         if (value == null || resolved == Object.class) {
             return toConfigurationValue(value, visited, kept, depth);
         }
-        if (adapted(resolved)) {
-            // the adapter of the class decides what its fields hold: they are not Gson's values
-            return value;
-        }
         if (isLeaf(value)) {
             // a string, a number, a boolean, a character or a constant is a value of the
             // configuration as it is: it is neither walked nor recorded, which a primitive array
             // and a list of leaves would otherwise pay for every element (E14)
+            return value;
+        }
+        if (adapted(resolved) || members.isOpaque(resolved)) {
+            // An explicit adapter owns its result, even if a set element has no source member.
             return value;
         }
         if (!visited.add(value)) {

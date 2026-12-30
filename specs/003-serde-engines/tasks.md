@@ -2183,3 +2183,45 @@ HOCON writer, not in a conversion engine: it concerns every user of
   anonymous runtime classes before the section adapter can handle them. The replacements forward
   the same live values, comments, layout, and serde context. Both kinds of view already serialized
   as sections at 2.15.0.
+
+### Gson merged coverage, round twenty-six
+
+JaCoCo aggregates the Gson 2.10.1 and 2.15.0 suites via
+`./gradlew :serde-gson:test :serde-gson:gsonUpperBound testCodeCoverageReport`. These counts are
+per-source-file coverage, including nested classes, rather than Codecov patch coverage.
+
+| Source | Covered lines before | Covered lines after | Covered branches before | Covered branches after |
+|---|---:|---:|---:|---:|
+| `GsonRegisteredAdapters` | 52/70 | 62/70 | 28/34 | 29/32 |
+| `UntypedValues` | 309/328 | 317/327 | 269/316 | 274/316 |
+| `GsonErrorLocator` | 148/162 | 155/162 | 96/114 | 102/114 |
+| `GsonFieldProbe` | 82/105 | 86/105 | 30/38 | 31/38 |
+| `GsonSerdeEngine` | 219/225 | 222/224 | 76/86 | 78/86 |
+
+The new assertions cover missing and inaccessible tree adapter metadata, a failure constructing a
+delegate, a shared adapter for a type plain Gson cannot reflect on, and diverging factory chains.
+The conversion tests cover refusal to replace record components, read-only dictionary entries and
+array elements, reused typed containers, and repeated or cyclic references. The locator tests
+check container-level failures, bounded descent, and runtime adapter precedence. The field probe
+tests distinguish root skips and failures from observed member skips.
+
+The production cleanup removes three unused paths. Only the engine implements
+`UntypedValues.Members`, so its default `isOpaque` body was unused. The members bridge to
+`readKey` had no callers after map pairing moved to `readKeyAsGson`. The locator still calls the
+engine method directly. A positive tree delegation count is possible only when the delegate
+accessor was already available, so the duplicate null check in `isShared` was unreachable.
+
+Remaining fully uncovered executable lines in this revision:
+
+| Source | Lines and reason |
+|---|---|
+| `GsonRegisteredAdapters` | 30, 34 are required probe adapter methods. Only the adapter class is used. 139-140 would require the supplied delegate to fail after the derived chain succeeded. 148-149 and 157-158 handle missing members or lookup exceptions. The supported versions expose these members, and the tests inject denied access at use time. |
+| `UntypedValues` | 207, 245 and 792 guard against field access or traversal failures in developer objects. 501 and 853 are fallbacks for unresolved declarations. 601-602 handles a key adapter that accepted a key during reading but failed when replayed. 674 guards an incompatible result or a reused non-list collection. 760-761 is the hierarchy-search fallback when no usable superclass or interface path remains. |
+| `GsonErrorLocator` | 94-95 protects the original error when read diagnostics themselves fail. 266 is the fallback when the field is absent from the write description despite being a candidate. 330-331 guards field reads refused by the JVM. 377-378 covers an unsupported `Type` rejected by Gson. |
+| `GsonFieldProbe` | 122 is the unobserved skip for inaccessible fields. 128 follows an accessibility check and is defensive. 220 belongs to the write-only null adapter. 280-282, 286-287, 292-293, 298-299, 304-305, 310-311 and 316-318 are scalar and array reader overrides. Tests exercise member refusals, but JaCoCo cannot credit lines that throw before the next probe, and the superclass reads never run after a member refusal. |
+| `GsonSerdeEngine` | 305 applies when a factory builds an object from a scalar and the input supplied no members. 420 is the diagnostic key-adapter exception handler. |
+
+Partial branches remain in the XML report, including guards for malformed generic declarations,
+collection runtime types that disagree with their declarations, inaccessible fields, and lookup
+failures. The regression tests assert the result or reported error rather than invoking a private
+branch solely to increase coverage.

@@ -293,6 +293,13 @@ public final class GsonSerdeEngine
             unreadable.add(type);
             return null;
         }
+        if (description instanceof TypeKeys.Value value
+                && value.reason() == TypeKeys.Value.Reason.ADAPTER) {
+            // the value is the one its adapter built, so its fields are not those of the tree:
+            // none is followed, and the conversion leaves the value as it is, as it does for a
+            // class whose @JsonAdapter decides (E14, code review of the PR, comment 5092561437)
+            return Map.of();
+        }
         if (!(description instanceof TypeKeys.Section)) {
             // a class written as a single value has no members to name: the conversion follows
             // every field it can convert, which is what a factory that leaves the fields to Gson

@@ -10,6 +10,8 @@ import com.google.gson.JsonSyntaxException;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
 import com.google.gson.ExclusionStrategy;
+import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonSerializer;
 import com.google.gson.FieldAttributes;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
@@ -294,6 +296,34 @@ class GsonConversionTest {
     /** A holder of that number. */
     static class WithRatio {
         Number ratio = new Ratio();
+    }
+
+    /** A node of a graph an adapter of the developer points at, longer than the depth limit. */
+    static class ChainNode {
+        ChainNode next;
+        Object meta;
+    }
+
+    /** What such an adapter keeps: a deep chain, and a dictionary the adapter set itself. */
+    static class SharedRegistry {
+        ChainNode head;
+        Object settings;
+    }
+
+    /** A value no reflective adapter of Gson builds: the adapter of the test does. */
+    static class AdaptedHandle {
+        final String name;
+        final SharedRegistry registry;
+
+        AdaptedHandle(String name, SharedRegistry registry) {
+            this.name = name;
+            this.registry = registry;
+        }
+    }
+
+    /** A holder of that value. */
+    static class WithAdaptedHandle {
+        AdaptedHandle handle;
     }
 
     /** A sorted set declared raw, whose elements have no declared type either. */
@@ -1917,6 +1947,42 @@ class GsonConversionTest {
         assertEquals(3, ((Number) written.get("whole")).intValue());
         assertEquals(4L, ((Number) written.get("wide")).longValue());
         assertNull(written.get("nullable"));
+    }
+
+    @Test
+    void aValueAnAdapterBuildsIsLeftAsItIs() {
+        SharedRegistry registry = new SharedRegistry();
+        ChainNode head = new ChainNode();
+        ChainNode current = head;
+        for (int i = 0; i < 600; i++) {
+            current.next = new ChainNode();
+            current = current.next;
+        }
+        registry.head = head;
+        Map<String, Object> settings = new LinkedHashMap<>();
+        settings.put("k", "v");
+        registry.settings = settings;
+        Gson gson = new GsonBuilder()
+                .registerTypeAdapter(AdaptedHandle.class,
+                        (JsonDeserializer<AdaptedHandle>) (json, type, context) ->
+                                new AdaptedHandle(json.getAsJsonObject().get("name").getAsString(),
+                                        registry))
+                .registerTypeAdapter(AdaptedHandle.class,
+                        (JsonSerializer<AdaptedHandle>) (source, type, context) -> {
+                            JsonObject object = new JsonObject();
+                            object.addProperty("name", source.name);
+                            return object;
+                        })
+                .create();
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("handle.name", "spawn");
+
+        WithAdaptedHandle read = GsonSerdeEngine.of(gson).deserialize(source,
+                WithAdaptedHandle.class);
+
+        assertEquals("spawn", read.handle.name);
+        assertSame(settings, registry.settings,
+                "the value the adapter built is not walked, so what it points at is left alone");
     }
 
     @Test

@@ -280,7 +280,17 @@ final class JsonTreeConverter {
             checkSupported(format, String.class, path);
             return primitive.getAsString();
         }
-        Number number = ExactNumberStrategy.exact(primitive.getAsNumber());
+        Number number;
+        try {
+            number = ExactNumberStrategy.exact(primitive.getAsNumber());
+        } catch (NumberFormatException notADecimal) {
+            // a Number of the developer whose text is not a decimal, `1/2` for example: the
+            // configuration is written with the numbers of the format, and the failure names where
+            throw new SerdeException("The number " + primitive.getAsNumber() + " of "
+                    + primitive.getAsNumber().getClass().getName()
+                    + " has no decimal form, at " + render(path)
+                    + ", so the configuration cannot write it", notADecimal, path);
+        }
         if (number instanceof BigInteger || number instanceof BigDecimal) {
             // the default engine writes them as text, and no format accepts them as numbers
             checkSupported(format, String.class, path);

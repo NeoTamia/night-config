@@ -262,6 +262,40 @@ class GsonConversionTest {
         int value = 1;
     }
 
+    /** A number of the developer whose text is not a decimal. */
+    static final class Ratio extends Number {
+
+        @Override
+        public int intValue() {
+            return 0;
+        }
+
+        @Override
+        public long longValue() {
+            return 0L;
+        }
+
+        @Override
+        public float floatValue() {
+            return 0.5f;
+        }
+
+        @Override
+        public double doubleValue() {
+            return 0.5d;
+        }
+
+        @Override
+        public String toString() {
+            return "1/2";
+        }
+    }
+
+    /** A holder of that number. */
+    static class WithRatio {
+        Number ratio = new Ratio();
+    }
+
     /** A sorted set declared raw, whose elements have no declared type either. */
     @SuppressWarnings("rawtypes")
     static class RawSorted {
@@ -1883,6 +1917,15 @@ class GsonConversionTest {
         assertEquals(3, ((Number) written.get("whole")).intValue());
         assertEquals(4L, ((Number) written.get("wide")).longValue());
         assertNull(written.get("nullable"));
+    }
+
+    @Test
+    void aNumberOfTheDeveloperThatIsNotADecimalIsAnErrorAtItsPath() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().serialize(new WithRatio(), Config::inMemory));
+
+        assertEquals(List.of("ratio"), error.getConfigPath());
+        assertTrue(error.getMessage().contains("1/2"), error.getMessage());
     }
 
     @Test

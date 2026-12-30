@@ -262,7 +262,9 @@ Rules (research R8, R11, R12):
   unchanged container is not touched, a changed same-size `List` is restored element by element (so a
   fixed-size `Arrays.asList` works), `clear` then `addAll` only when the size changed (R8b; Jackson
   `@JsonMerge`). On write, the destination configuration is restored to its snapshot, the constraint
-  error being found in the cause chain when a nested `SerializerContext` wrapped it (R20).
+  error being found in the cause chain when a nested `SerializerContext` wrapped it (R20). On read
+  likewise, an inconsistent declaration that the field hook finds during the conversion restores the
+  destination: `ConstraintCheck.read` wraps the conversion and finds the error in the cause chain (R8b).
 
 ## 9. Checking through the metadata layer (spec 003)
 
@@ -278,7 +280,11 @@ Rules (research R8, R11, R12):
   without raising:
   - without any candidate, the error is chosen at once by the rule above and raised before any
     conversion, as before;
-  - with a candidate, `planWrite` raises nothing and lets the conversion run; then
+  - with a failed assertion that no candidate precedes, the error is chosen at once and raised before
+    any conversion, as the default engine stops at that assertion (the candidates after it do not
+    matter);
+  - with a candidate before the first failed assertion, or a candidate and no failed assertion,
+    `planWrite` raises nothing and lets the conversion run; then
     `WritePlan.applyComments(written)` keeps each candidate whose key the engine wrote, drops the others,
     chooses the error by the same rule over the whole list in field order (a later failed assertion is
     preceded by the candidate violations that were written; a later violation is listed too), restores
@@ -300,7 +306,10 @@ Rules (research R8, R11, R12):
   Jackson without a candidate raise `SerdeConstraintException` from `planWrite`, before converting.
   Second divergence: for a section built by code of the developer (an adapter or a deserializer of the
   developer), the default engine reports its violations with an empty path (E7), while the metadata layer
-  keeps the paths it knows; these cases stay out of the shared suite (SC-005). With
+  keeps the paths it knows; these cases stay out of the shared suite (SC-005). Third divergence: when a
+  candidate precedes the first failed assertion (M10), the error of Gson and Jackson waits for the
+  conversion, so an error of a later field (an adapter that fails) wins over that assertion, where the
+  default engine raises the assertion (or the written candidate) before converting the later field. With
   `serialize`, nothing is written in either case. With `serializeFields` into an existing configuration,
   Gson and Jackson leave it untouched (they did not convert), while the default engine may leave the
   earlier fields written, since a conversion error that is not a constraint keeps today's behavior.
@@ -400,9 +409,11 @@ Rules:
 - E2. **Default engine**: `SerializerContext` and `DeserializerContext` test the assertions of a field
   through `ConstraintCheck.checkField(field, instance, value, this::assertField)`, whose last
   parameter is a `ConstraintCheck.AssertionTest` (`boolean test(Field, Object, Object)`). Outside a scope, in a frame of
-  `ConstraintCheck.write` or `ConstraintCheck.read`, it records the test and the constraint violations of
-  the value, then returns `test.test(field, instance, value)` (same result, same exceptions), except on
-  write when an assertion fails after violations were recorded (R20); without a frame, it only runs the
+  `ConstraintCheck.write` or `ConstraintCheck.read`, it records the test, checks the constraints of the
+  value and runs `test.test(field, instance, value)` (same result, same exceptions): on write the
+  constraints first, and when the assertion fails after violations were recorded it raises those (R20);
+  on read the assertion test first, and the constraints only when it passes, so a failed assertion stays
+  the first error on read even if a constraint check would raise (R21); without a frame, it only runs the
   test. Inside, it evaluates the
   assertions itself (E5), records the failures and returns `true`, so that the value is assigned (read)
   or written (write) and the conversion goes on. One `ThreadLocal` read per converted field outside an

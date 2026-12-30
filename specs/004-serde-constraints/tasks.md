@@ -343,6 +343,9 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   - every model of an inconsistent declaration (`BadRange`, `BadPattern`, `BadType`, `BadDecimal`,
     `BadLength`, `BadAllowed`, `BadInterval`): read into an existing object raises the error of R13 and
     leaves all its fields at their initial values (US3-1, SC-004);
+  - declaration error during the conversion (R8b): a `ValueDeserializer` for `Shape` that calls
+    `ctx.deserializeFields` on a `BadShape`, read into an existing destination whose earlier fields the
+    read assigned: the error of R13 is raised unwrapped and every field of the destination is as before;
   - `HolderOfBad` (FR-041, open type): the read raises the error of R13 when the walk meets the
     `BadShape`, and the destination is restored (R8b); the write raises it when the field hook meets the `BadShape` (open type, R13), with the destination
     restored, so nothing is left written;
@@ -429,8 +432,9 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     `if (!assertField(field, destination, deserialized))` becomes
     `if (!ConstraintCheck.checkField(field, destination, deserialized, this::assertField))`, the `throw`
     line unchanged (R21);
-  - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`: a statement before
-    and after `super.deserializeFields(source, destination)`; the `return` of `deserializeToCollection`,
+  - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`:
+    `super.deserializeFields(source, destination)` routed through `ConstraintCheck.read`; the `return` of
+    `deserializeToCollection`,
     `deserializeToMap`, `deserializeToRecord` and `deserialize` routed through `ConstraintCheck.read`.
   Keep the indentation of each file (tabs in `ObjectDeserializer`, spaces in `ObjectSerializer`).
   **Done when**: `./gradlew :core:test` (the test of T020 and the whole existing suite pass),
@@ -618,7 +622,9 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   its entries and comments as before, `NON_EMPTY` is not reported (M10); that empty `NON_NULL` field
   followed by a field whose assertion fails gives `SerdeConstraintException` (the written candidate comes
   first), and followed by a field that violates a constraint gives both violations, in field order (M10);
-  `validate` with the Jackson describer reports the `NON_EMPTY` candidate (C6, over-report only); with both engines, a write with a
+  `validate` with the Jackson describer reports the `NON_EMPTY` candidate (C6, over-report only);
+  a failed assertion before an empty `NON_NULL` candidate gives `SerdeAssertException` before any
+  conversion, even if a later field has an adapter that fails (M10); with both engines, a write with a
   violation into an existing configuration leaves it as before (FR-050); a read into an existing object with a
   Jackson `@JsonMerge` nested object and a `@JsonMerge` list that ends with a violation leaves the nested
   object's fields and the list content as before (C7); with Gson, a parent section read under its
@@ -653,7 +659,8 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   checked again by the parent-plus-child case of T033. Add the overload
   `SerdeMetadata.planWrite(source, destination)` (snapshot of the destination, R20) and, in
   `core/src/main/java/re/neotamia/nightconfig/core/serde/WritePlan.java`, the candidates of the
-  conditional keys kept in field order, the choice of the error over the whole list once the written keys
+  conditional keys kept in field order (the error raised before the conversion when a failed assertion
+  precedes every candidate), the choice of the error over the whole list once the written keys
   are known and the restore in `applyComments`; a conversion error wins and nothing is restored (M10); in
   `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonSerdeEngine.java` and
   `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonSerdeEngine.java`, one call:

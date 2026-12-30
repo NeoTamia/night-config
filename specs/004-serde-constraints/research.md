@@ -236,9 +236,10 @@ it is redundant (R1).
     `ConstraintCheck.write` (R20); `WritePlan.applyComments(written)`, the call that the protocol already
     makes after the conversion, runs this check and restores the destination before raising. So that the
     error follows the order of the default engine, a conditional entry that violates a constraint is a
-    candidate kept in field order: when there is one, `planWrite` raises nothing before the conversion
-    and `applyComments` chooses the error over the whole list once the written keys are known (contract
-    M10). `serialize` has no destination to restore: its result is discarded. `validate`, which has only
+    candidate kept in field order: when one precedes the first failed assertion (or there is no failed
+    assertion), `planWrite` raises nothing before the conversion and `applyComments` chooses the error
+    over the whole list once the written keys are known; a failed assertion that no candidate precedes
+    is raised before the conversion (contract M10, divergence in M13). `serialize` has no destination to restore: its result is discarded. `validate`, which has only
     the key description, cannot know the inclusion decision of such an engine: it checks a conditional
     entry as if written (C6, over-report only);
   - on read, the presence of a key is looked up in the source by the name actually present at each level:
@@ -277,8 +278,12 @@ an object alone does not have).
 
 **Decision**: when a read into an existing object (`deserializeFields(source, destination)`,
 `ReadPlan.complete` after `planReadInto`) ends with a `SerdeConstraintException`, or with a
-`SerdeException` of an inconsistent declaration found by the walk (R13, open types), the destination
-is restored: `ConstraintCheck` (and `SerdeMetadata.planReadInto`) takes a snapshot of the values of the
+`SerdeException` of an inconsistent declaration found by the walk or by the field hook during the
+conversion (R13, open types; a `ValueDeserializer` of the developer that calls `deserializeFields` on an
+instance of a class with an inconsistent declaration), the destination is restored. The read frame keeps
+the declaration error that its hook raised, and `ConstraintCheck.read`, which wraps the conversion,
+finds it in the cause chain (`DeserializerContext` wraps the errors of a nested value), restores the
+destination and raises it unwrapped, as `ConstraintCheck.write` does (R20): `ConstraintCheck` (and `SerdeMetadata.planReadInto`) takes a snapshot of the values of the
 non-static fields of the destination and of every section object reachable from it (through the
 describer, with a set of ancestors), and the content of every collection, map and array reachable from
 these fields, before the conversion; on error it writes back the field values of each snapshotted
@@ -471,17 +476,16 @@ final type, sizes of a `Config` against a `Map`).
 ## R12. Calls in the default engine
 
 **Decision**: package-private `ConstraintCheck`, called at the public entry points of the default
-engine. On write the check comes before the conversion: an added statement. On read it comes before
-and after: an added statement before and after for a `void` method, and for a method that returns
-the conversion, its `return` routed through
-`ConstraintCheck.read(this, type, source, () -> conversion)`
-(the conversion expression unchanged inside the lambda):
+engine. Each conversion call is routed through `ConstraintCheck.write` or `ConstraintCheck.read`
+(`ConstraintCheck.read(this, type, source, () -> conversion)`, the conversion expression unchanged inside
+the lambda), so that the check runs before and after the conversion and sees an error thrown during it
+(R8b, R20):
 
 | File (upstream) | Entry point | Change |
 |---|---|---|
 | `ObjectSerializer` | `serialize(Object, Supplier)` | `return ctx.serializeValue(value)` routed as `return ConstraintCheck.write(this, value, null, () -> ctx.serializeValue(value))` (R20) |
 | `ObjectSerializer` | `serializeFields(Object, Config)` (the other `serializeFields` delegates to it) | `ctx.serializeFields(source, destination)` routed as `ConstraintCheck.write(this, source, destination, () -> ctx.serializeFields(source, destination))` (R20) |
-| `ObjectDeserializer` | `deserializeFields(UnmodifiableConfig, Object)` (the `Supplier` variant reaches it: `super.deserializeFields(source, supplier)` calls `deserializeFields(source, dest)`, dispatched to this override) | added `ConstraintCheck.beforeRead(this, destination, source)` before `super.deserializeFields(...)` and `ConstraintCheck.afterRead(this, destination, source)` after it |
+| `ObjectDeserializer` | `deserializeFields(UnmodifiableConfig, Object)` (the `Supplier` variant reaches it: `super.deserializeFields(source, supplier)` calls `deserializeFields(source, dest)`, dispatched to this override) | `super.deserializeFields(source, destination)` routed as `ConstraintCheck.read(this, destination, source, () -> super.deserializeFields(source, destination))`, so that an error thrown during the conversion passes through it (R8b) |
 | `ObjectDeserializer` | `deserializeToCollection`, `deserializeToMap` | `return super.deserializeTo...(...)` routed as `ConstraintCheck.read(this, type, configValue, () -> super.deserializeTo...(...))`, the type built with `TypeConstraint.ManuallyParameterized` as the super method does |
 | `ObjectDeserializer` | `deserializeToRecord`, `deserialize` | `return` routed through `ConstraintCheck.read` |
 
@@ -847,8 +851,11 @@ field, in both directions, and the walk of R11 only gives the paths:
   assertion test of `SerializerContext` (line 111) and of `DeserializerContext` (line 103), both in Phase
   4 (the line of `DeserializerContext` was planned for Phase 5; the count of upstream lines does not
   change). In a frame opened by an entry point (`ConstraintCheck.write`, `ConstraintCheck.read`), the
-  hook records the test of the (instance, field) (the counter of E7) and the violations of
-  `SerdeConstraints.of(field).violatedBy(value)`, then runs the assertion test. `AssertionTest`
+  hook records the test of the (instance, field) (the counter of E7) and checks the value against
+  `SerdeConstraints.of(field)`, in the order of the direction: on write, the constraints first, then the
+  assertion test (R20); on read, the assertion test first, and the constraints only if it passes, so that
+  a failed assertion is always the first error on read (C5), even when a constraint check would raise
+  (a pattern that exhausts the stack, contract pattern-subset § 4). `AssertionTest`
   (`boolean test(Field, Object, Object)`) is a nested interface of `ConstraintCheck`.
 - **What is checked**: exactly the fields the engine converts, with the value it writes or assigns: a
   field it skips (on write, or on read with `@SerdeSkipDeserializingIf(IS_MISSING)` or a skip predicate

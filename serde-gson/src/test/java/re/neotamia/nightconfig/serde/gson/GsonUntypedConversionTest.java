@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -200,6 +201,12 @@ class GsonUntypedConversionTest {
     /** A dictionary of untyped values, which the instance creator makes access ordered. */
     static class Lru {
         Map<String, Object> cache = new LinkedHashMap<>();
+    }
+
+    /** A holder of a primitive array and of a list of leaves. */
+    static class Leaves {
+        double[] values = new double[0];
+        List<String> names = new ArrayList<>();
     }
 
     /** A sorted set of such values. */
@@ -421,6 +428,18 @@ class GsonUntypedConversionTest {
                 }
             }
         }
+    }
+
+    @Test
+    void theLeavesOfAValueAreNeitherWalkedNorRecorded() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("values", List.of(0.5, 1.5));
+        source.set("names", List.of("a", "b"));
+
+        Leaves read = engine().deserialize(source, Leaves.class);
+
+        assertArrayEquals(new double[] { 0.5, 1.5 }, read.values);
+        assertEquals(List.of("a", "b"), read.names);
     }
 
     @Test

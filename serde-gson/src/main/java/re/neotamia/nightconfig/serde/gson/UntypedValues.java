@@ -264,6 +264,12 @@ final class UntypedValues {
             // the adapter of the class decides what its fields hold: they are not Gson's values
             return value;
         }
+        if (isLeaf(value)) {
+            // a string, a number, a boolean, a character or a constant is a value of the
+            // configuration as it is: it is neither walked nor recorded, which a primitive array
+            // and a list of leaves would otherwise pay for every element (E14)
+            return value;
+        }
         if (!visited.add(value)) {
             return value;
         }
@@ -340,6 +346,18 @@ final class UntypedValues {
      * @return true if it names an adapter, a serializer or a deserializer, which decides what the
      *         value is: a factory may return null or the adapter of Gson, which reads the fields
      */
+    /**
+     * @param value a value of the graph
+     * @return true if it is a value of the configuration as it is, which holds nothing to convert
+     */
+    private static boolean isLeaf(Object value) {
+        return value instanceof String
+                || value instanceof Number
+                || value instanceof Boolean
+                || value instanceof Character
+                || value instanceof Enum<?>;
+    }
+
     private static boolean adapted(@Nullable JsonAdapter annotation) {
         return annotation != null
                 && !TypeAdapterFactory.class.isAssignableFrom(annotation.value());

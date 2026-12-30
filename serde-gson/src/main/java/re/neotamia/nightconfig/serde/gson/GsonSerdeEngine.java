@@ -2,17 +2,21 @@ package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
-import com.google.gson.TypeAdapterFactory;
+import com.google.gson.JsonIOException;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSyntaxException;
 import com.google.gson.TypeAdapter;
+import com.google.gson.TypeAdapterFactory;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
 import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
@@ -31,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -553,6 +558,8 @@ public final class GsonSerdeEngine
     private static final class ConfigAdapters implements TypeAdapterFactory {
 
         private @Nullable JsonTreeConverter converter;
+        private final Map<Class<?>, Optional<TypeAdapter<UnmodifiableConfig>>> interfaceWriters =
+                new ConcurrentHashMap<>();
 
         /**
          * @param converter the converter of the engine, which exists once the instance does
@@ -568,7 +575,39 @@ public final class GsonSerdeEngine
             if (!UnmodifiableConfig.class.isAssignableFrom(type.getRawType())) {
                 return null;
             }
-            return (TypeAdapter<T>) new Adapter(gson, this);
+            try {
+                if (!GsonKeyDescriber.isReflective(gson.getDelegateAdapter(this, type))) {
+                    return null;
+                }
+            } catch (JsonIOException inaccessible) {
+                // A config implementation can hold JVM internals that Gson cannot reflect on.
+                // The default config adapter only needs the public configuration API.
+            }
+            return (TypeAdapter<T>) new Adapter(gson, this, type.getRawType());
+        }
+
+        @Nullable TypeAdapter<UnmodifiableConfig> interfaceWriter(Gson gson, Class<?> raw) {
+            return interfaceWriters.computeIfAbsent(raw,
+                    type -> Optional.ofNullable(findInterfaceWriter(gson, type))).orElse(null);
+        }
+
+        /**
+         * A runtime config adapter would otherwise shadow an exact registration on one of
+         * its interfaces when Gson picks the writer of a field.
+         */
+        @SuppressWarnings("unchecked")
+        private @Nullable TypeAdapter<UnmodifiableConfig> findInterfaceWriter(Gson gson,
+                                                                             Class<?> raw) {
+            for (Class<?> contract : List.of(CommentedConfig.class,
+                    UnmodifiableCommentedConfig.class, Config.class, UnmodifiableConfig.class)) {
+                if (contract != raw && contract.isAssignableFrom(raw)) {
+                    TypeAdapter<?> delegate = gson.getDelegateAdapter(this, TypeToken.get(contract));
+                    if (GsonRegisteredAdapters.hasWriter(delegate)) {
+                        return (TypeAdapter<UnmodifiableConfig>) delegate;
+                    }
+                }
+            }
+            return null;
         }
 
         @NotNull
@@ -584,9 +623,12 @@ public final class GsonSerdeEngine
 
         private final ConfigAdapters owner;
 
-        private Adapter(@NotNull Gson gson, @NotNull ConfigAdapters owner) {
+        private final Class<?> raw;
+
+        private Adapter(@NotNull Gson gson, @NotNull ConfigAdapters owner, @NotNull Class<?> raw) {
             this.gson = gson;
             this.owner = owner;
+            this.raw = raw;
         }
 
         @Override
@@ -594,6 +636,11 @@ public final class GsonSerdeEngine
                 throws IOException {
             if (value == null) {
                 out.nullValue();
+                return;
+            }
+            TypeAdapter<UnmodifiableConfig> writer = owner.interfaceWriter(gson, raw);
+            if (writer != null) {
+                writer.write(out, value);
                 return;
             }
             JsonElement tree = owner.converter().toTree(value, new ArrayList<>());
@@ -607,12 +654,18 @@ public final class GsonSerdeEngine
                 return null;
             }
             if (!(tree instanceof JsonObject object)) {
-                throw new SerdeException("A configuration is a section, but the file gives "
+                throw new JsonSyntaxException("A configuration is a section, but the file gives "
                         + tree.getClass().getSimpleName() + " at " + in.getPath()
                         + ", so it cannot fill a configuration");
             }
-            return (UnmodifiableConfig) owner.converter()
-                    .toConfigValue(object, Config::inMemory, new ArrayList<>());
+            Config config = UnmodifiableCommentedConfig.class.isAssignableFrom(raw)
+                    ? CommentedConfig.inMemory() : Config.inMemory();
+            if (!raw.isInstance(config)) {
+                throw new JsonSyntaxException("Cannot build a configuration of type "
+                        + raw.getTypeName() + " at " + in.getPath());
+            }
+            owner.converter().writeMembers(object, config, new ArrayList<>());
+            return config;
         }
     }
 

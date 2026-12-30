@@ -146,7 +146,8 @@ public final class SerdeConstraintException extends SerdeException {
      */
     public SerdeConstraintException(@NotNull List<ConstraintViolation> violations);
 
-    /** @return the violations, unmodifiable, in walk order */
+    /** @return the violations, unmodifiable: the located ones in walk order, then the not located ones
+     *          in the order of the conversion (R21) */
     public @NotNull List<ConstraintViolation> getViolations();
 }
 ```
@@ -229,7 +230,8 @@ Rules (research R8, R11, R12):
   is not checked on write, nor descended into, when its predicate holds for the raw value of the field
   (before any default value; with the default engine this is the decision of the conversion itself, R20),
   nor on read when its key is
-  absent from the source and no default applies to a missing key (R8). On read, an entry that the engine
+  absent from the source and no default applies to a missing key (R8); this absent-key rule needs the path
+  in the source, so it does not apply to a violation that is not located (E7), which is kept. On read, an entry that the engine
   skips (`@SerdeSkipDeserializingIf(IS_MISSING)` on an absent key, a read skip predicate that holds) is not
   checked either: with the default engine only the fields that the hook tests are checked, and the
   locating walk does not follow the others (R21); with Gson and Jackson, the skip annotations of the fork
@@ -245,7 +247,9 @@ Rules (research R8, R11, R12):
   deterministic (`validate` resolves them itself, the write lets the engine do it),
   `ConstraintValidator.validate(object)` gives the same violations as the exception of a write of the
   object (`serializeFields`) without failed assertion, or none when the write
-  succeeds. This holds for the default engine, whose conditional skips are annotations of the fork that
+  succeeds, except the violations inside a section that an adapter of the developer converts (a
+  `TypeAdapter` that calls `ctx.serializeValue`): the write sees them at its hook and reports them not
+  located, while `validate` stops at the `Value(ADAPTER)` of the describer and does not see them. This holds for the default engine, whose conditional skips are annotations of the fork that
   `validate` evaluates itself (R8). For an engine whose key description reports an inclusion decided by
   the engine (`CONDITIONAL` from Jackson `@JsonInclude`), `validate` cannot know the decision: it checks
   such an entry as if it were written, so it may report a violation that the write would not (an empty
@@ -293,9 +297,10 @@ Rules (research R8, R11, R12):
   the keys being those of its describer. One divergence on write: with a violation in an earlier field
   and an error that is not a constraint nor an assertion in a later field (an adapter that fails), the
   default engine raises the later error (it checks field by field during the conversion), while Gson and
-  Jackson without a candidate raise `SerdeConstraintException` from `planWrite`, before converting. Both
-  leave nothing written in that case: the default engine because a conversion error keeps today's
-  behavior in a new configuration, the engines because they did not convert.
+  Jackson without a candidate raise `SerdeConstraintException` from `planWrite`, before converting. With
+  `serialize`, nothing is written in either case. With `serializeFields` into an existing configuration,
+  Gson and Jackson leave it untouched (they did not convert), while the default engine may leave the
+  earlier fields written, since a conversion error that is not a constraint keeps today's behavior.
 
 ## 10. Evaluation of the reads and writes (assertions and constraints)
 
@@ -441,28 +446,31 @@ Rules:
     of the check;
   - a `Predicate` field: `SerdeException` → exception of the check.
   The field keeps its value; the other conditions and fields are still evaluated.
-- E7. **Paths**: given by the metadata layer for its engines. For the default engine, the locating walk
-  of R21 (`ConstraintLocator`, Phase 4) serves the constraint violations and the assertion failures
-  alike: it follows only the fields the hook tested, plus the record components, so a field the engine
-  skipped is not followed and a shared instance under it gets no extra path. For the default engine, the evaluator walks
-  the result (read) or the source (write) after the conversion with the describer, with its own
-  reachability: it descends into a class that can reach a constraint **or an assertion**
-  (`mayReachCheck`, a `ClassValue<Boolean>` like `mayReachConstraint`, counting `@SerdeAssert` and
-  `@SerdeConfig.asserts`), and it is not subject to the fast path of C4. It keeps an
-  `IdentityHashMap` from each instance to the list of its paths in walk order, with a set of ancestors
-  against cycles (a shared instance gets each of its paths). The scope counts the tests of each
-  (instance, field), that is every `checkField` call, whether a condition fails or not: the k-th test
-  gets the k-th path of the instance followed by the key of the field, and every failure of that test
-  (one per failed condition) takes this path. A check that passes at one path and fails at another is
-  located correctly. Pre-order or post-order does not change the count: two occurrences of one instance
-  are in disjoint subtrees, so the engine tests them in the order of the walk, and a read builds a new
-  instance for each occurrence. When a read stops on another error (E10), the walk cannot run (there is
-  no result): the failures collected by the default engine get the empty path ("not located", the
-  message names the class of the field); those of the metadata layer keep the path it knows. An instance that the walk does
-  not reach (built by a deserializer of the developer) gets an empty path; its message names the declaring
-  class of the field instead of a path. A section given by a `@SerdeDefault` provider on write is reached:
-  the field hook records the edge from the default value to its (instance, field), and the walk descends
-  into it (R20).
+- E7. **Paths**: given by the metadata layer for its engines. For the default engine, one locating walk
+  (`ConstraintLocator`, R21, Phase 4) serves the constraint violations and the assertion failures alike:
+  - **tests**: the frame of `ConstraintCheck` (write, read, or an evaluation scope on top of it) counts
+    the tests of each (instance, field), that is every `checkField` call, whether a condition fails or
+    not; this frame is the only home of the counter;
+  - **walk**: after the conversion, on the result (read) or the source (write), with the describer, an
+    `IdentityHashMap` from each instance to the list of its paths in walk order and a set of ancestors
+    against cycles (a shared instance gets each of its paths); in an evaluation, it descends into a class
+    that can reach a constraint or an assertion (`mayReachCheck`, a `ClassValue<Boolean>` counting
+    `@SerdeAssert` and `@SerdeConfig.asserts`), and it is not subject to the fast path of C4;
+  - **what it follows**: in an instance that the hook tested, only the fields it tested (a field the
+    engine skipped is not followed, so a shared instance under it gets no extra path), plus the record
+    components; a section given by a `@SerdeDefault` provider on write is followed through the edge the
+    hook recorded (R20);
+  - **mapping**: the k-th test of an (instance, field) gets the k-th path of the instance followed by the
+    key of the field, and every failure of that test (one per failed condition) takes this path; a check
+    that passes at one path and fails at another is located correctly; pre-order or post-order does not
+    change the count, since two occurrences of one instance are in disjoint subtrees and a read builds a
+    new instance for each occurrence;
+  - **not located** (empty path, the message names the field and its declaring class): a test whose
+    instance the walk does not reach; everything the walk meets in or below an instance that the engine
+    did not convert itself (no field of it tested by the hook: built by a deserializer of the developer,
+    or converted inside a `TypeAdapter`), since the keys of the file are not known there (R21); and the
+    failures of a read that stopped on another error (E10), since there is no result to walk. The
+    metadata layer keeps the paths it knows in all these cases.
 - E8. **Order**: `constraintViolations` in pre-order (a field before the fields of its value), in both
   directions. `assertionFailures` in the order of the conversion: on write, pre-order (a field is
   asserted before its value is written); on read, post-order (the fields of a nested section before the
@@ -478,8 +486,9 @@ Rules:
   `@SerdeDefault` provider that returns null for an `int` field with `NOT_NULL`) is recorded, then the
   assignment fails (`Could not assign`): the evaluation stops there with this failure in the partial
   evaluation. What a partial evaluation holds depends on where the evaluation stopped: on read, the
-  assertion failures collected so far and no constraint violation (the constraints of the read are
-  walked after the conversion); on write, the constraint violations and the assertion failures collected
+  assertion failures and the constraint violations that the field hooks recorded so far (R21), all not
+  located (E7); the record components and the instances that the engine did not convert are not checked,
+  since their walk needs the result; on write, the constraint violations and the assertion failures collected
   before the error (with the default engine, those of the fields converted before it, R20). Known gap, outside the evaluation too: a `null` value read into an `int` field raises a raw
   `NullPointerException` from the standard deserializers (`ObjectDeserializerBuilder`); the evaluator
   reports it as the cause of a `SerdeEvaluationException`.

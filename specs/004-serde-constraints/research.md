@@ -459,9 +459,9 @@ a type from its class (spec 003, K7): a type handled by a deserializer registere
 (`Duration` with an adapter) is then described as a section. Without the descent rule above, the walk
 would read the private fields of `Duration`, `Optional` or `AtomicInteger` and fail with
 `InaccessibleObjectException` on every read of a model that has one constraint; with it, such a type
-is a closed leaf (JDK module) or a class that reaches no constraint. A class of the developer handled
-by an adapter and carrying constraint annotations on its own fields would still be walked: the case is
-documented.
+is a closed leaf (JDK module) or a class that reaches no constraint. A class of the developer built by
+an adapter or a deserializer of the developer and carrying constraint annotations on its own fields is
+still walked and checked, and its violations are not located (R21, contract E7).
 
 **Alternatives considered**: check inside the loops of `SerializerContext` and `DeserializerContext`
 with a path stack (upstream files modified in several places, R12); the write does use the single hook
@@ -531,7 +531,8 @@ the describer, declared types of lists, arrays and map values included), by the 
 default engine before converting (R12: `checkDeclarations` of the target type on read, of the class of
 the source on write). A class reachable only through an open declared type (`Object`, an interface, an
 abstract class) cannot be found from the declarations: on read, its declarations are read when the
-walk meets its instance, after the conversion; on write, when the field hook meets the field (R20),
+walk meets its instance, after the conversion (an instance that the engine did not convert, which the walk
+checks itself, R21); on write, when the field hook meets the field (R20),
 the destination being restored before the error (FR-041). A refused field is not cached: every use fails the same way. A declaration bound
 wider than the type (`@SerdeMax(1000)` on a `byte`) is accepted (spec, edge cases).
 
@@ -721,13 +722,11 @@ phases is the stack order.
   (`combineAnd`) and never calls it after a failed `NOT_NULL`, and testing it would turn "not called" into
   a false failure (probe of the review: `@SerdeAssert({NOT_NULL, CUSTOM})` on an `int` whose default is
   null).
-- **Paths** (E7): the metadata layer knows them. For the default engine, a walk after the conversion with
-  its own reachability (constraints or assertions, `mayReachCheck`), not subject to the fast path, an
-  `IdentityHashMap` from instance to paths and a set of ancestors: a model with assertions only, or a
-  nested section with assertions only, gets its real paths; a shared instance gets each of its paths (the
-  k-th test of an (instance, field) takes the k-th path, below). An instance not reached (built by a deserializer of
-  the developer) gets an empty path and a message that names the class; a `@SerdeDefault` section on write
-  is reached through the field hook (R20).
+- **Paths** (E7): the metadata layer knows them. For the default engine, the locating walk of R21 (Phase
+  4), with the reachability of the evaluation (constraints or assertions, `mayReachCheck`) and not subject
+  to the fast path: a model with assertions only, or a nested section with assertions only, gets its real
+  paths; the rules of what is followed, of the k-th test and of what is not located are those of contract
+  E7.
   The path of a failure is chosen by counting the tests of an (instance, field), not its failures: with
   one failure per condition, a field can fail twice at one path (`NOT_EMPTY` and `CUSTOM`), and a
   stateful check can pass at one path and fail at another; the review measured both (a shared instance at
@@ -747,8 +746,9 @@ phases is the stack order.
   assertions in post-order, by its rule M3 (R14).
 - **Other errors** (E10): wrapped in `SerdeEvaluationException` with the partial evaluation, so that what
   was collected is not lost; an inconsistent declaration found after the read (through an open type)
-  too. A stopped read holds assertion failures only (its constraints are walked after the conversion), a
-  stopped write holds the constraint violations and the assertion failures collected before the error
+  too. A stopped read holds the assertion failures and the constraint violations recorded by the field
+  hooks before the error, all not located (no result to walk; the record components and the instances
+  the engine did not convert are not checked); a stopped write holds the constraint violations and the assertion failures collected before the error
   (with the default engine, those of the fields converted before it, R20).
   After a serialization of the exception, the transient partial evaluation is empty. A failed `NOT_NULL` whose null value cannot be assigned to a primitive stops
   the evaluation at the assignment, with its failure in the partial evaluation: the contexts are not
@@ -853,16 +853,23 @@ field, in both directions, and the walk of R11 only gives the paths:
 - **What is checked**: exactly the fields the engine converts, with the value it writes or assigns: a
   field it skips (on write, or on read with `@SerdeSkipDeserializingIf(IS_MISSING)` or a skip predicate
   that holds) is never tested, so never checked (contract C3); a skip predicate and a default provider
-  are called once, by the engine. The components of a record are not converted through the field hook
-  (`ConfigToPojoDeserializer` builds the record with its constructor), so the read walk checks them
-  itself, as before.
+  are called once, by the engine. The walk checks two things itself: the components of a record, which
+  are not converted through the field hook (`ConfigToPojoDeserializer` builds the record with its
+  constructor), and the described entries of an instance that the engine did not convert, recognized
+  by having no field tested by the hook (a `Limits` built by a `ValueDeserializer` of the developer, the
+  `BadShape` of an open type): the walk reads its declarations (R13) and checks its entries, as before
+  R21, and follows them. An instance of the engine whose every field it skipped looks the same and is
+  checked too (documented limit; a skipped field in an instance with at least one tested field stays
+  unfollowed).
 - **Locating walk**: after the conversion (read) or at its end (write), the walk of R11 runs on the result
   or the source and maps each (instance, field) test to its path (the k-th test to the k-th path, E7). It
   follows only the fields that the hook tested, plus the record components: a field the engine skipped
   is not followed, so an instance shared by a skipped field and a written one gets only the path of the
   written one. On read, the absent-key rule of R8 is applied here (a conditional write skip whose key is
   absent from the source, without default for a missing key, is dropped).
-- **Not located**: a violation whose instance the walk does not reach is reported with an empty path,
+- **Not located**: a violation whose instance the walk does not reach, or that the walk finds in or below
+  an instance that the engine did not convert (whose keys in the file are unknown), is reported with an
+  empty path,
   for a `ConstraintViolation` as for an `AssertionFailure`; its message names the field and its declaring
   class (`port of com.example.Backup (not located)`), and `getConfigPath()` of the exception is then the
   path of the first located violation, or empty if none is located. This covers a section converted by
@@ -875,9 +882,13 @@ field, in both directions, and the walk of R11 only gives the paths:
   located ones in the order of the hook.
 - **Metadata layer**: unchanged (its walk checks and locates at once, with the keys of its describer).
 
-**Rationale**: the value checked is the value converted, in both directions, and a field the engine does
-not convert is not checked, without evaluating its skip a second time. The walk can no longer invent a
-path, and it cannot miss a violation, since every converted field is checked at the hook.
+**Rationale**: the value checked is the value converted, in both directions, and a field the engine
+skips is not checked, without evaluating its skip a second time. The walk does not invent a path: what
+it cannot locate is reported without one. It misses nothing that it reaches: a field the engine converts
+is checked at the hook, and a record component or an instance built by code of the developer is
+checked by the walk. What neither reaches (a section converted inside an adapter on write, behind the
+`Value(ADAPTER)` of the describer, with no field converted by the engine) is still checked at the hook
+when the adapter converts it through the context.
 
 **Alternatives considered**: evaluating the read skip predicates again in the walk (a second call, the
 determinism that the review of PR 57 refused on write); the path of the nearest located ancestor (the

@@ -327,7 +327,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   - not located (R21): a `Box<Backup>` field converted by a `TypeAdapter` whose serializer returns
     `ctx.serializeValue(value.getValue())` (and whose deserializer reads it back through the context), with
     `port = 0`: the write and the read raise `SerdeConstraintException` whose violation has an empty path
-    and the message `port of <Backup class> (not located)`, `getConfigPath()` empty; no `box.value.port`
+    and the message `port of <Backup class> (not located): must be at least 1, found 0`, `getConfigPath()`
+    empty; with another violation at the located key `port`, the not located one comes last (R21); no `box.value.port`
     path is ever reported;
   - read skips (C3): `@SerdeSkipDeserializingIf(IS_MISSING) @SerdeMin(1) int port = 0` with the key absent,
     and a field whose read skip predicate holds, are not reported; an instance shared by a field skipped on
@@ -343,8 +344,12 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     `BadShape`, and the destination is restored (R8b); the write raises it when the field hook meets the `BadShape` (open type, R13), with the destination
     restored, so nothing is left written;
   - restore of nested state (C7): with a `ValueDeserializer` registered for `Limits` that updates the
-    existing `Limits` instance in place and a list updated in place, a read with a violation leaves the
-    nested fields and the list content as before; a destination with an `Arrays.asList` field and a
+    existing `Limits` instance in place and a list updated in place, a read with a violation of the
+    top-level key `port` (located) leaves the nested fields and the list content as before; with
+    `limits.players = 101` instead, the walk checks the `Limits` that the engine did not convert itself and
+    reports the violation not located (R21);
+  - instance built by code of the developer (R21): a `ValueDeserializer` for `Limits` that returns
+    `new Limits()` with `players = 101` is checked by the walk (not located), as before R21; a destination with an `Arrays.asList` field and a
     `List.of` field, unchanged by the read, and a constraint error on another field: the error is
     `SerdeConstraintException` (no `UnsupportedOperationException`) and both lists are as before; an
     `Arrays.asList` field changed element-wise by the read is restored element-wise;
@@ -379,7 +384,9 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   with the path of the section (like rule M9 of spec 003). Create also
   `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintLocator.java` (package-private, final;
   R21, contract E7; data-model § 6): after a conversion, the walk on the result (read) or the source
-  (write) that maps the hook tests to paths, an `IdentityHashMap` from instance to its paths in walk
+  (write) that maps the hook tests (counted by the frame of `ConstraintCheck`, T023) to paths, checks
+  the record components and the instances that the engine did not convert (no field tested), and reports
+  not located what it finds in or below them, an `IdentityHashMap` from instance to its paths in walk
   order with a set of ancestors, the k-th test of an (instance, field) to the k-th path, following only
   the fields the hook tested plus the record components (a skipped field is not followed), the edge of a
   default value recorded by the hook followed in place of the field value, the absent-key rule of C3 on
@@ -454,7 +461,8 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     object (C6); never raises it; `WithDefault` (an empty text replaced by its `SERIALIZING` default)
     and `WithSkip` give the write verdict; `@SerdeSkipSerializingIf(IS_NULL)` with
     `@SerdeDefault(whenValue = IS_NULL)` on a null field reports nothing (skip decided on the raw value,
-    R8); a cycle (`a.next = a`) terminates; one `Backup` instance put at two indexes of `backups` is reported at both paths (E11);
+    R8); a cycle (`a.next = a`) terminates; the `Box<Backup>` model of T020 with `port = 0`: the write
+    reports one violation (not located), `validate` reports none, as C6 states; one `Backup` instance put at two indexes of `backups` is reported at both paths (E11);
   - for 100% of a corpus of values per constraint kind, `FieldConstraints.violatedBy` agrees with the
     read of a configuration that holds the value (US2-5, SC-002);
   - `checkDeclarations(ServerConfigWithBadNested.class)` (an inconsistent field in a section reached
@@ -515,7 +523,8 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     failing `NOT_EMPTY`: two failures (E5); each check is called once per value (a counting check);
   - the three throwing shapes: each failure's `cause()` is the exception thrown by the check, the fields
     after it still evaluated (E6, FR-036); outside an evaluation, the static check's error has the
-    exception of the check in its cause chain;
+    exception of the check in its cause chain; outside an evaluation too, a write whose `@SerdeDefault` provider throws raises a `SerdeException`
+    whose cause is the exception of the provider (FR-015, FR-061; the line of T031 in `SerializerContext`);
   - the check not found raises `SerdeEvaluationException` whose cause is the resolution `SerdeException`
     (E10, S6 of the review);
   - E1: a normal `deserializeFields` of the same configuration still raises `SerdeAssertException`; after
@@ -524,7 +533,8 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     result and the outer evaluation goes on; a normal conversion inside a check raises; a conversion on
     another thread during an evaluation raises;
   - E10: a wrong type (`slots = "x"`) raises `SerdeEvaluationException` whose partial evaluation holds the
-    assertion failures found before it and no constraint violation; on write, a stopped evaluation holds
+    assertion failures and the constraint violations that the hooks recorded before it, all with an empty
+    path, and not the record components; on write, a stopped evaluation holds
     the constraint violations of the fields converted before the error, not those after it; the assertion failures of a stopped read have the empty path and a message
     that names the class (E7); `HolderOfBad` read stops with `SerdeEvaluationException` whose cause is the
     inconsistent declaration; after Java serialization, `getPartialEvaluation()` is empty;
@@ -546,7 +556,8 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   `CUSTOM` skipped for null with a primitive parameter, only `InvocationTargetException` as "the check
   threw", cause unwrapped through the shapes, flag "constraints checked" and a count of entries per
   frame; E1, E2, E4 to E6; data-model § 6), `mayReachCheck` in `ConstraintLocator.java` (the reachability
-  of E7 for constraints or assertions, the test counter and the paths being those of T022), `SerdeEvaluator.java` (public final; R19; order E8; E4 fallback walk; E10 wrapping),
+  of E7 for constraints or assertions; the test counter is the one of the frame of `ConstraintCheck`
+  (T023) and the paths those of `ConstraintLocator` (T022)), `SerdeEvaluator.java` (public final; R19; order E8; E4 fallback walk; E10 wrapping),
   `SerdeConstraints.evaluator(SerdeContext)`; in `ConstraintCheck.java`, record the violations in an
   active scope instead of raising, mark the scope, without restore (E4).
   **Done when**: `./gradlew :core:compileTestJava` succeeds, and

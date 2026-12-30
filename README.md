@@ -922,13 +922,22 @@ static final for example, keeps the value Gson gave it, and the containers it ho
 place: the elements of a list, or the values of a dictionary, of a record come back as
 configurations. A graph deeper than 512 levels is a `SerdeException`, as said below.
 
-The Gson engine writes a held configuration as a section. A field declared as `Config`,
-`UnmodifiableConfig` or `CommentedConfig` reads an in-memory configuration of the corresponding
-kind. A concrete configuration type needs a Gson adapter if the in-memory implementation is
+The Gson engine writes held configurations, including live unmodifiable views, as sections.
+A field declared as `Config`, `UnmodifiableConfig` or `CommentedConfig` reads an in-memory
+configuration of the corresponding kind. A concrete configuration type needs a Gson adapter if the in-memory implementation is
 incompatible with it. A registered configuration adapter takes precedence in the direction it
 handles. A general factory that creates a fresh wrapper around Gson's delegate leaves section
-conversion to the engine. A closed Gson named module can hide the direction of tree adapter
-registrations. The JSON tree carries the section's keys and values. Comments are lost when a held
+conversion to the engine. If that wrapping factory is registered after a configuration adapter
+and hides it, the engine uses section conversion instead of the hidden adapter.
+
+When Gson's named module blocks inspection of tree adapter directions, the engine delegates both
+directions to Gson. A combined serializer and deserializer handles both directions. A
+serializer-only registration handles writes, while Gson can fail to instantiate a `Config`
+interface on read. A deserializer-only registration handles reads, while Gson writes through its
+delegate and may emit an empty object for a declared `Config` interface instead of the section's
+contents. This fallback also leaves model instances returned by tree adapters as Gson built them.
+
+The JSON tree carries the section's keys and values. Comments are lost when a held
 configuration passes through that tree. A `Number` whose text is not a decimal, such as a
 fraction, raises a `SerdeException` that names it and its path. A write error inside a subclass
 names the path through the class the value really has.

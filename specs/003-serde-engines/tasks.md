@@ -2157,9 +2157,8 @@ HOCON writer, not in a conversion engine: it concerns every user of
   sections. A targeted configuration adapter can take over reading, writing, or both.
 - F2: a serializer-only registration leaves the model read eligible for untyped conversion. For
   configuration types, the engine handles whichever direction the tree adapter leaves open.
-  Gson has no public accessor for tree adapter directions. If reflection is blocked by a closed
-  named module, the engine conservatively treats a tree adapter as owning its reads, while
-  direction-specific config writing can fall back to the section writer.
+  Gson has no public accessor for tree adapter directions. Round twenty-four updates the fallback
+  used when Gson runs in a closed named module.
 - F3: a `TypeAdapter` registered for a type hierarchy owns its results, including the values in
   typed lists and sets. The engine identifies Gson's hierarchy wrapper using a public registration
   probe.
@@ -2167,3 +2166,20 @@ HOCON writer, not in a conversion engine: it concerns every user of
   and factories that return one shared adapter. A factory that creates a fresh adapter for each
   Gson leaves the read walk enabled, even when that adapter constructs its own values. The engine
   no longer inspects Gson's private builder registration list.
+
+
+### The independent review of PR #58, round twenty-four
+
+- G1: when a tree adapter delegates to an earlier registration, compare that same point in the
+  supplied and derived Gson chains. This preserves a `TypeAdapter` registered before a serializer
+  or deserializer for the same type.
+- G2: when tree adapter direction inspection is unavailable, delegate both directions to Gson.
+  Combined registrations handle both directions. For a configuration interface, a serializer by
+  itself can leave Gson unable to instantiate it on read, and a deserializer by itself can leave
+  Gson writing an empty object. Tests exercise the fallback with access disabled.
+- G3: if a later wrapping factory hides an earlier configuration registration, the engine cannot
+  detect the hidden adapter and uses its section conversion.
+- G4: the configuration interfaces now return named view implementations. Gson 2.10.1 excludes
+  anonymous runtime classes before the section adapter can handle them. The replacements forward
+  the same live values, comments, layout, and serde context. Both kinds of view already serialized
+  as sections at 2.15.0.

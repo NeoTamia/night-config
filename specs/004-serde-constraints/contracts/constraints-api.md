@@ -290,8 +290,11 @@ Rules (research R8, R11, R12):
     preceded by the candidate violations that were written; a later violation is listed too), restores
     the destination given to the overload `planWrite(source, destination)` (which the engines call in
     `serializeFields`) to its snapshot (entries and comments), and raises. If the conversion itself
-    raises another error, that error wins and nothing is restored, as with the default engine (R20): the
-    protocol of spec 003 gives the plan no call on a failed conversion. `serialize` discards its result
+    raises another error, that error wins and nothing is restored: the protocol of spec 003 gives the plan
+    no call on a failed conversion. The default engine behaves the same way only when its conversion meets
+    such an error before any failed assertion; when a candidate precedes the first failed assertion, the
+    default engine stops at that assertion (or the written candidate) before converting the later field,
+    so the two differ (third divergence, M13). `serialize` discards its result
     (R8, R20).
 - M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first; `planReadInto`
   also takes the snapshot of the destination (R8b).
@@ -309,10 +312,16 @@ Rules (research R8, R11, R12):
   keeps the paths it knows; these cases stay out of the shared suite (SC-005). Third divergence: when a
   candidate precedes the first failed assertion (M10), the error of Gson and Jackson waits for the
   conversion, so an error of a later field (an adapter that fails) wins over that assertion, where the
-  default engine raises the assertion (or the written candidate) before converting the later field. With
-  `serialize`, nothing is written in either case. With `serializeFields` into an existing configuration,
-  Gson and Jackson leave it untouched (they did not convert), while the default engine may leave the
-  earlier fields written, since a conversion error that is not a constraint keeps today's behavior.
+  default engine raises the assertion (or the written candidate) before converting the later field.
+  What the destination holds, with `serialize` nothing is ever left (its result is discarded); with
+  `serializeFields` into an existing configuration:
+  - first divergence: Gson and Jackson leave it untouched (they raise before converting); the default
+    engine may leave the earlier fields written, since a conversion error that is not a constraint keeps
+    today's behavior;
+  - third divergence: Gson and Jackson have converted up to the failing field, and the conversion error
+    is not followed by a restore, so the entries written before it stay; the default engine restores the
+    destination when it raises the written candidate (`SerdeConstraintException`, R20), and leaves the
+    earlier fields written when it raises the assertion (`SerdeAssertException` keeps today's behavior).
 
 ## 10. Evaluation of the reads and writes (assertions and constraints)
 

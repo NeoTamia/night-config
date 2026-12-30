@@ -534,10 +534,14 @@ When: the first time a field's constraints are read: by `SerdeConstraints.of`, b
 the describer, declared types of lists, arrays and map values included), by the walk, and by the
 default engine before converting (R12: `checkDeclarations` of the target type on read, of the class of
 the source on write). A class reachable only through an open declared type (`Object`, an interface, an
-abstract class) cannot be found from the declarations: on read, its declarations are read when the
-walk meets its instance, after the conversion (an instance that the engine did not convert, which the walk
-checks itself, R21); on write, when the field hook meets the field (R20),
-the destination being restored before the error (FR-041). A refused field is not cached: every use fails the same way. A declaration bound
+abstract class) cannot be found from the declarations. On read, its declarations are read either when
+the walk meets its instance after the conversion (an instance that the engine did not convert, which the
+walk checks itself, R21), or during the conversion, by the field hook, when code of the developer converts
+it through the context (a `ValueDeserializer` that calls `deserializeFields` on a `BadShape`); in both
+cases the read into an existing object restores the destination before the error, `ConstraintCheck.read`
+finding the declaration error in the cause chain when `DeserializerContext` wrapped it (R8b, contract C7).
+On write, its declarations are read when the field hook meets the field (R20), the destination being
+restored before the error (FR-041). A refused field is not cached: every use fails the same way. A declaration bound
 wider than the type (`@SerdeMax(1000)` on a `byte`) is accepted (spec, edge cases).
 
 **Rationale**: NTConfig requires a failure at the first use of the model, before any file read

@@ -3,6 +3,7 @@ package re.neotamia.nightconfig.serde.gson;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.InstanceCreator;
+import com.google.gson.JsonSyntaxException;
 import com.google.gson.TypeAdapter;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.stream.JsonReader;
@@ -14,6 +15,8 @@ import re.neotamia.nightconfig.core.serde.TypeKeys;
 
 import java.io.IOException;
 import java.lang.reflect.Modifier;
+import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -28,6 +31,64 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * probe shares with the observation of the fields that hold it (contract key-access K7, E14).
  */
 class GsonProbeReadingTest {
+
+    static class ProbeRoot {
+        static ProbeRoot shared;
+
+        ProbeRoot self = this;
+        int other = 1;
+    }
+
+    @Test
+    void theWriteProbeOnlyReportsInstanceSelfReferences() {
+        ProbeRoot fresh = new ProbeRoot();
+        ProbeRoot.shared = fresh;
+        try {
+            Gson gson = new GsonBuilder().serializeNulls().registerTypeAdapter(ProbeRoot.class,
+                    (InstanceCreator<ProbeRoot>) type -> fresh).create();
+
+            GsonFieldProbe.Written written = new GsonFieldProbe(gson).writtenOf(ProbeRoot.class);
+
+            assertEquals(Set.of("other"), written.keys());
+            assertEquals(Set.of("self"), written.selfReferences());
+        } finally {
+            ProbeRoot.shared = null;
+        }
+    }
+
+    @Test
+    void skippingTheWholeInputDoesNotMarkItsMembersAsSkipped() {
+        Gson gson = new GsonBuilder().registerTypeAdapter(ProbeRoot.class,
+                new TypeAdapter<ProbeRoot>() {
+                    @Override
+                    public void write(JsonWriter out, ProbeRoot value) throws IOException {
+                        out.nullValue();
+                    }
+
+                    @Override
+                    public ProbeRoot read(JsonReader in) throws IOException {
+                        in.skipValue();
+                        return new ProbeRoot();
+                    }
+                }).create();
+
+        assertEquals(Set.of(), new GsonFieldProbe(gson)
+                .skippedOnRead(ProbeRoot.class, List.of("self", "other")));
+    }
+
+    @Test
+    void aReaderFailureBeforeAKeyDoesNotMarkThatKeyAsSkipped() {
+        Gson gson = new GsonBuilder().registerTypeAdapter(ProbeRoot.class,
+                new RawAdapter() {
+                    @Override
+                    public Object read(JsonReader in) {
+                        throw new JsonSyntaxException("root was refused");
+                    }
+                }).create();
+
+        assertEquals(Set.of(), new GsonFieldProbe(gson)
+                .skippedOnRead(ProbeRoot.class, List.of("other")));
+    }
 
     /** An adapter of a member that reads a value without peeking the token first. */
     abstract static class RawAdapter extends TypeAdapter<Object> {

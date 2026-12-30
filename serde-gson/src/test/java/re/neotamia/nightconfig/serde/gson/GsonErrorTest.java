@@ -5,15 +5,22 @@ import com.google.gson.FieldAttributes;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.TypeAdapter;
+import com.google.gson.TypeAdapterFactory;
+import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonIOException;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSerializer;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.annotations.Expose;
 import com.google.gson.annotations.JsonAdapter;
 import com.google.gson.annotations.SerializedName;
 import com.google.gson.annotations.Until;
+import com.google.gson.reflect.TypeToken;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonWriter;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.json.JsonFormat;
@@ -21,8 +28,10 @@ import re.neotamia.nightconfig.toml.TomlFormat;
 
 import java.io.IOException;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -406,6 +415,112 @@ class GsonErrorTest {
         assertEquals(List.of("mid", "shape", "radius"), error.getConfigPath(),
                 "Gson writes a value of a declared type that is not final with the adapter of its"
                         + " runtime class, so the locator descends with it");
+    }
+
+    static class WholeSequence {
+        int[] array = {1, 2};
+        List<Integer> list = List.of(1, 2);
+    }
+
+    @Test
+    void arrayWriterFailureStaysAtTheArrayWhenItsElementsAreValid() {
+        Gson gson = new GsonBuilder().registerTypeAdapter(int[].class,
+                (JsonSerializer<int[]>) (value, type, context) -> {
+                    throw new IllegalStateException("array writer rejected the container");
+                }).create();
+
+        SerdeException error = assertThrows(SerdeException.class, () ->
+                GsonSerdeEngine.of(gson).serializeFields(new WholeSequence(), config()));
+
+        assertEquals(List.of("array"), error.getConfigPath());
+        assertCause(error, IllegalStateException.class, "array writer rejected the container");
+    }
+
+    @Test
+    void listWriterFailureStaysAtTheListWhenItsElementsAreValid() {
+        Type list = new TypeToken<List<Integer>>() {}.getType();
+        Gson gson = new GsonBuilder().registerTypeAdapter(list,
+                (JsonSerializer<List<Integer>>) (value, type, context) -> {
+                    throw new IllegalStateException("list writer rejected the container");
+                }).create();
+
+        SerdeException error = assertThrows(SerdeException.class, () ->
+                GsonSerdeEngine.of(gson).serializeFields(new WholeSequence(), config()));
+
+        assertEquals(List.of("list"), error.getConfigPath());
+        assertCause(error, IllegalStateException.class, "list writer rejected the container");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void mapReaderFailureStaysAtTheMapWhenItsEntriesAreValid(boolean raw) {
+        Type map = raw ? Map.class : new TypeToken<Map<String, Integer>>() {}.getType();
+        Gson gson = new GsonBuilder().registerTypeAdapter(map,
+                (JsonDeserializer<Map<String, Integer>>) (value, type, context) -> {
+                    throw new JsonSyntaxException("map reader rejected the container");
+                }).create();
+        Config input = config();
+        input.set("a", 1);
+
+        SerdeException error = assertThrows(SerdeException.class, () ->
+                GsonSerdeEngine.of(gson).deserialize(input, map));
+
+        assertEquals(List.of(), error.getConfigPath());
+        assertCause(error, JsonSyntaxException.class, "map reader rejected the container");
+    }
+
+    @Test
+    void readLocationStopsAtItsDepthLimitAndKeepsTheOriginalFailure() {
+        Type type = Integer.class;
+        Object input = "bad";
+        for (int level = 0; level < 30; level++) {
+            type = TypeToken.getParameterized(List.class, type).getType();
+            input = List.of(input);
+        }
+        Type target = type;
+        Object source = input;
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine().deserialize(source, target));
+
+        assertEquals(Collections.nCopies(24, 0), error.getConfigPath());
+        assertTrue(error.getMessage().contains("bad"), error.getMessage());
+    }
+
+    @Test
+    void aSubtypeWriterTakesPrecedenceOverTheDeclaredWriterWhenBothAreRegistered() {
+        Gson gson = new GsonBuilder()
+                .registerTypeAdapter(Shape.class,
+                        (JsonSerializer<Shape>) (value, type, context) -> new JsonPrimitive("shape"))
+                .registerTypeAdapter(Circle.class,
+                        (JsonSerializer<Circle>) (value, type, context) -> {
+                            throw new IllegalStateException("circle writer rejected the value");
+                        }).create();
+
+        SerdeException error = assertThrows(SerdeException.class, () ->
+                GsonSerdeEngine.of(gson).serializeFields(new Drawing(), config()));
+
+        assertEquals(List.of("mid", "shape"), error.getConfigPath());
+        assertCause(error, IllegalStateException.class, "circle writer rejected the value");
+    }
+
+    @Test
+    void anUnavailableSubtypeAdapterDoesNotReplaceTheOriginalWriteError() {
+        Gson gson = new GsonBuilder().registerTypeAdapterFactory(new TypeAdapterFactory() {
+            @Override
+            public <T> TypeAdapter<T> create(Gson instance, TypeToken<T> type) {
+                if (type.getRawType() == Circle.class) {
+                    throw new IllegalStateException("circle writer could not be created");
+                }
+                return null;
+            }
+        }).create();
+
+        SerdeException error = assertThrows(SerdeException.class, () ->
+                GsonSerdeEngine.of(gson).serializeFields(new Drawing(), config()));
+
+        assertEquals(List.of(), error.getConfigPath());
+        assertCause(error, IllegalStateException.class, "circle writer could not be created");
     }
 
     @Test

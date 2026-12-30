@@ -1,6 +1,8 @@
 package re.neotamia.nightconfig.serde.gson;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.InstanceCreator;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
 import com.google.gson.annotations.JsonAdapter;
@@ -193,6 +195,11 @@ class GsonUntypedConversionTest {
     /** A list of scalars. */
     static class ScalarList {
         Counted items = new Counted();
+    }
+
+    /** A dictionary of untyped values, which the instance creator makes access ordered. */
+    static class Lru {
+        Map<String, Object> cache = new LinkedHashMap<>();
     }
 
     /** A sorted set of such values. */
@@ -413,6 +420,29 @@ class GsonUntypedConversionTest {
                     assertNull(element.extra);
                 }
             }
+        }
+    }
+
+    @Test
+    void aDictionaryAnInstanceCreatorBuildsKeepsItsValuesAndItsOrder() {
+        Gson lru = new GsonBuilder()
+                .registerTypeAdapter(new TypeToken<Map<String, Object>>() {
+                }.getType(),
+                        (InstanceCreator<Map<String, Object>>) type ->
+                                new LinkedHashMap<>(16, 0.75f, true))
+                .create();
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("cache.a.x", 1);
+        source.set("cache.b.x", 2);
+        source.set("cache.c.x", 3);
+
+        Lru read = GsonSerdeEngine.of(lru).deserialize(source, Lru.class);
+
+        assertEquals(List.of("a", "b", "c"), new ArrayList<>(read.cache.keySet()),
+                "an access ordered dictionary keeps the order of the read");
+        for (Object value : read.cache.values()) {
+            assertInstanceOf(UnmodifiableConfig.class, value,
+                    "every value of the dictionary is converted");
         }
     }
 

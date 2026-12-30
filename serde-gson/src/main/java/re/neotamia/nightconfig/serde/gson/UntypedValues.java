@@ -558,11 +558,7 @@ final class UntypedValues {
             if (converted == entry.getValue()) {
                 continue;
             }
-            try {
-                setEntry(map, entry.getKey(), converted);
-            } catch (RuntimeException ignored) {
-                // an immutable dictionary keeps the value Gson gave it
-            }
+            setValue(entry, converted);
         }
     }
 
@@ -787,8 +783,14 @@ final class UntypedValues {
     }
 
     @SuppressWarnings("unchecked")
-    private static void setEntry(Map<?, ?> map, Object key, Object value) {
-        ((Map<Object, Object>) map).put(key, value);
+    private static void setValue(Map.Entry<?, ?> entry, Object value) {
+        // the value replaces the one of the entry in place: a put of the same key on an access
+        // ordered dictionary moves the entry, and the order of the read is lost (E14)
+        try {
+            ((Map.Entry<Object, Object>) entry).setValue(value);
+        } catch (RuntimeException immutable) {
+            // an immutable dictionary keeps the value Gson gave it
+        }
     }
 
     @SuppressWarnings("unchecked")

@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
@@ -145,6 +146,53 @@ class GsonUntypedConversionTest {
     /** A set of such values that keeps the order of the read, and drops a duplicate too. */
     static class OrderedNamed {
         Set<Named> items = new LinkedHashSet<>();
+    }
+
+    /** A value of a list, holding an untyped section. */
+    static class Tagged {
+
+        String name = "n";
+
+        Object extra = null;
+    }
+
+    /** A list that refuses to be read by index: the conversion has to walk it with its iterator. */
+    static class Indexless extends LinkedList<Tagged> {
+
+        @Override
+        public Tagged get(int index) {
+            throw new UnsupportedOperationException("a list is walked with its iterator, not by index");
+        }
+    }
+
+    /** A list of such values. */
+    static class TaggedList {
+        Indexless items = new Indexless();
+    }
+
+    /** A list of scalars that counts how the conversion reads it: it holds nothing to convert. */
+    static class Counted extends LinkedList<String> {
+
+        static int indexReads;
+
+        static int walks;
+
+        @Override
+        public String get(int index) {
+            indexReads++;
+            return super.get(index);
+        }
+
+        @Override
+        public ListIterator<String> listIterator() {
+            walks++;
+            return super.listIterator();
+        }
+    }
+
+    /** A list of scalars. */
+    static class ScalarList {
+        Counted items = new Counted();
     }
 
     /** A sorted set of such values. */
@@ -366,6 +414,41 @@ class GsonUntypedConversionTest {
                 }
             }
         }
+    }
+
+    @Test
+    void aListOfUntypedValuesIsWalkedWithItsIterator() {
+        Config first = JsonFormat.fancyInstance().createConfig();
+        first.set("name", "a");
+        Config second = JsonFormat.fancyInstance().createConfig();
+        second.set("name", "b");
+        second.set("extra", section());
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("items", List.of(first, second));
+
+        TaggedList read = engine().deserialize(source, TaggedList.class);
+
+        assertEquals(2, read.items.size());
+        Tagged last = read.items.getLast();
+        assertEquals("b", last.name);
+        assertInstanceOf(UnmodifiableConfig.class, last.extra,
+                "the section of an element of a list is converted");
+    }
+
+    @Test
+    void aListOfScalarsIsNotWalkedAtAll() {
+        Config source = JsonFormat.fancyInstance().createConfig();
+        source.set("items", List.of("a", "b"));
+        Counted.indexReads = 0;
+        Counted.walks = 0;
+
+        ScalarList read = engine().deserialize(source, ScalarList.class);
+
+        assertEquals(2, read.items.size());
+        assertEquals("a", read.items.peekFirst());
+        assertEquals("b", read.items.peekLast());
+        assertEquals(0, Counted.indexReads, "a list of scalars is not read by index");
+        assertEquals(0, Counted.walks, "a list of scalars is not walked at all");
     }
 
     @Test

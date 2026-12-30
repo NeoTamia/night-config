@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
 
@@ -309,8 +310,13 @@ final class UntypedValues {
                 return value;
             }
             if (Collection.class.isAssignableFrom(rawClass)) {
-                return convertElements(value, Object.class, Map.of(), visited, kept, depth, member,
-                        members);
+                // a collection declared as a class may still declare its element type, in the
+                // supertype it extends (E14)
+                Type[] elementArguments = superArguments(rawClass, resolved, Collection.class);
+                return convertElements(value,
+                        elementArguments == null || elementArguments.length == 0
+                                ? Object.class : elementArguments[0],
+                        Map.of(), visited, kept, depth, member, members);
             }
             if (hasFields(rawClass)) {
                 convertFields(value, variables(resolved), visited, kept, depth,
@@ -618,22 +624,25 @@ final class UntypedValues {
                                         Map<TypeVariable<?>, Type> variables,
                                         Set<Object> visited, Set<Object> kept, int depth,
                                         @Nullable JsonElement member, @NotNull Members members) {
+        if (!holdsUntyped(elementType, variables)) {
+            // a value of a declared type that holds no untyped value has nothing to convert, so a
+            // container of them is not walked at all (E14)
+            return value;
+        }
         if (value instanceof List<?> list) {
             if (kept.contains(value)) {
                 // the read did not create this list: it belongs to the developer
                 return value;
             }
             JsonArray tree = member instanceof JsonArray array ? array : null;
-            for (int i = 0; i < list.size(); i++) {
-                JsonElement child = tree == null || i >= tree.size() ? null : tree.get(i);
-                Object converted = convert(list.get(i), elementType, variables, visited, kept,
+            ListIterator<?> elements = list.listIterator();
+            for (int index = 0; elements.hasNext(); index++) {
+                Object element = elements.next();
+                JsonElement child = tree == null || index >= tree.size() ? null : tree.get(index);
+                Object converted = convert(element, elementType, variables, visited, kept,
                         depth + 1, child, members);
-                if (converted != list.get(i)) {
-                    try {
-                        setElement(list, i, converted);
-                    } catch (RuntimeException ignored) {
-                        // an immutable list keeps the value Gson gave it
-                    }
+                if (converted != element) {
+                    setNext(elements, converted);
                 }
             }
             return value;
@@ -783,7 +792,35 @@ final class UntypedValues {
     }
 
     @SuppressWarnings("unchecked")
-    private static void setElement(List<?> list, int index, Object value) {
-        ((List<Object>) list).set(index, value);
+    private static void setNext(ListIterator<?> iterator, Object value) {
+        try {
+            ((ListIterator<Object>) iterator).set(value);
+        } catch (RuntimeException immutable) {
+            // an immutable list keeps the value Gson gave it
+        }
+    }
+
+    /**
+     * @param type      the declared type of the elements of a container
+     * @param variables the type arguments of the declaration, by variable
+     * @return true if one of them can hold an untyped value, which the conversion may turn into a
+     *         configuration: a value of no declared type, a container, or an object of its fields
+     */
+    private static boolean holdsUntyped(Type type, Map<TypeVariable<?>, Type> variables) {
+        Type resolved = resolve(type, variables);
+        if (resolved == Object.class) {
+            return true;
+        }
+        if (resolved instanceof ParameterizedType || resolved instanceof GenericArrayType) {
+            return true;
+        }
+        if (resolved instanceof Class<?> raw) {
+            return raw.isArray()
+                    || Map.class.isAssignableFrom(raw)
+                    || Collection.class.isAssignableFrom(raw)
+                    || hasFields(raw) && !UnmodifiableConfig.class.isAssignableFrom(raw);
+        }
+        // a variable or a wildcard that no declaration binds: the walk decides
+        return true;
     }
 }

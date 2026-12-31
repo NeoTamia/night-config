@@ -33,6 +33,7 @@ public final class HoconWriter implements ConfigWriter {
 	private static final char[] FORBIDDEN_IN_UNQUOTED = {'$', '"', '{', '}', '[', ']', ':', '=',
 														 ',', '+', '#', '`', '^', '?', '!', '@',
 														 '*', '&', '\\'};
+	private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
 
 	// --- Writer's settings ---
 	private Predicate<UnmodifiableConfig> indentObjectElementsPredicate = c -> true;
@@ -93,7 +94,7 @@ public final class HoconWriter implements ConfigWriter {
 			if (indentElements) {
 				writeIndent(output);// Indents the line
 			}
-			writeString(key, output);// key
+			writeString(key, true, output);// key
 			if (value instanceof UnmodifiableConfig) {
 				output.write(' ');
 			} else {
@@ -120,9 +121,9 @@ public final class HoconWriter implements ConfigWriter {
 		if (v == null || v == NULL_OBJECT) {
 			output.write(NULL_CHARS);
 		} else if (v instanceof String) {
-			writeString(v.toString(), output);
+			writeString(v.toString(), false, output);
 		} else if (v instanceof Enum) {
-			writeString(((Enum<?>)v).name(), output);
+			writeString(((Enum<?>)v).name(), false, output);
 		} else if (v instanceof Number) {
 			output.write(v.toString());
 		} else if (v instanceof UnmodifiableCommentedConfig) {
@@ -184,8 +185,8 @@ public final class HoconWriter implements ConfigWriter {
 		}
 	}
 
-	private void writeString(String s, CharacterOutput output) {
-		if (canBeUnquoted(s)) {
+	private void writeString(String s, boolean key, CharacterOutput output) {
+		if (canBeUnquoted(s, key)) {
 			output.write(s);
 			return;
 		}
@@ -194,28 +195,62 @@ public final class HoconWriter implements ConfigWriter {
 		for (int i = 0; i < length; i++) {
 			char c = s.charAt(i);
 			int escapeIndex = Utils.arrayIndexOf(TO_ESCAPE, c);
-			if (escapeIndex == -1) {
-				output.write(c);
-			} else {// the character must be escaped
+			if (escapeIndex != -1) {// the character must be escaped
 				char escaped = ESCAPED[escapeIndex];
 				output.write('\\');
 				output.write(escaped);
+			} else if (c < ' ') {// the parser refuses a raw control character in a quoted string
+				output.write('\\');
+				output.write('u');
+				output.write(HEX_DIGITS[(c >> 12) & 0xF]);
+				output.write(HEX_DIGITS[(c >> 8) & 0xF]);
+				output.write(HEX_DIGITS[(c >> 4) & 0xF]);
+				output.write(HEX_DIGITS[c & 0xF]);
+			} else {
+				output.write(c);
 			}
 		}
 		output.write('"');
 	}
 
-	private boolean canBeUnquoted(CharSequence s) {
-		if (s.isEmpty()) {
+	/**
+	 * Tells if the parser reads the string back unchanged when it is written without quotes.
+	 *
+	 * @param key {@code true} for a key, {@code false} for a value
+	 */
+	private boolean canBeUnquoted(String s, boolean key) {
+		final int length = s.length();
+		if (length == 0) {
 			return false;
 		}
-		final int length = s.length();
+		// the parser trims the whitespace around an unquoted string
+		if (isHoconWhitespace(s.charAt(0)) || isHoconWhitespace(s.charAt(length - 1))) {
+			return false;
+		}
 		for (int i = 0; i < length; i++) {
-			if (Utils.arrayContains(FORBIDDEN_IN_UNQUOTED, s.charAt(i))) {
+			char c = s.charAt(i);
+			if (c < ' ' || Utils.arrayContains(FORBIDDEN_IN_UNQUOTED, c)) {
 				return false;
 			}
+			if (c == '/' && i + 1 < length && s.charAt(i + 1) == '/') {
+				return false;// starts a comment
+			}
+			if (key && c == '.') {
+				return false;// separates the elements of a path
+			}
 		}
-		return true;
+		if (key) {
+			return !s.startsWith("include");// the keyword of an include statement
+		}
+		// the parser reads a number, or true, false or null at the start of an unquoted string
+		char first = s.charAt(0);
+		return !(first == '-' || (first >= '0' && first <= '9')
+			|| s.startsWith("true") || s.startsWith("false") || s.startsWith("null"));
+	}
+
+	/** The whitespace of the HOCON specification: Java's, plus the non-breaking spaces and the BOM. */
+	private static boolean isHoconWhitespace(char c) {
+		return Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\uFEFF';
 	}
 
 	private void increaseIndentLevel() {

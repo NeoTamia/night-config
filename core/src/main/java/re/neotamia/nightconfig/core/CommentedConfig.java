@@ -3,7 +3,6 @@ package re.neotamia.nightconfig.core;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.concurrent.ConcurrentConfig;
-import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.utils.FakeCommentedConfig;
 
 import java.util.*;
@@ -138,77 +137,7 @@ public interface CommentedConfig extends UnmodifiableCommentedConfig, Config {
 
 	@Override
 	default UnmodifiableCommentedConfig unmodifiable() {
-		return new UnmodifiableCommentedConfig() {
-			@Override
-			public <T> T getRaw(@NotNull List<String> path) {
-				return CommentedConfig.this.getRaw(path);
-			}
-
-            @Override
-            public String getHeaderComment() {
-                return CommentedConfig.this.getHeaderComment();
-            }
-
-            @Override
-            public Optional<String> getOptionalHeaderComment() {
-                return CommentedConfig.this.getOptionalHeaderComment();
-            }
-
-            @Override
-            public UnmodifiableCommentLayout getCommentLayout() {
-                return UnmodifiableCommentLayout.view(CommentedConfig.this.getCommentLayout());
-            }
-
-            @Override
-			public String getComment(List<String> path) {
-				return CommentedConfig.this.getComment(path);
-			}
-
-			@Override
-			public boolean contains(@NotNull List<String> path) {
-				return CommentedConfig.this.contains(path);
-			}
-
-			@Override
-			public boolean containsComment(List<String> path) {
-				return CommentedConfig.this.containsComment(path);
-			}
-
-			@Override
-			public int size() {
-				return CommentedConfig.this.size();
-			}
-
-			@Override
-			public Map<String, Object> valueMap() {
-				return Collections.unmodifiableMap(CommentedConfig.this.valueMap());
-			}
-
-			@Override
-			public Map<String, String> commentMap() {
-				return Collections.unmodifiableMap(CommentedConfig.this.commentMap());
-			}
-
-			@Override
-			public Map<String, CommentNode> getComments() {
-				return CommentedConfig.this.getComments();
-			}
-
-			@Override
-			public Set<? extends Entry> entrySet() {
-				return CommentedConfig.this.entrySet();
-			}
-
-			@Override
-			public ConfigFormat<?> configFormat() {
-				return CommentedConfig.this.configFormat();
-			}
-
-            @Override
-            public @Nullable SerdeContext getSerdeContext() {
-                return CommentedConfig.this.getSerdeContext();
-            }
-		};
+		return new UnmodifiableCommentedConfigView(this);
 	}
 
 	default CommentedConfig checked() {

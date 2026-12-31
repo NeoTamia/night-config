@@ -6,6 +6,7 @@ import re.neotamia.nightconfig.core.Config;
 
 import java.lang.reflect.Type;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Context that holds a {@link ConfigSerializer} and a {@link ConfigDeserializer} for type-aware
@@ -143,6 +144,26 @@ public class SerdeContext {
         }
         ((ObjectSerializer) serializer).registerTypeAdapter(adapter);
         ((ObjectDeserializer) deserializer).registerTypeAdapter(adapter);
+    }
+
+    /**
+     * The describer of the engine that writes with this context.
+     * <p>
+     * It is {@link ConfigKeyDescriber#of(Object)} applied to the serializer of the context, or,
+     * when the serializer gives no description, to its deserializer; the two engines of a context
+     * then have to agree on the keys. An external engine that implements neither
+     * {@link ConfigKeyDescriber} nor the default engine gives no description: the optional is
+     * empty (rule K6 of the contract).
+     *
+     * @return the describer of the engine, or an empty optional if no engine of the context
+     *         describes its keys
+     */
+    public @NotNull Optional<ConfigKeyDescriber> keyDescriber() {
+        Optional<ConfigKeyDescriber> fromSerializer = ConfigKeyDescriber.of(serializer);
+        if (fromSerializer.isPresent()) {
+            return fromSerializer;
+        }
+        return ConfigKeyDescriber.of(deserializer);
     }
 
     /**

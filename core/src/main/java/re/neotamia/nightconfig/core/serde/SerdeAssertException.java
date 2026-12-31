@@ -2,6 +2,8 @@ package re.neotamia.nightconfig.core.serde;
 
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAssert;
 
+import java.util.List;
+
 /**
  * Thrown when an assertion, specified on a field by an annotation of type
  * {@link SerdeAssert},
@@ -28,5 +30,18 @@ public final class SerdeAssertException extends SerdeException {
      */
     public SerdeAssertException(String message, Throwable cause) {
         super(message, cause);
+    }
+
+    /**
+     * Throws a failed assertion that carries the path of the value in question.
+     * <p>
+     * Used by the metadata layer, which raises the assertion errors itself and knows the path of
+     * the entry that failed.
+     *
+     * @param message    description of the failure
+     * @param configPath the path of the value, in configuration keys and list indexes
+     */
+    SerdeAssertException(String message, List<?> configPath) {
+        super(message, null, configPath);
     }
 }

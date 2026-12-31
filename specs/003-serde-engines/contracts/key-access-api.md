@@ -79,6 +79,13 @@ public sealed interface TypeKeys permits TypeKeys.Section, TypeKeys.EnumConstant
 The records copy their lists and dictionaries (`List.copyOf`, unmodifiable dictionary that
 keeps the order) and refuse `null`.
 
+A **dynamic type** (`JsonElement`, `JsonObject`, `Object`) is answered `Value(SCALAR)` by the Gson
+describer, which reads as "not described key by key" rather than as "a value the format stores as
+is": the engine writes such a value by its runtime class, as a section when the value is an object
+or a dictionary, and no description can name its keys before the value exists. An integrator treats
+such a type as opaque; the default engine answers `Section` without entry for `Object` (K6), since
+it chooses a serializer from the class it is given.
+
 ## 3. `KeyEntry`
 
 ```java
@@ -119,6 +126,12 @@ public @NotNull Optional<ConfigKeyDescriber> keyDescriber();
 
 - K1. **Order**: `Section.entries` follows the order in which the engine writes the keys (FR-016,
   FR-023). A `writeSkip = ALWAYS` entry is at the place it would have if it were written.
+  A description is a list of keys, so a class with two fields of the same key (a `transient` field
+  and a `@SerializedName` field that names it, for example) is described key by key: both entries
+  carry the verdicts of the key, although Gson binds only the field its exclusions keep. The
+  conversion of the module follows the field Gson binds (`GsonFields.readEntries`); the other entry
+  stays listed, and its `readSkip` and `writeSkip` are those of the key, not those of the field
+  (limit, documented in the README).
 - K2. **Presence**: a `writeSkip = ALWAYS` and `readSkip = ALWAYS` entry is not a key of the
   file; it stays listed so that an integrator knows that the field is skipped. A `CONDITIONAL`
   entry is a declared key (FR-020).

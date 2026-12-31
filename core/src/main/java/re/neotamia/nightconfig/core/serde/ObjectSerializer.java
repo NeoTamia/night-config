@@ -1,6 +1,7 @@
 package re.neotamia.nightconfig.core.serde;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.ConfigFormat;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
@@ -204,6 +205,37 @@ public final class ObjectSerializer implements ConfigSerializer {
             return (ValueSerializer<T, R>) maybeSe;
         }
         throw ObjectSerializer.noSerializerFound(value, valueClass, ctx);
+    }
+
+    /**
+     * Finds the serializer the engine would use for a class, without an instance of it.
+     * <p>
+     * The search order is the one of {@link #findValueSerializer(Object, SerializerContext)}: the
+     * general providers, then the class serializers, then the default provider. Added for the key
+     * access, which describes a type rather than a value (contract key-access K4).
+     *
+     * @param valueClass the class to look up, may be null
+     * @param ctx        the context of the lookup
+     * @param <T>        the type of the values the serializer handles
+     * @param <R>        the type of the values it produces
+     * @return the serializer, or {@code null} if no provider, no class serializer and the default
+     *         provider handle this class
+     */
+    @SuppressWarnings("unchecked")
+    @Nullable
+    <T, R> ValueSerializer<T, R> findValueSerializerForClass(@Nullable Class<?> valueClass,
+                                                            @NotNull SerializerContext ctx) {
+        for (ValueSerializerProvider<?, ?> provider : generalProviders) {
+            ValueSerializer<?, ?> serializer = provider.provide(valueClass, ctx);
+            if (serializer != null) {
+                return (ValueSerializer<T, R>) serializer;
+            }
+        }
+        ValueSerializer<?, ?> classSerializer = classBasedSerializers.get(valueClass);
+        if (classSerializer != null) {
+            return (ValueSerializer<T, R>) classSerializer;
+        }
+        return (ValueSerializer<T, R>) defaultProvider.provide(valueClass, ctx);
     }
 
     Supplier<?> findDefaultValueSupplier(Object fieldValue, Field field, Object instance) {

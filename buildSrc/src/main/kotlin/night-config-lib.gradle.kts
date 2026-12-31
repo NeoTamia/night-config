@@ -40,10 +40,12 @@ java {
 }
 
 // Add Automatic-Module-Name for JPMS support, and some other attributes for OSGI
+// A dash is not valid in a JPMS module name: `serde-gson` becomes `re.neotamia.nightconfig.serde.gson`.
+val moduleName = "re.neotamia.nightconfig." + project.name.replace('-', '.')
 tasks.jar {
 	manifest {
-		attributes["Automatic-Module-Name"] = "re.neotamia.nightconfig.${project.name}"
-		attributes["Bundle-SymbolicName"] = "re.neotamia.nightconfig.${project.name}"
+		attributes["Automatic-Module-Name"] = moduleName
+		attributes["Bundle-SymbolicName"] = moduleName
 		attributes["Bundle-Name"] = "night-config:${project.name}"
 		attributes["Bundle-Version"] = "${project.version}"
 	}

@@ -870,6 +870,125 @@ use: `getSerializer()`, `getDeserializer()` and `registerTypeAdapter(...)` throw
 its own configuration (`GsonBuilder`, `ObjectMapper`, ...). Mixing the engines is allowed: writing
 with the default engine and reading with an external one is a valid setup.
 
+The Gson engine refuses a local, anonymous or synthetic class instead of writing it as nothing, but
+only for the value it is given: a field of type `Object` that holds an anonymous class, inside a
+named class, is written as a `null` entry, because the exclusions of Gson answer before any factory
+of the module. An enum constant that has a body is not concerned, it is written under the name of
+its constant. A constant held by a configuration is written as Gson writes it, so a `@SerializedName`
+applies in both directions: a configuration holding `Level.LOW`, whose constant is renamed `low`, is
+read into a field of that enum.
+
+Describing the keys of a type reads one key at a time, in a reader that refuses every value, so that
+a description never writes into the class it describes. An adapter of yours that builds its value
+without asking the reader for one, and one that catches `Throwable` around its read, cannot be
+refused: such a key is described as read, and a static field bound to it is assigned with the value
+of the adapter. An adapter that skips the value is refused like any other read, and the key it skips
+is the one the description calls skipped.
+
+A description needs fresh instances: one for the write, and one per key for the reads, so the
+constructor of the class, or your `InstanceCreator`, runs that many times. The description of a type
+is computed once and kept, and a read only needs it once: the extra instances happen on the first
+read of a class, not on the following ones. A class the describer refuses (no usable constructor, a
+constructor that refuses the default values) is read without a description, and the refusal is kept
+too, so it is decided once per type. A class with two fields of the same key, a `transient` field and
+a `@SerializedName` field that names it for example, is described key by key: both fields carry the
+verdicts of the key. Gson binds only the field its exclusions keep, and the conversion follows that
+one.
+
+A value of a type that says nothing about its contents comes back as a configuration, not as a
+dictionary of Gson: `Object`, the values of a `Map<String, Object>`, a wildcard (`List<?>`,
+`Map<String, ?>`), a dictionary or a collection declared raw, and a type variable read through its
+declaration (`Box<T>` read as `Box<Object>`, superclass and generic arrays included). A key of a
+dictionary is the one Gson read, not the text of the java key: a dictionary keyed by an enum whose
+constants are renamed with `@SerializedName`, by an enum that overrides `toString()`, or by a number
+the file writes `1` for `1.0`, finds the values of each of its keys. An explicit `TypeAdapter`
+or `JsonDeserializer` owns the values it reads, including elements of a set. A factory that
+returns the same adapter instance for both the supplied and derived Gson owns its results too.
+A factory that creates a fresh adapter for each Gson leaves post-read conversion enabled, even
+if that adapter builds its own values. This lets factories that wrap Gson's delegate keep
+converting untyped dictionaries into configurations. A serializer-only Gson registration also
+leaves the read walk enabled when Gson exposes the registration's direction.
+
+A field-level `@JsonAdapter` naming a `TypeAdapter`, `JsonSerializer`, or `JsonDeserializer` leaves
+the field value as Gson supplied it. The same rule applies to these class-level annotations.
+An annotation naming a `TypeAdapterFactory` leaves post-read conversion enabled at either level,
+including when the factory builds the value itself.
+
+Four limits remain. A target declared as a `Map` keeps the map class Gson chose,
+and only its values become configurations. When you run Gson 2.15.0, whose untyped dictionary is a
+`java.util.LinkedHashMap` and not the internal class of 2.10.1, any `java.util.LinkedHashMap`
+already in an untyped place before the conversion is converted: a value an `InstanceCreator` set,
+including inside a typed map or list. A read follows only the fields its configuration carries,
+whether it fills a new instance or an existing one, so a value the constructor of the type built for
+a key the file does not mention keeps its value at both bounds, and the containers reachable from
+the fields a read into an existing instance replaces are left as they are. A final field of a normal
+class is replaced like any other field, since Gson sets it by reflection, so a Kotlin `val x: Any?`
+comes back as a configuration. Only a value the JVM refuses to assign, a component of a record or a
+static final for example, keeps the value Gson gave it, and the containers it holds are converted in
+place: the elements of a list, or the values of a dictionary, of a record come back as
+configurations. A graph deeper than 512 levels is a `SerdeException`, as said below.
+
+The Gson engine writes held configurations, including live unmodifiable views, as sections.
+At Gson 2.10.1, a configuration whose class is anonymous or local (a `new UnmodifiableConfig() { ... }`
+of your own) is still written as null, because that version of Gson skips such classes before any
+adapter runs; Gson 2.15.0 writes it as a section. Give such a configuration a named class.
+A field declared as `Config`, `UnmodifiableConfig` or `CommentedConfig` reads an in-memory
+configuration of the corresponding kind. A concrete configuration type needs a Gson adapter if the in-memory implementation is
+incompatible with it. A registered configuration adapter takes precedence in the direction it
+handles. A general factory that creates a fresh wrapper around Gson's delegate leaves section
+conversion to the engine. If that wrapping factory is registered after a configuration adapter
+and hides it, the engine uses section conversion instead of the hidden adapter.
+
+When Gson's named module blocks inspection of tree adapter directions, the engine delegates both
+directions to Gson. A combined serializer and deserializer handles both directions. A
+serializer-only registration handles writes, while Gson can fail to instantiate a `Config`
+interface on read. A deserializer-only registration handles reads, while Gson writes through its
+delegate and may emit an empty object instead of the section's contents, for a declared `Config`
+interface as for a configuration held in an `Object` field. This fallback also leaves model instances returned by tree adapters as Gson built them.
+
+The JSON tree carries the section's keys and values. Comments are lost when a held
+configuration passes through that tree. A `Number` whose text is not a decimal, such as a
+fraction, raises a `SerdeException` that names it and its path. A write error inside a subclass
+names the path through the class the value really has.
+
+A static field is the business of Gson: the default exclusions skip it, and one that Gson binds (an
+instance built with `excludeFieldsWithModifiers(Modifier.TRANSIENT)`, for example) is read and
+converted like an instance field.
+
+The conversion never writes into a container it did not create. A list of the read is edited in
+place, element by element, and a value of a dictionary is replaced in its entry, so a
+`CopyOnWriteArrayList`, an access ordered `LinkedHashMap` or a list of yours keeps its class, its
+instance and its order, even when it sits inside a shared static map. A collection that is not a
+list cannot be edited in place: it is rebuilt in its own kind, and only when one of its elements
+changed, so the
+elements of a `Set` become configurations too. A collection of yours is left alone, and one an
+adapter of yours built that cannot be built again is a `SerdeException` naming it, rather than a
+collection of another kind that would lose the elements the conversion changed. A graph deeper than
+512 levels is a `SerdeException`, since the conversion is recursive.
+
+A sorted set orders its elements, which is where the number policy of the engine shows: with exact
+numbers, `[1, 2.5]` is an `Integer` and a `Double`, which no natural order compares, where a plain
+Gson reads two `Double`s. A set declared `SortedSet`, `NavigableSet` or `TreeSet`, whose element type
+is untyped (`SortedSet<Object>`, or one declared raw), is therefore read with an order of value: two
+numbers compare by the value of their literal, so `1` and `2.5` are ordered, and `1` and `1.0` are
+the one element Gson keeps. A subclass of those declarations keeps the order of Gson, and so does a
+set an adapter of yours reads: `[1, 2.5]` then fails as it would without this engine. The elements
+of such a set are never sections, which no order compares: a section is an error that says to
+declare the type of the elements, or to use a set that does not sort. A sorted set of a declared
+element type is left to Gson, whose `TreeSet` orders it, and when those elements are not comparable
+the engine says that a sorted set needs comparable elements or a comparator. Because a set orders
+or drops its elements, the conversion of an element of a set is not told which member of the file it
+came from, so it follows all of its fields, unlike the rest of the read: an element that follows a
+duplicate of another one keeps its own untyped sections. The comparator of a `TreeSet` you already
+hold is not reused either, since Gson builds the set of the read.
+
+A class that implements `Iterable` without being a `Collection` is an object like another: Gson
+builds it from its fields, and the conversion follows those fields.
+
+Numbers keep the type their literal is written with: `100` is read as an `Integer`, `1E2` as a
+`Double`, and a literal no double carries exactly, `1e400` or `12345678901234567890.5`, as a
+`BigDecimal`, where a plain Gson would give an `Infinity` or lose a digit.
+
 ---
 
 ## Concurrent Configurations

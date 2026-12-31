@@ -120,7 +120,10 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
   (``Field `…` has an invalid value: …``) and whose `getConfigPath()` is the path of the entry. The
   default engine, for its part, wraps the assertion of a field of a nested section in a
   `SerdeException` (research R13); only an assertion of a top-level field surfaces on its side
-  as `SerdeAssertException`.
+  as `SerdeAssertException`. On read, the assertions are evaluated in post-order, like the
+  default engine: the fields of a nested section (and of the sections in its lists, arrays and map
+  values) are asserted before the field that holds it, so that when both fail, the first error is
+  the one of the nested field (rule M7).
 - M4. **Order**: on write, a default value is written in place of the value of the field
   (M2), therefore at the same position; an assertion that fails is raised before any conversion.
 - M5. **Records**: on write, like a class (M1 to M3). On read, nothing is applied,

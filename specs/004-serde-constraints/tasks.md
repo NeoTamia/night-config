@@ -159,16 +159,16 @@ and the scripts): `./gradlew :core:check` succeeds.
 
 **Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.*Constraint*'`.
 
-- [ ] T008 Stack the branch: `gh stack add feature/004-constraint-declarations`.
+- [x] T008 Stack the branch: `gh stack add feature/004-constraint-declarations`.
   **Done when**: `gh stack view` lists it on top of `feature/004-portable-patterns`.
-- [ ] T009 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/annotations/ConstraintAnnotationsTest.java`
+- [x] T009 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/annotations/ConstraintAnnotationsTest.java`
   (contract constraint-annotations § 1 to § 4, data-model § 1): for each of the eight annotations,
   `@Retention(RUNTIME)`, `@Documented`, `@Target` equal to `{FIELD, RECORD_COMPONENT}`, not `@Repeatable`,
   the members and their defaults (`exclusive` false, `min` 0, `max` `Integer.MAX_VALUE`); on a record
   `record R(@SerdeMax(3) int a)`, the annotation is present on the component and on the private field
   (A6).
   **Expected red**: `./gradlew :core:compileTestJava` fails (annotations absent).
-- [ ] T010 Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/annotations/` the files
+- [x] T010 Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/annotations/` the files
   `SerdeMin.java`, `SerdeMax.java`, `SerdeDecimalMin.java`, `SerdeDecimalMax.java`, `SerdeLength.java`,
   `SerdeSize.java`, `SerdePattern.java`, `SerdeAllowedValues.java` (contract constraint-annotations;
   R1, R2, R6, R7, R15; data-model `SerdeMin.value`, `SerdeMax.value`, `SerdeDecimalMin.value`,
@@ -180,7 +180,7 @@ and the scripts): `./gradlew :core:check` succeeds.
   and `grep -h '^import' core/src/main/java/re/neotamia/nightconfig/core/serde/annotations/Serde{Min,Max,DecimalMin,DecimalMax,Length,Size,Pattern,AllowedValues}.java | grep -v '^import java.lang.annotation'`
   prints nothing (FR-062).
   Depends on T009.
-- [ ] T011 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/FieldConstraintsTest.java`
+- [x] T011 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/FieldConstraintsTest.java`
   (data-model `FieldConstraints.all`, `FieldConstraints.violatedBy`, § 2.1; R3, R4):
   - invariants of the canonical constructors (null value, `min < 0`, `max < min`, empty or repeated
     values) and unmodifiable copies; `new Minimum(new BigDecimal("1.0"), false)` equals
@@ -198,7 +198,7 @@ and the scripts): `./gradlew :core:check` succeeds.
   - `all()` order, `violatedBy` order, `isEmpty()`, `NONE`, `equals` by value.
   **Expected red**: `./gradlew :core:compileTestJava` fails (`FieldConstraints` absent).
   Depends on T010.
-- [ ] T012 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/FieldConstraints.java` (public
+- [x] T012 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/FieldConstraints.java` (public
   final; contract constraints-api § 2; data-model `FieldConstraints.minimum`, `FieldConstraints.maximum`,
   `FieldConstraints.length`, `FieldConstraints.size`, `FieldConstraints.pattern`,
   `FieldConstraints.allowedValues`, `FieldConstraints.all`, `Minimum.value`, `Maximum.value`,
@@ -208,7 +208,7 @@ and the scripts): `./gradlew :core:check` succeeds.
   numeric conversion of R3 is a private static method shared by `Minimum` and `Maximum`.
   **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.FieldConstraintsTest'`.
   Depends on T011.
-- [ ] T013 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintReaderTest.java`
+- [x] T013 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintReaderTest.java`
   (contract constraints-api § 1 and § 7; data-model § 1; R13; US2-1 to US2-4, US3-1, US3-2, US3-3, US3-5):
   - reading: `@SerdeMin(1) @SerdeMax(65535)` gives `Minimum(1, false)`, `Maximum(65535, false)` and
     nothing else; `@SerdeDecimalMin(value = 0, exclusive = true) @SerdeDecimalMax(1)` gives
@@ -228,7 +228,7 @@ and the scripts): `./gradlew :core:check` succeeds.
   - first use of one class from 8 threads at once: equal answers.
   **Expected red**: `./gradlew :core:compileTestJava` fails (`SerdeConstraints` absent).
   Depends on T012.
-- [ ] T014 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintReader.java`
+- [x] T014 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintReader.java`
   (package-private; R13; data-model § 1 (applicable types, one bound per side), `FieldConstraints.NONE`
   and the cache of § 2, a `ClassValue<Map<Field, FieldConstraints>>`, R11) and
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeConstraints.java` (public final, private
@@ -236,7 +236,7 @@ and the scripts): `./gradlew :core:check` succeeds.
   **Done when**:
   `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintReaderTest' --tests 're.neotamia.nightconfig.core.serde.FieldConstraintsTest'`.
   Depends on T013.
-- [ ] T015 Check the phase: `./gradlew :core:check japicmp`.
+- [x] T015 Check the phase: `./gradlew :core:check japicmp`.
   **Done when**: the command succeeds (Javadoc of the public API complete, no API break).
 
 **Commit** (`feat(core): add the constraint annotations and their described value`).

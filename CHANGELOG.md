@@ -1,5 +1,66 @@
 # Changelog
 
+## [3.12.1](https://github.com/NeoTamia/night-config/compare/v3.12.0...v3.12.1) (2026-12-31)
+
+
+### 🐛 Bug Fixes
+
+* **hocon:** Quote empty strings so they round-trip ([d65a799](https://github.com/NeoTamia/night-config/commit/d65a7990c11dc13077e6f56f4e8f309f9810921e))
+* **hocon:** Quote every string the parser would read differently ([ed441b1](https://github.com/NeoTamia/night-config/commit/ed441b1850cd612afe8d3a99c56bb8f9a12c062d))
+
+
+### 📚 Documentation
+
+* **spec-004:** Fix the CodeRabbit findings on the hooks, the candidates and the restore ([a3bc5fc](https://github.com/NeoTamia/night-config/commit/a3bc5fc674603b3a006e4f78c8ecccf9550d965c))
+* **spec-004:** Fix the findings of the independent review of PR 57 ([c584950](https://github.com/NeoTamia/night-config/commit/c5849501621b4ebf761cbd513c410093a72e377a))
+* **spec-004:** Fix the findings of the re-check of R21 ([9a095ae](https://github.com/NeoTamia/night-config/commit/9a095ae7369b904a30e01b3350641240312ec17d))
+* **spec-004:** Fix the findings of the second re-check of R21 ([d8cfd95](https://github.com/NeoTamia/night-config/commit/d8cfd95bb00cefa90c647a431890bce3a4825ba8))
+* **spec-004:** Qualify M10 and M13 and the read path of R13 ([e725fe9](https://github.com/NeoTamia/night-config/commit/e725fe968679b55cbe5f8ec99a1455ec2477c711))
+* **specs:** Add the evaluator of the assertions to the tasks of spec 004 ([5eb0991](https://github.com/NeoTamia/night-config/commit/5eb0991859077088aae65bb49991b8f795007e55))
+* **specs:** Align SC-008 and the checklist of spec 004 with the write order ([d67d6c3](https://github.com/NeoTamia/night-config/commit/d67d6c3de7e314058bd498e591d3c13ad88f9fdd))
+* **specs:** Align the skips, the defaults and the order of the constraint checks of spec 004 ([0313dc4](https://github.com/NeoTamia/night-config/commit/0313dc41073b7b7abf660b840fae03c3a68ac818))
+* **specs:** Align the spec of 004 with the reviewed evaluator ([8803bee](https://github.com/NeoTamia/night-config/commit/8803bee0a0b3554cf8fe1fccfe289fe2bceaa298))
+* **specs:** Align the validate javadoc and the deserialized exception of spec 004 ([5bd7aef](https://github.com/NeoTamia/night-config/commit/5bd7aef3804f9427d96746c12389d38c34429655))
+* **specs:** Bound the walk and the caches of the constraints of spec 004 ([29c9716](https://github.com/NeoTamia/night-config/commit/29c97161420f500b601d0935b2586230ea38194e))
+* **specs:** Break the constraints of spec 004 into tasks ([c2353aa](https://github.com/NeoTamia/night-config/commit/c2353aa539973b8bb50b84ade7b4d1745118e4fb))
+* **specs:** Check the writes of the default engine at the field hook in spec 004 ([cd706e8](https://github.com/NeoTamia/night-config/commit/cd706e84219398c468acf18321238faf68c1bb53))
+* **specs:** Clarify the cost and the concurrency of the constraints of spec 004 ([3fe14f3](https://github.com/NeoTamia/night-config/commit/3fe14f335eb41fd46871b0d1b9905b405a3e9d68))
+* **specs:** Cover the verified evaluator cases in the tasks of spec 004 ([9b212aa](https://github.com/NeoTamia/night-config/commit/9b212aa708a9996f55f09f77f017f2dc2fc496c9))
+* **specs:** Design the evaluator of the assertions of spec 004 ([5623624](https://github.com/NeoTamia/night-config/commit/56236241aabb7b4594af4e37f477805d0cf229a5))
+* **specs:** Document the review limits in the tasks of spec 004 ([e6266ef](https://github.com/NeoTamia/night-config/commit/e6266efd347744620ac55a3ac26d04c29f8f181b))
+* **specs:** Fix the evaluator of the assertions of spec 004 after review ([0135754](https://github.com/NeoTamia/night-config/commit/013575491970a79bae38b1e1e1ed9fc3d5eca1c3))
+* **specs:** Fix the findings of the analysis after the review of PR 57 ([0312962](https://github.com/NeoTamia/night-config/commit/03129626e012423d4f43710b744e82372320ff69))
+* **specs:** Fix the findings of the analysis of spec 004 ([6f30cf0](https://github.com/NeoTamia/night-config/commit/6f30cf0013c81b552c7c8afd5a1102796b484cc3))
+* **specs:** Fix the findings of the analysis of the evaluator of spec 004 ([3a7c54b](https://github.com/NeoTamia/night-config/commit/3a7c54b17ca735d6dc20d0e82baa9d7ad315d1a8))
+* **specs:** Fix the findings of the analysis of the reviewed evaluator of spec 004 ([dfca1ec](https://github.com/NeoTamia/night-config/commit/dfca1ec48f6d2aff7ee341ff5cdcd43b98c9b9c3))
+* **specs:** Fix the findings of the analysis of the verified evaluator of spec 004 ([12498e4](https://github.com/NeoTamia/night-config/commit/12498e49a4b54d05d7452250cddef1e16d42e36f))
+* **specs:** Fix the NTReview points of spec 004 ([cf8ef1b](https://github.com/NeoTamia/night-config/commit/cf8ef1b3cda54264817cbdb860a4e244387be46d))
+* **specs:** Fix the pattern subset of spec 004 ([a794e4d](https://github.com/NeoTamia/night-config/commit/a794e4df82e964b4b4a00de794daed5549071d74))
+* **specs:** Fix the restore and write order findings of PR 57 in spec 004 ([9e221ea](https://github.com/NeoTamia/night-config/commit/9e221eab071586a3dbeec5479d35432219dcc1c3))
+* **specs:** Fix the review points on the checks and the restore of spec 004 ([1bea566](https://github.com/NeoTamia/night-config/commit/1bea5660ea97793101e619703af5f9e297904c18))
+* **specs:** Fix the review points on the examples and criteria of spec 004 ([de52e7b](https://github.com/NeoTamia/night-config/commit/de52e7bacf374ff90e6efff4d9dc57b20dac014c))
+* **specs:** Keep the default engine calls of spec 004 in two upstream files ([a2b2117](https://github.com/NeoTamia/night-config/commit/a2b2117699f0e21cfa3c4c4922010030e2e7b717))
+* **specs:** Limit the determinism of spec 004 to validate in R11 and the README task ([f730082](https://github.com/NeoTamia/night-config/commit/f730082d1b27cdd2d4a60fc253d997357a67fb91))
+* **specs:** List @SpecStringInRange among the annotations of spec 004 with no replacement ([2a3dbe0](https://github.com/NeoTamia/night-config/commit/2a3dbe066d5309f6288520c0398087709c0ef7a3))
+* **specs:** Locate a write default section in T029 and state the cause exception of FR-015 ([fc27f9f](https://github.com/NeoTamia/night-config/commit/fc27f9f57a9343bb6a1477bc02279a6e3e493ce2))
+* **specs:** Locate a write default section of spec 004 in E7 and R19 as R20 does ([9def6c8](https://github.com/NeoTamia/night-config/commit/9def6c8c6b0438a93ee3e22770d91ddf90e52de3))
+* **specs:** Locate the evaluated failures of spec 004 by test count ([328673d](https://github.com/NeoTamia/night-config/commit/328673d9bce349006896c1c893aac4b686bce6c7))
+* **specs:** Plan the constraints of spec 004 ([4bde5ac](https://github.com/NeoTamia/night-config/commit/4bde5acf298a9cf7302a849870fe19d5ee4a6059))
+* **specs:** Plan the evaluator of the assertions of spec 004 ([3e30e49](https://github.com/NeoTamia/night-config/commit/3e30e49ccbff8d96d2122a05033b6a6833fd102c))
+* **specs:** Record the points for NTConfig and the merge order of spec 004 ([a6623c4](https://github.com/NeoTamia/night-config/commit/a6623c40a14ffaa576c39d9a0fae41e6a65191fb))
+* **specs:** Record the research of the constraints of spec 004 ([eac8b10](https://github.com/NeoTamia/night-config/commit/eac8b1089a83900cabf666c578dfdff35fcc8f45))
+* **specs:** Restore the destination with every engine and fix the consistency of spec 004 ([0906377](https://github.com/NeoTamia/night-config/commit/0906377a0dcd1ecbb910a4209c4edaf7c3a86403))
+* **specs:** Specify the declarative constraints of spec 004 ([784c8ad](https://github.com/NeoTamia/night-config/commit/784c8ad04d7a142afa738e4adbd332a4a8b5bc45))
+* **specs:** Specify the evaluation of the assertions in spec 004 ([4df098b](https://github.com/NeoTamia/night-config/commit/4df098b666631b072961ea0905fb8eff5c982d85))
+* **specs:** Tighten the declarations of the constraints of spec 004 ([1cd5016](https://github.com/NeoTamia/night-config/commit/1cd5016d8499954dd5ea5184b0478dfd6f4eb627))
+* **specs:** Update the plan and the quickstart of spec 004 for the reviewed evaluator ([c4c8b23](https://github.com/NeoTamia/night-config/commit/c4c8b2389db06bf419ec1749c90e865c00e3995a))
+* **specs:** Update the tasks of spec 004 for the reviewed evaluator ([b7087b9](https://github.com/NeoTamia/night-config/commit/b7087b95286d634ae7ed2a1e5880eb376cda02f7))
+
+
+### 🧪 Tests
+
+* **hocon:** Cover the remaining branches of the unquoting rule ([cebe0f8](https://github.com/NeoTamia/night-config/commit/cebe0f8aad0291850d1523f29330c290bdfbcd44))
+
 ## [3.12.0](https://github.com/NeoTamia/night-config/compare/v3.11.0...v3.12.0) (2026-12-14)
 
 

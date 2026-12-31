@@ -111,6 +111,12 @@ a**	nothing to repeat	2
 a*?+	nothing to repeat	3
 a+{2}	nothing to repeat	2
 a??*	nothing to repeat	3
+# quantified group that may match empty
+^(?:(?=a)|a){2}$	quantified group that may match empty	12
+(a|){2,}	quantified group that may match empty	4
+(?:a*){3,5}	quantified group that may match empty	6
+(?:(?:)){2}	quantified group that may match empty	8
+(?:\b|x){2}	quantified group that may match empty	8
 # lone brace or bracket
 {	lone brace or bracket	0
 a{	lone brace or bracket	1

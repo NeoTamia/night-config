@@ -80,11 +80,11 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
   written in `build/baseline-failures.txt` (`./gradlew test-everything japicmp --continue 2>&1 | grep
   -E 'FAILED|BUILD' > build/baseline-failures.txt`). A failure here is not caused by this spec; later
   tasks compare against this list.
-- [x] T003 Open the stack with the branch of Phase 2: `gh stack init --base dev feat/004-portable-patterns`.
-  **Done when**: `gh stack view` lists `feat/004-portable-patterns` on top of `dev`.
+- [x] T003 Open the stack with the branch of Phase 2: `gh stack init --base dev feature/004-portable-patterns`.
+  **Done when**: `gh stack view` lists `feature/004-portable-patterns` on top of `dev`.
   Early path (only with the agreement of the user, when T001 fails because spec 003 is not merged yet and
   its branch has finished its Phase 4, R14): `gh stack init --base feat/003-serde-engines
-  feat/004-portable-patterns`. **Done when**: `gh stack view` lists `feat/004-portable-patterns` on top of
+  feature/004-portable-patterns`. **Done when**: `gh stack view` lists `feature/004-portable-patterns` on top of
   `feat/003-serde-engines`, and the check of T001 restricted to `ConfigKeyDescriber`, `TypeKeys`,
   `KeyEntry` and `getConfigPath` prints nothing on that branch. Phase 6 then waits until the metadata layer
   and the two engine modules are on the base (rerun T001 in full).
@@ -93,7 +93,7 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
 
 ## Phase 2: Foundational - Portable patterns (blocks Phase 3)
 
-**Branch**: `feat/004-portable-patterns` · **Goal**: `PortablePattern` accepts the subset, refuses the
+**Branch**: `feature/004-portable-patterns` · **Goal**: `PortablePattern` accepts the subset, refuses the
 rest with the name and the position of the construct, and gives the ECMA-262 verdict (FR-020 to
 FR-022, SC-003).
 
@@ -153,14 +153,14 @@ and the scripts): `./gradlew :core:check` succeeds.
 
 ## Phase 3: Foundational - Declarations (blocks all the user stories)
 
-**Branch**: `feat/004-constraint-declarations` · **Goal**: the eight annotations, the described value
+**Branch**: `feature/004-constraint-declarations` · **Goal**: the eight annotations, the described value
 `FieldConstraints` and its reading through `SerdeConstraints.of`, with every consistency rule of R13
 (US2-1 to US2-4, US3-1, US3-2, US3-3, US3-5).
 
 **Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.*Constraint*'`.
 
-- [ ] T008 Stack the branch: `gh stack add feat/004-constraint-declarations`.
-  **Done when**: `gh stack view` lists it on top of `feat/004-portable-patterns`.
+- [ ] T008 Stack the branch: `gh stack add feature/004-constraint-declarations`.
+  **Done when**: `gh stack view` lists it on top of `feature/004-portable-patterns`.
 - [ ] T009 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/annotations/ConstraintAnnotationsTest.java`
   (contract constraint-annotations § 1 to § 4, data-model § 1): for each of the eight annotations,
   `@Retention(RUNTIME)`, `@Documented`, `@Target` equal to `{FIELD, RECORD_COMPONENT}`, not `@Repeatable`,
@@ -245,14 +245,14 @@ and the scripts): `./gradlew :core:check` succeeds.
 
 ## Phase 4: User Story 1 - Declare constraints and have them checked by the default engine (Priority: P1) 🎯 MVP
 
-**Branch**: `feat/004-default-engine-check` · **Goal**: every conversion of the default engine checks
+**Branch**: `feature/004-default-engine-check` · **Goal**: every conversion of the default engine checks
 the constraints in both directions and raises one `SerdeConstraintException` with every violation
 (FR-010 to FR-016).
 
 **Independent Test**: `./gradlew :core:test` (the new tests and the whole existing suite, FR-015).
 
-- [ ] T016 [US1] Stack the branch: `gh stack add feat/004-default-engine-check`.
-  **Done when**: `gh stack view` lists it on top of `feat/004-constraint-declarations`.
+- [ ] T016 [US1] Stack the branch: `gh stack add feature/004-default-engine-check`.
+  **Done when**: `gh stack view` lists it on top of `feature/004-constraint-declarations`.
 - [ ] T017 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeConstraintExceptionTest.java`
   (contract constraints-api § 4 to § 6; data-model `ConstraintViolation.path`, `ConstraintViolation.value`,
   `ConstraintViolation.message`, `SerdeConstraintException.violations`,
@@ -452,14 +452,14 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
 
 ## Phase 5: User Story 2 - Read the declared constraints and check without converting (Priority: P1)
 
-**Branch**: `feat/004-constraint-validator` · **Goal**: the public check `ConstraintValidator` (US2-5 to
+**Branch**: `feature/004-constraint-validator` · **Goal**: the public check `ConstraintValidator` (US2-5 to
 US2-7) and the up-front check of a whole model (US3-4); `SerdeConstraints.validator` (FR-032, FR-033);
 the evaluator of the assertions and constraints of a read or a write (US2-8, US2-9, FR-035, FR-036).
 
 **Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintValidatorTest' --tests 're.neotamia.nightconfig.core.serde.SerdeEvaluatorTest'`.
 
-- [ ] T026 [US2] Stack the branch: `gh stack add feat/004-constraint-validator`.
-  **Done when**: `gh stack view` lists it on top of `feat/004-default-engine-check`.
+- [ ] T026 [US2] Stack the branch: `gh stack add feature/004-constraint-validator`.
+  **Done when**: `gh stack view` lists it on top of `feature/004-default-engine-check`.
 - [ ] T027 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintValidatorTest.java`
   (contract constraints-api § 1 and § 3, C6; data-model `ConstraintValidator.describer`; US2-5 to US2-7,
   US3-4, US4-4):
@@ -593,14 +593,14 @@ commit `feat(core): evaluate every serde assertion of a read or a write` for T02
 
 ## Phase 6: User Story 4 - Same constraints with the Gson and Jackson engines (Priority: P2)
 
-**Branch**: `feat/004-engine-constraints` · **Goal**: the metadata layer of spec 003 checks the
+**Branch**: `feature/004-engine-constraints` · **Goal**: the metadata layer of spec 003 checks the
 constraints (contract constraints-api § 9, M10 to M13): Gson and Jackson give the same violations as the
 default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005).
 
 **Independent Test**: `./gradlew :test-serde:test :serde-gson:check :serde-jackson:test`.
 
-- [ ] T032 [US4] Stack the branch: `gh stack add feat/004-engine-constraints`.
-  **Done when**: `gh stack view` lists it on top of `feat/004-constraint-validator`.
+- [ ] T032 [US4] Stack the branch: `gh stack add feature/004-engine-constraints`.
+  **Done when**: `gh stack view` lists it on top of `feature/004-constraint-validator`.
 - [ ] T033 [US4] Create `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/model/ConstraintModel.java`
   (public fields or records, so that Jackson sees them, gap E5 of spec 003: the same kinds as
   `ServerConfig` of T019, a nested section, a list of sections, a record) and
@@ -676,11 +676,11 @@ three modules).
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-**Branch**: `feat/004-constraints-docs` · **Goal**: documentation (FR-060, FR-063, SC-007) and final
+**Branch**: `feature/004-constraints-docs` · **Goal**: documentation (FR-060, FR-063, SC-007) and final
 verification.
 
-- [ ] T037 Stack the branch: `gh stack add feat/004-constraints-docs`.
-  **Done when**: `gh stack view` lists it on top of `feat/004-engine-constraints`.
+- [ ] T037 Stack the branch: `gh stack add feature/004-constraints-docs`.
+  **Done when**: `gh stack view` lists it on top of `feature/004-engine-constraints`.
 - [ ] T038 [P] In `README.md`, add a section "Constraints" next to the serde annotations (FR-063): a table
   of the eight annotations (members, applicable types, meaning), the comparison rules (null, exact
   numbers, NaN, code points, search anywhere, case), the tables of § 1 and § 3 of

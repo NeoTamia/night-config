@@ -665,19 +665,19 @@ signature change. japicmp stays green without new exclusion.
 `gh stack` from `dev`:
 
 ```text
-gh stack init --base dev feat/004-portable-patterns   # Phases 1 (no file change) and 2
-gh stack add feat/004-constraint-declarations         # Phase 3
-gh stack add feat/004-default-engine-check            # Phase 4 (User Story 1)
-gh stack add feat/004-constraint-validator            # Phase 5 (User Story 2, up-front check of US3)
-gh stack add feat/004-engine-constraints              # Phase 6 (User Story 4)
-gh stack add feat/004-constraints-docs                # Phase 7
+gh stack init --base dev feature/004-portable-patterns   # Phases 1 (no file change) and 2
+gh stack add feature/004-constraint-declarations         # Phase 3
+gh stack add feature/004-default-engine-check            # Phase 4 (User Story 1)
+gh stack add feature/004-constraint-validator            # Phase 5 (User Story 2, up-front check of US3)
+gh stack add feature/004-engine-constraints              # Phase 6 (User Story 4)
+gh stack add feature/004-constraints-docs                # Phase 7
 ```
 
 `gh stack submit` creates the pull requests; pushing is a decision of the user, not a task. Each branch
 builds and passes its tests on its own (`./gradlew build`).
 
 **Merge order**: Phase 2 (package-private only) can be merged alone. Phases 3 and 4 are merged into
-`dev` together (`gh stack merge` up to `feat/004-default-engine-check`): merged alone, Phase 3 would
+`dev` together (`gh stack merge` up to `feature/004-default-engine-check`): merged alone, Phase 3 would
 put in `dev`, and in any release cut from it, annotations that the engine does not check yet, which
 a developer would trust. Phases 5, 6 and 7 can then be merged one by one; until Phase 6 is merged, the
 README section (Phase 7) is not, so the documentation never promises the checks of Gson and Jackson

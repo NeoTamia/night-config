@@ -178,6 +178,37 @@ class PortablePatternTest {
     }
 
     @Test
+    void aMatchNeverStartsInsideASurrogatePair() {
+        // Hand-written verdicts, not in the generated corpus: the V8 of Node.js deviates from
+        // ECMA-262 here like java.util.regex does, and reports a match between the two halves of
+        // the emoji of "a😀c". In the Unicode mode of ECMA-262 that text has the positions 0, 1, 3
+        // and 4 only, each a word boundary, so \B is not found.
+        assertFalse(PortablePattern.compile("\\B").find("a\uD83D\uDE00c"));
+        assertTrue(PortablePattern.compile("\\B").find("a\uD83D\uDE00\uD83D\uDE00c"));
+        assertTrue(PortablePattern.compile("\\b").find("\uD83D\uDE00a"));
+    }
+
+    @Test
+    void aPatternTooDeeplyNestedIsRefusedAsInvalid() throws InterruptedException {
+        String pattern = "(".repeat(20_000) + "a" + ")".repeat(20_000);
+        AtomicReference<Throwable> thrown = new AtomicReference<>();
+        Thread thread = new Thread(null, () -> {
+            try {
+                PortablePattern.compile(pattern);
+            } catch (Throwable t) {
+                thrown.set(t);
+            }
+        }, "small-stack", 256 * 1024);
+        thread.start();
+        thread.join();
+
+        PortablePattern.RefusedException error = assertInstanceOf(
+            PortablePattern.RefusedException.class, thrown.get());
+        assertEquals("invalid pattern", error.construct());
+        assertEquals(0, error.position());
+    }
+
+    @Test
     void aClassMatchesALongText() {
         assertTrue(PortablePattern.compile("^[ab]*$").find("ab".repeat(500_000)));
     }

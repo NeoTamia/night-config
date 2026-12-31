@@ -4,6 +4,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -50,7 +51,11 @@ final class PortablePattern {
      */
     static @NotNull PortablePattern compile(@NotNull String source) {
         Objects.requireNonNull(source, "source");
-        return new PortablePattern(source, new Parser(source).parse());
+        try {
+            return new PortablePattern(source, new Parser(source).parse());
+        } catch (StackOverflowError e) {
+            throw new RefusedException(RefusedException.INVALID, 0, "too deeply nested");
+        }
     }
 
     /**
@@ -63,12 +68,28 @@ final class PortablePattern {
      */
     boolean find(@NotNull CharSequence text) {
         try {
-            return pattern.matcher(text).find();
+            Matcher matcher = pattern.matcher(text);
+            int from = 0;
+            while (from <= text.length() && matcher.find(from)) {
+                int start = matcher.start();
+                if (!insidePair(text, start)) {
+                    return true;
+                }
+                // ECMA-262 (u) has no position between the two halves of a supplementary
+                // character: such a match does not exist
+                from = start + 1;
+            }
+            return false;
         } catch (StackOverflowError e) {
             int length = Character.codePointCount(text, 0, text.length());
             throw new SerdeException("the pattern \"" + source
                 + "\" exhausted the stack on a text of " + length + " characters");
         }
+    }
+
+    private static boolean insidePair(CharSequence text, int index) {
+        return index > 0 && index < text.length() && Character.isLowSurrogate(text.charAt(index))
+            && Character.isHighSurrogate(text.charAt(index - 1));
     }
 
     /** @return the pattern as written */
@@ -152,6 +173,8 @@ final class PortablePattern {
         private final String s;
         private final StringBuilder out = new StringBuilder();
         private int pos;
+        /** Whether the group parsed last may match the empty text. */
+        private boolean groupMayMatchEmpty;
 
         Parser(String s) {
             this.s = s;
@@ -166,25 +189,31 @@ final class PortablePattern {
             return out.toString();
         }
 
-        private void parseDisjunction() {
-            parseAlternative();
+        /** @return true if the disjunction may match the empty text */
+        private boolean parseDisjunction() {
+            boolean mayMatchEmpty = parseAlternative();
             while (pos < s.length() && s.charAt(pos) == '|') {
                 out.append('|');
                 pos++;
-                parseAlternative();
+                mayMatchEmpty |= parseAlternative();
             }
+            return mayMatchEmpty;
         }
 
-        private void parseAlternative() {
+        private boolean parseAlternative() {
+            boolean mayMatchEmpty = true;
             while (pos < s.length() && s.charAt(pos) != '|' && s.charAt(pos) != ')') {
-                parseTerm();
+                mayMatchEmpty &= parseTerm();
             }
+            return mayMatchEmpty;
         }
 
-        private void parseTerm() {
+        /** @return true if the term may match the empty text */
+        private boolean parseTerm() {
             int start = pos;
             int c = s.codePointAt(pos);
             Kind kind = Kind.ATOM;
+            boolean group = false;
             switch (c) {
                 case '^' -> {
                     out.append('^');
@@ -206,7 +235,10 @@ final class PortablePattern {
                         out.append(parseEscape(false).java());
                     }
                 }
-                case '(' -> kind = parseGroup();
+                case '(' -> {
+                    kind = parseGroup();
+                    group = true;
+                }
                 case '.' -> {
                     out.append(DOT);
                     pos++;
@@ -225,14 +257,20 @@ final class PortablePattern {
                     pos += Character.charCount(c);
                 }
             }
-            parseQuantifier(kind);
+            boolean mayMatchEmpty = kind != Kind.ATOM || (group && groupMayMatchEmpty);
+            int min = parseQuantifier(kind, group && groupMayMatchEmpty);
+            return mayMatchEmpty || min == 0;
         }
 
-        private void parseQuantifier(Kind kind) {
+        /**
+         * @return the minimum of the quantifier that follows the term, -1 if there is none
+         */
+        private int parseQuantifier(Kind kind, boolean mayMatchEmpty) {
             if (!atQuantifier()) {
-                return;
+                return -1;
             }
             int start = pos;
+            int min;
             if (kind == Kind.ASSERTION) {
                 throw refused("quantified assertion", start);
             }
@@ -242,10 +280,15 @@ final class PortablePattern {
             char c = s.charAt(pos);
             if (c == '{') {
                 int end = quantifierEnd(pos);
-                checkBounds(start, end);
+                min = checkBounds(start, end);
+                if (min >= 2 && mayMatchEmpty) {
+                    // java.util.regex ends the loop at the first empty iteration, ECMA-262 goes on
+                    throw refused("quantified group that may match empty", start);
+                }
                 out.append(s, pos, end);
                 pos = end;
             } else {
+                min = c == '+' ? 1 : 0;
                 out.append(c);
                 pos++;
             }
@@ -259,6 +302,7 @@ final class PortablePattern {
             if (atQuantifier()) {
                 throw refused("nothing to repeat", pos);
             }
+            return min;
         }
 
         private boolean atQuantifier() {
@@ -291,7 +335,8 @@ final class PortablePattern {
             return i < s.length() && s.charAt(i) == '}' ? i + 1 : -1;
         }
 
-        private void checkBounds(int start, int end) {
+        /** @return the minimum of the quantifier */
+        private int checkBounds(int start, int end) {
             String body = s.substring(start + 1, end - 1);
             int comma = body.indexOf(',');
             long min = bound(comma < 0 ? body : body.substring(0, comma), start);
@@ -301,6 +346,7 @@ final class PortablePattern {
                     throw invalid(start, "numbers out of order in {} quantifier");
                 }
             }
+            return (int)min;
         }
 
         private long bound(String digits, int start) {
@@ -333,10 +379,11 @@ final class PortablePattern {
                 out.append('(');
                 pos++;
             }
-            parseDisjunction();
+            boolean mayMatchEmpty = parseDisjunction();
             if (pos >= s.length()) {
                 throw invalid(start, "unterminated group");
             }
+            groupMayMatchEmpty = mayMatchEmpty;
             out.append(')');
             pos++;
             return kind;

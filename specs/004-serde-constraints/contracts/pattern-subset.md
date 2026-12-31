@@ -69,15 +69,19 @@ in these constructs: `.`, a class and a quantifier apply to a whole supplementar
 | `\u{...}` (valid in ECMA-262 `u`, read as `u{...}` without the flag, refused by NTSchema 001; write the character itself) | `code point escape` |
 | quantifier bound above 2147483647 (`a{2147483648}`, valid in ECMA-262, refused by Java) | `quantifier bound too large` |
 | `\b` inside a class | `backspace escape in a class` |
+| `\B` inside a class (`[\B]`) | `unknown escape \B` |
+| `\k` inside a class (`[\k]`) | `named backreference` |
+| `\1` to `\9` inside a class (`[\1]`) | `backreference` |
 | `[` inside a class (unescaped), `&&` inside a class | `nested class or class intersection` |
 | `[]`, `[^]` | `empty class` |
 | class escape as the end of a range (`[\d-z]`) | `class escape in a range` |
 | `\uD800` to `\uDFFF` escaped | `surrogate escape` |
 | quantified lookahead (`(?=a)*`) | `quantified lookahead` |
 | quantified assertion (`^*`, `$+`, `\b?`, `\B{2}`: an anchor or a word boundary followed by a quantifier; a syntax error in ECMA-262 `u`, while the Java translation compiles) | `quantified assertion` |
+| group that may match the empty text, quantified with a minimum of 2 or more (`{n}`, `{n,}`, `{n,m}` with `n >= 2`): `^(?:(?=a)\|a){2}$`, `(a\|){2,}`, `(?:a*){3}` (valid in ECMA-262; `java.util.regex` ends the loop at the first empty iteration, so `^(?:(?=a)\|a){2}$` does not match `"a"` in Java and matches in ECMA-262). The position is the one of the quantifier | `quantified group that may match empty` |
 | quantifier without an atom (`*a`, `a**`, `\|*`) | `nothing to repeat` |
 | lone `{`, `}` or `]` | `lone brace or bracket` |
-| `{n,m}` with `n > m`; unbalanced parentheses; unterminated class or escape | invalid pattern (detail in the message) |
+| `{n,m}` with `n > m`; unbalanced parentheses; unterminated class or escape; a pattern nested too deeply for the parser (position 0) | invalid pattern (detail in the message) |
 
 ## 4. Cost of a match
 
@@ -110,5 +114,12 @@ from the code of the model, the text from the file.
   sides of the difference, supplementary characters (`.`, classes, quantifiers), the word boundaries
   next to combining marks (`a\b`, `\b\u0301` and `x\B` against `a\u0301` and `x\u0301`), the class
   members of P8 (`[{}]`, `[a-b-c]`), and the anchoring (`^`, `$`, search anywhere).
+- A case that mixes an unanchored class, `$` and a supplementary character in the text must be
+  cross-checked on a second ECMA-262 engine before it is committed: the V8 of Node.js 26 gives `[^a]$`
+  on `"𝒳"` false, while JavaScriptCore and `java.util.regex` give true (the ECMA-262 verdict).
+- A match never starts between the two halves of a supplementary character (ECMA-262 `u` has no such
+  position): `find` skips such a match of `java.util.regex`, so `\B` is not found in `"a😀c"`. V8
+  deviates the same way as Java, so this case is checked by a hand-written test of `PortablePatternTest`,
+  not by the generated corpus.
 - `PortablePatternTest` reads both files: every case of the corpus gives the committed verdict; every
   refused pattern is refused with its name and position.

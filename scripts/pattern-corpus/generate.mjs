@@ -11,6 +11,13 @@
 // With --check, compares the committed corpus instead of writing it, and exits with 1 on a
 // difference.
 // Node.js 20 or later, no dependency. Run by hand when input.tsv changes; the build never runs it.
+//
+// Engine deviations: a case that mixes an unanchored class, $ and a supplementary character in
+// the text must be cross-checked on a second ECMA-262 engine (JavaScriptCore, SpiderMonkey)
+// before it is committed. The V8 of Node.js 26 gives /[^a]$/u on "\u{1D4B3}" false, while
+// JavaScriptCore and java.util.regex give true, the ECMA-262 verdict. V8 also reports a match
+// between the two halves of a supplementary character (/\B/u on "a\u{1F600}c");
+// PortablePatternTest checks that case by hand.
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';

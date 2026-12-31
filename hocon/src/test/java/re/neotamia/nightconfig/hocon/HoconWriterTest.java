@@ -17,6 +17,16 @@ import re.neotamia.nightconfig.core.concurrent.SynchronizedConfig;
  */
 public class HoconWriterTest {
 	@Test
+	public void emptyStringRoundTrips() {
+		CommentedConfig config = HoconFormat.newConfig();
+		config.set("text", "");
+
+		String written = HoconFormat.instance().createWriter().writeToString(config);
+		CommentedConfig parsed = HoconFormat.instance().createParser().parse(written);
+		assertEquals("", parsed.get("text"));
+	}
+
+	@Test
 	public void write() throws IOException {
 		CommentedConfig config = CommentedConfig.inMemory();
 		Util.populateTest(config);

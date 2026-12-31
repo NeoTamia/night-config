@@ -32,8 +32,8 @@ public class HoconWriterTest {
 
 	/** Strings the HOCON parser reads differently when they are written without quotes. */
 	@ParameterizedTest
-	@ValueSource(strings = {" ", " a", "a ", "\u00a0a", "true", "false", "null", "truex", "null x",
-		"42", "-1", "1e5", "1.5", "a//b", "x\ny", "x\ry", "a\tb", "a\u0001b", " \u0001\b\f"})
+	@ValueSource(strings = {" ", " a", "a ", "\u00a0a", "\ufeffa", "true", "false", "null", "truex",
+		"null x", "42", "-1", "1e5", "1.5", "a//b", "x\ny", "x\ry", "a\tb", "a\u0001b", " \u0001\b\f"})
 	public void aStringValueRoundTrips(String value) {
 		List<String> path = Collections.singletonList("k");
 		CommentedConfig config = HoconFormat.newConfig();
@@ -64,9 +64,10 @@ public class HoconWriterTest {
 		config.set("name", "a b");
 		config.set("version", "v1.0.0");
 		config.set("path", "a/b");
+		config.set("dir", "/tmp/");
 
 		String written = HoconFormat.instance().createWriter().writeToString(config);
-		assertEquals("name: a b\nversion: v1.0.0\npath: a/b\n", written.replace("\r\n", "\n"));
+		assertEquals("name: a b\nversion: v1.0.0\npath: a/b\ndir: /tmp/\n", written.replace("\r\n", "\n"));
 	}
 
 	@Test

@@ -68,19 +68,19 @@ of US3 (inconsistent declarations) are foundational: they are part of the readin
 
 **Purpose**: check the prerequisite, take the baseline, open the stack. No file changes.
 
-- [ ] T001 Check that spec 003 is in `dev` (R14), at the root of the repository, on an up-to-date `dev`:
+- [x] T001 Check that spec 003 is in `dev` (R14), at the root of the repository, on an up-to-date `dev`:
   **Done when**:
   `for f in ConfigKeyDescriber TypeKeys KeyEntry SerdeMetadata WritePlan ReadPlan; do test -f core/src/main/java/re/neotamia/nightconfig/core/serde/$f.java || echo "missing $f"; done; for m in serde-gson serde-jackson test-serde; do test -d $m || echo "missing $m"; done; grep -q getConfigPath core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeException.java || echo "missing getConfigPath"`
   prints nothing, and
   `grep -n 'post-order' specs/003-serde-engines/contracts/metadata-layer-api.md` finds the read rule of M3
   (R14). Otherwise stop: the implementation waits for spec 003 (or, with the agreement of the
   user, Phases 2 to 5 are stacked on `feat/003-serde-engines`, R14).
-- [ ] T002 Establish the baseline: `./gradlew test-everything japicmp --continue`.
+- [x] T002 Establish the baseline: `./gradlew test-everything japicmp --continue`.
   **Done when**: the command has run and its result is recorded: green, or the list of failing tests
   written in `build/baseline-failures.txt` (`./gradlew test-everything japicmp --continue 2>&1 | grep
   -E 'FAILED|BUILD' > build/baseline-failures.txt`). A failure here is not caused by this spec; later
   tasks compare against this list.
-- [ ] T003 Open the stack with the branch of Phase 2: `gh stack init --base dev feat/004-portable-patterns`.
+- [x] T003 Open the stack with the branch of Phase 2: `gh stack init --base dev feat/004-portable-patterns`.
   **Done when**: `gh stack view` lists `feat/004-portable-patterns` on top of `dev`.
   Early path (only with the agreement of the user, when T001 fails because spec 003 is not merged yet and
   its branch has finished its Phase 4, R14): `gh stack init --base feat/003-serde-engines
@@ -99,7 +99,7 @@ FR-022, SC-003).
 
 **Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.PortablePatternTest'`.
 
-- [ ] T004 Create `scripts/pattern-corpus/input.tsv` and `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv`
+- [x] T004 Create `scripts/pattern-corpus/input.tsv` and `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv`
   (contract pattern-subset § 5): in `input.tsv`, at least a match and a non-match for each row P1 to P16
   of § 1; both sides of each row of § 2 (`.` and `\u0085`, `abc$` and `"abc\n"`, `\s` and `\u00A0`,
   `\u2003`, `\uFEFF`, `\v` and `\u000B` against `\n`); supplementary characters with `.`,
@@ -113,7 +113,7 @@ FR-022, SC-003).
   `awk -F'\t' '!/^#/ && NF!=2' scripts/pattern-corpus/input.tsv | wc -l` and
   `awk -F'\t' '!/^#/ && NF!=3' core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-refused.tsv | wc -l` both print `0`, and
   `grep -vc '^#' scripts/pattern-corpus/input.tsv` prints at least `60`.
-- [ ] T005 Create `scripts/pattern-corpus/generate.mjs` (contract pattern-subset § 5; Node.js 20+, no
+- [x] T005 Create `scripts/pattern-corpus/generate.mjs` (contract pattern-subset § 5; Node.js 20+, no
   dependency): reads `input.tsv`, decodes the escapes (`\t`, `\n`, `\r`, `\\`, `\uXXXX`), computes
   `new RegExp(pattern, 'u').test(text)`, writes
   `core/src/test/resources/re/neotamia/nightconfig/core/serde/pattern-corpus.tsv` with the same
@@ -121,7 +121,7 @@ FR-022, SC-003).
   pattern that is not valid ECMA-262 stops the script with its line number. Generate the corpus.
   **Done when**: `node scripts/pattern-corpus/generate.mjs --check` exits `0`.
   Depends on T004.
-- [ ] T006 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/PortablePatternTest.java`
+- [x] T006 Write `core/src/test/java/re/neotamia/nightconfig/core/serde/PortablePatternTest.java`
   (contract pattern-subset § 1 to § 5):
   - parameterised on `pattern-corpus.tsv` (read from the classpath, escapes decoded):
     `PortablePattern.compile(pattern).find(text)` equals the committed verdict (SC-003);
@@ -137,7 +137,7 @@ FR-022, SC-003).
     matches (contract pattern-subset § 4, constitution IV).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`PortablePattern` absent).
   Depends on T005.
-- [ ] T007 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/PortablePattern.java`
+- [x] T007 Create `core/src/main/java/re/neotamia/nightconfig/core/serde/PortablePattern.java`
   (package-private, final; R5; data-model § 6): recursive descent parser of the subset (§ 1), refusals
   of § 3 as `RefusedException` (nested, extends `IllegalArgumentException`, `construct()`, `position()`
   in UTF-16 units), translation of § 2 into a `java.util.regex.Pattern` compiled once without flag,

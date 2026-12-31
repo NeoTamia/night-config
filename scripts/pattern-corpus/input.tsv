@@ -1,0 +1,217 @@
+# Input of scripts/pattern-corpus/generate.mjs: one case per line, pattern<TAB>text.
+# The pattern is written as is (ECMA-262 source). The text uses the escapes \t, \n, \r, \\
+# and \uXXXX (one UTF-16 unit). Lines starting with # are comments; the sections (##) are
+# copied to the corpus.
+## P1 literal code points
+a	xay
+a	b
+é	café
+é	cafe
+😀	x😀y
+😀	x\uD83Dy
+/	a/b
+-	a-b
+-	ab
+## P2 escaped syntax characters
+\.	a.b
+\.	ab
+\*\+\?	*+?
+\*\+\?	*+
+\(\)\[\]\{\}\|\^\$\\\/	()[]{}|^$\\/
+\(\)\[\]\{\}\|\^\$\\\/	()[]{}|^$/
+## P3 control escapes
+\t	a\tb
+\t	ab
+\n	a\nb
+\n	a\rb
+\r	a\rb
+\r	a\nb
+\f	\u000C
+\f	f
+## P4 code escapes
+\x41	A
+\x41	a
+\u00e9	é
+\u00e9	e
+\u20AC	5\u20AC
+## P5 class escapes (ASCII)
+\d	5
+\d	\u0663
+\D	5
+\D	\u0663
+\w	_
+\w	é
+\W	é
+\W	a
+## P6 white space classes
+\s	 
+\s	a
+\S	a
+\S	 
+\s	\u0085
+\S	\u0085
+\s	\u180E
+\s	\u2028
+\s	\u3000
+## P7 any character
+.	\n
+.	\r
+.	\u2029
+^.$	a
+^.$	
+## P8 classes
+[abc]	b
+[abc]	d
+[^a-z0-9_]	a
+[^a-z0-9_]	-
+[\d\s.-]	.
+[\d\s.-]	x
+[\d\s.-]	\u00A0
+[{}()*+?.$^|/]	$
+[{}()*+?.$^|/]	a
+[{}]	{
+[{}]	x
+[a^]	^
+[^^]	^
+[\S]	 
+[\S]	a
+[\s]	\u2003
+[^\S]	 
+[^\S]	a
+[^\s]	\u2003
+[^\s]	a
+[^\d\s]	5
+[^\d\s]	x
+[\W]	é
+[\D]	5
+[\t\n\v\f\r]	\u000B
+[\x41\u00e9]	é
+[\]\[\\]	]
+[\]\[\\]	\\
+[\]\[\\]	a
+[&]	&
+## P9 ranges
+[a-z]	m
+[a-z]	M
+[\u0041-\u005A]	Q
+[\u0041-\u005A]	q
+[a-b-c]	-
+[a-b-c]	c
+[a-b-c]	d
+[--a]	0
+[--a]	b
+[😀-😂]	😁
+[😀-😂]	😃
+## P10 literal dash in a class
+[-a]	-
+[a-]	-
+[a-]	b
+[a\-z]	-
+[a\-z]	m
+## P11 anchors and search anywhere
+^abc	abc
+^abc	xabc
+abc$	xabc
+abc$	abcx
+b	abc
+^b	abc
+^$	
+^$	\n
+## P12 word boundaries
+\bfoo\b	a foo b
+\bfoo\b	afoob
+\Bb	ab
+\Bb	 b
+\b	
+\B	
+é\b	é
+a\bé	aé
+## P13 groups
+(ab)+	xabab
+^(ab)+$	aba
+^(?:ab){2}$	abab
+^(?:ab){2}$	ab
+^()$	
+^(?:)a$	a
+## P14 lookahead
+a(?=b)	ab
+a(?=b)	ac
+a(?!b)	ab
+a(?!b)	ac
+^(?=.*\d)\w+$	abc1
+^(?=.*\d)\w+$	abc
+## P15 alternation
+cat|dog	hotdog
+cat|dog	cow
+^(a|)$	
+^(a|)$	b
+^a|b$	xb
+^a|b$	xa
+## P16 quantifiers
+^a*$	
+^a+$	
+^a?b$	b
+^a?b$	aab
+^a{2}$	aa
+^a{2}$	aaa
+^a{2,}$	aaaa
+^a{2,}$	a
+^a{1,2}$	aa
+^a{1,2}$	aaa
+^a+?$	aaa
+^a*?b	aab
+^a??a$	a
+^a{0}$	
+^a{2,3}?$	aaa
+^a{0,2147483647}$	aaa
+## Section 2: the dot and \u0085
+.	\u0085
+^.$	\u0085
+## Section 2: the dollar and a final line terminator
+abc$	abc
+abc$	abc\n
+abc$	abc\r\n
+abc$	abc\u2028
+## Section 2: white spaces outside ASCII
+\s	\u00A0
+\S	\u00A0
+\s	\u2003
+\S	\u2003
+\s	\uFEFF
+\S	\uFEFF
+\s	\u1680
+\s	\u202F
+\s	\u205F
+## Section 2: the vertical tab escape
+\v	\u000B
+\v	\n
+\v	\u2028
+\v	\u0085
+## Section 2: word boundaries next to combining marks
+a\b	a\u0301
+a\b	x\u0301
+\b\u0301	a\u0301
+\b\u0301	x\u0301
+x\B	a\u0301
+x\B	x\u0301
+a\b	a
+x\B	xy
+## Section 2: class escapes outside ASCII
+\w	\u0661
+^\w+$	café
+\bé	 é
+## Supplementary characters
+^.$	😀
+^..$	😀
+^[😀]$	😀
+^[^a]$	😀
+^[^😀]$	😀
+^😀{2}$	😀😀
+^😀{2}$	😀
+^.{2}$	😀😀
+^.{2}$	😀
+^[^a]{2}$	😀😀
+.	\uD800
+^.$	\uDC00
+^\S$	😀
+^\W$	😀

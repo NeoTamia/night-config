@@ -32,7 +32,7 @@ concurrency:
 jobs:
   test:
     name: Test
-    uses: NeoTamia/actions/.github/workflows/jvm-test.yml@main
+    uses: NeoTamia/actions/.github/workflows/jvm-test.yml@8b0afe8e7a20fe7bd6e2430c36bb2250ba2d965b # main
     permissions:
       checks: write
       pull-requests: write

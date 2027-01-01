@@ -62,6 +62,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -917,7 +918,7 @@ final class ConstraintCheck {
     }
 
     /** The scalar and standard classes of the default engine, the enums, the configurations. */
-    private static boolean isClosedLeaf(Class<?> c) {
+    static boolean isClosedLeaf(Class<?> c) {
         return c.isPrimitive() || c.isEnum() || Enum.class.isAssignableFrom(c)
             || c == String.class || c == Character.class || c == Boolean.class
             || Number.class.isAssignableFrom(c) && c.getName().startsWith("java.")
@@ -1106,7 +1107,7 @@ final class ConstraintCheck {
      * by reference (R20). The restore changes only what the write changed: it removes the keys the
      * write added and puts back the values and the comments it replaced.
      */
-    private static final class WriteSnapshot {
+    static final class WriteSnapshot {
         private static final CommentTarget[] TARGETS = CommentTarget.values();
         private static final CommentPosition[] POSITIONS = CommentPosition.values();
 
@@ -1115,7 +1116,11 @@ final class ConstraintCheck {
         private final Map<String, String> comments = new LinkedHashMap<>();
         private final @Nullable CommentLayout layout;
 
+        /** The number of snapshots taken: a hook for the tests of the fast path of the metadata layer (M10), read by no production code. */
+        static final AtomicLong TAKEN = new AtomicLong();
+
         WriteSnapshot(Config config) {
+            TAKEN.incrementAndGet();
             this.config = config;
             for (UnmodifiableConfig.Entry entry : config.entrySet()) {
                 entries.put(entry.getKey(), entry.getRawValue());
@@ -1235,7 +1240,7 @@ final class ConstraintCheck {
      * only (never a transient field nor a field the describer does not list), iteratively, with a
      * set of the objects already seen.
      */
-    private static final class ReadSnapshot {
+    static final class ReadSnapshot {
         private final List<Object[]> fields = new ArrayList<>(); // {instance, field, value}
         private final List<Object[]> containers = new ArrayList<>(); // {container, copy}
 
@@ -1303,8 +1308,8 @@ final class ConstraintCheck {
                 }
                 for (KeyEntry entry : section.entries()) {
                     Field field = entry.field();
-                    if (field == null) {
-                        continue;
+                    if (field == null || entry.readSkip() == KeyEntry.Skip.ALWAYS) {
+                        continue; // an entry the read never touches (a transient field of Gson) is not walked
                     }
                     Object fieldValue = ConstraintWalker.read(field, value);
                     if (fieldValue != ConstraintWalker.INACCESSIBLE) {

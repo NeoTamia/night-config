@@ -953,6 +953,46 @@ public final class ConstraintModels {
         public Wrapper w;
     }
 
+    // ---- follow-ups of the reviews of phases 4 and 5 ----
+
+    /** Holds a subtype instance, written by {@link SubBoxAdapter} through the context. */
+    public static class SubBox {
+        public ViewSub sub;
+    }
+
+    /** A Base key and a box that an adapter writes, both holding the same subtype instance. */
+    public static class BaseAndBox {
+        public ViewBase a;
+        public SubBox h = new SubBox();
+
+        public BaseAndBox(boolean withBase) {
+            h.sub = new ViewSub();
+            a = withBase ? h.sub : null;
+        }
+    }
+
+    /** Writes a {@link SubBox} as its subtype instance, through the context. */
+    public static final class SubBoxAdapter implements TypeAdapter<SubBox, Object> {
+        @Override
+        public boolean canHandle(Type type) {
+            return type == SubBox.class;
+        }
+
+        @Override
+        public Object serialize(SubBox value, Type type, SerializerContext ctx) {
+            return ctx.serializeValue(value.sub);
+        }
+
+        @Override
+        public SubBox deserialize(Object value, Type type, DeserializerContext ctx) {
+            return new SubBox();
+        }
+    }
+
+    public static class HolderOfSkipIfEmpty {
+        public SkipIfEmptyMinTwo s;
+    }
+
     /** Builds a section of the given type, then fills it from the configuration. */
     public static Object fill(UnmodifiableConfig config, Object section,
                               DeserializerContext ctx) {

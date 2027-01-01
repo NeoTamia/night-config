@@ -908,4 +908,29 @@ class DefaultEngineConstraintTest {
         assertThrows(SerdeAssertException.class, () -> serializer.serializeFields(
             new UnreportableThenAssert(), Config::inMemory));
     }
+
+    // ---- follow-ups of the reviews of phases 4 and 5 ----
+
+    @Test
+    void aSubtypeValueThatAnAdapterWritesIsReportedNotLocatedWithOrWithoutABaseKey() {
+        ObjectSerializer engine = ObjectSerializer.builder().build();
+        engine.registerTypeAdapter(new ConstraintModels.SubBoxAdapter());
+        SerdeConstraintException alone = assertThrows(SerdeConstraintException.class,
+            () -> engine.serializeFields(new ConstraintModels.BaseAndBox(false), Config::inMemory));
+        assertEquals(List.of(List.of()), paths(alone));
+        SerdeConstraintException withBase = assertThrows(SerdeConstraintException.class,
+            () -> engine.serializeFields(new ConstraintModels.BaseAndBox(true), Config::inMemory));
+        assertEquals(List.of(List.of()), paths(withBase));
+    }
+
+    @Test
+    void theAbsentKeyRuleHoldsUnderANestedEntryPoint() {
+        ObjectDeserializer engine = ObjectDeserializer.builder().build();
+        engine.registerDeserializerProvider((valueClass, resultType) -> resultType.getFullType() == SkipIfEmptyMinTwo.class
+            ? (ValueDeserializer<Object, Object>)(value, type, ctx) -> engine.deserializeFields((UnmodifiableConfig)value, SkipIfEmptyMinTwo::new)
+            : null);
+        ConstraintModels.HolderOfSkipIfEmpty read = assertDoesNotThrow(
+            () -> engine.deserializeFields(section("s", Config.inMemory()), ConstraintModels.HolderOfSkipIfEmpty::new));
+        assertEquals(List.of(), read.s.tags);
+    }
 }

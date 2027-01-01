@@ -283,8 +283,9 @@ Rules (research R8, R11, R12):
 
 ## 9. Checking through the metadata layer (spec 003)
 
-- M10. `SerdeMetadata.planWrite(source)`: after the defaults of the `SERIALIZING` phase,
-  `checkDeclarations`, then constraints and assertions in one walk in the write direction, in the order of
+- M10. `SerdeMetadata.planWrite(source)`: `checkDeclarations` first (skipped, with the whole check, when the source reaches no constraint,
+  outside an evaluation: the fast path of C4), then, after the defaults of the `SERIALIZING` phase, constraints and assertions in one walk in the
+  write direction, in the order of
   the default engine (R20): field by field, a field's constraints before its assertions; at the first
   failed assertion, the violations found before it are raised if any, else the assertion error; without
   a failed assertion, every violation at the end. The walk takes as the value of an entry
@@ -300,7 +301,11 @@ Rules (research R8, R11, R12):
     matter);
   - with a candidate before the first failed assertion, or a candidate and no failed assertion,
     `planWrite` raises nothing and lets the conversion run; then
-    `WritePlan.applyComments(written)` keeps each candidate whose key the engine wrote, drops the others,
+    `WritePlan.applyComments(written)` keeps each candidate whose key the engine wrote, drops the others (a key counts as written when the
+    conversion wrote it, known from the members for which the engine asks `plan.replaces(path)`, never from what the destination held before; a
+    failure under a conditional entry is a candidate too, kept only when every conditional key on its path was written, C3; the failed assertions
+    stay those of rule M3 of spec 003, raised whatever the engine writes; the snapshot of the destination is taken only when a candidate makes the
+    error wait),
     chooses the error by the same rule over the whole list in field order (a later failed assertion is
     preceded by the candidate violations that were written; a later violation is listed too), restores
     the destination given to the overload `planWrite(source, destination)` (which the engines call in
@@ -310,7 +315,8 @@ Rules (research R8, R11, R12):
     such an error before any failed assertion; when a candidate precedes the first failed assertion, the
     default engine stops at that assertion (or the written candidate) before converting the later field,
     so the two differ (third divergence, M13). `serialize` discards its result
-    (R8, R20).
+    (R8, R20). `serialize` calls `WritePlan.applyComments(Object)` with its result whatever its type, so the candidates of a root that is not a
+    configuration (a list of sections) are decided on the sections of the written list.
 - M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first; `planReadInto`
   also takes the snapshot of the destination (R8b).
 - M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction
@@ -328,6 +334,10 @@ Rules (research R8, R11, R12):
   candidate precedes the first failed assertion (M10), the error of Gson and Jackson waits for the
   conversion, so an error of a later field (an adapter that fails) wins over that assertion, where the
   default engine raises the assertion (or the written candidate) before converting the later field.
+  Fourth divergence: the default engine does not assert a key it skips, nor the fields of a section it skips (`@SerdeSkipSerializingIf` on the key,
+  a `CUSTOM` skip of a section: the write gives `{}` without error), while the metadata layer raises the assertions of every entry whatever the
+  engine writes (rule M3 of spec 003, inherited): a key Jackson leaves out under `@JsonInclude` is not checked for its constraints, nor below it,
+  but its assertions are raised, in a write as in an evaluation.
   What the destination holds, with `serialize` nothing is ever left (its result is discarded); with
   `serializeFields` into an existing configuration:
   - first divergence: Gson and Jackson leave it untouched (they raise before converting); the default
@@ -514,6 +524,9 @@ Rules:
     that passes at one path and fails at another is located correctly; pre-order or post-order does not
     change the count, since two occurrences of one instance are in disjoint subtrees and a read builds a
     new instance for each occurrence;
+  - **asymmetry**: a field of an instance that a nested entry point of an evaluation converted, and that this entry point skipped, has its
+    constraints checked by the walk (not located), while its assertions are not evaluated: the note of the scope on that instance stops the
+    assertions only (E4);
   - **self-check, on read only**: the walk checks the described entries of an instance that the engine
     did not convert itself (no field of it tested by the hook: built by a deserializer of the developer, the
     `BadShape` of an open type), as it checks the record components. On write it never does: a section

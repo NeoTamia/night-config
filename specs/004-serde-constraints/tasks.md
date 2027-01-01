@@ -603,9 +603,9 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
 
 **Independent Test**: `./gradlew :test-serde:test :serde-gson:check :serde-jackson:test`.
 
-- [ ] T032 [US4] Stack the branch: `gh stack add feature/004-engine-constraints`.
+- [x] T032 [US4] Stack the branch: `gh stack add feature/004-engine-constraints`.
   **Done when**: `gh stack view` lists it on top of `feature/004-constraint-validator`.
-- [ ] T033 [US4] Create `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/model/ConstraintModel.java`
+- [x] T033 [US4] Create `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/model/ConstraintModel.java`
   (public fields or records, so that Jackson sees them, gap E5 of spec 003: the same kinds as
   `ServerConfig` of T019, a nested section, a list of sections, a record) and
   `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/AbstractConstraintEquivalenceTest.java`:
@@ -639,17 +639,17 @@ default engine, in every format (FR-050, FR-051, SC-001 for the formats, SC-005)
   which runs the suite with the default engine as the tested engine (`@SerdeKey` for the rename).
   **Done when**: `./gradlew :test-serde:test`.
   Depends on T031.
-- [ ] T034 [P] [US4] Write `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonConstraintEquivalenceTest.java`,
+- [x] T034 [P] [US4] Write `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/GsonConstraintEquivalenceTest.java`,
   which extends the suite with `GsonSerdeEngine.of(new Gson())`, rename by `@SerializedName`.
   **Expected red**: `./gradlew :serde-gson:test --tests '*GsonConstraintEquivalenceTest'` fails: Gson
   raises no `SerdeConstraintException`.
   Depends on T033.
-- [ ] T035 [P] [US4] Write `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/JacksonConstraintEquivalenceTest.java`,
+- [x] T035 [P] [US4] Write `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/JacksonConstraintEquivalenceTest.java`,
   which extends the suite with the Jackson engine of spec 003, rename by `@JsonProperty`.
   **Expected red**: `./gradlew :serde-jackson:test --tests '*JacksonConstraintEquivalenceTest'` fails:
   Jackson raises no `SerdeConstraintException`.
   Depends on T033.
-- [ ] T036 [US4] Modify the fork files of spec 003 (contract constraints-api § 9):
+- [x] T036 [US4] Modify the fork files of spec 003 (contract constraints-api § 9):
   `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeMetadata.java` (M10: in `planWrite`, after
   the defaults and before the assertions, `checkDeclarations` of the class of the source and the walk in
   the write direction with the resolver `replaces`/`replacement`; M11: `checkDeclarations(target)` first
@@ -721,6 +721,20 @@ verification.
 **Commit** (`docs: document the serde constraints`).
 
 ---
+
+## Follow-ups (reviews of Phases 4 to 6)
+
+- The numstat checks of T024 and T031 diff against `dev`: on the early path they hold against the base of the stack only, until spec 003 is in `dev`.
+- A subtype instance met by the walk under a `Base` key and also written by an adapter (`class M { ViewBase a; SubBox h; }`, the adapter writing
+  `h.sub == a`): each occurrence under a view that does not admit a field accounts for one test left over; a test beyond them (the write of the
+  adapter) is reported not located, with or without the `Base` key.
+- The absent-key rule of C3 also holds for an instance that a nested entry point read from its section: the walk follows the source of the section
+  into the instance it checks itself.
+- Documented asymmetry: a field of an instance that a nested entry point of an evaluation converted, and that this entry point skipped, has its
+  constraints checked by the walk (not located) but its assertions are never evaluated (the nested entry point evaluates the assertions of the
+  fields it converts, the walk does not evaluate them again).
+- The candidates of M10 on a `serialize` root that is not a configuration (a list of sections): the engines call `WritePlan.applyComments(Object)`
+  with the written value, whatever its type, and the candidates are decided on the sections of the written list.
 
 ## Dependencies & Execution Order
 

@@ -45,7 +45,7 @@
 | `71da4cc` | 2026-03-22 | toml: fix serialization of literal multiline strings | TOML 1.1 | ported | version hunk of `buildSrc` removed |
 | `8e767c2` | 2026-03-22 | Implement TOML v1.1 | TOML 1.1 | ported | `StringParser`, `TableParser` conflicts; `v1_0` default kept |
 | `d47ee2a` | 2026-03-22 | toml: update the test suite and fix bugs for TOML v1.1 | TOML 1.1 | ported | `toml-test` submodule pointer updated |
-| `4279e15` | 2026-03-22 | Bump version | — | declined | fork version managed by release-please |
+| `4279e15` | 2026-03-22 | Bump version | none | declined | fork version managed by release-please |
 | `77d6684` | 2026-05-02 | Check SerdeKey annotation when deserializing records | records | ported | component key resolved by `configKey` (`@SerdeKey` then naming strategy) |
 | `311c857` | 2026-05-02 | Deserialize config objects when deserializing records | records | ported | |
 | `bd97c85` | 2026-05-02 | Fix helpful error message | records | ported | |
@@ -74,7 +74,9 @@ For each SHA, in order:
 2. `git format-patch -1 --full-index --stdout <sha>`. `--full-index` gives full blob identifiers, so that
    the reconstruction of the merge point never works on an ambiguous short identifier.
 3. Rewriting: `com/electronwill/nightconfig` → `re/neotamia/nightconfig`;
-   `com.electronwill.nightconfig` → `re.neotamia.nightconfig`; `src/main/java17/` → `src/main/java/`;
+   `com.electronwill.nightconfig` → `re.neotamia.nightconfig`; `com/electronwill/sharedtests` →
+   `re/neotamia/sharedtests` and `com.electronwill.sharedtests` → `re.neotamia.sharedtests` (the
+   `test-shared` module); `src/main/java17/` → `src/main/java/`;
    `src/test/java11/` and `src/test/java17/` → `src/test/java/`. After rewriting, the script refuses
    (code 2, nothing is applied) a commit that these rules would make land on one and the same
    destination (the two variants of a file, for example): `git am` would apply two diffs on one path.

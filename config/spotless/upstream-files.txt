@@ -206,6 +206,8 @@ json/src/test/java/re/neotamia/nightconfig/json/Util.java
 test-multiple/src/test/java/ConfigSpecTests.java
 test-multiple/src/test/java/FileConfigTests.java
 test-multiple/src/test/java/StandardTomlTests.java
+test-shared/src/main/java/re/neotamia/sharedtests/BasicTestEnum.java
+test-shared/src/main/java/re/neotamia/sharedtests/TestEnum.java
 toml/src/main/java/re/neotamia/nightconfig/toml/ArrayParser.java
 toml/src/main/java/re/neotamia/nightconfig/toml/ArrayWriter.java
 toml/src/main/java/re/neotamia/nightconfig/toml/StringParser.java

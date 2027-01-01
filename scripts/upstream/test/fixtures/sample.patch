@@ -9,7 +9,8 @@ Touches every multi-release source set, for the rewriting fixture.
  .../main/java17/com/electronwill/nightconfig/core/serde/B.java  | 2 +-
  .../test/java17/com/electronwill/nightconfig/core/DTest.java    | 2 +-
  .../test/java11/com/electronwill/nightconfig/toml/CTest.java    | 2 +-
- 4 files changed, 4 insertions(+), 4 deletions(-)
+ .../main/java/com/electronwill/sharedtests/TestEnum.java       | 2 +-
+ 5 files changed, 5 insertions(+), 5 deletions(-)
 
 diff --git a/core/src/main/java/com/electronwill/nightconfig/core/A.java b/core/src/main/java/com/electronwill/nightconfig/core/A.java
 index be7b6a2..3e5ca0b 100644
@@ -55,6 +56,16 @@ index 80d6bdf..f174789 100644
 -	static final String NAME = "old";
 +	static final String NAME = "new";
  }
+diff --git a/test-shared/src/main/java/com/electronwill/sharedtests/TestEnum.java b/test-shared/src/main/java/com/electronwill/sharedtests/TestEnum.java
+index 1a2b3c4..5d6e7f8 100644
+--- a/test-shared/src/main/java/com/electronwill/sharedtests/TestEnum.java
++++ b/test-shared/src/main/java/com/electronwill/sharedtests/TestEnum.java
+@@ -1,4 +1,4 @@
+ package com.electronwill.sharedtests;
+ 
+ public enum TestEnum {
+-	A, B
++	A, B, C
 -- 
 2.56.1
 

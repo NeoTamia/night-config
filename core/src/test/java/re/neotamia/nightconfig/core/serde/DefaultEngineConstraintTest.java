@@ -36,7 +36,9 @@ import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Point;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ReadSkips;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ServerConfig;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Shape;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedBaseFirst;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedSkip;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedSubFirst;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SkipIfEmptyMinTwo;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA1;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA2;
@@ -890,5 +892,13 @@ class DefaultEngineConstraintTest {
         Config file = section("a", section("x", 0, "y", 5));
         assertViolations(() -> deserializer.deserializeFields(file, ViewA4::new),
             List.of("a", "x"));
+    }
+
+    @Test
+    void aSubtypeInstanceAtASubtypeKeyAndABaseKeyIsReportedOnceInBothOrders() {
+        assertViolations(() -> serializer.serializeFields(new SharedSubFirst(), Config::inMemory),
+            List.of("b", "y"));
+        assertViolations(() -> serializer.serializeFields(new SharedBaseFirst(), Config::inMemory),
+            List.of("b", "y"));
     }
 }

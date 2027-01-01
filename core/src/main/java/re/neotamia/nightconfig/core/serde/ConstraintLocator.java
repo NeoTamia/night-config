@@ -85,12 +85,13 @@ final class ConstraintLocator extends ConstraintWalker {
             if (test.reached || test.violated.isEmpty()) {
                 continue;
             }
-            Class<?> view = locator.views.get(test.instance);
-            boolean reportable = view != null
-                // met by the walk: a field only a subtype of the view declares is never checked
-                ? test.field.getDeclaringClass().isAssignableFrom(view)
-                // never met (behind an adapter): reported if the declared types reach its class
-                : closure.get().contains(test.instance.getClass());
+            // an instance the walk met was judged at each of its occurrences: an occurrence whose
+            // view admits the field consumed its test there, so a test left over comes from an
+            // occurrence whose view does not admit the field (a field only a subtype declares),
+            // never reported; an instance never met (behind an adapter) is reported not located
+            // when the declared types of the root reach its class
+            boolean reportable = !locator.views.containsKey(test.instance)
+                && closure.get().contains(test.instance.getClass());
             if (reportable) {
                 for (Constraint constraint : test.violated) {
                     result.add(ConstraintViolation.of(List.of(), test.field, constraint,

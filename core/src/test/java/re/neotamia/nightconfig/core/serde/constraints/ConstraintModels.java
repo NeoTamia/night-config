@@ -581,6 +581,28 @@ public final class ConstraintModels {
         }
     }
 
+    /** One subtype instance at a key declared with the subtype, then at one declared with the base. */
+    public static class SharedSubFirst {
+        public ViewSub b;
+        public ViewBase a;
+
+        public SharedSubFirst() {
+            b = new ViewSub();
+            a = b;
+        }
+    }
+
+    /** The same, with the base key first. */
+    public static class SharedBaseFirst {
+        public ViewBase a;
+        public ViewSub b;
+
+        public SharedBaseFirst() {
+            b = new ViewSub();
+            a = b;
+        }
+    }
+
     /** Builds a section of the given type, then fills it from the configuration. */
     public static Object fill(UnmodifiableConfig config, Object section,
                               DeserializerContext ctx) {

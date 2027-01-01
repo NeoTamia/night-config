@@ -14,13 +14,17 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.UnmodifiableListComments;
 import re.neotamia.nightconfig.core.serde.FieldConstraints.Constraint;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAllowedValues;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeConfig;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDecimalMax;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDecimalMin;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeLength;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeMax;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeMin;
 import re.neotamia.nightconfig.core.serde.annotations.SerdePattern;
+import re.neotamia.nightconfig.core.serde.annotations.SerdePhase;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeSize;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkip;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeSkipSerializingIf;
 
 import java.io.File;
 import java.lang.annotation.Annotation;
@@ -58,6 +62,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -452,6 +457,66 @@ final class ConstraintCheck {
         return nested;
     }
 
+    // ---- skips and defaults of a write, for validate (R8) ----
+
+    /** A serializer without state, whose default values lookup reads the annotations only. */
+    private static final ObjectSerializer DEFAULTS = ObjectSerializer.blankBuilder().build();
+
+    /**
+     * Evaluates the write skip predicates of a field on its raw value, as
+     * {@code SerializerContext} does before the default value.
+     *
+     * @return true if a write skips the field
+     */
+    @SuppressWarnings("unchecked")
+    static boolean skipsOnWrite(Field field, Object instance, @Nullable Object value) {
+        try {
+            SerdeConfig config = field.getAnnotation(SerdeConfig.class);
+            if (config != null) {
+                Predicate<?> skip = AnnotationProcessor.resolveSerdeConfigSkipPredicate(config,
+                    instance, SerdePhase.SERIALIZING, field);
+                if (skip != null && ((Predicate<Object>)skip).test(value)) {
+                    return true;
+                }
+                skip = AnnotationProcessor.resolveSerdeConfigSkipSerializingIfPredicate(config,
+                    instance, field);
+                if (skip != null && ((Predicate<Object>)skip).test(value)) {
+                    return true;
+                }
+            }
+            SerdeSkip skipAnnotation = field.getAnnotation(SerdeSkip.class);
+            if (skipAnnotation != null && ((Predicate<Object>)AnnotationProcessor
+                .resolveSkipPredicate(skipAnnotation, instance, SerdePhase.SERIALIZING, field))
+                .test(value)) {
+                return true;
+            }
+            SerdeSkipSerializingIf skipIf = field.getAnnotation(SerdeSkipSerializingIf.class);
+            return skipIf != null && ((Predicate<Object>)AnnotationProcessor
+                .resolveSkipSerializingIfPredicate(skipIf, instance, field)).test(value);
+        } catch (SerdeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new SerdeException("Failed to resolve or apply skip predicate for "
+                + "serialization of field " + field, e);
+        }
+    }
+
+    /**
+     * @return the value a write writes for a field: its {@code SERIALIZING} default value when one
+     * applies to the raw value, else the raw value
+     */
+    static @Nullable Object writeDefault(Field field, Object instance, @Nullable Object value) {
+        Supplier<?> supplier = DEFAULTS.findDefaultValueSupplier(value, field, instance);
+        if (supplier == null) {
+            return value;
+        }
+        try {
+            return supplier.get();
+        } catch (Exception e) {
+            throw new SerdeException("Error in default value provider for field " + field, e);
+        }
+    }
+
     // ---- fast path (R11) ----
 
     /**
@@ -796,9 +861,9 @@ final class ConstraintCheck {
         Deque<Class<?>> todo = new ArrayDeque<>();
         Set<Class<?>> visited = new HashSet<>();
         visited.add(root);
-        todo.push(root);
+        todo.addLast(root);
         while (!todo.isEmpty()) {
-            Class<?> type = todo.pop();
+            Class<?> type = todo.pollFirst();
             for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
                 for (Field field : c.getDeclaredFields()) {
                     if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic()) {
@@ -809,7 +874,7 @@ final class ConstraintCheck {
                     collectClasses(field.getGenericType(), next);
                     for (Class<?> n : next) {
                         if (visited.add(n)) {
-                            todo.push(n);
+                            todo.addLast(n);
                         }
                     }
                 }

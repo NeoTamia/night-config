@@ -610,6 +610,26 @@ public final class ConstraintModels {
         public String name = null;
     }
 
+    // ---- validator (Phase 5) ----
+
+    public static class Node {
+        @SerdeMin(1)
+        public int value = 0;
+        public Node next;
+    }
+
+    public static class NullSkippedWithDefault {
+        @SerdeSkipSerializingIf(SkipSerIf.IS_NULL)
+        @SerdeDefault(provider = "defaultName", phase = SerdePhase.SERIALIZING,
+            whenValue = WhenValue.IS_NULL)
+        @SerdeLength(max = 1)
+        public String name = null;
+
+        public String defaultName() {
+            return "too long";
+        }
+    }
+
     /** Builds a section of the given type, then fills it from the configuration. */
     public static Object fill(UnmodifiableConfig config, Object section,
                               DeserializerContext ctx) {

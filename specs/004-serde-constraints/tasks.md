@@ -459,9 +459,9 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
 
 **Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintValidatorTest' --tests 're.neotamia.nightconfig.core.serde.SerdeEvaluatorTest'`.
 
-- [ ] T026 [US2] Stack the branch: `gh stack add feature/004-constraint-validator`.
+- [x] T026 [US2] Stack the branch: `gh stack add feature/004-constraint-validator`.
   **Done when**: `gh stack view` lists it on top of `feature/004-default-engine-check`.
-- [ ] T027 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintValidatorTest.java`
+- [x] T027 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintValidatorTest.java`
   (contract constraints-api § 1 and § 3, C6; data-model `ConstraintValidator.describer`; US2-5 to US2-7,
   US3-4, US4-4):
   - `validate` of a valid `ServerConfig` gives `[]`; of an invalid one, the same violations (paths,
@@ -482,7 +482,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   - pairing with the key description: for each `KeyEntry` of `describe(ServerConfig.class)`,
     `SerdeConstraints.of(entry.field())` gives the constraints of the key (US2-7).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintValidator` absent).
-- [ ] T028 [US2] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintValidator.java`
+- [x] T028 [US2] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintValidator.java`
   (public final; contract constraints-api § 3; data-model § 5): `validate` (walker of T022, verdict of a
   write: `SERIALIZING` defaults and write skips, R8), `checkDeclarations` (shared code of T023); add to
   `SerdeConstraints.java` the methods `validator(ConfigKeyDescriber)` and `validator(SerdeContext)`

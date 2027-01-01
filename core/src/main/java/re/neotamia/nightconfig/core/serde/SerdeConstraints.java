@@ -5,6 +5,7 @@ import org.jetbrains.annotations.NotNull;
 import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Entry point of the declarative constraints of the serde: the constraints declared on a field,
@@ -52,5 +53,27 @@ public final class SerdeConstraints {
             throw new SerdeException("No field for the record component " + component, e);
         }
         return ConstraintReader.of(field);
+    }
+
+    /**
+     * A validator that finds the keys with a describer.
+     *
+     * @param describer the describer of the engine whose write is predicted
+     * @return the validator
+     */
+    public static @NotNull ConstraintValidator validator(@NotNull ConfigKeyDescriber describer) {
+        return new ConstraintValidator(describer);
+    }
+
+    /**
+     * A validator for the engines of a context: its {@link SerdeContext#keyDescriber()} mapped to
+     * a validator.
+     *
+     * @param context the context
+     * @return the validator, or an empty optional if no engine of the context describes its keys
+     */
+    public static @NotNull Optional<ConstraintValidator> validator(@NotNull SerdeContext context) {
+        Objects.requireNonNull(context, "context");
+        return context.keyDescriber().map(ConstraintValidator::new);
     }
 }

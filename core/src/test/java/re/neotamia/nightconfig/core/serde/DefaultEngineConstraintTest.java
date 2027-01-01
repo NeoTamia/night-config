@@ -40,6 +40,7 @@ import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedBas
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedSkip;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedSubFirst;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SkipIfEmptyMinTwo;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.UnreportableThenAssert;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA1;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA2;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA2List;
@@ -900,5 +901,11 @@ class DefaultEngineConstraintTest {
             List.of("b", "y"));
         assertViolations(() -> serializer.serializeFields(new SharedBaseFirst(), Config::inMemory),
             List.of("b", "y"));
+    }
+
+    @Test
+    void aFailedAssertionAfterOnlyUnreportableViolationsIsRaisedAsAnAssertion() {
+        assertThrows(SerdeAssertException.class, () -> serializer.serializeFields(
+            new UnreportableThenAssert(), Config::inMemory));
     }
 }

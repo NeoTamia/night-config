@@ -603,6 +603,13 @@ public final class ConstraintModels {
         }
     }
 
+    /** A violation only a subtype declares (never reported), then a failed assertion. */
+    public static class UnreportableThenAssert {
+        public ViewBase a = new ViewSub();
+        @SerdeAssert(AssertThat.NOT_NULL)
+        public String name = null;
+    }
+
     /** Builds a section of the given type, then fills it from the configuration. */
     public static Object fill(UnmodifiableConfig config, Object section,
                               DeserializerContext ctx) {

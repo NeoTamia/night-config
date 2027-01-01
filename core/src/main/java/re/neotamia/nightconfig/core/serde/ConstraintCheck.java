@@ -223,10 +223,15 @@ final class ConstraintCheck {
             boolean passed = test.test(field, instance, value);
             if (!passed && frame.hasViolations) {
                 Object root = frame.writeSource;
-                SerdeConstraintException error = new SerdeConstraintException(locate(frame, root,
-                    root == null ? null : root.getClass(), null));
-                frame.raised = error;
-                throw error;
+                List<ConstraintViolation> violations = locate(frame, root,
+                    root == null ? null : root.getClass(), null);
+                // pending violations that are never reported (a field only a subtype declares):
+                // the failed assertion is the error, raised by the context
+                if (!violations.isEmpty()) {
+                    SerdeConstraintException error = new SerdeConstraintException(violations);
+                    frame.raised = error;
+                    throw error;
+                }
             }
             return passed;
         }

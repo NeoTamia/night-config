@@ -1238,23 +1238,37 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   **Done when**: `diff` returns nothing. Depends on Phases 3 to 6.
   **Log**: the worktree of the implementation had no `build/sc002/before.txt` (fresh checkout), so
   the snapshot of T003 was taken again on `dev` at the base of the branch (`350d64f1`, detached
-  checkout, nothing committed), then `after.txt` on `feature/003-serde-engines-7`: 525 lines each
-  (T003 logged 526), no `gson` nor `jackson`, `diff` empty (exit 0).
+  checkout, nothing committed), then `after.txt` on `feature/003-serde-engines-7`: 525 lines each,
+  no `gson` nor `jackson`, `diff` empty (exit 0). The 526 lines of T003 came from a shell warning
+  captured with the output (`libncursesw.so.6: no version information available`, found by the
+  review); the dependency content is the same.
 - [X] T053 Complete verification: `./gradlew test-everything japicmp --continue`.
   **Done when**: no new failure compared with T002; japicmp without break nor exclusion
   added (`git diff dev -- build.gradle.kts | grep -c compatibilityChangeExcludes` shows `0`).
-  **Log**: `test-everything japicmp --continue --rerun-tasks` exit 0, no failure: core 690,
-  hocon 17, json 28, toml 205, yaml 296, test-serde 331, test-multiple 3174, serde-gson 943
-  (`test`) and 943 (`gsonUpperBound`), serde-jackson 426. The count shows `0`.
+  **Log**: `test-everything japicmp --continue --rerun-tasks` exit 0, no failure, after the fixes
+  of the review of Phase 6: core 690, hocon 17, json 28, toml 205, yaml 296, test-serde 331,
+  test-multiple 3174, serde-gson 943 (`test`) and 943 (`gsonUpperBound`), serde-jackson 436
+  (`test`) and 436 (`jacksonUpperBound`). The count shows `0`.
+  The skipped tests are assumptions, not failures. In the shared suites, a model the case does
+  not apply to: the enum model `Mode` is not a section (the key conformance), a record has final
+  components (no read into an existing object), a scalar model has no field to write or to fill
+  (the equivalence): 24 in test-serde (16 `DefaultEngineEquivalenceTest`, 8
+  `DefaultEngineKeyConformanceTest`) and 24 in serde-jackson (16 `JacksonEquivalenceTest`, 8
+  `JacksonKeyConformanceTest`), the same at both bounds of Jackson. serde-gson skips 42 of them at
+  both bounds (the shared suites and its own conformance variants, with a version and with an
+  exclusion strategy), plus 4 at the lower bound only: the alternate names of a naming strategy,
+  `FieldNamingStrategy.alternateNames`, appear in Gson 2.13.1 (3 of `GsonKeyAccessTest`, 1 of
+  `GsonExistingObjectTest`): 46 at 2.10.1, 42 at 2.15.0.
 - [X] T054 Go through [quickstart.md](quickstart.md), sections 1 to 7.
   **Done when**: each section gives the expected result; note any gap in the PR. Depends on
   T053.
   **Log**: 1 see T053; 2 see T052, `serde-gson` runtime classpath without
-  `com.google.code.gson` (count 0), its POM and `.module` cite only `serde-gson` itself, the POM
-  of `serde-jackson` cites `jackson-databind` 3.3.0; 3 `:serde-gson:check` green with the same
+  `com.google.code.gson` (count 0), its POM and `.module` cite no Gson (they declare `core`), the
+  POM of `serde-jackson` cites `jackson-databind` 3.3.0; 3 `:serde-gson:check` green with the same
   count at both bounds (943), the JPMS `grep` finds nothing; 4 `DefaultKeyDescriberTest` 30 tests,
   `*KeyAccess*` and `*KeyConformance*` 364 tests at each bound; 5 `SerdeMetadataTest` 21 tests and
-  `:serde-gson:check`; 6 `:serde-jackson:test` 426 tests; 7 the README has the sections "Gson
+  `:serde-gson:check`; 6 `:serde-jackson:test` 436 tests (24 skipped, see T053), 436 again in
+  `jacksonUpperBound`; 7 the README has the sections "Gson
   engine" and "Jackson engine" (context, bridge, equivalences, imposed settings, known gaps) and
   CONTRIBUTING "Raising the supported Gson version". The optional manual try of section 3 was not
   run separately: `GsonNamingBridgeTest` and `GsonMetadataTest` cover it. No gap to note.
@@ -1262,7 +1276,8 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|build|ci|chore|refactor|perf|revert|style|deps)(\([a-z0-9-]+\))?!?: '`
   must show nothing.
   **Done when**: the command shows nothing. Depends on T054.
-  **Log**: nothing shown (131 commits in `dev..HEAD`).
+  **Log**: nothing shown (135 commits in `dev..HEAD`, this commit included, after the fixes of the
+  reviews of Phases 5 and 6).
 
 ---
 

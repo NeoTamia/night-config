@@ -823,7 +823,7 @@ with their equivalent.
 **Independent Test**: `./gradlew :core:test --tests '*metadata.SerdeMetadataTest*'` then
 `./gradlew :serde-gson:check`.
 
-- [ ] T034 [US2] In `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/`:
+- [X] T034 [US2] In `test-serde/src/main/java/re/neotamia/nightconfig/serde/testkit/`:
   - `model/MetadataModel.java` (and its classes): public fields that combine several
     `@SerdeComment`; `@SerdeDefault` with supplier in the class (instance method) and in
     another class (static method), conditions `IS_MISSING`, `IS_NULL`, `IS_EMPTY`, phases
@@ -847,7 +847,10 @@ with their equivalent.
     the suite with the default engine and `reportsPaths() == false` (check of the mechanics).
 
   **Done when**: `./gradlew :test-serde:test`. Depends on T031.
-- [ ] T035 [P] [US2] Write, in `core`:
+  **Log**: `:test-serde:test --rerun-tasks` exit 0, 331 tests (24 skipped, those of the existing
+  suites), of which 75 in `DefaultEngineMetadataEquivalenceTest` (3 commented formats: TOML, YAML,
+  HOCON).
+- [X] T035 [P] [US2] Write, in `core`:
   - `core/src/test/java/re/neotamia/nightconfig/core/serde/metadata/NaiveEngine.java`: test engine
     of the package `re.neotamia.nightconfig.core.serde.metadata` (public API only), which writes
     and reads the public fields by reflection, under the keys of `ConfigKeyDescriber.of(serializer)`,
@@ -869,7 +872,9 @@ with their equivalent.
 
   **Expected red**: `./gradlew :core:compileTestJava` fails (`SerdeMetadata`, `WritePlan`,
   `ReadPlan` absent). Depends on T030 (no T034: other module).
-- [ ] T036 [US2] Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/`:
+  **Log**: red observed, `:core:compileTestJava` fails with `cannot find symbol` on
+  `SerdeMetadata`, `WritePlan` and `ReadPlan` (28 errors).
+- [X] T036 [US2] Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/`:
   `SerdeMetadata.java`, `WritePlan.java`, `ReadPlan.java` (public, contract metadata-layer § 1 to § 3)
   and `MetadataWalker.java` (package-private: walk M6). Reuse the package-private methods
   of `AnnotationProcessor` (`getSerdeComment`, `resolveSerdeConfigComment`,
@@ -878,6 +883,14 @@ with their equivalent.
   `SerdeMetadata.describer`, `WritePlan.replacements`, `WritePlan.comments`, `ReadPlan.omitted`, `ReadPlan.asserted`).
   Assertions: `SerdeAssertException(message, path)` (T011).
   **Done when**: `./gradlew :core:test japicmp`. Depends on T035.
+  **Log**: `:core:test japicmp --rerun-tasks` exit 0, 688 tests, 19 in `SerdeMetadataTest`. One red
+  on the way: the default engine reads a null value (`NULL_OBJECT`) as `null` before it checks the
+  assertion, then takes it for a missing key, so its message ends with
+  ` (implied by its missing key, skipped on save)` (`DeserializerContext.deserializeFields`). M3
+  asks for the same message, so the layer adds the same suffix for a null value without default.
+  Sets: the metadata of sections read into a collection that is neither a list nor an array cannot
+  be paired with the entries of the configuration; `complete` raises a `SerdeException` at the path
+  rather than apply it to the wrong element (only when a section of that collection has metadata).
   **Commit (T034 to T036)**: `feat(core): apply serde metadata annotations with any engine`.
 - [ ] T037 [US2] Write in `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/`:
   - `GsonMetadataTest.java`: extends `AbstractMetadataEquivalenceTest` with

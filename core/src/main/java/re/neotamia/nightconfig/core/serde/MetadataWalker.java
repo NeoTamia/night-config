@@ -33,8 +33,8 @@ import java.util.function.Supplier;
 /**
  * The walk of the metadata layer (contract metadata-layer M6): the sections a
  * {@link ConfigKeyDescriber} gives, and their occurrences in lists, arrays and dictionary values,
- * at any depth. On write, the walk follows the class of each value; on read, the declared type and the
- * shape of the raw values of the configuration. A {@link TypeKeys.Value} or a
+ * at any depth. On write, the walk follows the class of each value; on read, the declared type
+ * and the shape of the raw values of the configuration. A {@link TypeKeys.Value} or a
  * {@link TypeKeys.EnumConstants} stops the descent.
  * <p>
  * The annotations are read with the rules of the default engine, reused from

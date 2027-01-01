@@ -1219,6 +1219,13 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   for sections and lists; the message of a read says "configuration" and gives the path.
   **Follow-up (not fixed, pre-existing)**: with Gson, a cycle of two objects is still a raw
   `StackOverflowError`.
+  **Fourth review of Phase 6 (READY, before the push)**: red observed first: a mixed graph (an
+  `@JsonIdentityInfo` cycle in `a`, an unbroken cycle in `bad`) named `a.other.other`, and the
+  `SerdeException` of the guard had no cause. Jackson keeps only the deepest references of its
+  path (the root key `bad` is dropped), so the guard names the first cycle whose loop appears in
+  that path (`[next, next]`), else the first one; the failure of Jackson is the cause. Two cases of
+  `JacksonCyclesJacksonBreaksTest` write a cycle in the normal suite after a harmless error of
+  Jackson, so the guard is covered there. The layout of rule M6 of the contract is fixed.
 
 **Checkpoint**: US4 shippable (SC-001 and SC-004 complete).
 

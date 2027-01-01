@@ -145,8 +145,8 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
   section below the key of a field and 512 nested lists. The `SerdeException` says "value" on
   write and "configuration" on read, and gives the first 64 elements of the path, in the message
   and in `getConfigPath()`. The content of an `Optional`, of an `AtomicReference` or of a property
-  without field is not followed. The bound assumes a thread stack of at least 512 KiB. On read, the sections of a list of the configuration
-  are paired with the elements of the result by their index, which only a `List` or an array
+  without field is not followed. The bound assumes a thread stack of at least 512 KiB.
+  On read, the sections of a list of the configuration are paired with the elements of the result by their index, which only a `List` or an array
   keeps: when sections with metadata (a default value that applies, an assertion, or such a
   section below them) are read into another collection (a `Set`, even a `LinkedHashSet`, which
   drops a duplicate, or a `TreeSet`, which sorts), `complete` raises a `SerdeException` at the

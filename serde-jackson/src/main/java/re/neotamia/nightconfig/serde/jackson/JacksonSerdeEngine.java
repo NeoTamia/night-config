@@ -378,16 +378,16 @@ public final class JacksonSerdeEngine
         } catch (RuntimeException exception) {
             // Jackson breaks many cycles itself (an object identity, an ignoral of the back
             // reference, a serializer of the back field): the guard only explains a recursion
-            // Jackson failed on, with a bounded path (second review of Phase 6)
+            // Jackson failed on, following the path Jackson reports, with a bounded path
             if (isRecursion(exception)) {
-                SerdeException cycle = guard.find(value);
+                SerdeException cycle = guard.find(value, exception, pathOf(exception));
                 if (cycle != null) {
                     throw cycle;
                 }
             }
             throw conversionError("write " + value.getClass().getName(), exception);
         } catch (StackOverflowError overflow) {
-            SerdeException cycle = guard.find(value);
+            SerdeException cycle = guard.find(value, overflow, List.of());
             throw cycle != null ? cycle : new SerdeException("Error while converting write "
                     + value.getClass().getName() + " with Jackson: the value is nested too deep",
                     overflow, List.of());

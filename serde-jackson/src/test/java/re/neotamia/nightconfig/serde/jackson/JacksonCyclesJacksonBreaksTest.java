@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.fasterxml.jackson.annotation.ObjectIdGenerators;
 import org.junit.jupiter.api.Test;
 import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.serde.SerdeException;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.ValueSerializer;
@@ -17,7 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -95,6 +98,64 @@ class JacksonCyclesJacksonBreaksTest {
     public static final class SerializedParent {
         public String name = "parent";
         public SerializedChild kid;
+    }
+
+    public static final class Link {
+        public Link next;
+    }
+
+    public static final class Mixed {
+        public Identified a;
+        public Link bad;
+    }
+
+    public static final class Port {
+        public int port;
+    }
+
+    private void warmUp() {
+        // a harmless error of Jackson first, so that its classes of errors are loaded before the
+        // recursion of the cycle
+        Config source = Config.inMemory();
+        source.set(List.of("port"), "abc");
+        assertThrows(SerdeException.class, () -> engine.deserialize(source, Port.class));
+    }
+
+    @Test
+    void aCycleJacksonFailsOnIsNamedWithItsPathAndTheFailureOfJackson() {
+        warmUp();
+        Link first = new Link();
+        first.next = new Link();
+        first.next.next = first;
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(first, Config.inMemory()));
+
+        assertTrue(error.getMessage().contains("cycle"), error.getMessage());
+        assertEquals(List.of("next", "next"), error.getConfigPath());
+        assertNotNull(error.getCause(), "the failure of Jackson is the cause");
+    }
+
+    @Test
+    void theCycleOfAMixedGraphIsTheOneJacksonFailedOn() {
+        warmUp();
+        Identified a = new Identified();
+        a.name = "a";
+        a.other = new Identified();
+        a.other.name = "b";
+        a.other.other = a;
+        Mixed mixed = new Mixed();
+        mixed.a = a;
+        mixed.bad = new Link();
+        mixed.bad.next = new Link();
+        mixed.bad.next.next = mixed.bad;
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(mixed, Config.inMemory()));
+
+        assertEquals(List.of("bad", "next", "next"), error.getConfigPath());
+        assertTrue(error.getMessage().contains("bad.next.next"), error.getMessage());
+        assertNotNull(error.getCause());
     }
 
     @Test

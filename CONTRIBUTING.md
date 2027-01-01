@@ -39,7 +39,9 @@ What the formatter does, and does not do:
 
 - The Javadoc prose is reflowed to 160 columns. Its HTML keeps its structure (`<h2>`, `<ul>`, `<li>`
   and `<p>` stay on their own lines), and a `<pre>` block, code examples included, is kept exactly as
-  written.
+  written. Only a `<pre>` that opens on a Javadoc line and closes in the same comment counts: a
+  `"<pre>"` string or a `// <pre>` comment does not stop the formatting of the code after it. The rule
+  lives in `buildSrc/src/main/kotlin/SpotlessFence.kt`, tested by `./gradlew -p buildSrc test`.
 - A type annotation stays on the line of its type (`@Nullable C serialize(...)`), while `@Override`
   and the other declaration annotations of a method or a type stay on their own line.
 - A string split by hand stays split once its line is joined: `"a " + "b"` is not merged into
@@ -61,9 +63,9 @@ Only some files are formatted, on purpose:
   merge-base with your branch), so the files nobody touched keep their layout and the history stays
   readable. Fetch `dev` first (`git fetch origin dev`); if your remote is not called `origin`, pass
   the reference: `./gradlew spotlessApply -PspotlessRatchetFrom=upstream/dev`. Where the ratchet
-  cannot work (no git history, as in a source archive, a shallow or single-branch clone, or no such
-  reference), the build skips every Spotless task with a warning instead of failing, and never formats
-  the whole tree; `-Pspotless.enforceCheck=false` also takes `spotlessCheck` out of `check`.
+  cannot work (no git history, as in a source archive, a source tree extracted inside another
+  repository, a shallow or single-branch clone, or no such reference), the build skips every Spotless
+  task with a warning instead of failing, and never formats the whole tree; `-Pspotless.enforceCheck=false` also takes `spotlessCheck` out of `check`.
 - **The upstream files.** The fork follows the upstream night-config (see
   [Upstream synchronization](#upstream-synchronization)). A file that comes from upstream is never
   formatted, even when the fork changes it: reformatting it would make every later port of an upstream

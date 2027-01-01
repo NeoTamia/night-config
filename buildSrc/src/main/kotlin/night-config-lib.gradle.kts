@@ -37,16 +37,24 @@ val upstreamFiles = rootProject.file("config/spotless/upstream-files.txt")
 // not called `origin`, a source archive without `.git`, a machine without git) would fail every build,
 // `tasks` and the IDE sync included. There, Spotless is switched off with a warning rather than run on
 // every file: formatting the whole tree would reformat code nobody changed.
+// The tree must also be a repository of its own: a source archive extracted inside another repository
+// would find that repository, its `origin/dev` included, and see every file of the tree as new.
 val ratchetRef = providers.gradleProperty("spotlessRatchetFrom").getOrElse("origin/dev")
-val ratchetResolves = try {
-    providers.exec {
-        commandLine("git", "merge-base", "HEAD", ratchetRef)
+
+fun git(vararg args: String): String? = try {
+    val run = providers.exec {
+        commandLine("git", *args)
         workingDir = rootDir
         isIgnoreExitValue = true
-    }.result.get().exitValue == 0
+    }
+    if (run.result.get().exitValue == 0) run.standardOutput.asText.get().trim() else null
 } catch (_: Exception) {
-    false // no git on the PATH
+    null // no git on the PATH
 }
+
+val ratchetResolves =
+    git("rev-parse", "--show-toplevel")?.let { File(it).canonicalFile == rootDir.canonicalFile } == true &&
+        git("merge-base", "HEAD", ratchetRef) != null
 
 if (!ratchetResolves) {
     // `onlyIf` and not `enabled = false`: Spotless sets `enabled` again when it registers its check and
@@ -59,8 +67,9 @@ if (!ratchetResolves) {
     if (!rootProject.extra.has(warned)) {
         rootProject.extra[warned] = true
         logger.warn(
-            "Spotless is skipped: no merge-base between HEAD and '$ratchetRef' (no git history, shallow " +
-                "clone or missing reference). Fetch it, or pass -PspotlessRatchetFrom=<ref>; " +
+            "Spotless is skipped: no merge-base between HEAD and '$ratchetRef' (no git history, a tree " +
+                "inside another repository, shallow clone or missing reference). Fetch it, or pass " +
+                "-PspotlessRatchetFrom=<ref>; " +
                 "-Pspotless.enforceCheck=false also takes spotlessCheck out of check.",
         )
     }
@@ -74,16 +83,8 @@ spotless {
     lineEndings = com.diffplug.spotless.LineEnding.UNIX
 
     java {
-        // Kept exactly as written, whatever the steps below do (Spotless puts group 1 of each match back):
-        // - between `@formatter:off` and `@formatter:on`, the tags `.editorconfig` declares for IntelliJ;
-        // - a Javadoc `<pre>` block, code examples included, with the blank lines around it: Eclipse would
-        //   reformat the code and add a blank ` * ` line on each side, and with `format_source_code=false`
-        //   it escapes `@` as `&#64;` inside `{@code}` and glues the block to the text around it.
-        toggleOffOnRegex(
-            """(@formatter:off[\s\S]*?@formatter:on""" +
-                """|(?:\n(?:[ \t]*\*[ \t]*\n)*[ \t]*\*)?[ \t]*<pre>[\s\S]*?</pre>""" +
-                """[ \t]*(?:\n(?:[ \t]*\*[ \t]*\n)*[ \t]*\*(?!/)[ \t]*)?)""",
-        )
+        // `@formatter:off` regions and Javadoc `<pre>` blocks are kept as written: see `SpotlessFence`.
+        toggleOffOnRegex(SpotlessFence.REGEX)
         // One call: a second `targetExclude` replaces the first instead of adding to it.
         targetExclude(fileTree(projectDir) { include("src/test*/**") }, files(upstreamFiles))
         eclipse().configFile(rootProject.file("config/eclipse-formatter.xml"))

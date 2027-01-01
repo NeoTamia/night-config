@@ -50,6 +50,9 @@ jobs:
       - name: Check the ratchet reference
         run: git merge-base HEAD origin/dev
 
+      - name: Test the Spotless fence
+        run: ./gradlew -p buildSrc test
+
       - name: Check the list of upstream files
         run: scripts/upstream/formatter-excludes.sh --check
 

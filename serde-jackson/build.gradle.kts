@@ -47,6 +47,27 @@ testing {
 	}
 }
 
+// A cycle written as the first failure of a JVM is a case of its own: JacksonCycleTest runs alone,
+// in a fresh JVM, at both bounds of Jackson, and never in the JVM of the other tests.
+val cycleTest = "*JacksonCycleTest"
+for (suite in listOf("test", "jacksonUpperBound")) {
+	tasks.named<Test>(suite) {
+		filter { excludeTestsMatching(cycleTest) }
+	}
+}
+val coldCycleTasks = mapOf("coldCycle" to "test", "coldCycleUpperBound" to "jacksonUpperBound")
+	.map { (name, sourceSet) ->
+		tasks.register<Test>(name) {
+			description = "Runs JacksonCycleTest alone in a fresh JVM, with the classpath of $sourceSet."
+			group = "verification"
+			testClassesDirs = sourceSets[sourceSet].output.classesDirs
+			classpath = sourceSets[sourceSet].runtimeClasspath
+			useJUnitPlatform()
+			filter { includeTestsMatching(cycleTest) }
+		}
+	}
+
 tasks.named("check") {
 	dependsOn(testing.suites.named("jacksonUpperBound"))
+	dependsOn(coldCycleTasks)
 }

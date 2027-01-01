@@ -136,7 +136,12 @@ Rules:
   (`BigInteger` and `BigDecimal` as text; `Byte` kept by the module `ExactNumbers`, `Short` already
   kept by Jackson),
   except the decimal towards an integer (gap E10). A value of
-  configuration that JSON does not represent becomes a `POJONode` on read.
+  configuration that JSON does not represent becomes a `POJONode` on read. A `byte`, and an
+  element of a `byte[]`, is read from a number in the range of a byte only (no text, no base64),
+  like the default engine. The numbers of an untyped target and of a field declared as a
+  configuration are those of the configuration, `Byte`, `BigInteger` and `BigDecimal` included
+  (they stay numbers). A cycle and a graph deeper than 512 levels are refused before Jackson
+  writes them, with a path cut after 64 keys.
 - J3. **Order**: order of the default engine (most derived class first, then declaration),
   except `@JsonPropertyOrder` or `@JsonProperty(index)` (R7).
 - J4. **Existing object**: `readerForUpdating(destination)` (R8).

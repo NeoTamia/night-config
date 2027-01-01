@@ -1194,6 +1194,19 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   lambda of `ConfigValues` removed; README gaps (`char`, `float`, the serializers of `byte`).
   `:serde-jackson:check :test-serde:test japicmp --rerun-tasks` exit 0: serde-jackson 436 at each
   bound, test-serde 331.
+  **Second review of Phase 6 (blocking)**: red observed first: in a fresh JVM, a cycle as the
+  first failure gave `NoClassDefFoundError` (Jackson initializes `TokenStreamLocation` in its
+  deepest frame, without any stack left), and so did every later error of Jackson in that JVM;
+  `[1, 200]` was read into a `byte[]` as `[1, -56]`; `"200"` and `"12"` were read into a `byte`;
+  `"AQI="` was read as base64; a chain 20,000 deep overflowed the stack in `planWrite`. Fixes:
+  `TokenStreamLocation` is initialized when the engine class is; `WriteGuard` refuses a cycle and a
+  graph deeper than 512 levels before Jackson writes a value (the `StackOverflowError` catch of
+  `toTree`, unreachable, removed); `MetadataWalker` refuses a walk deeper than 512 levels with a
+  `SerdeException`, its path cut at 64; `ExactNumbers` reads a `byte[]` from a list of numbers in
+  the range of a byte, and no text into a `byte` or a `byte[]`. `JacksonCycleTest` runs alone, in
+  a fresh JVM, at both bounds (`coldCycle`, `coldCycleUpperBound`; `check` depends on them, the
+  other suites exclude it). README and J2 updated (the numbers of a field declared as a
+  configuration stay numbers, a raw `byte[]` reaches an untyped target as a list of `Byte`).
 
 **Checkpoint**: US4 shippable (SC-001 and SC-004 complete).
 

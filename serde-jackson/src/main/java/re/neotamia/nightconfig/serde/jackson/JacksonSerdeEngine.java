@@ -17,6 +17,7 @@ import re.neotamia.nightconfig.core.serde.SerdeMetadata;
 import re.neotamia.nightconfig.core.serde.TypeKeys;
 import re.neotamia.nightconfig.core.serde.WritePlan;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -91,6 +92,8 @@ public final class JacksonSerdeEngine
     private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
     /** The metadata layer of the fork, which finds the sections with this engine (J6, G7). */
     private final SerdeMetadata metadata;
+    /** The check of a cycle and of the depth before Jackson writes a value. */
+    private final WriteGuard guard;
 
     private JacksonSerdeEngine(@NotNull ObjectMapper supplied,
                                @Nullable NamingStrategy namingStrategy) {
@@ -99,6 +102,14 @@ public final class JacksonSerdeEngine
         this.converter = new JsonNodeConverter(JsonNodeConverter.Decisions.NONE, enums);
         this.keyDescriber = new JacksonKeyDescriber(mapper);
         this.metadata = SerdeMetadata.of(this);
+        this.guard = new WriteGuard(this);
+    }
+
+    static {
+        // the location of an error of Jackson is initialized here, with a whole stack: a first
+        // error of Jackson in the deepest frame of a recursion would fail to initialize it, and
+        // every later error of the JVM with it (review of Phase 6)
+        Objects.requireNonNull(TokenStreamLocation.NA, "TokenStreamLocation.NA");
     }
 
     /**
@@ -361,15 +372,12 @@ public final class JacksonSerdeEngine
     }
 
     private JsonNode toTree(Object value) {
+        // a cycle or a graph too deep never reaches Jackson, which would overflow the stack
+        guard.check(value);
         try {
             return mapper.valueToTree(value);
         } catch (RuntimeException exception) {
             throw conversionError("write " + value.getClass().getName(), exception);
-        } catch (StackOverflowError overflow) {
-            // a cycle that Jackson does not detect (two objects that hold each other)
-            throw new SerdeException("Error while converting write "
-                    + value.getClass().getName() + " with Jackson: the graph is nested too deep,"
-                    + " or holds a cycle", overflow, List.of());
         }
     }
 

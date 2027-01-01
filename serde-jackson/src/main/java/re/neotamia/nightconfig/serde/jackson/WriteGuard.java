@@ -1,0 +1,137 @@
+package re.neotamia.nightconfig.serde.jackson;
+
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.NullObject;
+import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
+import re.neotamia.nightconfig.core.serde.KeyEntry;
+import re.neotamia.nightconfig.core.serde.SerdeException;
+import re.neotamia.nightconfig.core.serde.TypeKeys;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Checks a value before Jackson writes it (review of Phase 6): a cycle, which Jackson does not
+ * detect when two objects hold each other, and a graph deeper than {@link #MAX_DEPTH}, are a
+ * {@link SerdeException} with a bounded path. Jackson itself would overflow the stack, catch the
+ * overflow in its deepest frame and initialize its classes of errors without any stack left, which
+ * makes every later error of Jackson in the JVM a {@code NoClassDefFoundError}.
+ * <p>
+ * The guard follows what the engine writes: the properties of a section (its description), the
+ * elements of a collection and of an array of objects, the values of a dictionary. A single value
+ * (a scalar, a constant, a configuration, a type of a serializer of the developer) stops it.
+ */
+final class WriteGuard {
+
+    /** The deepest value the engine writes. */
+    static final int MAX_DEPTH = 512;
+
+    private final ConfigKeyDescriber describer;
+
+    WriteGuard(@NotNull ConfigKeyDescriber describer) {
+        this.describer = describer;
+    }
+
+    /**
+     * @param value the value about to be written
+     * @throws SerdeException if the value holds a cycle, or is nested deeper than
+     *                        {@link #MAX_DEPTH}
+     */
+    void check(@Nullable Object value) {
+        check(value, new ArrayList<>(), Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private void check(@Nullable Object value, List<Object> path, Set<Object> onPath) {
+        if (isLeaf(value)) {
+            return;
+        }
+        if (path.size() > MAX_DEPTH) {
+            throw new SerdeException("The value is nested more than " + MAX_DEPTH
+                    + " levels deep, which the engine does not write", null, bounded(path));
+        }
+        if (!onPath.add(value)) {
+            throw new SerdeException("The value holds a cycle: the object at "
+                    + JsonNodeConverter.render(bounded(path)) + " is one of the objects that hold"
+                    + " it, so it cannot be written as a configuration", null, bounded(path));
+        }
+        try {
+            TypeKeys keys;
+            try {
+                keys = describer.describe(value.getClass());
+            } catch (RuntimeException exception) {
+                // the conversion reports what the describer refuses
+                return;
+            }
+            if (keys instanceof TypeKeys.Section section) {
+                for (KeyEntry entry : section.entries()) {
+                    Field field = entry.field();
+                    if (field == null || entry.writeSkip() == KeyEntry.Skip.ALWAYS) {
+                        continue;
+                    }
+                    Object child;
+                    try {
+                        field.setAccessible(true);
+                        child = field.get(value);
+                    } catch (ReflectiveOperationException | RuntimeException exception) {
+                        continue;
+                    }
+                    descend(child, entry.key(), path, onPath);
+                }
+            } else if (keys instanceof TypeKeys.Value single) {
+                if (single.reason() == TypeKeys.Value.Reason.COLLECTION) {
+                    if (value instanceof Iterable<?> iterable) {
+                        int index = 0;
+                        for (Object element : iterable) {
+                            descend(element, index++, path, onPath);
+                        }
+                    } else if (value.getClass().isArray()
+                            && !value.getClass().getComponentType().isPrimitive()) {
+                        for (int i = 0; i < Array.getLength(value); i++) {
+                            descend(Array.get(value, i), i, path, onPath);
+                        }
+                    }
+                } else if (single.reason() == TypeKeys.Value.Reason.MAP
+                        && value instanceof Map<?, ?> map) {
+                    for (Map.Entry<?, ?> entry : map.entrySet()) {
+                        descend(entry.getValue(), String.valueOf(entry.getKey()), path, onPath);
+                    }
+                }
+            }
+        } finally {
+            onPath.remove(value);
+        }
+    }
+
+    private void descend(@Nullable Object child, Object step, List<Object> path,
+                         Set<Object> onPath) {
+        if (isLeaf(child)) {
+            return;
+        }
+        path.add(step);
+        try {
+            check(child, path, onPath);
+        } finally {
+            path.remove(path.size() - 1);
+        }
+    }
+
+    private static List<Object> bounded(List<Object> path) {
+        return List.copyOf(path.subList(0, Math.min(path.size(), JacksonSerdeEngine.MAX_PATH)));
+    }
+
+    private static boolean isLeaf(@Nullable Object value) {
+        return value == null || value == NullObject.NULL_OBJECT || value instanceof CharSequence
+                || value instanceof Number || value instanceof Boolean
+                || value instanceof Character || value instanceof Enum<?>
+                || value instanceof UnmodifiableConfig
+                || value.getClass().isArray() && value.getClass().getComponentType().isPrimitive();
+    }
+}

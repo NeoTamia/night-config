@@ -220,24 +220,60 @@ class JacksonReviewFixesTest {
         assertEquals(KeyEntry.Skip.NEVER, x.writeSkip());
     }
 
-    public static final class Link {
-        public Link next;
+    public static final class ByteArray {
+        public byte[] arr = {};
     }
 
     @Test
-    void theErrorOfACycleHasABoundedPath() {
-        Link first = new Link();
-        Link second = new Link();
-        first.next = second;
-        second.next = first;
+    void anElementOfAnArrayOfBytesOutOfItsRangeIsRefused() {
+        Config source = Config.inMemory();
+        source.set(List.of("arr"), List.of(1, 200));
 
         SerdeException error = assertThrows(SerdeException.class,
-                () -> engine.serializeFields(first, Config.inMemory()));
+                () -> engine.deserialize(source, ByteArray.class));
+
+        assertEquals("arr", error.getConfigPath().get(0));
+        Config valid = Config.inMemory();
+        valid.set(List.of("arr"), List.of(1, (byte) -128, 127));
+        assertArrayEquals(new byte[] {1, -128, 127},
+                engine.<ByteArray>deserialize(valid, ByteArray.class).arr);
+    }
+
+    @Test
+    void aTextIsNotReadIntoAByteNorIntoAnArrayOfBytes() {
+        Config number = Config.inMemory();
+        number.set(List.of("b"), "200");
+        Config small = Config.inMemory();
+        small.set(List.of("b"), "12");
+        Config base64 = Config.inMemory();
+        base64.set(List.of("arr"), "AQI=");
+
+        assertEquals(List.of("b"), assertThrows(SerdeException.class,
+                () -> engine.deserialize(number, Small.class)).getConfigPath());
+        assertEquals(List.of("b"), assertThrows(SerdeException.class,
+                () -> engine.deserialize(small, Small.class)).getConfigPath());
+        assertEquals(List.of("arr"), assertThrows(SerdeException.class,
+                () -> engine.deserialize(base64, ByteArray.class)).getConfigPath());
+    }
+
+    public static final class Chain {
+        public Chain next;
+    }
+
+    @Test
+    void aGraphNestedTooDeepIsAnError() {
+        Chain root = new Chain();
+        Chain current = root;
+        for (int i = 0; i < 20_000; i++) {
+            current.next = new Chain();
+            current = current.next;
+        }
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(root, Config.inMemory()));
 
         assertTrue(error.getConfigPath().size() <= JacksonSerdeEngine.MAX_PATH,
                 "path of " + error.getConfigPath().size() + " elements");
-        assertTrue(error.getMessage().length() < 4000, "message of "
-                + error.getMessage().length() + " characters");
     }
 
     @Test

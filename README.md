@@ -1293,11 +1293,16 @@ Compared with the default engine:
 - a number too large for a `float` (`1e40`) is read as `Infinity`;
 - a dictionary with keys that are not text (`Map<Integer, String>`) is written with text keys and
   read back, where the default engine raises an error;
-- an array of bytes is written as a list of `Byte`, like the default engine, and read back;
+- an array of bytes is written as a list of `Byte`, like the default engine, and read back from a
+  list of numbers in the range of a byte; a text (base64) is refused, like the default engine
+  does; an array of bytes held by a configuration reaches an untyped target as a list of `Byte`;
+- a `byte` is read from a number in its range only, never from a text; the other integer types
+  accept a numeric text (`"12"`), which the default engine refuses;
 - a record is read without its metadata (default values, assertions), like the default engine
   does, and cannot be read into an existing instance (`deserializeFields` refuses it, since Jackson
   builds a record from its components);
-- the error of a cycle (two objects that hold each other) carries a path cut after 64 keys;
+- a cycle (two objects that hold each other) and a graph nested more than 512 levels deep are
+  refused before Jackson writes them, with a path cut after 64 keys;
 - polymorphism is out of scope.
 
 The limits of the metadata layer are the same as with Gson: the sections with metadata of a `Set`

@@ -32,7 +32,7 @@ public record ConstraintViolation(
     @NotNull Field field,
     @NotNull Constraint constraint,
     @NotNull Object value,
-    @NotNull String message) {
+    @NotNull String message) implements FieldViolation {
 
     /** Number of code points of a text kept in a message. */
     private static final int MAX_TEXT = 100;
@@ -160,6 +160,14 @@ public record ConstraintViolation(
                     + " characters)";
             }
             return quoted;
+        }
+        return String.valueOf(value);
+    }
+
+    /** The value in a message: a text quoted (and cut), {@code null}, or {@code toString}. */
+    static String display(Object value) {
+        if (value instanceof CharSequence text) {
+            return quote(text);
         }
         return String.valueOf(value);
     }

@@ -453,15 +453,20 @@ Rules:
   "constraints checked", and restores no destination (the read builds a new value). A nested entry (a
   public entry point called by an adapter during the evaluated conversion) behaves as outside a scope:
   it raises `SerdeConstraintException` (which stops the evaluation, E10), restores its own destination,
-  and neither records nor marks. Outside a scope too, the frame of an outer entry point takes a
+  and neither records nor marks: it converts with the frame of the evaluation hidden (a barrier on the
+  stack of the frames, also pushed when an evaluation opens and while it runs a check), so that a nested
+  conversion on the fast path never records into the evaluation frame; the instances such a nested entry
+  converts are noted in the scope, and the locating walk does not check them a second time. Outside a
+  scope too, the frame of an outer entry point takes a
   `SerdeConstraintException` of a nested entry point, found in the cause chain of its conversion, as its
   own failure: it restores its own destination and raises that exception unwrapped, as it does for the
   errors of its own field hook.
   When the conversion leaves the scope unmarked (an engine with a describer that checks no constraint
   itself), the evaluator runs the walk of R11 after it: `validate` on write, the read walk with the
   source on read. A constraint violation is never reported twice.
-- E5. **Evaluation of the conditions** (inside a scope): for each `@SerdeAssert` of the field and each of
-  `@SerdeConfig.asserts`, of the phase of the direction or `BOTH`, in declaration order: the whole
+- E5. **Evaluation of the conditions** (inside a scope): for each of `@SerdeConfig.asserts`, then each
+  standalone `@SerdeAssert` of the field (the order of `assertField`), of the phase of the direction or
+  `BOTH`, in declaration order: the whole
   annotation is resolved first with `AnnotationProcessor.resolveAssertPredicate` (resolution errors:
   a check not found, a bad signature, parameters without `CUSTOM`; they raise, E10); then each of its
   conditions is resolved alone and tested **once** on the value. Each refused condition gives one
@@ -474,11 +479,11 @@ Rules:
   test, whose target is the `cause`; an `IllegalArgumentException`, an `IllegalAccessException` or a
   `NullPointerException` raised by `Method.invoke` itself (the check was not called) is a "not called"
   error, which raises like a resolution error (E10). For a `Predicate` field, any exception thrown by
-  `test` is the `cause`. The `cause` is found by descending the chain through `InvocationTargetException`
-  (to its target) and through the `SerdeException` wrappers of `AnnotationProcessor` (to their cause).
+  `test` is the `cause`, as is (a `SerdeException` that the check throws itself is not unwrapped). For a
+  method, the `cause` is found by descending the chain to an `InvocationTargetException` (to its target).
   The shapes below are the chains seen through `assertField`, outside a scope; inside a scope the scope
   calls the resolved predicate itself, so the chain has one `SerdeException` less, and a `Predicate` field
-  gives the raw exception. The descent rule covers both:
+  gives the raw exception:
   - a static method of `customClass`: `SerdeException` → `InvocationTargetException` → exception of the
     check. This needs the cause that `AnnotationProcessor` drops today (`new SerdeException(String
     .format(...))` without `e` in `supplierFromMethod` and `predicateFromMethod`): the upstream fix adds
@@ -486,7 +491,10 @@ Rules:
   - an instance method: `SerdeException` → `SerdeException` → `InvocationTargetException` → exception
     of the check;
   - a `Predicate` field: `SerdeException` → exception of the check.
-  The field keeps its value; the other conditions and fields are still evaluated.
+  The field keeps its value; the other conditions and fields are still evaluated. An `Error` thrown by a
+  check (an `AssertionError`, a `StackOverflowError`) is not a failure: it aborts the evaluation raw,
+  without `SerdeEvaluationException` nor partial result, the scope and the frames being closed in
+  `finally`.
 - E7. **Paths**: given by the metadata layer for its engines. For the default engine, one locating walk
   (`ConstraintLocator`, R21, Phase 4) serves the constraint violations and the assertion failures alike:
   - **tests**: the frame of `ConstraintCheck` (write, read, or an evaluation scope on top of it) counts

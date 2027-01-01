@@ -440,7 +440,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   Keep the indentation of each file (tabs in `ObjectDeserializer`, spaces in `ObjectSerializer`).
   **Done when**: `./gradlew :core:test` (the test of T020 and the whole existing suite pass),
   `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java | awk '{s+=$1+$2} END{exit s>18}'`
-  exits `0`, and
+  exits `0` (the count is 18 on the branch of Phase 4; it reads 20 on the later branches, where the
+  `, e` cause that T031 adds in `SerializerContext` is counted by the budget of Phase 5), and
   `git diff --quiet dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`
   exits `0`.
   Depends on T023.
@@ -459,9 +460,9 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
 
 **Independent Test**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintValidatorTest' --tests 're.neotamia.nightconfig.core.serde.SerdeEvaluatorTest'`.
 
-- [ ] T026 [US2] Stack the branch: `gh stack add feature/004-constraint-validator`.
+- [x] T026 [US2] Stack the branch: `gh stack add feature/004-constraint-validator`.
   **Done when**: `gh stack view` lists it on top of `feature/004-default-engine-check`.
-- [ ] T027 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintValidatorTest.java`
+- [x] T027 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintValidatorTest.java`
   (contract constraints-api § 1 and § 3, C6; data-model `ConstraintValidator.describer`; US2-5 to US2-7,
   US3-4, US4-4):
   - `validate` of a valid `ServerConfig` gives `[]`; of an invalid one, the same violations (paths,
@@ -482,7 +483,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   - pairing with the key description: for each `KeyEntry` of `describe(ServerConfig.class)`,
     `SerdeConstraints.of(entry.field())` gives the constraints of the key (US2-7).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintValidator` absent).
-- [ ] T028 [US2] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintValidator.java`
+- [x] T028 [US2] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintValidator.java`
   (public final; contract constraints-api § 3; data-model § 5): `validate` (walker of T022, verdict of a
   write: `SERIALIZING` defaults and write skips, R8), `checkDeclarations` (shared code of T023); add to
   `SerdeConstraints.java` the methods `validator(ConfigKeyDescriber)` and `validator(SerdeContext)`
@@ -490,7 +491,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintValidatorTest'`
   and `./gradlew :core:check japicmp`.
   Depends on T027.
-- [ ] T029 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeEvaluatorTest.java`
+- [x] T029 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeEvaluatorTest.java`
   (contract constraints-api § 10, E1 to E11; data-model § 5b `AssertionFailure.path`,
   `AssertionFailure.assertion`, `AssertionFailure.condition`, `AssertionFailure.phase`,
   `AssertionFailure.value`, `AssertionFailure.cause`, `ModelEvaluation.result`, `ModelEvaluation.all`,
@@ -527,8 +528,10 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     counting); a section given by a `@SerdeDefault` provider on write is
     located at its real path (E7, R20); `result()` is null; `evaluateWrite(null)` is empty;
   - `{NOT_NULL, CUSTOM}` on null: one failure, condition `NOT_NULL`; the `slots` case: one `NOT_NULL`
-    failure, `isEven` called 0 times, no `CUSTOM` failure (E5); a check made inaccessible stops the
-    evaluation as a "not called" error (E6); `CUSTOM` that throws next to a
+    failure, `isEven` called 0 times, no `CUSTOM` failure (E5); the rule of E6 for the cause of a
+    check (the target of an `InvocationTargetException` for a method, else a "not called" error; the
+    exception of a `Predicate` field as is) by a unit test of `EvaluationScope.causeOf` (a check made
+    inaccessible cannot be produced on the classpath); `CUSTOM` that throws next to a
     failing `NOT_EMPTY`: two failures (E5); each check is called once per value (a counting check);
   - the three throwing shapes: each failure's `cause()` is the exception thrown by the check, the fields
     after it still evaluated (E6, FR-036); outside an evaluation, the static check's error has the
@@ -556,7 +559,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     violations after the conversion (E4).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`SerdeEvaluator` absent).
   Depends on T028.
-- [ ] T030 [US2] Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/`: `FieldViolation.java`
+- [x] T030 [US2] Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/`: `FieldViolation.java`
   (public sealed interface; `ConstraintViolation` now implements it), `AssertionFailure.java` and
   `ModelEvaluation.java` (public records, canonical constructors of data-model § 5b),
   `SerdeEvaluationException.java` (public final, transient partial evaluation), `EvaluationScope.java`
@@ -573,7 +576,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.SerdeEvaluatorTest'` still fails on
   the cases of the kept causes (a static `CUSTOM` check, a write default provider), which need T031.
   Depends on T029.
-- [ ] T031 [US2] Modify the upstream files of R19 and nothing else (the field hooks are in place since
+- [x] T031 [US2] Modify the upstream files of R19 and nothing else (the field hooks are in place since
   T024):
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java`: `e` passed as the
     cause of `new SerdeException("Error in default value provider for field " + field)`;

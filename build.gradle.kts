@@ -15,7 +15,7 @@ repositories {
 // core run by the tests of the format modules, or by test-multiple, would be counted as missed. The
 // XML is named jacoco.xml so that the Codecov action finds it.
 dependencies {
-	for (m in listOf("core", "hocon", "json", "toml", "yaml", "test-multiple", "serde-gson")) {
+	for (m in listOf("core", "hocon", "json", "toml", "yaml", "test-multiple", "serde-gson", "serde-jackson")) {
 		jacocoAggregation(project(":$m"))
 	}
 }

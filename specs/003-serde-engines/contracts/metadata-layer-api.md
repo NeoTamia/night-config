@@ -139,8 +139,14 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
 - M6. **Walk**: sections (`TypeKeys.Section`), and their occurrences in lists, arrays and
   dictionary values, at any depth; on write according to the class of each value, on
   read according to the declared type and the shape of the raw values. A `Value` or
-  `EnumConstants` value stops the descent. On read, the sections of a list of the configuration
-  are paired with the elements of the result by their index, which only a `List` or an array
+  `EnumConstants` value stops the descent. The walk is recursive and refuses a value that is not
+  a scalar more than 512 keys and list indexes below the root (its path is longer than 512): the
+  root is at depth 0, so the 513th section of a chain below the root is refused, and so is a
+  section below the key of a field and 512 nested lists. The `SerdeException` says "value" on
+  write and "configuration" on read, and gives the first 64 elements of the path, in the message
+  and in `getConfigPath()`. The content of an `Optional`, of an `AtomicReference` or of a property
+  without field is not followed. The bound assumes a thread stack of at least 512 KiB.
+  On read, the sections of a list of the configuration are paired with the elements of the result by their index, which only a `List` or an array
   keeps: when sections with metadata (a default value that applies, an assertion, or such a
   section below them) are read into another collection (a `Set`, even a `LinkedHashSet`, which
   drops a duplicate, or a `TreeSet`, which sorts), `complete` raises a `SerdeException` at the

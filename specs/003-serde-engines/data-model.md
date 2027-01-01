@@ -26,8 +26,8 @@ as `Entity.field`.
 | Field | Gson | Jackson | Constraint |
 |---|---|---|---|
 | `Instance.nulls` | `serializeNulls()` | global inclusion `ALWAYS` | FR-013; an explicit `@JsonInclude` annotation stays |
-| `Instance.numbers` | `ExactNumberStrategy` (object and `Number`) + factory `IntegralNumbers` | `ACCEPT_FLOAT_AS_INT` disabled + module `ExactNumbers` (`Byte` written by `writeTree(new POJONode(…))`; `Short` already kept) | FR-014 |
-| `Instance.enums` | factory `StrictEnums` | default (strict) | FR-015 |
+| `Instance.numbers` | `ExactNumberStrategy` (object and `Number`) + factory `IntegralNumbers` | `ACCEPT_FLOAT_AS_INT` disabled + module `ExactNumbers` (`Byte` written by `writeTree(new POJONode(...))`, read in its range; `Short` already kept) | FR-014 |
+| `Instance.enums` | factory `StrictEnums` | default (strict), by `name()` (`*_ENUMS_USING_TO_STRING` disabled) | FR-015 |
 | `Instance.order` | no change (already the order of the default engine) | module `DeclarationOrder` (`orderProperties`) | FR-016; explicit order respected |
 | `Instance.construction` | `disableJdkUnsafe()` | default | FR-017 (gap E1, decided): without a usable no-argument constructor, an `InstanceCreator` is required with Gson |
 | `Instance.naming` | `GsonNamingBridge.of(s)` if requested | `JacksonNamingBridge.of(s)` if requested | FR-042; explicit rename takes precedence |
@@ -90,5 +90,5 @@ then abandoned. It is not shared between threads.
 | Module | Published | Dependencies | Constraint |
 |---|---|---|---|
 | `serde-gson` | yes | `api(:core)`, `compileOnly(gson 2.10.1)` | Gson absent from the POM and the Gradle metadata (FR-003); suites `test` (2.10.1) and `gsonUpperBound` (2.15.0), `check` depends on both; no reference to `com.google.gson.internal` (R18) |
-| `serde-jackson` | yes | `api(:core)`, `api(jackson-databind 3.3.0)` | — |
+| `serde-jackson` | yes | `api(:core)`, `api(jackson-databind 3.3.0)` | - |
 | `test-serde` | no | `api` of `core`, `json`, `toml`, `yaml`, `hocon`, JUnit API | models and abstract suites (R17) |

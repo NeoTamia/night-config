@@ -10,6 +10,8 @@ gson = "2.10.1"
 gsonUpperBound = "2.15.0"
 # Jackson 3.x: packages `tools.jackson`, annotations of 2.x.
 jackson = "3.3.0"
+# Tested against (upper bound), the latest Jackson 3.x release: see README.
+jacksonUpperBound = "3.3.1"
 
 [libraries]
 snakeYamlEngine = { module = "org.snakeyaml:snakeyaml-engine", version.ref = "snakeYamlEngine" }
@@ -19,5 +21,6 @@ vanniktechMavenPublish = { module = "com.vanniktech:gradle-maven-publish-plugin"
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 gsonUpperBound = { module = "com.google.code.gson:gson", version.ref = "gsonUpperBound" }
 jacksonDatabind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
+jacksonDatabindUpperBound = { module = "tools.jackson.core:jackson-databind", version.ref = "jacksonUpperBound" }
 junitJupiterApi = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit5" }
 junitJupiterParams = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "junit5" }

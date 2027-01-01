@@ -125,12 +125,25 @@ public final class JacksonNamingBridge {
 
 Rules:
 - J1. **Derived instance**: `mapper.rebuild()` with exactly the changes of research R10
-  (inclusion `ALWAYS`, `ACCEPT_FLOAT_AS_INT` disabled, order module, naming bridge on request).
+  (inclusion `ALWAYS`, `ACCEPT_FLOAT_AS_INT` disabled, `ExactNumbers` (the type and the range of a
+  `byte`), the constants written and read by their name (`WRITE_ENUMS_USING_TO_STRING` and
+  `READ_ENUMS_USING_TO_STRING` disabled), order module, `ConfigValues`, naming bridge on request).
+  `ConfigValues` reads an untyped target (`Object`, the values of a `Map<String, Object>`) and a
+  field declared as a configuration into configuration values, and writes a held configuration as
+  its section (rule S1); its deserializer of `Object` takes precedence over one of the developer,
+  and the serializer and deserializer of `byte` of `ExactNumbers` over those of the developer.
 - J2. **Conversion**: through the `JsonNode` tree (R15); same rule S1 as G2 and same numbers as G3
   (`BigInteger` and `BigDecimal` as text; `Byte` kept by the module `ExactNumbers`, `Short` already
   kept by Jackson),
   except the decimal towards an integer (gap E10). A value of
-  configuration that JSON does not represent becomes a `POJONode` on read.
+  configuration that JSON does not represent becomes a `POJONode` on read. A `byte`, and an
+  element of a `byte[]`, is read from a number in the range of a byte only (no text, no base64),
+  like the default engine. The numbers of an untyped target and of a field declared as a
+  configuration are those of the configuration, `Byte`, `BigInteger` and `BigDecimal` included
+  (they stay numbers). A cycle Jackson does not break itself fails in Jackson, and the engine
+  reports it as a `SerdeException` that names it, with a path cut after 64 keys; a cycle Jackson
+  breaks (`@JsonIdentityInfo`, an ignoral or an inclusion of the back reference, a serializer of
+  the back field) is written. The engine never refuses a value before Jackson writes it.
 - J3. **Order**: order of the default engine (most derived class first, then declaration),
   except `@JsonPropertyOrder` or `@JsonProperty(index)` (R7).
 - J4. **Existing object**: `readerForUpdating(destination)` (R8).

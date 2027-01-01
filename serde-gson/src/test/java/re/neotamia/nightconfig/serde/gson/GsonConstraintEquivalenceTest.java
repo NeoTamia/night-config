@@ -7,10 +7,12 @@ import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
 import re.neotamia.nightconfig.core.serde.ConfigSerializer;
 import re.neotamia.nightconfig.core.serde.SerdeConstraintException;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeLength;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeMin;
 import re.neotamia.nightconfig.serde.testkit.AbstractConstraintEquivalenceTest;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -64,7 +66,7 @@ class GsonConstraintEquivalenceTest extends AbstractConstraintEquivalenceTest {
     }
 
     public static class Titled {
-        @re.neotamia.nightconfig.core.serde.annotations.SerdeLength(min = 1)
+        @SerdeLength(min = 1)
         public String s = "";
     }
 
@@ -74,10 +76,10 @@ class GsonConstraintEquivalenceTest extends AbstractConstraintEquivalenceTest {
         destination.set("s", "old");
         destination.set("kept", 1);
         assertThrows(SerdeConstraintException.class, () -> engine.serializeFields(new Titled(), destination));
-        assertEquals(java.util.Map.of("s", "old", "kept", 1), destination.valueMap());
+        assertEquals(Map.of("s", "old", "kept", 1), destination.valueMap());
         Titled valid = new Titled();
         valid.s = "new";
         engine.serializeFields(valid, destination);
-        assertEquals(java.util.Map.of("s", "new", "kept", 1), destination.valueMap());
+        assertEquals(Map.of("s", "new", "kept", 1), destination.valueMap());
     }
 }

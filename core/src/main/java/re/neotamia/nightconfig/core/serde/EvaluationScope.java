@@ -13,6 +13,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
@@ -130,6 +131,20 @@ final class EvaluationScope {
     /** @return what the scope collected, as the partial evaluation of a stopped call */
     ModelEvaluation partial() {
         return new ModelEvaluation(null, failures, violations, phase);
+    }
+
+    /** The assertions the metadata layer evaluated, per instance: a nested plan does not evaluate them twice (E5). */
+    private final IdentityHashMap<Object, Set<Field>> evaluated = new IdentityHashMap<>();
+
+    /** Notes that the assertions of a field of an instance were evaluated. */
+    void markEvaluated(Object instance, Field field) {
+        evaluated.computeIfAbsent(instance, i -> new HashSet<>()).add(field);
+    }
+
+    /** @return true if the assertions of a field of an instance were already evaluated */
+    boolean wasEvaluated(Object instance, Field field) {
+        Set<Field> fields = evaluated.get(instance);
+        return fields != null && fields.contains(field);
     }
 
     /** Notes an instance whose fields a nested conversion of the evaluation converted. */

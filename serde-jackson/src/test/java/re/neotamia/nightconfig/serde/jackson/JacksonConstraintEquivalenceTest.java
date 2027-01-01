@@ -229,4 +229,37 @@ class JacksonConstraintEquivalenceTest extends AbstractConstraintEquivalenceTest
         assertDoesNotThrow(() -> engine.serialize(new Filtered(), Config::inMemory));
         assertTrue(SerdeConstraints.evaluator(engine.serdeContext()).orElseThrow().evaluateWrite(new Filtered()).isEmpty());
     }
+
+    // ====== assertions of conditional keys stay unconditional (M3) ======
+
+    public static class NullUnderNonNull {
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        @SerdeAssert(AssertThat.NOT_NULL)
+        public String a = null;
+    }
+
+    public static class EmptyUnderNonEmpty {
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        @SerdeAssert(AssertThat.NOT_EMPTY)
+        public String a = "";
+    }
+
+    public static class AssertedInner {
+        @SerdeAssert(AssertThat.NOT_NULL)
+        public String a = null;
+    }
+
+    public static class FilteredAsserted {
+        @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = Always.class)
+        public AssertedInner inner = new AssertedInner();
+    }
+
+    @Test
+    void theAssertionsOfAConditionalKeyAreRaisedByTheWriteAndReportedByTheEvaluation() {
+        var evaluator = SerdeConstraints.evaluator(engine.serdeContext()).orElseThrow();
+        for (Object model : List.of(new NullUnderNonNull(), new EmptyUnderNonEmpty(), new FilteredAsserted())) {
+            assertThrows(SerdeAssertException.class, () -> engine.serializeFields(model, Config.inMemory()), model.getClass().getSimpleName());
+            assertEquals(1, evaluator.evaluateWrite(model).assertionFailures().size(), model.getClass().getSimpleName());
+        }
+    }
 }

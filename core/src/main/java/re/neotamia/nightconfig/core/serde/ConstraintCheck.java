@@ -62,6 +62,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -1115,8 +1116,8 @@ final class ConstraintCheck {
         private final Map<String, String> comments = new LinkedHashMap<>();
         private final @Nullable CommentLayout layout;
 
-        /** Number of snapshots taken, for the tests of the fast path. */
-        static final java.util.concurrent.atomic.AtomicLong TAKEN = new java.util.concurrent.atomic.AtomicLong();
+        /** The number of snapshots taken: a hook for the tests of the fast path of the metadata layer (M10), read by no production code. */
+        static final AtomicLong TAKEN = new AtomicLong();
 
         WriteSnapshot(Config config) {
             TAKEN.incrementAndGet();

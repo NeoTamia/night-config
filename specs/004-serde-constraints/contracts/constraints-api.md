@@ -334,6 +334,10 @@ Rules (research R8, R11, R12):
   candidate precedes the first failed assertion (M10), the error of Gson and Jackson waits for the
   conversion, so an error of a later field (an adapter that fails) wins over that assertion, where the
   default engine raises the assertion (or the written candidate) before converting the later field.
+  Fourth divergence: the default engine does not assert a key it skips, nor the fields of a section it skips (`@SerdeSkipSerializingIf` on the key,
+  a `CUSTOM` skip of a section: the write gives `{}` without error), while the metadata layer raises the assertions of every entry whatever the
+  engine writes (rule M3 of spec 003, inherited): a key Jackson leaves out under `@JsonInclude` is not checked for its constraints, nor below it,
+  but its assertions are raised, in a write as in an evaluation.
   What the destination holds, with `serialize` nothing is ever left (its result is discarded); with
   `serializeFields` into an existing configuration:
   - first divergence: Gson and Jackson leave it untouched (they raise before converting); the default

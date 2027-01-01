@@ -192,12 +192,16 @@ final class MetadataWalker {
             }
             EvaluationScope nested = checks.scope == null ? EvaluationScope.active() : null;
             if (checks.scope != null) {
+                checks.scope.markEvaluated(owner, field);
                 List<EvaluationScope.Pending> pending = checks.scope.evaluate(field, owner, value);
                 if (!pending.isEmpty()) {
-                    checks.failures.add(new WriteChecks.Failure(entryPath, field, value, List.of(), conditions, null, pending));
+                    // an assertion is raised whatever the engine writes (M3): in an evaluation it is recorded whatever the engine writes too
+                    checks.failures.add(new WriteChecks.Failure(entryPath, field, value, List.of(), List.of(), null, pending));
                 }
-            } else if (nested != null) {
-                // a nested plan of an evaluation: its failed assertions are collected, not located, as with the default engine (E1)
+            } else if (nested != null && !nested.wasEvaluated(owner, field)) {
+                // a nested plan of an evaluation (a serializer that re-enters the engine): its failed assertions are collected, not located, as with
+                // the default engine (E1), unless the outer plan already evaluated them at their path
+                nested.markEvaluated(owner, field);
                 nested.addFailures(List.of(), field, nested.evaluate(field, owner, value));
             } else {
                 try {

@@ -27,6 +27,40 @@ The results will be in the build directory of each module, in a subdirectory per
 - Results of `core:java17Test` in [`./core/build/reports/tests/java17Test/index.html`](./core/build/reports/tests/java17Test/index.html).
 - ...
 
+## Formatting
+
+The Java sources are formatted by [Spotless](https://github.com/diffplug/spotless) with the Eclipse
+formatter and the profile [`config/eclipse-formatter.xml`](./config/eclipse-formatter.xml), the one
+of the NeoTamia template: 160 columns for the code and the Javadoc (the `max_line_length` of
+`.editorconfig`), a 4-space indent, and a line wrapped by hand is joined back when it fits. Code
+between `// @formatter:off` and `// @formatter:on` is left as it is.
+
+Format your changes before you push:
+
+```sh
+./gradlew spotlessApply
+```
+
+`./gradlew spotlessCheck` reports the differences without writing, and `./gradlew build` runs it as
+part of `check`. In a pull request into `dev`, the [Lint workflow](./.github/workflows/lint.yml) runs
+the same check.
+
+Only some files are formatted, on purpose:
+
+- **The ratchet.** Spotless formats and checks only the files that differ from `origin/dev` (at the
+  merge-base with your branch), so the files nobody touched keep their layout and the history stays
+  readable. Fetch `dev` first (`git fetch origin dev`); if your remote is not called `origin`, pass
+  the reference: `./gradlew spotlessApply -PspotlessRatchetFrom=upstream/dev`.
+- **The upstream files.** The fork follows the upstream night-config (see
+  [Upstream synchronization](#upstream-synchronization)). A file that comes from upstream is never
+  formatted, even when the fork changes it: reformatting it would make every later port of an upstream
+  change to that file conflict. These files are listed in
+  [`config/spotless/upstream-files.txt`](./config/spotless/upstream-files.txt), written by
+  `scripts/upstream/formatter-excludes.sh` from the fork base of [`UPSTREAM-SYNC.md`](./UPSTREAM-SYNC.md)
+  and the files added by the ported commits. When a port adds a file, run the script again and commit
+  the list; the Lint workflow fails while the list is out of date (`--check`).
+- **The tests.** `src/test` is not formatted, as in the NeoTamia template.
+
 ## How to generate code coverage reports
 
 Run code coverage (here for the `core` module):
@@ -107,6 +141,9 @@ The tooling lives in [`scripts/upstream`](./scripts/upstream):
   trailer.
   It refuses (exit 2, nothing applied) a commit whose source paths collapse onto one path once
   rewritten.
+- `scripts/upstream/formatter-excludes.sh` writes `config/spotless/upstream-files.txt`, the upstream
+  files the formatter leaves alone (see [Formatting](#formatting)); run it after a port that adds a
+  file, `--check` only compares.
 - `scripts/upstream/sync-issue.sh` keeps a single open `upstream-sync` issue in sync; it is called by
   the weekly [workflow](./.github/workflows/upstream-sync.yml).
 

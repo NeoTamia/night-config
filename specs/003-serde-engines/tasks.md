@@ -1171,6 +1171,29 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   developer), `char` as a string, keys of a dictionary as text, records read without metadata,
   and the limits of the metadata layer shared with Gson.
   **Commit**: `docs(serde-jackson): document the Jackson engine`. Depends on T050.
+  **Review of Phase 6 (blocking and should fix)**: red observed first, the 10 cases of
+  `JacksonReviewFixesTest` failing: the accessor of a record was stripped of `get`, `set` or `is`
+  (`settings()` became `tings`, so `Rec` was written `name, port, settings, isolated, getter`);
+  a `byte[]` could not be written (`BinaryNode`); `200` was read into a `byte` as `-56`; an enum
+  was written by `toString()`; `@JsonIgnoreProperties("hidden")` was described as read; a read
+  into an existing record changed nothing in silence; a `Byte` of an untyped target became an
+  `Integer`; an ignored field and a `@JsonProperty` of the same key gave two entries; the two
+  objects of a cycle overflowed the stack. Fixes: the name of the method is tried as a field name
+  before a prefix is stripped; a `BinaryNode` is a list of `Byte`; `ExactNumbers` reads a `byte`
+  in its range; `*_ENUMS_USING_TO_STRING` disabled (R10, J1, README); class ignorals applied on
+  both sides; `deserializeFields` refuses a record; a `Byte` of the configuration is an int node
+  that gives the `Byte` back, and `ConfigValues` reads untyped values token by token (so the number
+  of the configuration stays as it is); a key keeps one entry; a `StackOverflowError` becomes a
+  `SerdeException`, and a path is cut at 64 keys, a message of Jackson at 1000 characters. Also:
+  J1 and R10 list `ConfigValues` and its precedence; the contexts of the mapper behind
+  `MapperContexts`; a `jacksonUpperBound` suite against Jackson 3.3.1, the latest 3.x release
+  (pinned in the catalog; `check` depends on it); the FR-019 message names
+  `@JsonInclude(value = CUSTOM, valueFilter = ...)`; the description keeps the order of the
+  serializer (a modifier of the developer included) and inserts the keys it does not write at the
+  place of their field; `JacksonNamingBridge` refuses Java serialization; the unreachable enum
+  lambda of `ConfigValues` removed; README gaps (`char`, `float`, the serializers of `byte`).
+  `:serde-jackson:check :test-serde:test japicmp --rerun-tasks` exit 0: serde-jackson 436 at each
+  bound, test-serde 331.
 
 **Checkpoint**: US4 shippable (SC-001 and SC-004 complete).
 

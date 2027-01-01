@@ -125,7 +125,13 @@ public final class JacksonNamingBridge {
 
 Rules:
 - J1. **Derived instance**: `mapper.rebuild()` with exactly the changes of research R10
-  (inclusion `ALWAYS`, `ACCEPT_FLOAT_AS_INT` disabled, order module, naming bridge on request).
+  (inclusion `ALWAYS`, `ACCEPT_FLOAT_AS_INT` disabled, `ExactNumbers` (the type and the range of a
+  `byte`), the constants written and read by their name (`WRITE_ENUMS_USING_TO_STRING` and
+  `READ_ENUMS_USING_TO_STRING` disabled), order module, `ConfigValues`, naming bridge on request).
+  `ConfigValues` reads an untyped target (`Object`, the values of a `Map<String, Object>`) and a
+  field declared as a configuration into configuration values, and writes a held configuration as
+  its section (rule S1); its deserializer of `Object` takes precedence over one of the developer,
+  and the serializer and deserializer of `byte` of `ExactNumbers` over those of the developer.
 - J2. **Conversion**: through the `JsonNode` tree (R15); same rule S1 as G2 and same numbers as G3
   (`BigInteger` and `BigDecimal` as text; `Byte` kept by the module `ExactNumbers`, `Short` already
   kept by Jackson),

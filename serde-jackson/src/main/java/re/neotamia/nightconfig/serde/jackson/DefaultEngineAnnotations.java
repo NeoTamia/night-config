@@ -29,6 +29,8 @@ final class DefaultEngineAnnotations {
     private static final String NOT_READ = "@JsonProperty(access = READ_ONLY)";
     private static final String BY_VALUE_ON_WRITE = "@JsonInclude(NON_NULL) or"
             + " @JsonInclude(NON_EMPTY) on write";
+    private static final String CUSTOM_ON_WRITE = "@JsonInclude(value = CUSTOM, valueFilter = ...)"
+            + " on write";
 
     private DefaultEngineAnnotations() {
     }
@@ -102,7 +104,8 @@ final class DefaultEngineAnnotations {
             return always(annotation, IGNORED);
         }
         if (all.contains(SerdeSkip.SkipIf.CUSTOM)) {
-            return noEquivalent(annotation, all);
+            return annotation + " " + all + ", which Jackson does not apply: use "
+                    + CUSTOM_ON_WRITE + "; there is no equivalent on read";
         }
         return annotation + " " + all + ", which Jackson does not apply: use "
                 + BY_VALUE_ON_WRITE + "; there is no equivalent on read";
@@ -115,7 +118,8 @@ final class DefaultEngineAnnotations {
             return always(annotation, NOT_WRITTEN);
         }
         if (all.contains(SerdeSkipSerializingIf.SkipSerIf.CUSTOM)) {
-            return noEquivalent(annotation, all);
+            return annotation + " " + all + ", which Jackson does not apply: use "
+                    + CUSTOM_ON_WRITE + " instead";
         }
         return annotation + " " + all + ", which Jackson does not apply: use "
                 + BY_VALUE_ON_WRITE + " instead";

@@ -310,9 +310,11 @@ the instance of the user. Changes, and only them (FR-004):
 | Gson | Jackson | Reason |
 |---|---|---|
 | `serializeNulls()` | `changeDefaultPropertyInclusion(… ALWAYS)` | FR-013 (R6) |
-| `setObjectToNumberStrategy`, `setNumberToNumberStrategy`, factory `IntegralNumbers` | `disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)`, module `ExactNumbers` (`Byte`) | FR-014 (R5, R15) |
+| `setObjectToNumberStrategy`, `setNumberToNumberStrategy`, factory `IntegralNumbers` | `disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)`, module `ExactNumbers` (type and range of `Byte`) | FR-014 (R5, R15) |
 | factory `StrictEnums` | (already strict by default) | FR-015 (R9) |
-| — | order module (`orderProperties`) | FR-016 (R7) |
+| (nothing) | order module (`orderProperties`) | FR-016 (R7) |
+| (nothing) | `WRITE_ENUMS_USING_TO_STRING` and `READ_ENUMS_USING_TO_STRING` disabled (Jackson 3 enables them) | FR-015: a constant under its name, like the default engine (review of Phase 6) |
+| (`UntypedValues`, configuration adapters) | module `ConfigValues` (untyped targets, held configurations) | rule S1, E14 (review of Phase 6) |
 | `disableJdkUnsafe()` | (already: no construction without creator) | FR-017 (gap E1) |
 | `setFieldNamingStrategy(bridge)`, on request | `propertyNamingStrategy(bridge)`, on request | FR-042 (R14) |
 

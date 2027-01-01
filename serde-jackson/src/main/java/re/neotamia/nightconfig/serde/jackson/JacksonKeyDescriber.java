@@ -1,5 +1,6 @@
 package re.neotamia.nightconfig.serde.jackson;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jetbrains.annotations.NotNull;
@@ -30,11 +31,12 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The key access of the Jackson engine (research R12; contract key-access K1 to K3, K5 and K7).
@@ -86,7 +88,7 @@ final class JacksonKeyDescriber {
             return new TypeKeys.Value(type, TypeKeys.Value.Reason.SCALAR);
         }
         ValueSerializer<Object> serializer =
-                mapper._serializationContext().findValueSerializer(javaType);
+                MapperContexts.serialization(mapper).findValueSerializer(javaType);
         boolean own = isOwn(serializer);
         if (raw.isEnum() || (raw.getSuperclass() != null && raw.getSuperclass().isEnum())) {
             Class<?> declaration = raw.isEnum() ? raw : raw.getSuperclass();
@@ -145,9 +147,9 @@ final class JacksonKeyDescriber {
     private List<KeyEntry> entries(JavaType javaType, Class<?> raw, BeanSerializerBase bean) {
         SerializationConfig config = mapper.serializationConfig();
         AnnotationIntrospector introspector = config.getAnnotationIntrospector();
-        BeanDescription written = mapper._serializationContext()
+        BeanDescription written = MapperContexts.serialization(mapper)
                 .introspectBeanDescription(javaType);
-        BeanDescription read = mapper._deserializationContext()
+        BeanDescription read = MapperContexts.deserialization(mapper)
                 .introspectBeanDescription(javaType);
         refuseDynamicKeys(raw, written, read, bean);
 
@@ -156,6 +158,8 @@ final class JacksonKeyDescriber {
         KeyEntry.Kind kind = raw.isRecord() ? KeyEntry.Kind.RECORD_COMPONENT
                 : KeyEntry.Kind.PROPERTY;
         List<Field> fields = DeclarationOrder.fieldsOf(raw);
+        JsonIgnoreProperties.Value ignorals = ignorals(introspector, config, written);
+        Set<String> ignoredOnRead = ignorals.findIgnoredForDeserialization();
 
         List<Candidate> candidates = new ArrayList<>();
         // the written keys, in write order
@@ -165,6 +169,7 @@ final class JacksonKeyDescriber {
             BeanPropertyDefinition definition = writtenProperties.get(name);
             BeanPropertyDefinition readDefinition = readProperties.get(name);
             boolean readable = readDefinition != null && readDefinition.couldDeserialize()
+                    && !ignoredOnRead.contains(name)
                     && access(introspector, readDefinition) != JsonProperty.Access.READ_ONLY
                     && (definition == null
                     || access(introspector, definition) != JsonProperty.Access.READ_ONLY);
@@ -176,6 +181,7 @@ final class JacksonKeyDescriber {
         // the keys only read, a WRITE_ONLY property for example
         for (Map.Entry<String, BeanPropertyDefinition> property : readProperties.entrySet()) {
             if (contains(candidates, property.getKey())
+                    || ignoredOnRead.contains(property.getKey())
                     || access(introspector, property.getValue())
                     == JsonProperty.Access.READ_ONLY) {
                 continue;
@@ -183,27 +189,53 @@ final class JacksonKeyDescriber {
             candidates.add(new Candidate(property.getKey(), property.getValue().getPrimaryMember(),
                     property.getValue(), KeyEntry.Skip.ALWAYS, KeyEntry.Skip.NEVER));
         }
-        // the fields Jackson ignores, skipped in both directions (rule K2)
+        // the fields Jackson ignores, with @JsonIgnore or @JsonIgnoreProperties of the class,
+        // skipped in both directions (rule K2); a key already described keeps its entry
+        Set<String> ignoredByClass = new HashSet<>(ignorals.findIgnoredForSerialization());
+        ignoredByClass.retainAll(ignoredOnRead);
+        List<Candidate> ignored = new ArrayList<>();
         for (AnnotatedField field : written.getClassInfo().fields()) {
-            if (Modifier.isStatic(field.getModifiers())
-                    || introspector == null || !introspector.hasIgnoreMarker(config, field)
+            if (Modifier.isStatic(field.getModifiers()) || introspector == null
                     || containsField(candidates, raw, field.getAnnotated())) {
                 continue;
             }
             String name = config.getPropertyNamingStrategy() == null ? field.getName()
                     : config.getPropertyNamingStrategy().nameForField(config, field,
                     field.getName());
-            candidates.add(new Candidate(name, field, null, KeyEntry.Skip.ALWAYS,
+            boolean marked = introspector.hasIgnoreMarker(config, field);
+            if ((!marked && !ignoredByClass.contains(name)) || contains(candidates, name)
+                    || contains(ignored, name)) {
+                continue;
+            }
+            ignored.add(new Candidate(name, field, null, KeyEntry.Skip.ALWAYS,
                     KeyEntry.Skip.ALWAYS));
         }
 
+        // the written keys keep the order of the serializer, a modifier of the developer included;
+        // a key it does not write takes the place of its field among them
+        List<Candidate> ordered = new ArrayList<>(candidates.size() + ignored.size());
+        List<Candidate> writtenKeys = new ArrayList<>();
+        List<Candidate> others = new ArrayList<>(ignored);
+        for (Candidate candidate : candidates) {
+            (candidate.writeSkip != KeyEntry.Skip.ALWAYS ? writtenKeys : others).add(candidate);
+        }
+        ordered.addAll(writtenKeys);
         boolean explicit = DeclarationOrder.hasExplicitOrder(config, written.getClassInfo())
                 || hasIndex(bean);
-        if (!explicit) {
-            // the written keys are already in this order; the others take the place of their field
-            candidates.sort(Comparator.comparingInt(candidate ->
-                    DeclarationOrder.rankOf(raw, fields, candidate.member)));
+        for (Candidate other : others) {
+            int rank = DeclarationOrder.rankOf(raw, fields, other.member);
+            int at = ordered.size();
+            if (!explicit && rank != Integer.MAX_VALUE) {
+                for (int i = 0; i < ordered.size(); i++) {
+                    if (DeclarationOrder.rankOf(raw, fields, ordered.get(i).member) > rank) {
+                        at = i;
+                        break;
+                    }
+                }
+            }
+            ordered.add(at, other);
         }
+        candidates = ordered;
         List<KeyEntry> entries = new ArrayList<>(candidates.size());
         for (Candidate candidate : candidates) {
             KeyEntry entry = candidate.toEntry(raw, kind);
@@ -215,6 +247,17 @@ final class JacksonKeyDescriber {
             entries.add(entry);
         }
         return entries;
+    }
+
+    /**
+     * @return the keys {@code @JsonIgnoreProperties} of the class ignores
+     */
+    private static JsonIgnoreProperties.Value ignorals(
+            @Nullable AnnotationIntrospector introspector, SerializationConfig config,
+            BeanDescription description) {
+        JsonIgnoreProperties.Value value = introspector == null ? null
+                : introspector.findPropertyIgnoralByName(config, description.getClassInfo());
+        return value == null ? JsonIgnoreProperties.Value.empty() : value;
     }
 
     private static boolean hasIndex(BeanSerializerBase bean) {

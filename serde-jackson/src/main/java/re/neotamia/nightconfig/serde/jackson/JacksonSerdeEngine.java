@@ -20,6 +20,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.cfg.MapperBuilder;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -60,7 +61,8 @@ import java.util.function.Supplier;
  * <li>the default inclusion is {@code ALWAYS}, so that a {@code null} field produces the same entry
  * as with the default engine (FR-013); a {@code @JsonInclude} annotation stays;</li>
  * <li>{@code ACCEPT_FLOAT_AS_INT} is disabled, so a decimal towards an integer is refused, and a
- * {@code byte} keeps its type ({@link ExactNumbers}, FR-014);</li>
+ * {@code byte} keeps its type and its range ({@link ExactNumbers}, FR-014);</li>
+ * <li>an enum constant is written and read under its name, not its {@code toString()};</li>
  * <li>the properties follow the order of the default engine ({@link DeclarationOrder}, FR-016);
  * </li>
  * <li>the untyped values read, and the configurations held, are configuration values
@@ -75,6 +77,12 @@ import java.util.function.Supplier;
  */
 public final class JacksonSerdeEngine
         implements ConfigSerializer, ConfigDeserializer, ConfigKeyDescriber {
+
+    /** The most keys and indexes an error path carries: the path of a cycle is cut there. */
+    static final int MAX_PATH = 64;
+
+    /** The longest message of Jackson an error of the engine repeats. */
+    private static final int MAX_MESSAGE = 1000;
 
     private final ObjectMapper mapper;
     private final JsonNodeConverter.Enums enums;
@@ -198,6 +206,13 @@ public final class JacksonSerdeEngine
 
     @Override
     public void deserializeFields(@NotNull UnmodifiableConfig source, @NotNull Object destination) {
+        if (destination.getClass().isRecord()) {
+            // Jackson builds a record from its components and leaves an existing one as it is: a
+            // read into it would change nothing in silence (review of Phase 6)
+            throw new SerdeException("Cannot read into an existing "
+                    + destination.getClass().getName() + ": a record is built from its components"
+                    + " by Jackson, so its fields cannot be filled. Read a new instance instead");
+        }
         ReadPlan plan = metadata.planReadInto(source, destination);
         JsonNode tree = readConverter(plan).toTree(source, new ArrayList<>());
         try {
@@ -350,6 +365,11 @@ public final class JacksonSerdeEngine
             return mapper.valueToTree(value);
         } catch (RuntimeException exception) {
             throw conversionError("write " + value.getClass().getName(), exception);
+        } catch (StackOverflowError overflow) {
+            // a cycle that Jackson does not detect (two objects that hold each other)
+            throw new SerdeException("Error while converting write "
+                    + value.getClass().getName() + " with Jackson: the graph is nested too deep,"
+                    + " or holds a cycle", overflow, List.of());
         }
     }
 
@@ -369,6 +389,9 @@ public final class JacksonSerdeEngine
         String where = path.isEmpty() ? "" : " at " + JsonNodeConverter.render(path);
         String message = exception instanceof JacksonException jackson
                 ? jackson.getOriginalMessage() : exception.getMessage();
+        if (message != null && message.length() > MAX_MESSAGE) {
+            message = message.substring(0, MAX_MESSAGE) + "...";
+        }
         return new SerdeException("Error while converting " + action + " with Jackson" + where
                 + ": " + message, exception, path);
     }
@@ -381,6 +404,10 @@ public final class JacksonSerdeEngine
         List<Object> path = new ArrayList<>();
         if (exception instanceof JacksonException jackson) {
             for (JacksonException.Reference reference : jackson.getPath()) {
+                if (path.size() == MAX_PATH) {
+                    // the path of a cycle repeats its keys hundreds of times: it is cut there
+                    break;
+                }
                 if (reference.getPropertyName() != null) {
                     path.add(reference.getPropertyName());
                 } else if (reference.getIndex() >= 0) {
@@ -401,6 +428,10 @@ public final class JacksonSerdeEngine
                 .withValueInclusion(JsonInclude.Include.ALWAYS)
                 .withContentInclusion(JsonInclude.Include.ALWAYS));
         builder.disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
+        // a constant is written and read under its name, like the default engine, where Jackson 3
+        // uses toString() by default (review of Phase 6)
+        builder.disable(EnumFeature.WRITE_ENUMS_USING_TO_STRING,
+                EnumFeature.READ_ENUMS_USING_TO_STRING);
         builder.addModule(DeclarationOrder.module());
         builder.addModule(ExactNumbers.module());
         builder.addModule(ConfigValues.module());

@@ -7,16 +7,16 @@ import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.module.SimpleModule;
-import tools.jackson.databind.node.JsonNodeFactory;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * The values of a configuration with Jackson (rule S1, as E14 for Gson):
@@ -58,11 +58,6 @@ final class ConfigValues {
         return new JsonNodeConverter(JsonNodeConverter.Decisions.NONE, ctxt::valueToTree);
     }
 
-    private static JsonNodeConverter converter() {
-        return new JsonNodeConverter(JsonNodeConverter.Decisions.NONE,
-                constant -> JsonNodeFactory.instance.stringNode(constant.name()));
-    }
-
     /** Writes a configuration as the section it is. */
     private static final class ConfigSerializer extends ValueSerializer<UnmodifiableConfig> {
         @Override
@@ -72,12 +67,62 @@ final class ConfigValues {
         }
     }
 
-    /** Reads an untyped value as a configuration value. */
+    /**
+     * Reads an untyped value as a configuration value, token by token: a number is the one the
+     * parser gives, which is the number of the configuration when the parser reads the tree of the
+     * engine (a {@code Byte} stays a {@code Byte}, review of Phase 6).
+     */
     private static final class UntypedDeserializer extends ValueDeserializer<Object> {
         @Override
         public Object deserialize(JsonParser p, DeserializationContext ctxt) {
-            JsonNode node = ctxt.readTree(p);
-            return converter().toUntyped(node);
+            return read(p, Config::inMemory);
+        }
+
+        /**
+         * @param p        the parser, on the first token of the value
+         * @param sections creates the configuration of each section
+         * @return the configuration value
+         */
+        static Object read(JsonParser p, Supplier<? extends Config> sections) {
+            JsonToken token = p.currentToken();
+            if (token == JsonToken.START_OBJECT || token == JsonToken.PROPERTY_NAME) {
+                Config section = sections.get();
+                String name = token == JsonToken.PROPERTY_NAME ? p.currentName() : p.nextName();
+                while (name != null) {
+                    p.nextToken();
+                    section.set(List.of(name), read(p, sections));
+                    name = p.nextName();
+                }
+                return section;
+            }
+            if (token == JsonToken.START_ARRAY) {
+                List<Object> list = new ArrayList<>();
+                while (p.nextToken() != JsonToken.END_ARRAY) {
+                    list.add(read(p, sections));
+                }
+                return list;
+            }
+            if (token == JsonToken.VALUE_STRING) {
+                return p.getString();
+            }
+            if (token == JsonToken.VALUE_NUMBER_INT || token == JsonToken.VALUE_NUMBER_FLOAT) {
+                return p.getNumberValue();
+            }
+            if (token == JsonToken.VALUE_TRUE || token == JsonToken.VALUE_FALSE) {
+                return p.getBooleanValue();
+            }
+            if (token == JsonToken.VALUE_EMBEDDED_OBJECT) {
+                Object embedded = p.getEmbeddedObject();
+                if (embedded instanceof byte[] bytes) {
+                    List<Object> list = new ArrayList<>(bytes.length);
+                    for (byte b : bytes) {
+                        list.add(b);
+                    }
+                    return list;
+                }
+                return embedded;
+            }
+            return null;
         }
     }
 
@@ -94,13 +139,13 @@ final class ConfigValues {
         @Override
         @SuppressWarnings("unchecked")
         public C deserialize(JsonParser p, DeserializationContext ctxt) {
-            JsonNode node = ctxt.readTree(p);
-            if (!(node instanceof ObjectNode object)) {
+            Object read = UntypedDeserializer.read(p, commented
+                    ? CommentedConfig::inMemory : Config::inMemory);
+            if (!(read instanceof Config config)) {
                 return ctxt.reportInputMismatch(this, "A configuration is a section, but the"
-                        + " file gives %s, so it cannot fill a configuration", node.getNodeType());
+                        + " file gives %s, so it cannot fill a configuration",
+                        read == null ? "null" : read.getClass().getSimpleName());
             }
-            Config config = commented ? CommentedConfig.inMemory() : Config.inMemory();
-            converter().writeMembers(object, config, new ArrayList<>());
             return (C) config;
         }
     }

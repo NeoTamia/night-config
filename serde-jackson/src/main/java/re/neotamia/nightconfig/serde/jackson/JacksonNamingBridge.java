@@ -8,6 +8,9 @@ import tools.jackson.databind.introspect.AnnotatedField;
 import tools.jackson.databind.introspect.AnnotatedMethod;
 import tools.jackson.databind.introspect.AnnotatedParameter;
 
+import java.io.IOException;
+import java.io.NotSerializableException;
+import java.io.ObjectOutputStream;
 import java.util.Objects;
 
 /**
@@ -83,6 +86,16 @@ public final class JacksonNamingBridge {
         @Override
         public String toString() {
             return "JacksonNamingBridge[" + strategy + "]";
+        }
+
+        /**
+         * A naming strategy of the fork is not serializable, so neither is the bridge: a mapper
+         * that holds it is not either, which Java serialization reports instead of restoring a
+         * bridge without strategy.
+         */
+        private void writeObject(ObjectOutputStream out) throws IOException {
+            throw new NotSerializableException(JacksonNamingBridge.class.getName()
+                    + ": a naming strategy of the fork is not serializable");
         }
     }
 }

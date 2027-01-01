@@ -1180,7 +1180,8 @@ with the annotations of `com.fasterxml.jackson.annotation`, which Jackson 3 keep
 mapper (`com.fasterxml.jackson.databind.ObjectMapper`) is another class and does not compile with the
 module. Jackson is not provided by Minecraft, so it is a dependency of the module
 (`tools.jackson.core:jackson-databind` 3.3.0), transitive for the projects that choose it; the other
-modules of the fork never depend on it.
+modules of the fork never depend on it. The module is tested against 3.3.0 and against the latest
+3.x release (3.3.1, the `jacksonUpperBound` suite of `./gradlew :serde-jackson:check`).
 
 ```kotlin
 dependencies {
@@ -1218,7 +1219,12 @@ setting of yours, and only changes what the fork needs:
   engine, whatever the inclusion of your mapper; an explicit `@JsonInclude` on a class or a property
   is kept;
 - `ACCEPT_FLOAT_AS_INT` is disabled, and a `byte` keeps its type (a module writes it as a
-  `POJONode`; a `short` already keeps its type);
+  `POJONode`; a `short` already keeps its type) and its range: Jackson would read `200` as `-56`,
+  the engine refuses a number out of -128 to 127. The serializer and the deserializer of `byte` of
+  the engine take precedence over yours;
+- an enum constant is written and read under its name, like the default engine, where Jackson 3
+  uses `toString()` by default (`WRITE_ENUMS_USING_TO_STRING` and `READ_ENUMS_USING_TO_STRING` are
+  disabled); `@JsonProperty` and `@JsonValue` on a constant still apply;
 - the properties follow the order of the default engine (the fields of the class, then those of its
   superclasses, in declaration order), although Jackson 3 sorts them alphabetically by default; an
   explicit `@JsonPropertyOrder` or `@JsonProperty(index = ...)` is respected;
@@ -1263,7 +1269,8 @@ conversion, with the equivalent of Jackson in the message and the path of the fi
 | `@SerdeSkip` (`ALWAYS`), `@SerdeConfig(skip = ...)` | `@JsonIgnore` |
 | `@SerdeSkipSerializingIf(ALWAYS)` | `@JsonProperty(access = WRITE_ONLY)` |
 | `@SerdeSkipDeserializingIf(ALWAYS)` | `@JsonProperty(access = READ_ONLY)` |
-| `@SerdeSkip...` according to the value (`IS_NULL`, `IS_EMPTY`, `IS_MISSING`, `CUSTOM`) | `@JsonInclude(NON_NULL / NON_EMPTY)` on write; none on read |
+| `@SerdeSkip...` according to the value (`IS_NULL`, `IS_EMPTY`, `IS_MISSING`) | `@JsonInclude(NON_NULL / NON_EMPTY)` on write; none on read |
+| `@SerdeSkip...` with `CUSTOM` | `@JsonInclude(value = CUSTOM, valueFilter = ...)` on write; none on read |
 
 A class whose keys are not fixed cannot be described key by key, nor converted: a property
 `@JsonUnwrapped`, an any-getter (`@JsonAnyGetter`) and an any-setter (`@JsonAnySetter`) are refused
@@ -1281,10 +1288,16 @@ Compared with the default engine:
   default engine writes a `null` entry;
 - a key missing from the file, without a default value, leaves the property as the constructor
   built it, where the default engine raises an error;
-- a `char` is written as a string;
+- a `char` is written as a string, and Jackson reads a text of several characters (`"12"`) or a
+  number (`65`) into a `char`;
+- a number too large for a `float` (`1e40`) is read as `Infinity`;
 - a dictionary with keys that are not text (`Map<Integer, String>`) is written with text keys and
   read back, where the default engine raises an error;
-- a record is read without its metadata (default values, assertions), like the default engine does;
+- an array of bytes is written as a list of `Byte`, like the default engine, and read back;
+- a record is read without its metadata (default values, assertions), like the default engine
+  does, and cannot be read into an existing instance (`deserializeFields` refuses it, since Jackson
+  builds a record from its components);
+- the error of a cycle (two objects that hold each other) carries a path cut after 64 keys;
 - polymorphism is out of scope.
 
 The limits of the metadata layer are the same as with Gson: the sections with metadata of a `Set`

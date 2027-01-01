@@ -94,19 +94,29 @@ final class DeclarationOrder {
             return field.getAnnotated();
         }
         if (member instanceof AnnotatedMethod method) {
-            String name = implicitName(method.getAnnotated());
-            if (name != null) {
-                for (Field field : fieldsOf(type)) {
-                    if (field.getName().equals(name)) {
-                        return field;
-                    }
-                }
+            // the name of the method first: the accessor of a record is named after its component
+            // (`settings()`, `isEnabled()`), and a prefix is only stripped when no field has that
+            // name (review of Phase 6)
+            Field named = fieldNamed(type, method.getAnnotated().getName());
+            if (named != null) {
+                return named;
+            }
+            String stripped = withoutPrefix(method.getAnnotated());
+            return stripped == null ? null : fieldNamed(type, stripped);
+        }
+        return null;
+    }
+
+    private static @Nullable Field fieldNamed(Class<?> type, String name) {
+        for (Field field : fieldsOf(type)) {
+            if (field.getName().equals(name)) {
+                return field;
             }
         }
         return null;
     }
 
-    private static @Nullable String implicitName(Method method) {
+    private static @Nullable String withoutPrefix(Method method) {
         String name = method.getName();
         for (String prefix : new String[] {"get", "set", "is"}) {
             if (name.length() > prefix.length() && name.startsWith(prefix)) {
@@ -114,8 +124,7 @@ final class DeclarationOrder {
                 return Character.toLowerCase(rest.charAt(0)) + rest.substring(1);
             }
         }
-        // a record accessor, or a method named after the field
-        return method.getParameterCount() <= 1 ? name : null;
+        return null;
     }
 
     /**

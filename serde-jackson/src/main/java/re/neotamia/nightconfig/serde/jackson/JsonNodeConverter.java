@@ -9,6 +9,8 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.BinaryNode;
+import tools.jackson.databind.node.IntNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.NumericNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -212,8 +214,9 @@ final class JsonNodeConverter {
             return NODES.numberNode(s);
         }
         if (number instanceof Byte b) {
-            // Jackson reads an int node into a byte field (R15)
-            return NODES.numberNode((int) b);
+            // Jackson reads an int node into a byte field (R15); the node still gives the Byte to
+            // an untyped target, which reads the number of the node as it is
+            return new ByteNode(b);
         }
         if (number instanceof Double d) {
             return NODES.numberNode(d);
@@ -231,52 +234,43 @@ final class JsonNodeConverter {
     }
 
     /**
-     * Converts a tree read into an untyped target ({@code Object}, the values of a
-     * {@code Map<String, Object>}): a section becomes an in-memory configuration, a list a
-     * {@code List}, and a scalar its Java value (E14, rule S1).
-     *
-     * @param node the tree Jackson read
-     * @return the value of the configuration
+     * An int node that remembers that the configuration held a {@code Byte}: Jackson reads it as
+     * any int node, and {@link #numberValue()} gives the {@code Byte} back.
      */
-    @Nullable
-    Object toUntyped(@NotNull JsonNode node) {
-        // a value read is not a value written: the format of a file does not apply, and the
-        // number is the one of the configuration (G3, J2)
-        if (node instanceof ObjectNode object) {
-            Config section = Config.inMemory();
-            for (Map.Entry<String, JsonNode> member : object.properties()) {
-                section.set(List.of(member.getKey()), toUntyped(member.getValue()));
-            }
-            return section;
+    static final class ByteNode extends IntNode {
+
+        private static final long serialVersionUID = 1L;
+
+        ByteNode(byte value) {
+            super(value);
         }
-        if (node instanceof ArrayNode array) {
-            List<Object> list = new ArrayList<>(array.size());
-            for (JsonNode element : array) {
-                list.add(toUntyped(element));
-            }
-            return list;
+
+        @Override
+        public Number numberValue() {
+            return (byte) intValue();
         }
-        if (node.isNull() || node.isMissingNode()) {
-            return null;
+    }
+
+    /**
+     * @return the bytes of a binary node as a list of {@code Byte}, which is how the default engine
+     *         writes an array of bytes
+     */
+    private static List<Object> bytesOf(BinaryNode binary) {
+        byte[] bytes = binary.binaryValue();
+        List<Object> list = new ArrayList<>(bytes.length);
+        for (byte b : bytes) {
+            list.add(b);
         }
-        if (node.isBoolean()) {
-            return node.booleanValue();
-        }
-        if (node.isString()) {
-            return node.stringValue();
-        }
-        if (node instanceof NumericNode) {
-            return node.numberValue();
-        }
-        if (node instanceof POJONode pojo) {
-            return pojo.getPojo();
-        }
-        return node.toString();
+        return list;
     }
 
     @Nullable
     private Object toValue(JsonNode node, Supplier<? extends Config> sectionFactory,
                            ConfigFormat<?> format, List<Object> path) {
+        if (node instanceof BinaryNode binary) {
+            checkSupported(format, Byte.class, path);
+            return bytesOf(binary);
+        }
         if (node instanceof ObjectNode object) {
             Config section = sectionFactory.get();
             writeMembers(object, section, path);
@@ -299,6 +293,10 @@ final class JsonNodeConverter {
 
     @Nullable
     private Object toMember(JsonNode node, Config destination, List<Object> path) {
+        if (node instanceof BinaryNode binary) {
+            checkSupported(destination.configFormat(), Byte.class, path);
+            return bytesOf(binary);
+        }
         if (node instanceof ObjectNode object) {
             Config section = destination.createSubConfig();
             writeMembers(object, section, path);

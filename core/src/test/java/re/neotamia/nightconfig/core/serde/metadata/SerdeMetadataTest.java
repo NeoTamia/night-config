@@ -27,11 +27,14 @@ import re.neotamia.nightconfig.core.serde.annotations.SerdePhase;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Objects;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -536,6 +539,45 @@ class SerdeMetadataTest {
         assertEquals(refusal.getMessage(), onRead.getMessage());
         assertSame(refusal, onRead.getCause());
         assertEquals(List.of("home", "label"), onRead.getConfigPath());
+    }
+
+    // ====== limits of the walk ======
+
+    /** Sections with metadata held by a set, which orders its elements in its own way. */
+    public static final class SetHolder {
+        public Set<Place> places = new LinkedHashSet<>();
+    }
+
+    @Test
+    void theSectionsWithMetadataOfASetAreRefusedOnReadWithThePath() {
+        Config source = Config.inMemory();
+        Config place = source.createSubConfig();
+        place.set(List.of("label"), "spawn");
+        source.set(List.of("places"), new ArrayList<>(List.of(place)));
+        SetHolder read = new SetHolder();
+        read.places.add(new Place("spawn"));
+
+        ReadPlan plan = SerdeMetadata.of(DESCRIBER).planRead(source, SetHolder.class);
+        assertTrue(plan.omits(List.of("places", 0, "height")));
+
+        SerdeException error = assertThrows(SerdeException.class, () -> plan.complete(read));
+        assertEquals(List.of("places"), error.getConfigPath());
+        assertTrue(error.getMessage().contains(LinkedHashSet.class.getName()),
+                error.getMessage());
+    }
+
+    @Test
+    void theCommentsOfAListOfSectionsAtTheRootAreNotPlaced() {
+        // known gap: WritePlan.applyComments takes the configuration written at the root, and a
+        // list at the root is not one, so the comments of its sections are not placed
+        List<Place> places = List.of(new Place("spawn"));
+
+        Object written = naive.serialize(places, CommentedConfig::inMemory);
+
+        assertTrue(written instanceof List<?>, String.valueOf(written));
+        CommentedConfig first = (CommentedConfig) ((List<?>) written).get(0);
+        assertEquals("spawn", first.get(List.of("label")));
+        assertNull(first.getComment(List.of("label")));
     }
 
     // ====== helpers ======

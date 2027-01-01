@@ -892,7 +892,7 @@ with their equivalent.
   be paired with the entries of the configuration; `complete` raises a `SerdeException` at the path
   rather than apply it to the wrong element (only when a section of that collection has metadata).
   **Commit (T034 to T036)**: `feat(core): apply serde metadata annotations with any engine`.
-- [ ] T037 [US2] Write in `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/`:
+- [X] T037 [US2] Write in `serde-gson/src/test/java/re/neotamia/nightconfig/serde/gson/`:
   - `GsonMetadataTest.java`: extends `AbstractMetadataEquivalenceTest` with
     `GsonSerdeEngine.builder(new Gson()).namingStrategy(s).build().serdeContext()`;
   - `GsonNamingBridgeTest.java` (FR-042): `maxHP` → `max-hp` with the bridge, and `max-h-p` with
@@ -912,12 +912,19 @@ with their equivalent.
 
   **Expected red**: `./gradlew :serde-gson:compileTestJava` fails (`namingStrategy`,
   `GsonNamingBridge` absent). Depends on T034 and T036.
-- [ ] T038 [US2] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonNamingBridge.java`
+  **Log**: red observed, `cannot find symbol` on `namingStrategy(NamingStrategy)` and
+  `GsonNamingBridge`. Added, on the decision of the review: `GsonMetadataLimitsTest` pins the known
+  gaps (metadata of a class the probe cannot describe not applied; a `Set` of sections with
+  metadata refused on read at its path; comments of a list of sections at the root not placed),
+  and `SerdeMetadataTest` pins the last two in `core`.
+- [X] T038 [US2] Create `serde-gson/src/main/java/re/neotamia/nightconfig/serde/gson/GsonNamingBridge.java`
   (public, contract G9, data-model `GsonNamingBridge.strategy`) and add
   `Builder.namingStrategy(NamingStrategy)` to `GsonSerdeEngine` (data-model `Instance.naming`).
   **Done when**: `./gradlew :serde-gson:test --tests '*GsonNamingBridgeTest*'` succeeds (lower
   bound; both bounds in T040), except the US2-6 case if it depends on T040. Depends on T037.
-- [ ] T039 [US2] In `GsonKeyDescriber.java`, raise the errors of FR-019 (contract engine-modules
+  **Log**: 6 of 7 green; `aSerdeConfigWithoutKeyFollowsTheStrategyLikeTheDefaultEngine` needs the
+  comments of T040 (and its model had to be public for the default engine to read it).
+- [X] T039 [US2] In `GsonKeyDescriber.java`, raise the errors of FR-019 (contract engine-modules
   § 4, Gson column; key-access K5: path `[key of the field]`).
   **Done when**: `./gradlew :serde-gson:test --tests '*GsonForbiddenAnnotationsTest*'` succeeds
   for the `describe` cases (lower bound; both bounds in T040). Depends on T038.
@@ -925,7 +932,12 @@ with their equivalent.
   when one member is to blame (`GsonKeyAccessTest.BrokenHolder`: a field adapter that refuses to
   write). The probe has the candidate key when it fails on read, and could give the path; this task
   adds the paths of the annotations, so it adds that one too, with a test.
-- [ ] T040 [US2] Integrate the layer in `GsonSerdeEngine` (contract metadata-layer § 4, G7;
+  **Log**: the 12 `describe` cases and the probe path green (13 of 38); the conversion cases wait
+  for T040. The probe writes the fresh instance again through a `JsonWriter` that notes the key of
+  the member of the root being written, so `BrokenHolder` fails at `[broken]`
+  (`aFieldThatRefusesTheProbeIsNamedInThePath`). The FR-019 refusal is a subclass of
+  `SerdeException` (`DefaultEngineAnnotations.Refusal`), so that the engine tells it apart (T040).
+- [X] T040 [US2] Integrate the layer in `GsonSerdeEngine` (contract metadata-layer § 4, G7;
   data-model `GsonSerdeEngine.metadata`): `planWrite`, replacement in place in
   `JsonTreeConverter` (the replacement is converted by `serialize` of the engine with the declared type of the
   field), `applyComments`; `planRead` / `planReadInto`, omissions during the building of the tree,
@@ -935,6 +947,16 @@ with their equivalent.
   nothing, then `./gradlew test-everything japicmp --continue` without new failure. Depends on
   T039.
   **Commit (T037 to T040)**: `feat(serde-gson): apply the fork's metadata and naming strategy with Gson`.
+  **Log**: a first integration made 10 existing tests red (`GsonErrorTest` l. 313, 326, 339, 398,
+  508, 742, 1021, 1032; `GsonConversionTest` l. 690, 1882): the layer surfaced every refusal of
+  the describer (M9), so a class the probe cannot instantiate no longer converted with the error
+  and path of Gson. Decision of the review (option A): the engine gives the layer a describer that
+  lets the FR-019 refusals through and answers the other refusals as an opaque value, kept in the
+  `unreadable` set so a type is probed once; contract M9 and G7 amended, with the known gap. The
+  replacement of a default value is converted from the tree Gson writes for the declared type of
+  the field (`Decisions.replacementTree`, beside the existing `replacementFor`, which an existing
+  test uses). `:serde-gson:check --rerun-tasks` exit 0: `test` 931 tests (46 skipped),
+  `gsonUpperBound` 931 tests (42 skipped); the JPMS grep finds nothing.
 - [ ] T041 [P] [US2] Document the Gson module (FR-033, SC-007):
   - `README.md`: new section "Gson engine" after "SerdeContext: Type-Aware Config
     Operations": dependency `re.neotamia.night-config:serde-gson` and Gson provided by

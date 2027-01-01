@@ -40,7 +40,7 @@ final class ConstraintLocator extends ConstraintWalker {
     private final List<AssertionFailure> selfFailures = new ArrayList<>();
     private final Map<Object, Map<Field, Integer>> occurrences = new IdentityHashMap<>();
     /** The view each instance was walked with (its declared class, or its runtime class). */
-    private final Map<Object, Class<?>> views = new IdentityHashMap<>();
+    private final Map<Object, List<Class<?>>> views = new IdentityHashMap<>();
     private final List<ConstraintViolation> located = new ArrayList<>();
     private final List<ConstraintViolation> notLocated = new ArrayList<>();
 
@@ -121,18 +121,26 @@ final class ConstraintLocator extends ConstraintWalker {
         locator.walkValue(root, rootType, source, false);
         List<ConstraintViolation> result = new ArrayList<>(locator.located);
         result.addAll(locator.notLocated);
+        // the tests the walk did not reach, judged per occurrence: each occurrence of an instance under a view that does not admit the field (a field
+        // only a subtype declares) accounts for one test left over, in the order of the conversion, never reported; a test beyond them (the write of
+        // an adapter) or of an instance never met is reported not located when the declared types of the root reach its class
+        Map<Object, Map<Field, Integer>> discarded = new IdentityHashMap<>();
         for (ConstraintCheck.Test test : frame.tests()) {
-            if (test.reached || test.violated.isEmpty()) {
+            if (test.reached) {
                 continue;
             }
-            // an instance the walk met was judged at each of its occurrences: an occurrence whose
-            // view admits the field consumed its test there, so a test left over comes from an
-            // occurrence whose view does not admit the field (a field only a subtype declares),
-            // never reported; an instance never met (behind an adapter) is reported not located
-            // when the declared types of the root reach its class
-            boolean reportable = !locator.views.containsKey(test.instance)
-                && closure.get().contains(test.instance.getClass());
-            if (reportable) {
+            int hidden = 0;
+            for (Class<?> view : locator.views.getOrDefault(test.instance, List.of())) {
+                if (!test.field.getDeclaringClass().isAssignableFrom(view)) {
+                    hidden++;
+                }
+            }
+            Map<Field, Integer> counts = discarded.computeIfAbsent(test.instance, i -> new HashMap<>());
+            int seen = counts.merge(test.field, 1, Integer::sum) - 1;
+            if (seen < hidden || test.violated.isEmpty()) {
+                continue;
+            }
+            if (closure.get().contains(test.instance.getClass())) {
                 for (Constraint constraint : test.violated) {
                     result.add(ConstraintViolation.of(List.of(), test.field, constraint,
                         test.value));
@@ -145,14 +153,12 @@ final class ConstraintLocator extends ConstraintWalker {
     @Override
     void visitSection(Object instance, TypeKeys.Section section, Class<?> view,
                       @Nullable Object source, boolean unconverted) {
-        views.putIfAbsent(instance, view);
+        views.computeIfAbsent(instance, i -> new ArrayList<>(1)).add(view);
         boolean tested = frame.tested(instance);
         boolean record = instance.getClass().isRecord();
-        // an instance a nested entry point of an evaluation converted: its assertions were
-        // evaluated there (E4); on read its constraints are still checked and its children walked
-        boolean noted = scope != null && scope.isConverted(instance);
-        if (direction == Direction.WRITE && !tested && !noted) {
-            // a write never checks what the engine did not convert: no skip evaluated twice
+        if (direction == Direction.WRITE && !tested) {
+            // a write never checks what the engine did not convert: no skip evaluated twice. The note of an evaluation on an instance a nested entry
+            // point converted is consulted on read only, where such an instance is self-checked without its assertions (E4)
             return;
         }
         boolean unconvertedHere = unconverted
@@ -188,7 +194,12 @@ final class ConstraintLocator extends ConstraintWalker {
                 if (value == INACCESSIBLE) {
                     return;
                 }
-                report(notLocated, List.of(), field, violatedBy(field, value), value);
+                // the absent-key rule of C3, when the source of the instance is known (an instance a nested entry point read from its section)
+                boolean implied = direction == Direction.READ && entrySource == ABSENT && entry.writeSkip() == KeyEntry.Skip.CONDITIONAL
+                    && missingDefault != null && !missingDefault.test(field, instance);
+                if (!implied) {
+                    report(notLocated, List.of(), field, violatedBy(field, value), value);
+                }
                 if (scope != null && direction == Direction.READ
                     && !scope.isConverted(instance)) {
                     for (EvaluationScope.Pending p : scope.evaluate(field, instance, value)) {
@@ -197,7 +208,7 @@ final class ConstraintLocator extends ConstraintWalker {
                     }
                 }
             }
-            walkValue(value, entry.valueType(), null, true);
+            walkValue(value, entry.valueType(), childSource, true);
             return;
         }
         if (direction == Direction.READ && record) {

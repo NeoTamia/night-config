@@ -180,15 +180,14 @@ public final class JacksonSerdeEngine
         JsonNode tree = toTree(value);
         Object written = writeConverter(plan, value)
                 .toConfigValue(tree, configSupplier, new ArrayList<>());
-        if (written instanceof Config config) {
-            plan.applyComments(config);
-        }
+        // also for a value that is not a configuration (a list of sections): the constraints that wait for the keys written are decided here (M10)
+        plan.applyComments(written);
         return written;
     }
 
     @Override
     public void serializeFields(@NotNull Object source, @NotNull Config destination) {
-        WritePlan plan = metadata.planWrite(source);
+        WritePlan plan = metadata.planWrite(source, destination);
         JsonNode tree = toTree(source);
         if (!(tree instanceof ObjectNode object)) {
             throw new SerdeException(source.getClass().getName()

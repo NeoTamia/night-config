@@ -310,7 +310,8 @@ Rules (research R8, R11, R12):
     such an error before any failed assertion; when a candidate precedes the first failed assertion, the
     default engine stops at that assertion (or the written candidate) before converting the later field,
     so the two differ (third divergence, M13). `serialize` discards its result
-    (R8, R20).
+    (R8, R20). `serialize` calls `WritePlan.applyComments(Object)` with its result whatever its type, so the candidates of a root that is not a
+    configuration (a list of sections) are decided on the sections of the written list.
 - M11. `SerdeMetadata.planRead` and `planReadInto`: `checkDeclarations(target)` first; `planReadInto`
   also takes the snapshot of the destination (R8b).
 - M12. `ReadPlan.complete(result)`: after the defaults and the assertions, the walk in the read direction
@@ -514,6 +515,9 @@ Rules:
     that passes at one path and fails at another is located correctly; pre-order or post-order does not
     change the count, since two occurrences of one instance are in disjoint subtrees and a read builds a
     new instance for each occurrence;
+  - **asymmetry**: a field of an instance that a nested entry point of an evaluation converted, and that this entry point skipped, has its
+    constraints checked by the walk (not located), while its assertions are not evaluated: the note of the scope on that instance stops the
+    assertions only (E4);
   - **self-check, on read only**: the walk checks the described entries of an instance that the engine
     did not convert itself (no field of it tested by the hook: built by a deserializer of the developer, the
     `BadShape` of an open type), as it checks the record components. On write it never does: a section

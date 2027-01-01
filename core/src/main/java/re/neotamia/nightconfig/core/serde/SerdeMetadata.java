@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.core.serde;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 import java.lang.reflect.Type;
@@ -66,7 +67,23 @@ public final class SerdeMetadata {
      *                              section in front of the path of its error
      */
     public @NotNull WritePlan planWrite(@Nullable Object source) {
-        return walker.planWrite(source);
+        return walker.planWrite(source, null);
+    }
+
+    /**
+     * Resolves the metadata of a value written into an existing configuration, with the check of its constraints (contract M10): as
+     * {@link #planWrite(Object)}, and the destination is kept in a snapshot, so that a violation that waits for the conversion restores it before the
+     * error of {@link WritePlan#applyComments(Object)}.
+     *
+     * @param source      the value about to be written, or null
+     * @param destination the configuration written into
+     * @return the plan of the write
+     * @throws SerdeConstraintException if the value violates a constraint, decided before the conversion
+     * @throws SerdeAssertException     if an assertion fails, decided before the conversion
+     */
+    public @NotNull WritePlan planWrite(@Nullable Object source, @NotNull Config destination) {
+        Objects.requireNonNull(destination, "destination");
+        return walker.planWrite(source, destination);
     }
 
     /**
@@ -83,7 +100,7 @@ public final class SerdeMetadata {
     public @NotNull ReadPlan planRead(@NotNull Object source, @NotNull Type target) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(target, "target");
-        return walker.planRead(source, target);
+        return walker.planRead(source, target, null);
     }
 
     /**
@@ -100,6 +117,6 @@ public final class SerdeMetadata {
                                           @NotNull Object destination) {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(destination, "destination");
-        return walker.planRead(source, destination.getClass());
+        return walker.planRead(source, destination.getClass(), destination);
     }
 }

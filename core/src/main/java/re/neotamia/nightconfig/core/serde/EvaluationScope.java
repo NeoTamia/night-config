@@ -112,6 +112,21 @@ final class EvaluationScope {
         return scope;
     }
 
+    /**
+     * Claims the active scope for the metadata layer (E3, E4), which knows no engine: the first plan of the evaluation claims it, the later ones
+     * behave as outside a scope.
+     *
+     * @return the scope, or null if there is none or if it is already claimed
+     */
+    static @Nullable EvaluationScope claimAny() {
+        EvaluationScope scope = active();
+        if (scope == null || scope.claimed) {
+            return null;
+        }
+        scope.claimed = true;
+        return scope;
+    }
+
     /** @return what the scope collected, as the partial evaluation of a stopped call */
     ModelEvaluation partial() {
         return new ModelEvaluation(null, failures, violations, phase);

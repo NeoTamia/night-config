@@ -5,9 +5,7 @@ import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.annotations.SerdePhase;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Type;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -60,7 +58,7 @@ public final class SerdeEvaluator {
             result = deserializer.deserialize(source, type);
             if (!scope.constraintsChecked) {
                 // an engine that checks no constraint itself: walk the result
-                ReadWalker walker = new ReadWalker(describer);
+                ReadConstraintWalker walker = new ReadConstraintWalker(describer);
                 walker.walkValue(result, type, source, false);
                 scope.violations.addAll(walker.violations);
             }
@@ -103,50 +101,5 @@ public final class SerdeEvaluator {
         }
         return new ModelEvaluation(null, scope.failures, scope.violations,
             SerdePhase.SERIALIZING);
-    }
-
-    /** The walk of a read, for an engine that checks no constraint itself (E4). */
-    private static final class ReadWalker extends ConstraintWalker {
-        private static final ObjectDeserializer DEFAULTS = ObjectDeserializer.blankBuilder()
-            .build();
-        final List<ConstraintViolation> violations = new ArrayList<>();
-
-        ReadWalker(ConfigKeyDescriber describer) {
-            super(Direction.READ, describer);
-        }
-
-        @Override
-        void visitSection(Object instance, TypeKeys.Section section, Class<?> view,
-                          @Nullable Object source, boolean unconverted) {
-            for (KeyEntry entry : section.entries()) {
-                Field field = entry.field();
-                if (field == null || skippedAlways(entry)) {
-                    continue;
-                }
-                Object entrySource = entrySource(source, entry);
-                if (entrySource == ABSENT && entry.writeSkip() == KeyEntry.Skip.CONDITIONAL
-                    && DEFAULTS.findDefaultValueSupplier(null, field, instance) == null) {
-                    continue; // the value implied by a key skipped on write, not a value read
-                }
-                Object value = read(field, instance);
-                if (value == INACCESSIBLE) {
-                    continue;
-                }
-                path.add(entry.key());
-                try {
-                    if (value != null) {
-                        for (FieldConstraints.Constraint constraint
-                            : SerdeConstraints.of(field).violatedBy(value)) {
-                            violations.add(ConstraintViolation.of(currentPath(), field,
-                                constraint, value));
-                        }
-                    }
-                    walkValue(value, entry.valueType(), entrySource == ABSENT ? null : entrySource,
-                        false);
-                } finally {
-                    path.remove(path.size() - 1);
-                }
-            }
-        }
     }
 }

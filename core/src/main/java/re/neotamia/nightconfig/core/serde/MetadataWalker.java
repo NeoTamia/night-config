@@ -2,6 +2,7 @@ package re.neotamia.nightconfig.core.serde;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.NullObject;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAssert;
@@ -62,17 +63,41 @@ final class MetadataWalker {
     // ====== write ======
 
     @NotNull
-    WritePlan planWrite(@Nullable Object source) {
+    WritePlan planWrite(@Nullable Object source, @Nullable Config destination) {
+        if (source != null) {
+            ConstraintCheck.checkDeclarationsOfValue(source);
+        }
+        EvaluationScope scope = EvaluationScope.claimAny();
         Map<List<Object>, Object> replacements = new HashMap<>();
         Map<List<Object>, String> comments = new LinkedHashMap<>();
         Set<Object> onPath = Collections.newSetFromMap(new IdentityHashMap<>());
-        walkWrite(source, List.of(), onPath, replacements, comments);
-        return new WritePlan(replacements, comments);
+        WriteChecks checks = new WriteChecks(scope);
+        walkWrite(source, null, List.of(), onPath, replacements, comments, checks);
+        WritePlan plan = new WritePlan(replacements, comments, checks, destination == null ? null : new ConstraintCheck.WriteSnapshot(destination));
+        plan.decideBeforeConversion();
+        return plan;
     }
 
-    private void walkWrite(@Nullable Object value, List<Object> path, Set<Object> onPath,
-                           Map<List<Object>, Object> replacements,
-                           Map<List<Object>, String> comments) {
+    /**
+     * The constraints and the assertions of a write, in field order (contract M10): the violations, the candidates (violations of an entry whose
+     * inclusion the engine decides) and the failed assertions, kept without raising until the error can be chosen.
+     */
+    static final class WriteChecks {
+        /** One failure of an entry: its violations, or its failed assertion. */
+        record Failure(List<Object> path, Field field, @Nullable Object value, List<FieldConstraints.Constraint> violated, boolean candidate,
+                       @Nullable RuntimeException assertion, List<EvaluationScope.Pending> pending) {
+        }
+
+        final @Nullable EvaluationScope scope;
+        final List<Failure> failures = new ArrayList<>();
+
+        WriteChecks(@Nullable EvaluationScope scope) {
+            this.scope = scope;
+        }
+    }
+
+    private void walkWrite(@Nullable Object value, @Nullable Type declared, List<Object> path, Set<Object> onPath, Map<List<Object>, Object> replacements,
+                           Map<List<Object>, String> comments, WriteChecks checks) {
         if (isLeaf(value)) {
             return;
         }
@@ -85,26 +110,27 @@ final class MetadataWalker {
         try {
             TypeKeys keys = describe(value.getClass(), path);
             if (keys instanceof TypeKeys.Section section) {
-                writeSection(value, section, path, onPath, replacements, comments);
+                // the constraints follow the declared view of the value (contract C4)
+                Class<?> view = ConstraintWalker.viewOf(declared, value.getClass());
+                writeSection(value, section, view, path, onPath, replacements, comments, checks);
             } else if (keys instanceof TypeKeys.Value single) {
                 if (single.reason() == TypeKeys.Value.Reason.COLLECTION
                         && !isPrimitiveArray(value)) {
                     int index = 0;
+                    Type elementType = declared == null ? null : elementTypeOf(declared);
                     for (Object element : elementsOf(value)) {
                         // a scalar holds no metadata: its path is never built
                         if (!isLeaf(element)) {
-                            walkWrite(element, append(path, index), onPath, replacements,
-                                    comments);
+                            walkWrite(element, elementType, append(path, index), onPath, replacements, comments, checks);
                         }
                         index++;
                     }
                 } else if (single.reason() == TypeKeys.Value.Reason.MAP
                         && value instanceof Map<?, ?> map) {
+                    Type valueType = declared == null ? null : typeArgument(declared, Map.class, 1);
                     for (Map.Entry<?, ?> entry : map.entrySet()) {
                         if (!isLeaf(entry.getValue())) {
-                            walkWrite(entry.getValue(),
-                                    append(path, String.valueOf(entry.getKey())), onPath,
-                                    replacements, comments);
+                            walkWrite(entry.getValue(), valueType, append(path, String.valueOf(entry.getKey())), onPath, replacements, comments, checks);
                         }
                     }
                 }
@@ -114,9 +140,8 @@ final class MetadataWalker {
         }
     }
 
-    private void writeSection(Object owner, TypeKeys.Section section, List<Object> path,
-                              Set<Object> onPath, Map<List<Object>, Object> replacements,
-                              Map<List<Object>, String> comments) {
+    private void writeSection(Object owner, TypeKeys.Section section, Class<?> view, List<Object> path, Set<Object> onPath,
+                              Map<List<Object>, Object> replacements, Map<List<Object>, String> comments, WriteChecks checks) {
         for (KeyEntry entry : section.entries()) {
             Field field = entry.field();
             if (field == null || entry.writeSkip() == KeyEntry.Skip.ALWAYS) {
@@ -137,23 +162,74 @@ final class MetadataWalker {
                 replacements.put(entryPath, value);
             }
 
-            checkAssertions(field, owner, value, SerdePhase.SERIALIZING, entryPath, "");
+            // the constraints of the field before its assertions, as the default engine (M10, R20); a field only a subtype of the declared view
+            // declares is never checked (C4)
+            boolean candidate = entry.writeSkip() == KeyEntry.Skip.CONDITIONAL;
+            List<FieldConstraints.Constraint> violated = field.getDeclaringClass().isAssignableFrom(view) ? violatedBy(field, value, entryPath) : List.of();
+            if (!violated.isEmpty()) {
+                checks.failures.add(new WriteChecks.Failure(entryPath, field, value, violated, candidate, null, List.of()));
+            }
+            if (checks.scope != null) {
+                List<EvaluationScope.Pending> pending = checks.scope.evaluate(field, owner, value);
+                if (!pending.isEmpty()) {
+                    checks.failures.add(new WriteChecks.Failure(entryPath, field, value, List.of(), false, null, pending));
+                }
+            } else {
+                try {
+                    checkAssertions(field, owner, value, SerdePhase.SERIALIZING, entryPath, "");
+                } catch (SerdeAssertException e) {
+                    checks.failures.add(new WriteChecks.Failure(entryPath, field, value, List.of(), false, e, List.of()));
+                }
+            }
 
             String comment = commentOf(field);
             if (comment != null) {
                 comments.put(entryPath, comment);
             }
-            walkWrite(value, entryPath, onPath, replacements, comments);
+            walkWrite(value, entry.valueType(), entryPath, onPath, replacements, comments, checks);
+        }
+    }
+
+    /** The constraints of a field that refuse a value; an error of the check (a pattern that exhausted the stack) at the path of the entry. */
+    static List<FieldConstraints.Constraint> violatedBy(Field field, @Nullable Object value, List<Object> path) {
+        FieldConstraints constraints = SerdeConstraints.of(field);
+        try {
+            return constraints.violatedBy(value);
+        } catch (SerdeException e) {
+            throw new SerdeException(ConstraintViolation.displayPath(path, field) + ": " + e.getMessage(), null, path);
         }
     }
 
     // ====== read ======
 
     @NotNull
-    ReadPlan planRead(@NotNull Object source, @NotNull Type target) {
+    ReadPlan planRead(@NotNull Object source, @NotNull Type target, @Nullable Object destination) {
+        // the declarations of the target first (M11), and the state of the destination to restore (R8b)
+        ConstraintCheck.checkDeclarations(target);
+        EvaluationScope scope = EvaluationScope.claimAny();
+        ConstraintCheck.ReadSnapshot snapshot = destination != null && scope == null && ConstraintCheck.mayReachConstraint(target)
+            ? new ConstraintCheck.ReadSnapshot(destination, describer) : null;
         Map<List<Object>, SerdeDefault> omitted = new HashMap<>();
         Node root = walkRead(source, target, List.of(), omitted);
-        return new ReadPlan(root, omitted);
+        return new ReadPlan(root, omitted, source, target, describer, snapshot, scope);
+    }
+
+    /** The evaluation a completion records its assertion failures into, while it runs (E3). */
+    private static final ThreadLocal<EvaluationScope> COMPLETING = new ThreadLocal<>();
+
+    /** Completes a read, in the evaluation of the plan if any. */
+    static void complete(Node root, Object result, @Nullable EvaluationScope scope) {
+        EvaluationScope previous = COMPLETING.get();
+        COMPLETING.set(scope);
+        try {
+            root.complete(result);
+        } finally {
+            if (previous == null) {
+                COMPLETING.remove();
+            } else {
+                COMPLETING.set(previous);
+            }
+        }
     }
 
     private @Nullable Node walkRead(@Nullable Object raw, Type declared, List<Object> path,
@@ -290,8 +366,13 @@ final class MetadataWalker {
                 // message of the layer is the same (rule M3)
                 String suffix = omitted == null && nullValue
                         ? " (implied by its missing key, skipped on save)" : "";
-                checkAssertions(field, instance, read(field, instance, path),
-                        SerdePhase.DESERIALIZING, path, suffix);
+                EvaluationScope scope = COMPLETING.get();
+                if (scope != null) {
+                    // an evaluation: every failed condition is recorded at its path, the read goes on (E3)
+                    scope.addFailures(path, field, scope.evaluate(field, instance, read(field, instance, path)));
+                } else {
+                    checkAssertions(field, instance, read(field, instance, path), SerdePhase.DESERIALIZING, path, suffix);
+                }
             }
         }
     }

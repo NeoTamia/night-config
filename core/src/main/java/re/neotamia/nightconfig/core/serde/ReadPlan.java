@@ -4,6 +4,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDefault;
 
+import java.lang.reflect.Type;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,9 +31,30 @@ public final class ReadPlan {
     /** The default value that replaces each omitted entry. */
     private final Map<List<Object>, SerdeDefault> omitted;
 
-    ReadPlan(@Nullable MetadataWalker.Node root, @NotNull Map<List<Object>, SerdeDefault> omitted) {
+    /** The raw source of the read, followed by the check of the constraints (R8). */
+    private final Object source;
+
+    /** The target type of the read. */
+    private final Type target;
+
+    /** The describer whose keys the check of the constraints walks. */
+    private final ConfigKeyDescriber describer;
+
+    /** The destination of {@code planReadInto}, restored on a constraint error (R8b); null otherwise. */
+    private final @Nullable ConstraintCheck.ReadSnapshot snapshot;
+
+    /** The evaluation this plan records into (E3), null for a normal read. */
+    private final @Nullable EvaluationScope scope;
+
+    ReadPlan(@Nullable MetadataWalker.Node root, @NotNull Map<List<Object>, SerdeDefault> omitted, @NotNull Object source, @NotNull Type target,
+             @NotNull ConfigKeyDescriber describer, @Nullable ConstraintCheck.ReadSnapshot snapshot, @Nullable EvaluationScope scope) {
         this.root = root;
         this.omitted = omitted;
+        this.source = source;
+        this.target = target;
+        this.describer = describer;
+        this.snapshot = snapshot;
+        this.scope = scope;
     }
 
     /**
@@ -52,14 +74,44 @@ public final class ReadPlan {
      * section reachable from it. The fields of a section are checked before the field that holds
      * it (post-order, rule M3), like the default engine does.
      *
+     * <p>
+     * Then the constraints of the result are checked, in the read direction, with the source of the read (contract M12): a violation raises a
+     * {@link SerdeConstraintException}, after the destination of {@link SerdeMetadata#planReadInto} is restored to its state before the read. In an
+     * evaluation, the assertion failures and the violations are recorded instead, and nothing is restored (E3).
+     *
      * @param result the object the engine built, or the destination it filled
-     * @throws SerdeAssertException if an assertion fails, with the path of the entry
-     * @throws SerdeException       if a default value provider is invalid or fails
+     * @throws SerdeAssertException     if an assertion fails, with the path of the entry
+     * @throws SerdeConstraintException if a value read violates a constraint
+     * @throws SerdeException           if a default value provider is invalid or fails, or if a declaration met by the check is inconsistent
      */
     public void complete(@NotNull Object result) {
         Objects.requireNonNull(result, "result");
         if (root != null) {
-            root.complete(result);
+            MetadataWalker.complete(root, result, scope);
+        }
+        if (scope == null && !ConstraintCheck.mayReachConstraint(target)) {
+            return;
+        }
+        ReadConstraintWalker walker = new ReadConstraintWalker(describer);
+        try {
+            walker.walkValue(result, target, source, false);
+        } catch (SerdeException e) {
+            if (scope == null && snapshot != null) {
+                snapshot.restore(e);
+            }
+            throw e;
+        }
+        if (scope != null) {
+            scope.violations.addAll(walker.violations);
+            scope.constraintsChecked = true;
+            return;
+        }
+        if (!walker.violations.isEmpty()) {
+            SerdeConstraintException error = new SerdeConstraintException(walker.violations);
+            if (snapshot != null) {
+                snapshot.restore(error);
+            }
+            throw error;
         }
     }
 }

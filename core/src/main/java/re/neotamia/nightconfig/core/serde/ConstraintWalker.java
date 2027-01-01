@@ -112,6 +112,9 @@ abstract class ConstraintWalker {
         try {
             if (value instanceof Collection<?> collection) {
                 Type element = elementType(declared, false);
+                if (element instanceof Class<?> c && ConstraintCheck.isClosedLeaf(c)) {
+                    return; // a collection of scalars holds no section: it is never iterated
+                }
                 int index = 0;
                 for (Object item : collection) {
                     walkChild(index, item, element, elementSource(source, index), unconverted);
@@ -126,6 +129,9 @@ abstract class ConstraintWalker {
                 }
             } else if (value instanceof Map<?, ?> map) {
                 Type element = elementType(declared, true);
+                if (element instanceof Class<?> c && ConstraintCheck.isClosedLeaf(c)) {
+                    return;
+                }
                 for (Map.Entry<?, ?> entry : map.entrySet()) {
                     String key = String.valueOf(entry.getKey());
                     walkChild(key, entry.getValue(), element, valueSource(source, key),
@@ -197,16 +203,12 @@ abstract class ConstraintWalker {
         if (declared instanceof GenericArrayType a) {
             return a.getGenericComponentType();
         }
-        if (declared instanceof ParameterizedType p && p.getRawType() instanceof Class<?> raw) {
-            Type[] arguments = p.getActualTypeArguments();
-            if (mapValue && Map.class.isAssignableFrom(raw) && arguments.length == 2) {
-                return arguments[1];
-            }
-            if (!mapValue && Iterable.class.isAssignableFrom(raw) && arguments.length == 1) {
-                return arguments[0];
-            }
+        if (declared == null) {
+            return null;
         }
-        return null;
+        // resolved along the hierarchy of the type: a class that extends LinkedList<String> holds strings
+        Type found = mapValue ? MetadataWalker.typeArgument(declared, Map.class, 1) : MetadataWalker.typeArgument(declared, Iterable.class, 0);
+        return found == Object.class ? null : found;
     }
 
     /** @return true if the entry is skipped always in the direction of the walk */

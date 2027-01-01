@@ -957,7 +957,7 @@ with their equivalent.
   the field (`Decisions.replacementTree`, beside the existing `replacementFor`, which an existing
   test uses). `:serde-gson:check --rerun-tasks` exit 0: `test` 931 tests (46 skipped),
   `gsonUpperBound` 931 tests (42 skipped); the JPMS grep finds nothing.
-- [ ] T041 [P] [US2] Document the Gson module (FR-033, SC-007):
+- [X] T041 [P] [US2] Document the Gson module (FR-033, SC-007):
   - `README.md`: new section "Gson engine" after "SerdeContext: Type-Aware Config
     Operations": dependency `re.neotamia.night-config:serde-gson` and Gson provided by
     the environment (addition of Gson outside Minecraft); table of the Gson versions and of the Minecraft
@@ -982,6 +982,12 @@ with their equivalent.
 
   **Done when**: `grep -q GsonSerdeEngine README.md && ! grep -q 'new GsonSerializer' README.md && grep -q 'gsonUpperBound' CONTRIBUTING.md`.
   **Commit**: `docs(serde-gson): document the Gson engine`. Depends on T040.
+  **Log**: the `Done when` command exits 0. Also documented, next to the limits of R12, on the
+  decision of the review of T040: the metadata of a class the probe cannot describe is not
+  applied, a `Set` of sections with metadata is refused on read, the comments of a list of
+  sections at the root of a write are not placed (pinned by `GsonMetadataLimitsTest`); and the
+  gaps E15 (`NaN`) and E16 (decimal towards `float`). The Gson details already in "Using another
+  serialization engine" (written in Phase 3) stay where they are.
 
 **Checkpoint**: the Gson module is complete (US1, US3, US2): shippable alone (FR-030). This is the
 unblocking of NTConfig `003-serialization-engines`.

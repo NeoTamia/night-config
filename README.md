@@ -28,6 +28,7 @@ It supports the following formats:
   - [Serde System: Advanced Serialization/Deserialization](#serde-system-advanced-serializationdeserialization)
   - [TypeAdapter: Custom Generic Type Handling](#typeadapter-custom-generic-type-handling)
   - [SerdeContext: Type-Aware Config Operations](#serdecontext-type-aware-config-operations)
+  - [Gson engine](#gson-engine)
   - [Concurrent Configurations](#concurrent-configurations)
 - [Modules and Dependencies](#modules-and-dependencies)
 - [Running the Examples](#running-the-examples)
@@ -842,14 +843,13 @@ config.close();
 ### Using another serialization engine
 
 A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
-`ConfigDeserializer` - for example engines backed by Gson or Jackson - and every typed operation
-goes through them:
+`ConfigDeserializer` - for example the engine of the Gson module, see [Gson engine](#gson-engine) -
+and every typed operation goes through them:
 
 ```java
-ConfigSerializer serializer = new GsonSerializer(gson);
-ConfigDeserializer deserializer = new GsonDeserializer(gson);
+GsonSerdeEngine engine = GsonSerdeEngine.of(gson);
 
-SerdeContext ctx = new SerdeContext(serializer, deserializer);
+SerdeContext ctx = new SerdeContext(engine, engine); // or engine.serdeContext()
 Config config = Config.inMemory();
 config.setSerdeContext(ctx);
 ```
@@ -991,6 +991,161 @@ Numbers keep the type their literal is written with: `100` is read as an `Intege
 
 ---
 
+## Gson engine
+
+The `serde-gson` module converts your objects with the Gson of your environment, so that the
+annotations and the adapters you already use with Gson (`@SerializedName`, `@Expose`,
+`@JsonAdapter`, `TypeAdapter`, `InstanceCreator`, ...) apply to your configuration files, in every
+format of the fork. The comments, the default values, the assertions and the naming strategy of
+the fork are applied on top of it.
+
+### Dependency
+
+Gson is not a dependency of the module: it is provided by the environment (Minecraft, a server),
+and neither the POM nor the Gradle metadata of `serde-gson` cite it. Outside such an environment,
+add Gson yourself.
+
+```kotlin
+dependencies {
+    implementation("re.neotamia.night-config:serde-gson:VERSION")
+    // only outside Minecraft or a server that provides Gson
+    implementation("com.google.code.gson:gson:2.10.1")
+}
+```
+
+The module is compiled against Gson 2.10.1 and tested against 2.10.1 and 2.15.0, the bounds of the
+supported range, which follow the Gson of the Minecraft versions that can load the fork:
+
+| Minecraft | Gson |
+|-----------|------|
+| 1.20.5 to 1.21.3 | 2.10.1 |
+| 1.21.4 to 1.21.10 | 2.11.0 |
+| 1.21.11 to 26.1.2 | 2.13.2 |
+| 26.2 and 26.3 | 2.14.0 |
+| 26.4 | 2.15.0 |
+
+Minecraft 1.20 to 1.20.4 run on Java 17 and cannot load the fork, which requires Java 21. How to
+raise a bound is described in [CONTRIBUTING.md](CONTRIBUTING.md#raising-the-supported-gson-version).
+
+Under NeoForge and Forge, Gson is loaded as a named module: the module refers to none of its internal
+packages, so it needs no `--add-exports`.
+
+### Build and attach the context
+
+```java
+Gson gson = new GsonBuilder()
+        .registerTypeAdapter(Color.class, new ColorAdapter())
+        .create();
+
+// the default naming of Gson (the Java names, or the policy of your instance)
+GsonSerdeEngine engine = GsonSerdeEngine.of(gson);
+
+// or with a naming strategy of the fork
+GsonSerdeEngine kebab = GsonSerdeEngine.builder(gson)
+        .namingStrategy(NamingStrategy.KEBAB_CASE)
+        .build();
+
+CommentedFileConfig config = CommentedFileConfig.of("settings.toml");
+config.load();
+config.setSerdeContext(kebab.serdeContext());
+
+Settings settings = config.getTyped("settings", Settings.class);
+config.setTyped("settings", settings); // comments, defaults and assertions of the fork applied
+```
+
+`serdeContext()` returns a new `SerdeContext` that reads and writes with the engine. The engine also
+implements `ConfigSerializer` and `ConfigDeserializer` directly (`serialize`, `serializeFields`,
+`deserialize`, `deserializeFields`, `deserializeToRecord`), and `ConfigKeyDescriber`, which gives
+the keys it writes and reads for a type.
+
+Your instance of Gson is never modified: the engine derives its own with `gson.newBuilder()`, which
+keeps every setting of yours, and only changes what the fork needs:
+
+- null fields are written (`serializeNulls()`), so that a `null` gives the same entry as with the
+  default engine;
+- numbers keep the Java type they are written with (`Integer`, `Long`, `Short`, `Byte`, `Float`,
+  `Double`), `BigInteger` and `BigDecimal` are written as text, and a decimal towards an integer is
+  refused unless it is whole (`3.0` is read as `3`, `3.5` is an error);
+- enums are strict: an unknown name is an error that lists the accepted names;
+- Gson does not build an object through `Unsafe` (`disableJdkUnsafe()`): a class without a usable
+  no-argument constructor needs an `InstanceCreator`, instead of being read half built;
+- the naming bridge, when you ask for it.
+
+The output options of your instance (indentation, HTML escaping) have no effect: the text of the
+file is written by the format of the fork.
+
+### `GsonNamingBridge`
+
+`GsonNamingBridge.of(strategy)` turns a `NamingStrategy` of the fork into a `FieldNamingStrategy` of
+Gson, for an instance you build yourself: it gives the same keys as the `namingStrategy` option of
+the builder.
+
+```java
+Gson gson = new GsonBuilder()
+        .setFieldNamingStrategy(GsonNamingBridge.of(NamingStrategy.KEBAB_CASE))
+        .create();
+```
+
+The bridge names every field by its Java name, a field that carries `@SerdeConfig` included, like
+the default engine. A `@SerializedName` wins over the bridge. The strategies of the fork and the
+policies of Gson differ: `NamingStrategy.KEBAB_CASE` names `maxHP` `max-hp`, where
+`FieldNamingPolicy.LOWER_CASE_WITH_DASHES` names it `max-h-p`, so a file written by the default
+engine in kebab-case is read back by the bridge, not by the policy.
+
+### Annotations of the fork with Gson
+
+`@SerdeComment`, `@SerdeDefault`, `@SerdeAssert`, and a `@SerdeConfig` that only fills `comments`,
+`defaults` or `asserts`, are applied with Gson as with the default engine. The annotations of the
+default engine that change a key or the presence of a field are refused, on key access as on every
+conversion, with a `SerdeException` that names the class, the field and the equivalent of Gson, at
+the path of the field:
+
+| Annotation of the default engine | Equivalent with Gson |
+|----------------------------------|----------------------|
+| `@SerdeKey("k")`, `@SerdeConfig(key = "k")` | `@SerializedName("k")` |
+| `@SerdeSkip` (`ALWAYS`), `@SerdeConfig(skip = ...)` | `transient`, or `@Expose` with `excludeFieldsWithoutExposeAnnotation()` |
+| `@SerdeSkipSerializingIf(ALWAYS)` | `@Expose(serialize = false)` |
+| `@SerdeSkipDeserializingIf(ALWAYS)` | `@Expose(deserialize = false)` |
+| `@SerdeSkip...` according to the value (`IS_NULL`, `IS_EMPTY`, `IS_MISSING`, `CUSTOM`) | none |
+
+An assertion that fails is a `SerdeAssertException` with the path of the entry, at any depth; the
+default engine wraps the one of a nested section in a `SerdeException`, with the same message.
+
+### Known gaps
+
+Compared with the default engine:
+
+- a key missing from the file, without a default value, leaves the field as the constructor built
+  it, where the default engine raises an error;
+- a `char` is written as a string, where the default engine writes a `Character`;
+- a dictionary with keys that are not text (`Map<Integer, String>`) is written with text keys and
+  read back, where the default engine raises an error;
+- a native date of TOML or YAML (`LocalDate`, ...) cannot be read, with or without an adapter, since
+  a JSON tree carries no date: the error names the path and the type. On write, an adapter of
+  yours writes what it produces (a string);
+- a numeric string is accepted for a number (`"3"` is read into an `int`);
+- `NaN` and the infinities are refused, unless your instance is built with
+  `serializeSpecialFloatingPointValues()`; a decimal towards a `float` is rounded, where the
+  default engine refuses a lossy conversion;
+- a record is read without its metadata (default values, assertions), like the default engine
+  does; it is written with them;
+- a class without a usable no-argument constructor is refused without an `InstanceCreator`;
+- polymorphism is out of scope: a field is read as its declared type.
+
+Key access (`describe`) needs fresh instances of a class to observe what Gson writes and reads.
+A class without a usable constructor, or whose constructor refuses the default values (a record
+with `requireNonNull` in its canonical constructor), cannot be described, nor enter a schema
+generated from the description, as long as an `InstanceCreator` does not return a valid instance.
+Such a class is still converted by Gson, but its metadata annotations (comments, default values,
+assertions) are not applied.
+
+Two more limits of the metadata layer: the sections with metadata of a `Set` (or of another
+collection that is not a list) are refused on read with the path of the collection, since its
+elements cannot be paired with the entries of the file; and when the root of a write is a list of
+sections (`serialize(List.of(section), ...)`), the comments of its sections are not placed.
+
+---
+
 ## Concurrent Configurations
 
 For multi-threaded applications, use thread-safe configurations from the `concurrent` package.
@@ -1052,6 +1207,7 @@ NightConfig is modular. Add only what you need:
 | `json` | JSON format support | `re.neotamia.night-config:json` |
 | `yaml` | YAML format support | `re.neotamia.night-config:yaml` |
 | `hocon` | HOCON format support | `re.neotamia.night-config:hocon` |
+| `serde-gson` | Conversion engine backed by Gson, provided by the environment ([Gson engine](#gson-engine)) | `re.neotamia.night-config:serde-gson` |
 
 ### Repository Configuration
 

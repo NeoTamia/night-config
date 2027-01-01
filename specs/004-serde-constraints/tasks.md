@@ -683,9 +683,10 @@ three modules).
 **Branch**: `feature/004-constraints-docs` · **Goal**: documentation (FR-060, FR-063, SC-007) and final
 verification.
 
-- [ ] T037 Stack the branch: `gh stack add feature/004-constraints-docs`.
+- [x] T037 Stack the branch: `gh stack add feature/004-constraints-docs`.
   **Done when**: `gh stack view` lists it on top of `feature/004-engine-constraints`.
-- [ ] T038 [P] In `README.md`, add a section "Constraints" next to the serde annotations (FR-063): a table
+  Early path: the branch was stacked on `feature/004-constraint-validator` while Phase 6 waited; it is now on top of `feature/004-engine-constraints`.
+- [x] T038 [P] In `README.md`, add a section "Constraints" next to the serde annotations (FR-063): a table
   of the eight annotations (members, applicable types, meaning), the comparison rules (null, exact
   numbers, NaN, code points, search anywhere, case), the tables of § 1 and § 3 of
   [contracts/pattern-subset.md](contracts/pattern-subset.md), the error and its message, the reading
@@ -696,16 +697,17 @@ verification.
   into an existing object (R8b, nested objects and containers updated in place included), the requirement
   that custom skip predicates and write default providers be deterministic for `validate` to predict a write, a real write needing none (C6, R20), the
   conditional keys of Jackson checked after the conversion with the destination restored (M10), the evaluator of the assertions and constraints (quickstart § 2b, R19), the unsupported Kotlin unsigned types (R15), and the replacement table of the
-  `@Spec*` annotations (R16, FR-060).
+  `@Spec*` annotations (R16, FR-060). The subsection "Constraints with Gson and Jackson" gives the check through the metadata layer, the conditional
+  keys of Jackson and the divergences of M13.
   **Done when**:
   `for a in SerdeMin SerdeMax SerdeDecimalMin SerdeDecimalMax SerdeLength SerdeSize SerdePattern SerdeAllowedValues SpecIntInRange SpecStringInArray SpecValidator; do grep -q "@$a" README.md || echo "missing $a"; done`
   prints nothing.
-- [ ] T039 Complete verification: `./gradlew test-everything japicmp --continue`.
+- [x] T039 Complete verification: `./gradlew test-everything japicmp --continue`.
   **Done when**: the command succeeds (SC-006).
-- [ ] T040 Go through [quickstart.md](quickstart.md), sections 1 to 6, and fix any gap in the
+- [x] T040 Go through [quickstart.md](quickstart.md), sections 1 to 6, and fix any gap in the
   documentation or the tests.
   **Done when**: each command of the quickstart succeeds with the stated result.
-- [ ] T041 Check the history and the characters of the stack:
+- [x] T041 Check the history and the characters of the stack:
   **Done when**:
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|refactor|style|build|chore)(\([a-z0-9-]+\))?!?: '`
   prints nothing, and
@@ -717,6 +719,8 @@ verification.
   exits `0` (two changed lines, R19), and
   `git diff --stat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/KeyEntry.java core/src/main/java/re/neotamia/nightconfig/core/serde/TypeKeys.java core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigKeyDescriber.java`
   prints nothing (FR-034).
+  Early path: after Phase 6, these checks pass against `feature/003-serde-engines-7` (the base of the stack) in place of `dev`; against `dev`
+  they show the commits and the changes of spec 003. Re-run them against `dev` once spec 003 is merged there.
 
 **Commit** (`docs: document the serde constraints`).
 

@@ -682,6 +682,290 @@ A field can have both: the key of a field is a non-blank `@SerdeConfig(key = ...
 checked when the field is (de)serialized: at least one word, and every word non-empty and made of
 letters or digits only, otherwise a `SerdeException` names the class, the field and the bad word.
 
+### Constraints
+
+Eight annotations declare the valid values of a field. The default engine checks them in both
+directions, every time it reads a configuration into an object and every time it writes an object
+into a configuration, and reports every violation of the conversion at once.
+
+The engines of `serde-gson` and `serde-jackson` check the same constraints, through the metadata layer
+of the fork: they raise the same `SerdeConstraintException`, with the same violations in the same
+order, the keys being those of the engine (a field renamed by `@SerializedName` or `@JsonProperty` is
+reported under its written key). See [Constraints with Gson and Jackson](#constraints-with-gson-and-jackson).
+
+```java
+public class ServerConfig {
+    @SerdeMin(1) @SerdeMax(65535)
+    int port = 25565;
+
+    @SerdeDecimalMin(value = 0, exclusive = true) @SerdeDecimalMax(1)
+    double ratio = 0.5;
+
+    @SerdeLength(min = 1, max = 16) @SerdePattern("^[a-z][a-z0-9_]*$")
+    String name = "server";
+
+    @SerdeAllowedValues({"survival", "creative"})
+    String mode = "survival";
+
+    @SerdeSize(min = 1, max = 5)
+    List<String> servers = List.of("example.org");
+}
+```
+
+| Annotation | Members | Applies to | Meaning |
+| --- | --- | --- | --- |
+| `@SerdeMin` | `long value` | numbers | at least `value` |
+| `@SerdeMax` | `long value` | numbers | at most `value` |
+| `@SerdeDecimalMin` | `double value`, `boolean exclusive` (false) | numbers | at least `value`, or more than it if `exclusive` |
+| `@SerdeDecimalMax` | `double value`, `boolean exclusive` (false) | numbers | at most `value`, or less than it if `exclusive` |
+| `@SerdeLength` | `int min` (0), `int max` (`Integer.MAX_VALUE`) | texts | between `min` and `max` code points |
+| `@SerdeSize` | `int min` (0), `int max` (`Integer.MAX_VALUE`) | collections, maps, configurations, arrays | between `min` and `max` elements (entries for a map or a configuration) |
+| `@SerdePattern` | `String value` | texts | contains a match of the pattern (portable subset below) |
+| `@SerdeAllowedValues` | `String[] value` | texts | equal to one of the values |
+
+*Numbers* are `byte`, `short`, `int`, `long`, `float`, `double`, their wrappers, `BigInteger` and
+`BigDecimal`; *texts* are `String` and any `CharSequence`. An annotation on another declared type
+(`Object`, `Number`, `Optional`, an enum, `char`, a date, a type variable), two lower or two upper
+bounds on one field, a decimal bound that is not finite, an empty interval, an interval that no value
+of the type satisfies (`@SerdeMin(300)` on a `byte`), an invalid length or size, a pattern outside
+the subset, or allowed values that are empty, repeated or refused by the `@SerdeLength` or the
+`@SerdePattern` of the field are *inconsistent declarations*: they are refused at the first use of the
+class, before anything is read, with a `SerdeException` whose message names the class, the field, the
+annotations and the reason:
+
+```
+Invalid constraint on field com.example.BadConfig.count: @SerdeMin(10) is above @SerdeMax(1)
+```
+
+A bound wider than the type stays accepted (`@SerdeMax(1000)` on a `byte`).
+
+#### Comparison rules
+
+- `null` is never reported: combine with `@SerdeAssert(NOT_NULL)` to refuse it.
+- Numbers are compared exactly, as decimal numbers: a `long` above 2<sup>53</sup> or a `BigDecimal`
+  is not rounded, a `float` is compared by its shortest text (`0.1f` is `0.1`), a decimal bound by the
+  shortest text of its `double` (`@SerdeDecimalMin(0.1)` is `0.1`). NaN violates every bound; positive
+  infinity satisfies every minimum and violates every maximum, negative infinity the reverse.
+- The verdict of night-config is exact, while the JavaScript validators that editors use (ajv, the
+  JSON service of VS Code) compare doubles: a `long` `9007199254740993` against
+  `@SerdeMax(9007199254740992)` is refused by night-config and accepted by such an editor, and so is a
+  `BigDecimal` beyond 17 significant digits. For an integer bound beyond 2<sup>53</sup>, use `@SerdeMin`
+  and `@SerdeMax` (exact `long` values) rather than the decimal bounds, whose `double` cannot hold it
+  (`@SerdeDecimalMax(-9.223372036854775808E18)` on a `long` is refused as an empty interval).
+- A length counts Unicode code points, like JSON Schema: an emoji counts one, an unpaired surrogate
+  counts one.
+- A pattern is searched anywhere in the text, like JSON Schema's `pattern`: write `^` and `$` for a
+  whole match.
+- The allowed values are compared whole and case sensitive.
+- Kotlin unsigned types (`UInt`, `ULong`) are not supported: a bound compares the signed value behind
+  them.
+
+#### Portable patterns
+
+A pattern is an ECMA-262 regular expression (Unicode mode, flag `u`) restricted to constructs that
+have the same meaning in every engine, so that the verdict of night-config is the one of a JSON Schema
+validator. A consumer that checks the pattern with an ECMA-262 engine must compile it with the flag
+`u`. Accepted constructs:
+
+| # | Construct | Examples |
+| --- | --- | --- |
+| P1 | Literal code point outside a class, other than `^ $ \ . * + ? ( ) [ ] { } \|` | `a`, `-`, `é`, `😀`, `/` |
+| P2 | Escaped syntax character | `\. \* \+ \? \( \) \[ \] \{ \} \\| \^ \$ \\ \/` |
+| P3 | Control escape | `\t \n \r \f \v` |
+| P4 | Code escape | `\xHH`, `\uHHHH` (outside `D800`-`DFFF`) |
+| P5 | Class escape | `\d \D \w \W` (ASCII) |
+| P6 | White space class | `\s \S` (the ECMA-262 white spaces and line terminators) |
+| P7 | Any character | `.` (any code point but `\n \r \u2028 \u2029`) |
+| P8 | Character class | `[abc]`, `[^a-z0-9_]`, `[\d\s.-]`, `[{}()*+?.$^\|/]` |
+| P9 | Range in a class | `a-z`, `\u0041-\u005A`; after a range, `-` then a member is a literal `-` (`[a-b-c]`) |
+| P10 | Literal `-` in a class | first or last member, or `\-` |
+| P11 | Anchors | `^`, `$` (`$` is the end of the text only) |
+| P12 | Word boundary | `\b`, `\B` (outside a class, ASCII word characters) |
+| P13 | Groups | `(...)`, `(?:...)` |
+| P14 | Lookahead | `(?=...)`, `(?!...)`, not quantified |
+| P15 | Alternation | `a\|b`, `a\|` |
+| P16 | Quantifiers | `* + ?`, `{n}`, `{n,}`, `{n,m}` with `n <= m <= 2147483647`, each lazy or not |
+
+Refused constructs, with the name given in the message and the 0-based position of the construct:
+
+| Construct | Name |
+| --- | --- |
+| `(?<=...)`, `(?<!...)` | `lookbehind` |
+| `(?<name>...)` | `named group` |
+| `\k<name>` (also `[\k]`) | `named backreference` |
+| `\1` to `\9` (also in a class) | `backreference` |
+| `\0` | `null escape` |
+| `(?i)`, `(?i:...)`, any `(?` not in P13 and P14 | `inline flag` (or `atomic group` for `(?>`) |
+| `a*+`, `a++`, `a?+`, `a{2}+` | `possessive quantifier` |
+| `\p{...}`, `\P{...}` | `Unicode property escape` |
+| `\cX` | `control letter escape` |
+| any other escaped letter (`\A`, `\z`, `\Z`, `\G`, `\Q`, `\E`, `\h`, `\R`, `\X`, `\e`...), and `\B` in a class | `unknown escape \X` |
+| escape of a character other than `^ $ \ . * + ? ( ) [ ] { } \| /` (and `-` in a class): `\-` outside a class, `\,`, `\:`... | `invalid identity escape` |
+| `\u{...}` (write the character itself) | `code point escape` |
+| quantifier bound above 2147483647 | `quantifier bound too large` |
+| `\b` inside a class | `backspace escape in a class` |
+| `[` inside a class, `&&` inside a class | `nested class or class intersection` |
+| `[]`, `[^]` | `empty class` |
+| class escape as the end of a range (`[\d-z]`) | `class escape in a range` |
+| `\uD800` to `\uDFFF` escaped | `surrogate escape` |
+| quantified lookahead (`(?=a)*`) | `quantified lookahead` |
+| quantified assertion (`^*`, `$+`, `\b?`, `\B{2}`) | `quantified assertion` |
+| group that may match the empty text under a minimum of 2 or more (`(?:a*){3}`, `(a\|){2,}`) | `quantified group that may match empty` |
+| quantifier without an atom (`*a`, `a**`, `\|*`) | `nothing to repeat` |
+| lone `{`, `}` or `]` | `lone brace or bracket` |
+| `{n,m}` with `n > m`, unbalanced parentheses, unterminated class or escape, a pattern nested too deeply | invalid pattern (detail in the message) |
+
+The subset does not bound the cost of a match: `java.util.regex` backtracks recursively, so a group
+repeated over a long text (`^(?:a|b)*$` on a few thousand characters) can exhaust the stack (the check
+then raises a `SerdeException` with the field, the pattern and the length of the text, never a
+`StackOverflowError`), and nested quantifiers (`(a+)+b`) can take a time exponential in the length of
+the text. Write a class rather than an alternation of single characters (`[ab]*`, which matches
+1,000,000 characters, rather than `(?:a|b)*`) and avoid nested quantifiers.
+
+#### The error
+
+A conversion that finds violations raises one `SerdeConstraintException` (a `SerdeException`) with all
+of them:
+
+```
+2 constraint violations:
+  - port: must be at most 65535, found 70000
+  - servers: must have between 1 and 5 elements, found 6 elements
+```
+
+`getViolations()` gives each `ConstraintViolation`: its path (keys and list indexes, like
+`SerdeException.getConfigPath()`), its field, the described constraint, the value found and the
+message; `getConfigPath()` is the path of the first located violation, empty when none is located. The path of an element of a `Set` is its
+index in iteration order (the position in the file for a `LinkedHashSet` built from a list), and the path
+of a map value is `String.valueOf(key)`. A violation inside a section that code of the developer
+converts (a `TypeAdapter` that calls `ctx.serializeValue`, a `ValueDeserializer` that builds the
+instance) is still reported, with an empty path and a message that names the field and its class:
+`port of com.example.Backup (not located): must be at least 1, found 0`.
+
+- **Write**: the value checked is the value actually written, after the skip decision and the default
+  value of the engine; each `@SerdeDefault` provider and each skip predicate is called once, by the
+  engine. On a violation, a `serializeFields` into an existing configuration leaves it as it was: its
+  entries, their comments, the blank lines, the comments of the list items and the footer.
+- **Read**: a read into an existing object (`deserializeFields(config, object)`, the reload of a live
+  configuration) that ends with a `SerdeConstraintException` leaves the object as it was: the fields of
+  the object and of its sections, and the content of the collections, maps and arrays that the read
+  updated in place (restored element by element when the size did not change, so a fixed-size
+  `Arrays.asList` works). Any other conversion error keeps the current behavior.
+- **Skipped keys**: a key the engine does not write is not checked on write, and a key absent from the
+  file because it is skipped on write under a condition is not checked on read (its value is the one the
+  skip implies).
+- **Assertions**: on read, a failed `@SerdeAssert` is raised before the constraints; on write, the
+  constraints of a field come before its assertions, and the first failed assertion raises the
+  violations found before it, if any.
+- **Declared types**: the check follows the declared types of the model. Under a key declared with a
+  concrete class, an instance of a subtype is checked with the constraints of the declared class, at
+  their paths (`Base base = new Derived()` checks the constraints of `Base`); the fields that only the
+  subtype declares are never checked. Under an open declared type (`Object`, an interface, an abstract
+  class), the runtime class is checked. A constraint behind a value that an adapter writes under a type
+  the description does not follow (an `Optional<Inner>`) is never checked. The describer of a
+  deserializer alone reads the shape of a type from its class: a class converted by a deserializer of the
+  developer and carrying constraints on its own fields is still walked and checked, not located.
+- **Cost**: a model that reaches no constraint is converted as before, without any check. A model
+  without constraints but with an open type (`Object`, `Map<String, Object>`, an interface) may hold a
+  constrained object at runtime, so it is checked: its conversion is slower.
+- **Records and Kotlin**: the annotations target fields and record components; on a record component
+  they are present on the component and on its private field, and the constraints are read from the
+  field. On a Kotlin property without use-site target, the annotation lands on the backing field
+  (`@field:SerdeMax(10)` is equivalent); a `@JvmRecord data class` works the same way.
+
+#### Reading the constraints and checking without converting
+
+```java
+FieldConstraints port = SerdeConstraints.of(ServerConfig.class.getDeclaredField("port"));
+port.minimum();          // Optional[Minimum[value=1, exclusive=false]]
+port.maximum();          // Optional[Maximum[value=65535, exclusive=false]]
+port.violatedBy(70000);  // [Maximum[value=65535, exclusive=false]]
+
+ConfigKeyDescriber describer = ConfigKeyDescriber.of(ObjectSerializer.standard()).orElseThrow();
+TypeKeys.Section section = (TypeKeys.Section) describer.describe(ServerConfig.class);
+for (KeyEntry entry : section.entries()) {
+    FieldConstraints constraints = SerdeConstraints.of(entry.field());
+    // export entry.key() with constraints.all() into a schema
+}
+
+ConstraintValidator validator = SerdeConstraints.validator(describer);
+validator.checkDeclarations(ServerConfig.class);                           // refuses a bad model
+List<ConstraintViolation> violations = validator.validate(new ServerConfig()); // [] if valid
+```
+
+`validate` gives the verdict of a write of the object without converting it: it resolves the
+`SERIALIZING` default values and the skip annotations itself, so its verdict equals the one of a real
+write when the custom skip predicates and the default providers of the model are deterministic (a real
+write needs no such thing). It does not see a section that an adapter of the developer writes.
+
+#### Evaluating every assertion and constraint
+
+`SerdeConstraints.evaluator(context)` runs the real conversion in a collecting mode, bound to the
+thread and to the duration of the call: a failed assertion keeps its value and the conversion goes on.
+
+```java
+SerdeEvaluator evaluator = SerdeConstraints.evaluator(context).orElseThrow();
+ModelEvaluation read = evaluator.evaluateRead(config, Server.class);
+read.assertionFailures();    // one AssertionFailure per failed condition, with its path
+read.constraintViolations(); // every ConstraintViolation
+read.all();                  // on read the assertions then the constraints
+read.result();               // the object read, with the values of the file
+ModelEvaluation write = evaluator.evaluateWrite(server); // constraints then assertions
+```
+
+A `CUSTOM` check that throws gives a failure whose `cause()` is its exception. Another error (a wrong
+type, a missing key, a check that cannot be found) stops the evaluation with a
+`SerdeEvaluationException` whose `getPartialEvaluation()` holds what was collected before it. The same
+engines used anywhere else raise as usual.
+
+#### Constraints with Gson and Jackson
+
+The engines of `serde-gson` and `serde-jackson` check the constraints through the metadata layer
+(`SerdeMetadata`): before the conversion on write, after it on read, with the same verdict, the same
+order and the same restore of an existing configuration or object as the default engine.
+`SerdeConstraints.validator(context)` and `SerdeConstraints.evaluator(context)` work with a context of
+these engines too. The differences:
+
+- **Conditional keys of Jackson**: whether a key under `@JsonInclude` is written is decided by the
+  conversion (`NON_NULL` writes an empty text, `NON_EMPTY` does not). Such a key is checked after the
+  conversion, on the value actually written: a violation is raised once the keys are known, and an
+  existing configuration given to `serializeFields` is restored first. `validate`, which does not
+  convert, checks such a key as if it were written, so it may report a violation that the write would
+  not raise (an empty text under `NON_EMPTY`), never miss one. The constraints below a conditional key
+  that is not written are not checked either (the fields of a section or of the elements of a list that
+  Jackson leaves out), while the assertions of such keys are still raised (the fourth difference).
+- **An error of a later field**: with a violation in an earlier field, no conditional key before it,
+  and an error that is neither a constraint nor an assertion in a later field (an adapter that fails),
+  the default engine raises the later error (it checks field by field during the conversion), while
+  Gson and Jackson raise the `SerdeConstraintException` before converting, and leave the destination
+  untouched.
+- **Sections built by code of the developer**: a section converted by an adapter or a deserializer of
+  the developer is reported with an empty path by the default engine (not located), while Gson and
+  Jackson report the paths they know.
+- **A conditional key before a failed assertion**: the error of Gson and Jackson then waits for the
+  conversion, so an error of a later field (an adapter that fails) wins over that assertion, where the
+  default engine raises the assertion, or the written conditional key, before converting the later
+  field. Gson and Jackson build the tree of the whole value before they write into the destination, so
+  an existing configuration given to `serializeFields` is left untouched by that error; the default
+  engine restores it when it raises the written conditional key, and leaves the fields converted before
+  the assertion written when it raises the assertion.
+- **The assertions of a skipped key**: the default engine does not assert a key it skips, nor the fields
+  of a section it skips (`@SerdeSkipSerializingIf` on the key, a `CUSTOM` skip of a section: the write
+  gives `{}` without error), while Gson and Jackson raise the assertions of every entry whatever they
+  write (a key left out under `@JsonInclude` included), in a write as in an evaluation.
+
+#### Replacing the deprecated `@Spec*` annotations
+
+| Deprecated | Replacement in the serde |
+| --- | --- |
+| `@SpecIntInRange(min, max)`, `@SpecLongInRange` | `@SerdeMin(min)` and `@SerdeMax(max)` |
+| `@SpecDoubleInRange`, `@SpecFloatInRange` | `@SerdeDecimalMin` and `@SerdeDecimalMax` |
+| `@SpecStringInArray(value)` | `@SerdeAllowedValues(value)` (no `ignoreCase`) |
+| `@SpecStringInRange(min, max)` | none (lexicographic order, not exportable) |
+| `@SpecEnum` | an enum field |
+| `@SpecNotNull` | `@SerdeAssert(NOT_NULL)` |
+| `@SpecClassInArray`, `@SpecValidator` | none (`@SerdeAssert(CUSTOM)`, not exportable) |
+
 ### Naming Strategies
 
 Transform field names automatically during serialization. An acronym counts as a word of its own,
@@ -843,10 +1127,9 @@ config.close();
 
 ### Using another serialization engine
 
-A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
-`ConfigDeserializer` - for example the engine of the Gson module, see [Gson engine](#gson-engine),
-or of the Jackson module, see [Jackson engine](#jackson-engine) - and every typed operation goes
-through them:
+A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a `ConfigDeserializer` - for example the engine of the Gson module,
+see [Gson engine](#gson-engine), or of the Jackson module, see [Jackson engine](#jackson-engine) - and every typed operation goes through them. These engines
+check the constraints of the serde too (see [Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)).
 
 ```java
 GsonSerdeEngine engine = GsonSerdeEngine.of(gson);
@@ -1097,7 +1380,8 @@ engine in kebab-case is read back by the bridge, not by the policy.
 ### Annotations of the fork with Gson
 
 `@SerdeComment`, `@SerdeDefault`, `@SerdeAssert`, and a `@SerdeConfig` that only fills `comments`,
-`defaults` or `asserts`, are applied with Gson as with the default engine. The annotations of the
+`defaults` or `asserts`, are applied with Gson as with the default engine, and so are the constraint annotations (see
+[Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)). The annotations of the
 default engine that change a key or the presence of a field are refused, on key access as on every
 conversion, with a `SerdeException` that names the class, the field and the equivalent of Gson, at
 the path of the field:
@@ -1259,7 +1543,8 @@ and of Jackson differ on some names: `userID2Name` is `user-id2-name` with
 ### Annotations of the fork with Jackson
 
 `@SerdeComment`, `@SerdeDefault`, `@SerdeAssert`, and a `@SerdeConfig` that only fills `comments`,
-`defaults` or `asserts`, are applied with Jackson as with the default engine. The annotations of the
+`defaults` or `asserts`, are applied with Jackson as with the default engine, and so are the constraint annotations (see
+[Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)). The annotations of the
 default engine that change a key or the presence of a field are refused, on key access as on every
 conversion, with the equivalent of Jackson in the message and the path of the field:
 

@@ -283,8 +283,9 @@ Rules (research R8, R11, R12):
 
 ## 9. Checking through the metadata layer (spec 003)
 
-- M10. `SerdeMetadata.planWrite(source)`: after the defaults of the `SERIALIZING` phase,
-  `checkDeclarations`, then constraints and assertions in one walk in the write direction, in the order of
+- M10. `SerdeMetadata.planWrite(source)`: `checkDeclarations` first (skipped, with the whole check, when the source reaches no constraint,
+  outside an evaluation: the fast path of C4), then, after the defaults of the `SERIALIZING` phase, constraints and assertions in one walk in the
+  write direction, in the order of
   the default engine (R20): field by field, a field's constraints before its assertions; at the first
   failed assertion, the violations found before it are raised if any, else the assertion error; without
   a failed assertion, every violation at the end. The walk takes as the value of an entry
@@ -300,7 +301,11 @@ Rules (research R8, R11, R12):
     matter);
   - with a candidate before the first failed assertion, or a candidate and no failed assertion,
     `planWrite` raises nothing and lets the conversion run; then
-    `WritePlan.applyComments(written)` keeps each candidate whose key the engine wrote, drops the others,
+    `WritePlan.applyComments(written)` keeps each candidate whose key the engine wrote, drops the others (a key counts as written when the
+    conversion wrote it, known from the members for which the engine asks `plan.replaces(path)`, never from what the destination held before; a
+    failure under a conditional entry is a candidate too, kept only when every conditional key on its path was written, C3; the failed assertions
+    stay those of rule M3 of spec 003, raised whatever the engine writes; the snapshot of the destination is taken only when a candidate makes the
+    error wait),
     chooses the error by the same rule over the whole list in field order (a later failed assertion is
     preceded by the candidate violations that were written; a later violation is listed too), restores
     the destination given to the overload `planWrite(source, destination)` (which the engines call in

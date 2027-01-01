@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The constraint equivalence suite with Jackson (spec 004, US4, M10 to M13), and the inclusion rules of Jackson ({@code @JsonInclude}) that only the
@@ -184,5 +185,48 @@ class JacksonConstraintEquivalenceTest extends AbstractConstraintEquivalenceTest
         SerdeConstraintException error = assertThrows(SerdeConstraintException.class,
             () -> engine.serialize(List.of(new NonEmpty(), new NonNull()), Config::inMemory));
         assertEquals(List.of(List.of(1, "s")), paths(error));
+    }
+
+    // ====== review of phase 6 ======
+
+    @Test
+    void aCandidateThatJacksonDoesNotWriteIsNotReportedOverAKeyAlreadyInTheDestination() {
+        Config destination = Config.inMemory();
+        destination.set("s", "old");
+        assertDoesNotThrow(() -> engine.serializeFields(new NonEmpty(), destination));
+        assertEquals(Map.of("s", "old"), destination.valueMap());
+    }
+
+    /** A value filter that excludes every value. */
+    public static class Always {
+        @Override
+        public boolean equals(Object other) {
+            return true;
+        }
+
+        @Override
+        public int hashCode() {
+            return 0;
+        }
+    }
+
+    public static class Low {
+        @SerdeMin(1)
+        public int x = 0;
+    }
+
+    public static class Filtered {
+        @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = Always.class)
+        public Low inner = new Low();
+        @JsonInclude(value = JsonInclude.Include.CUSTOM, valueFilter = Always.class)
+        public List<Low> list = List.of(new Low());
+    }
+
+    @Test
+    void theValueOfAKeyJacksonDoesNotWriteIsNotCheckedBelowIt() {
+        Config written = assertDoesNotThrow(() -> engine.serializeFields(new Filtered(), Config::inMemory));
+        assertEquals(Map.of(), written.valueMap());
+        assertDoesNotThrow(() -> engine.serialize(new Filtered(), Config::inMemory));
+        assertTrue(SerdeConstraints.evaluator(engine.serdeContext()).orElseThrow().evaluateWrite(new Filtered()).isEmpty());
     }
 }

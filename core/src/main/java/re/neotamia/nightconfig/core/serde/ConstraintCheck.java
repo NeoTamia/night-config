@@ -1115,7 +1115,11 @@ final class ConstraintCheck {
         private final Map<String, String> comments = new LinkedHashMap<>();
         private final @Nullable CommentLayout layout;
 
+        /** Number of snapshots taken, for the tests of the fast path. */
+        static final java.util.concurrent.atomic.AtomicLong TAKEN = new java.util.concurrent.atomic.AtomicLong();
+
         WriteSnapshot(Config config) {
+            TAKEN.incrementAndGet();
             this.config = config;
             for (UnmodifiableConfig.Entry entry : config.entrySet()) {
                 entries.put(entry.getKey(), entry.getRawValue());

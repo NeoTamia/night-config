@@ -80,6 +80,8 @@ public final class SerdeMetadata {
      * @return the plan of the write
      * @throws SerdeConstraintException if the value violates a constraint, decided before the conversion
      * @throws SerdeAssertException     if an assertion fails, decided before the conversion
+     * @throws SerdeException           if a default value provider is invalid or fails, if a declaration is inconsistent, or if the value is nested
+     *                                  too deeply, as {@link #planWrite(Object)}
      */
     public @NotNull WritePlan planWrite(@Nullable Object source, @NotNull Config destination) {
         Objects.requireNonNull(destination, "destination");

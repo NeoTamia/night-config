@@ -62,4 +62,22 @@ class GsonConstraintEquivalenceTest extends AbstractConstraintEquivalenceTest {
         SerdeConstraintException error = assertThrows(SerdeConstraintException.class, () -> engine.deserialize(config, Parent.class));
         assertEquals(List.of("section", "port"), error.getViolations().get(0).path());
     }
+
+    public static class Titled {
+        @re.neotamia.nightconfig.core.serde.annotations.SerdeLength(min = 1)
+        public String s = "";
+    }
+
+    @Test
+    void aWrittenViolationIsReportedOverAKeyAlreadyInTheDestinationAndAValidWriteKeepsTheOthers() {
+        Config destination = Config.inMemory();
+        destination.set("s", "old");
+        destination.set("kept", 1);
+        assertThrows(SerdeConstraintException.class, () -> engine.serializeFields(new Titled(), destination));
+        assertEquals(java.util.Map.of("s", "old", "kept", 1), destination.valueMap());
+        Titled valid = new Titled();
+        valid.s = "new";
+        engine.serializeFields(valid, destination);
+        assertEquals(java.util.Map.of("s", "new", "kept", 1), destination.valueMap());
+    }
 }

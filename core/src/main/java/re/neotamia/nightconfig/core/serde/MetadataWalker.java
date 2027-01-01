@@ -64,16 +64,18 @@ final class MetadataWalker {
 
     @NotNull
     WritePlan planWrite(@Nullable Object source, @Nullable Config destination) {
-        if (source != null) {
+        EvaluationScope scope = EvaluationScope.claimAny();
+        // the fast path of the constraints (C4): no declaration check, no check of the values, no snapshot when the source reaches no constraint
+        boolean constraints = scope != null || ConstraintCheck.rootMayReachConstraint(source);
+        if (constraints && source != null) {
             ConstraintCheck.checkDeclarationsOfValue(source);
         }
-        EvaluationScope scope = EvaluationScope.claimAny();
         Map<List<Object>, Object> replacements = new HashMap<>();
         Map<List<Object>, String> comments = new LinkedHashMap<>();
         Set<Object> onPath = Collections.newSetFromMap(new IdentityHashMap<>());
-        WriteChecks checks = new WriteChecks(scope);
+        WriteChecks checks = new WriteChecks(scope, constraints);
         walkWrite(source, null, List.of(), onPath, replacements, comments, checks);
-        WritePlan plan = new WritePlan(replacements, comments, checks, destination == null ? null : new ConstraintCheck.WriteSnapshot(destination));
+        WritePlan plan = new WritePlan(replacements, comments, checks, destination);
         plan.decideBeforeConversion();
         return plan;
     }
@@ -83,16 +85,30 @@ final class MetadataWalker {
      * inclusion the engine decides) and the failed assertions, kept without raising until the error can be chosen.
      */
     static final class WriteChecks {
-        /** One failure of an entry: its violations, or its failed assertion. */
-        record Failure(List<Object> path, Field field, @Nullable Object value, List<FieldConstraints.Constraint> violated, boolean candidate,
+        /**
+         * One failure of an entry: its violations, or its failed assertion.
+         *
+         * @param conditions the paths of the entries on its path (itself included) whose inclusion the engine decides: the failure counts only
+         *                   when the engine wrote every one of them; empty for a failure that counts whatever the engine writes
+         */
+        record Failure(List<Object> path, Field field, @Nullable Object value, List<FieldConstraints.Constraint> violated, List<List<Object>> conditions,
                        @Nullable RuntimeException assertion, List<EvaluationScope.Pending> pending) {
+            /** @return true for a candidate: a failure whose inclusion the engine decides */
+            boolean candidate() {
+                return !conditions.isEmpty();
+            }
         }
 
         final @Nullable EvaluationScope scope;
+        /** False on the fast path: the source reaches no constraint. */
+        final boolean constraints;
         final List<Failure> failures = new ArrayList<>();
+        /** The conditional entries above the entry being walked (C3: a key the engine may leave out, with all it holds). */
+        final List<List<Object>> conditions = new ArrayList<>();
 
-        WriteChecks(@Nullable EvaluationScope scope) {
+        WriteChecks(@Nullable EvaluationScope scope, boolean constraints) {
             this.scope = scope;
+            this.constraints = constraints;
         }
     }
 
@@ -164,21 +180,31 @@ final class MetadataWalker {
 
             // the constraints of the field before its assertions, as the default engine (M10, R20); a field only a subtype of the declared view
             // declares is never checked (C4)
-            boolean candidate = entry.writeSkip() == KeyEntry.Skip.CONDITIONAL;
-            List<FieldConstraints.Constraint> violated = field.getDeclaringClass().isAssignableFrom(view) ? violatedBy(field, value, entryPath) : List.of();
-            if (!violated.isEmpty()) {
-                checks.failures.add(new WriteChecks.Failure(entryPath, field, value, violated, candidate, null, List.of()));
+            boolean conditional = entry.writeSkip() == KeyEntry.Skip.CONDITIONAL;
+            if (conditional) {
+                checks.conditions.add(entryPath);
             }
+            List<List<Object>> conditions = List.copyOf(checks.conditions);
+            List<FieldConstraints.Constraint> violated = checks.constraints && field.getDeclaringClass().isAssignableFrom(view)
+                ? violatedBy(field, value, entryPath) : List.of();
+            if (!violated.isEmpty()) {
+                checks.failures.add(new WriteChecks.Failure(entryPath, field, value, violated, conditions, null, List.of()));
+            }
+            EvaluationScope nested = checks.scope == null ? EvaluationScope.active() : null;
             if (checks.scope != null) {
                 List<EvaluationScope.Pending> pending = checks.scope.evaluate(field, owner, value);
                 if (!pending.isEmpty()) {
-                    checks.failures.add(new WriteChecks.Failure(entryPath, field, value, List.of(), false, null, pending));
+                    checks.failures.add(new WriteChecks.Failure(entryPath, field, value, List.of(), conditions, null, pending));
                 }
+            } else if (nested != null) {
+                // a nested plan of an evaluation: its failed assertions are collected, not located, as with the default engine (E1)
+                nested.addFailures(List.of(), field, nested.evaluate(field, owner, value));
             } else {
                 try {
                     checkAssertions(field, owner, value, SerdePhase.SERIALIZING, entryPath, "");
                 } catch (SerdeAssertException e) {
-                    checks.failures.add(new WriteChecks.Failure(entryPath, field, value, List.of(), false, e, List.of()));
+                    // an assertion is raised whatever the engine writes, as the metadata layer of spec 003 does (M3)
+                    checks.failures.add(new WriteChecks.Failure(entryPath, field, value, List.of(), List.of(), e, List.of()));
                 }
             }
 
@@ -187,6 +213,9 @@ final class MetadataWalker {
                 comments.put(entryPath, comment);
             }
             walkWrite(value, entry.valueType(), entryPath, onPath, replacements, comments, checks);
+            if (conditional) {
+                checks.conditions.remove(checks.conditions.size() - 1);
+            }
         }
     }
 
@@ -367,9 +396,13 @@ final class MetadataWalker {
                 String suffix = omitted == null && nullValue
                         ? " (implied by its missing key, skipped on save)" : "";
                 EvaluationScope scope = COMPLETING.get();
+                EvaluationScope nested = scope == null ? EvaluationScope.active() : null;
                 if (scope != null) {
                     // an evaluation: every failed condition is recorded at its path, the read goes on (E3)
                     scope.addFailures(path, field, scope.evaluate(field, instance, read(field, instance, path)));
+                } else if (nested != null) {
+                    // a nested plan of an evaluation: collected, not located, as with the default engine (E1)
+                    nested.addFailures(List.of(), field, nested.evaluate(field, instance, read(field, instance, path)));
                 } else {
                     checkAssertions(field, instance, read(field, instance, path), SerdePhase.DESERIALIZING, path, suffix);
                 }

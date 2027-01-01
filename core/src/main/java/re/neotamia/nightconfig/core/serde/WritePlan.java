@@ -7,9 +7,11 @@ import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * What the metadata layer decided for one write: the default values to write in place of the
@@ -32,66 +34,76 @@ public final class WritePlan {
     /** The constraints and the assertions of the write (contract M10). */
     private final MetadataWalker.WriteChecks checks;
 
-    /** The destination of {@code serializeFields}, to restore when a deferred error is raised. */
-    private final @Nullable ConstraintCheck.WriteSnapshot snapshot;
+    /** The destination of {@code serializeFields}, null for {@code serialize}. */
+    private final @Nullable Config destination;
+
+    /** The snapshot of the destination, taken only when an error waits for the conversion. */
+    private @Nullable ConstraintCheck.WriteSnapshot snapshot;
+
+    /** The paths the engine asked {@link #replaces(List)} for: the members the conversion wrote. */
+    private final Set<List<Object>> written = new HashSet<>();
 
     /** True when the error waits for the keys the engine writes (a candidate comes first, M10). */
     private boolean deferred;
 
     WritePlan(@NotNull Map<List<Object>, Object> replacements, @NotNull Map<List<Object>, String> comments, @NotNull MetadataWalker.WriteChecks checks,
-              @Nullable ConstraintCheck.WriteSnapshot snapshot) {
+              @Nullable Config destination) {
         this.replacements = replacements;
         this.comments = comments;
         this.checks = checks;
-        this.snapshot = snapshot;
+        this.destination = destination;
     }
 
     /**
      * Chooses the error of the constraints and the assertions before the conversion, when the inclusion decision of the engine does not matter
      * (contract M10): without a candidate before the first failed assertion, the error is raised now; otherwise it waits for
-     * {@link #applyComments(Object)}. In an evaluation, the failures are recorded instead (E3).
+     * {@link #applyComments(Object)}, and the destination is kept in a snapshot. In an evaluation, the failures are recorded instead (E3): at once
+     * for the ones that do not depend on the conversion (E10), after it for the candidates.
      */
     void decideBeforeConversion() {
         List<MetadataWalker.WriteChecks.Failure> failures = checks.failures;
         EvaluationScope scope = checks.scope;
         if (scope != null) {
             scope.constraintsChecked = true;
-            if (failures.stream().anyMatch(MetadataWalker.WriteChecks.Failure::candidate)) {
-                deferred = true;
-            } else {
-                record(scope, null);
-            }
+            record(scope, false);
+            deferred = failures.stream().anyMatch(MetadataWalker.WriteChecks.Failure::candidate);
             return;
         }
         for (MetadataWalker.WriteChecks.Failure failure : failures) {
             if (failure.candidate()) {
                 deferred = true;
+                snapshot = destination == null ? null : new ConstraintCheck.WriteSnapshot(destination);
                 return;
             }
             if (failure.assertion() != null) {
                 break;
             }
         }
-        RuntimeException error = choose(null);
+        RuntimeException error = choose(false);
         if (error != null) {
             throw error;
         }
     }
 
+    /** @return true if the engine wrote every conditional key on the path of a failure */
+    private boolean counts(MetadataWalker.WriteChecks.Failure failure) {
+        return written.containsAll(failure.conditions());
+    }
+
     /**
      * The error of the failures in field order: at the first failed assertion, the violations before it if any, else the assertion; without a failed
-     * assertion, every violation. A candidate counts only when the engine wrote its key.
+     * assertion, every violation. A candidate counts only when the engine wrote every conditional key on its path.
      *
-     * @param written the written configuration or value, null when no candidate precedes the decision
+     * @param converted true after the conversion, when the written keys are known
      * @return the error to raise, or null if none
      */
-    private @Nullable RuntimeException choose(@Nullable Object written) {
+    private @Nullable RuntimeException choose(boolean converted) {
         List<ConstraintViolation> violations = new ArrayList<>();
         for (MetadataWalker.WriteChecks.Failure failure : checks.failures) {
             if (failure.assertion() != null) {
                 return violations.isEmpty() ? failure.assertion() : new SerdeConstraintException(violations);
             }
-            if (failure.candidate() && (written == null || !isWritten(written, failure.path()))) {
+            if (failure.candidate() && (!converted || !counts(failure))) {
                 continue;
             }
             for (FieldConstraints.Constraint constraint : failure.violated()) {
@@ -101,10 +113,14 @@ public final class WritePlan {
         return violations.isEmpty() ? null : new SerdeConstraintException(violations);
     }
 
-    /** Records the failures in an evaluation (E3), the candidates only when the engine wrote their key. */
-    private void record(EvaluationScope scope, @Nullable Object written) {
+    /**
+     * Records the failures in an evaluation (E3).
+     *
+     * @param candidates false for the failures that do not depend on the conversion, true for the candidates the engine wrote
+     */
+    private void record(EvaluationScope scope, boolean candidates) {
         for (MetadataWalker.WriteChecks.Failure failure : checks.failures) {
-            if (failure.candidate() && (written == null || !isWritten(written, failure.path()))) {
+            if (failure.candidate() != candidates || candidates && !counts(failure)) {
                 continue;
             }
             for (FieldConstraints.Constraint constraint : failure.violated()) {
@@ -112,12 +128,6 @@ public final class WritePlan {
             }
             scope.addFailures(failure.path(), failure.field(), failure.pending());
         }
-    }
-
-    private static boolean isWritten(Object written, List<Object> path) {
-        Object section = sectionOf(written, path);
-        Object key = path.get(path.size() - 1);
-        return section instanceof UnmodifiableConfig config && key instanceof String name && config.contains(List.of(name));
     }
 
     /**
@@ -128,7 +138,10 @@ public final class WritePlan {
      *         field
      */
     public boolean replaces(@NotNull List<Object> path) {
-        return replacements.containsKey(Objects.requireNonNull(path, "path"));
+        Objects.requireNonNull(path, "path");
+        // the engine asks for each member it writes: the written keys of the candidates (M10)
+        written.add(List.copyOf(path));
+        return replacements.containsKey(path);
     }
 
     /**
@@ -178,12 +191,11 @@ public final class WritePlan {
             return;
         }
         deferred = false;
-        Object decided = written == null ? List.of() : written;
         if (checks.scope != null) {
-            record(checks.scope, decided);
+            record(checks.scope, true);
             return;
         }
-        RuntimeException error = choose(decided);
+        RuntimeException error = choose(true);
         if (error != null) {
             if (snapshot != null) {
                 snapshot.restore();

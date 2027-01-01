@@ -11,10 +11,98 @@ plugins {
     // the base plugin does nothing by itself: `mavenCentralPublishing`, `SONATYPE_HOST` or
     // `RELEASE_SIGNING_ENABLED` cannot enable Central or signing, only the `mavenPublishing` block below.
     id("com.vanniktech.maven.publish.base")
+    id("com.diffplug.spotless")
 }
 
 repositories {
     mavenCentral()
+}
+
+// The Java sources are formatted by the Eclipse formatter with `config/eclipse-formatter.xml`: 160 columns,
+// and a line wrapped by hand is joined back when it fits. The fork follows the upstream night-config, so
+// two rules keep the upstream code as it is written, and a port of an upstream change applies cleanly:
+// - the ratchet: only the files changed against `dev` (at their merge-base) are formatted and checked;
+// - the files that come from upstream are never formatted, even when the fork changes them. Their list,
+//   `config/spotless/upstream-files.txt`, is written by `scripts/upstream/formatter-excludes.sh`.
+// `-PspotlessRatchetFrom=<ref>` changes the reference, for a clone whose remote is not called `origin`.
+// `-Pspotless.enforceCheck=false` takes `spotlessCheck` out of `check`: the shared build workflow passes
+// it, because its shallow checkout has no `dev` to ratchet from; the Lint workflow checks instead.
+val upstreamFiles = rootProject.file("config/spotless/upstream-files.txt")
+    .readLines()
+    .filter(String::isNotBlank)
+    .map(rootProject::file)
+
+// The ratchet needs the reference and the history down to its merge-base with HEAD. Spotless resolves
+// it as soon as a task is created, so a tree without them (a shallow or single-branch clone, a remote
+// not called `origin`, a source archive without `.git`, a machine without git) would fail every build,
+// `tasks` and the IDE sync included. There, Spotless is switched off with a warning rather than run on
+// every file: formatting the whole tree would reformat code nobody changed.
+// The tree must also be a repository of its own: a source archive extracted inside another repository
+// would find that repository, its `origin/dev` included, and see every file of the tree as new.
+val ratchetRef = providers.gradleProperty("spotlessRatchetFrom").getOrElse("origin/dev")
+
+fun git(vararg args: String): String? = try {
+    val run = providers.exec {
+        commandLine("git", *args)
+        workingDir = rootDir
+        isIgnoreExitValue = true
+    }
+    if (run.result.get().exitValue == 0) run.standardOutput.asText.get().trim() else null
+} catch (_: Exception) {
+    null // no git on the PATH
+}
+
+// Why the ratchet cannot work here, or null when it can: the warning names the cause.
+val ratchetProblem: String? = run {
+    val toplevel = git("rev-parse", "--show-toplevel")
+    when {
+        toplevel == null -> "no git repository here, or no git on the PATH"
+        // A Cygwin or MSYS git prints `/c/...` paths that do not name the build root either.
+        File(toplevel).canonicalFile != rootDir.canonicalFile ->
+            "git rev-parse --show-toplevel gives '$toplevel', not the build root '$rootDir' (a tree inside " +
+                "another repository, or a git that prints paths of its own such as Cygwin or MSYS)"
+        git("merge-base", "HEAD", ratchetRef) == null ->
+            "no merge-base between HEAD and '$ratchetRef' (shallow or single-branch clone, or missing reference)"
+        else -> null
+    }
+}
+val ratchetResolves = ratchetProblem == null
+
+if (!ratchetResolves) {
+    // `onlyIf` and not `enabled = false`: Spotless sets `enabled` again when it registers its check and
+    // apply tasks, and `spotlessJavaApply` would then copy a stale output of `spotlessJava` over the sources.
+    tasks.matching { it.name.startsWith("spotless") }.configureEach {
+        onlyIf("the ratchet reference has a merge-base with HEAD") { false }
+    }
+    // One warning for the build, not one per module.
+    val warned = "nightConfigSpotlessSkipWarned"
+    if (!rootProject.extra.has(warned)) {
+        rootProject.extra[warned] = true
+        logger.warn(
+            "Spotless is skipped: $ratchetProblem. Fetch the reference, or pass -PspotlessRatchetFrom=<ref>; " +
+                "-Pspotless.enforceCheck=false also takes spotlessCheck out of check.",
+        )
+    }
+}
+
+spotless {
+    if (ratchetResolves) {
+        ratchetFrom(ratchetRef)
+    }
+    isEnforceCheck = providers.gradleProperty("spotless.enforceCheck").map(String::toBoolean).getOrElse(true)
+    lineEndings = com.diffplug.spotless.LineEnding.UNIX
+
+    java {
+        // `@formatter:off` regions and Javadoc `<pre>` blocks are kept as written: see `SpotlessFence`.
+        toggleOffOnRegex(SpotlessFence.REGEX)
+        // One call: a second `targetExclude` replaces the first instead of adding to it.
+        targetExclude(fileTree(projectDir) { include("src/test*/**") }, files(upstreamFiles))
+        eclipse().configFile(rootProject.file("config/eclipse-formatter.xml"))
+        // After Eclipse: it cannot tell a type annotation from a declaration one, so it puts `@Nullable` on
+        // a line of its own above `C serialize(...)` as it does for `@Override`. This step joins the known
+        // type annotations (`@Nullable`, `@NotNull`...) back onto the type, and leaves `@Override` alone.
+        formatAnnotations()
+    }
 }
 
 // Get JUnit5 version from `libs.versions.toml`.

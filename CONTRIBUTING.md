@@ -27,6 +27,69 @@ The results will be in the build directory of each module, in a subdirectory per
 - Results of `core:java17Test` in [`./core/build/reports/tests/java17Test/index.html`](./core/build/reports/tests/java17Test/index.html).
 - ...
 
+## Formatting
+
+The Java sources are formatted by [Spotless](https://github.com/diffplug/spotless) with the Eclipse
+formatter and the profile [`config/eclipse-formatter.xml`](./config/eclipse-formatter.xml), the one
+of the NeoTamia template: 160 columns for the code and the Javadoc (the `max_line_length` of
+`.editorconfig`), a 4-space indent, and a line wrapped by hand is joined back when it fits. Code
+between `// @formatter:off` and `// @formatter:on` is left as it is.
+
+What the formatter does, and does not do:
+
+- The Javadoc prose is reflowed to 160 columns. Its HTML keeps its structure (`<h2>`, `<ul>`, `<li>`
+  and `<p>` stay on their own lines), and a `<pre>` block, code examples included, is kept exactly as
+  written. Only a `<pre>` that opens on a Javadoc line and closes in the same comment counts: a
+  `"<pre>"` string or a `// <pre>` comment does not stop the formatting of the code after it. The rule
+  lives in `buildSrc/src/main/kotlin/SpotlessFence.kt`, tested by `./gradlew -p buildSrc test`. To
+  name the tag in Javadoc prose, write `&lt;pre&gt;`: Eclipse reads `{@code <pre>}` as a real block
+  and breaks the comment around it.
+- A type annotation stays on the line of its type (`@Nullable C serialize(...)`), while `@Override`
+  and the other declaration annotations of a method or a type stay on their own line.
+- A string split by hand stays split once its line is joined: `"a " + "b"` is not merged into
+  `"a b"`. Merge such literals by hand.
+
+Format your changes before you push:
+
+```sh
+./gradlew spotlessApply
+```
+
+`./gradlew spotlessCheck` reports the differences without writing, and `./gradlew build` runs it as
+part of `check`. In a pull request into `dev`, the [Lint workflow](./.github/workflows/lint.yml) runs
+the same check.
+
+Only some files are formatted, on purpose:
+
+- **The ratchet.** Spotless formats and checks only the files that differ from `origin/dev` (at the
+  merge-base with your branch), so the files nobody touched keep their layout and the history stays
+  readable. Fetch `dev` first (`git fetch origin dev`); if your remote is not called `origin`, pass
+  the reference: `./gradlew spotlessApply -PspotlessRatchetFrom=upstream/dev`. Where the ratchet
+  cannot work, the build skips every Spotless task with a warning that names the cause, instead of
+  failing, and never formats the whole tree. That is the case without git history (a source archive,
+  a source tree extracted inside another repository), in a shallow or single-branch clone, without
+  such a reference, and with a Cygwin or MSYS git, whose `/c/...` paths do not match the build root:
+  use a native git for Windows. `-Pspotless.enforceCheck=false` also takes `spotlessCheck` out of
+  `check`.
+- **The upstream files.** The fork follows the upstream night-config (see
+  [Upstream synchronization](#upstream-synchronization)). A file that comes from upstream is never
+  formatted, even when the fork changes it: reformatting it would make every later port of an upstream
+  change to that file conflict. These files are listed in
+  [`config/spotless/upstream-files.txt`](./config/spotless/upstream-files.txt), written by
+  `scripts/upstream/formatter-excludes.sh` from the fork base of [`UPSTREAM-SYNC.md`](./UPSTREAM-SYNC.md)
+  and the files added by the ported commits. When a port adds a file, run the script again and commit
+  the list; the Lint workflow fails while the list is out of date (`--check`). Two limits of that
+  list: a squash merge that keeps an `Upstream-Commit:` trailer in its body makes every file it adds
+  look ported, fork files included, so keep each port in a pull request of its own; and an upstream
+  file that the fork renamed or moved is no longer found, so it drops out of the list and is formatted
+  like a fork file.
+- **The tests.** `src/test` is not formatted, as in the NeoTamia template.
+
+Some fork files are still indented with tabs. The first change to one of them reindents the whole
+file with spaces, which makes that diff larger than the change itself: review it with
+`git diff -w`. A later `style:` pull request converts them all at once, and its commit goes into
+`.git-blame-ignore-revs`.
+
 ## How to generate code coverage reports
 
 Run code coverage (here for the `core` module):
@@ -107,6 +170,9 @@ The tooling lives in [`scripts/upstream`](./scripts/upstream):
   trailer.
   It refuses (exit 2, nothing applied) a commit whose source paths collapse onto one path once
   rewritten.
+- `scripts/upstream/formatter-excludes.sh` writes `config/spotless/upstream-files.txt`, the upstream
+  files the formatter leaves alone (see [Formatting](#formatting)); run it after a port that adds a
+  file, `--check` only compares.
 - `scripts/upstream/sync-issue.sh` keeps a single open `upstream-sync` issue in sync; it is called by
   the weekly [workflow](./.github/workflows/upstream-sync.yml).
 

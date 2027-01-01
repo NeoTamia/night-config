@@ -1,0 +1,64 @@
+name: Lint Action
+
+# The format of the Java sources (see "Formatting" in CONTRIBUTING.md). A job of its own rather than
+# the shared NeoTamia/actions lint workflow: the ratchet needs the history of `dev`, and the shared
+# workflows check out a single commit.
+#
+# Only the pull requests into `dev`: the ratchet checks the files a pull request changes against its
+# base, and a pull request into `main` (a release) would check every file changed since the last
+# release, including the ones written before the formatter.
+#
+# No `paths` filter: the job runs on every pull request, so that it can be a required check without
+# staying pending on a pull request that changes no Java file.
+on:
+  pull_request:
+    branches:
+      - dev
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spotless:
+    name: Spotless
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history: the ratchet compares with the merge-base of the pull request and
+      # `origin/dev`, and the list of upstream files is computed from the fork base.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: '21'
+          distribution: zulu
+          cache: gradle
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      # Without a merge-base, the build skips Spotless with a warning and the check below would pass
+      # without checking anything: fail here instead.
+      - name: Check the ratchet reference
+        run: git merge-base HEAD origin/dev
+
+      - name: Test the Spotless fence
+        run: ./gradlew -p buildSrc test
+
+      - name: Check the list of upstream files
+        run: scripts/upstream/formatter-excludes.sh --check
+
+      - name: Check the format
+        run: |
+          if [ ! -x ./gradlew ]; then
+            chmod +x ./gradlew
+          fi
+          ./gradlew spotlessCheck -PspotlessRatchetFrom=origin/dev

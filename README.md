@@ -688,10 +688,10 @@ Eight annotations declare the valid values of a field. The default engine checks
 directions, every time it reads a configuration into an object and every time it writes an object
 into a configuration, and reports every violation of the conversion at once.
 
-In this release, only the default engine (`ObjectSerializer`, `ObjectDeserializer`) checks the
-constraints: the engines of `serde-gson` and `serde-jackson` do not check them yet. Use
-`SerdeConstraints.validator(context)` and `SerdeConstraints.evaluator(context)` with a context of the
-default engine for now.
+The engines of `serde-gson` and `serde-jackson` check the same constraints, through the metadata layer
+of the fork: they raise the same `SerdeConstraintException`, with the same violations in the same
+order, the keys being those of the engine (a field renamed by `@SerializedName` or `@JsonProperty` is
+reported under its written key). See [Constraints with Gson and Jackson](#constraints-with-gson-and-jackson).
 
 ```java
 public class ServerConfig {
@@ -918,6 +918,32 @@ type, a missing key, a check that cannot be found) stops the evaluation with a
 `SerdeEvaluationException` whose `getPartialEvaluation()` holds what was collected before it. The same
 engines used anywhere else raise as usual.
 
+#### Constraints with Gson and Jackson
+
+The engines of `serde-gson` and `serde-jackson` check the constraints through the metadata layer
+(`SerdeMetadata`): before the conversion on write, after it on read, with the same verdict, the same
+order and the same restore of an existing configuration or object as the default engine.
+`SerdeConstraints.validator(context)` and `SerdeConstraints.evaluator(context)` work with a context of
+these engines too. The differences:
+
+- **Conditional keys of Jackson**: whether a key under `@JsonInclude` is written is decided by the
+  conversion (`NON_NULL` writes an empty text, `NON_EMPTY` does not). Such a key is checked after the
+  conversion, on the value actually written: a violation is raised once the keys are known, and an
+  existing configuration given to `serializeFields` is restored first. `validate`, which does not
+  convert, checks such a key as if it were written, so it may report a violation that the write would
+  not raise (an empty text under `NON_EMPTY`), never miss one.
+- **An error of a later field**: with a violation in an earlier field and an error that is neither a
+  constraint nor an assertion in a later field (an adapter that fails), the default engine raises the
+  later error (it checks field by field during the conversion), while Gson and Jackson raise the
+  `SerdeConstraintException` before converting, and leave the destination untouched.
+- **Sections built by code of the developer**: a section converted by an adapter or a deserializer of
+  the developer is reported with an empty path by the default engine (not located), while Gson and
+  Jackson report the paths they know.
+- **A conditional key before a failed assertion**: the error of Gson and Jackson then waits for the
+  conversion, so an error of a later field (an adapter that fails) wins over that assertion, where the
+  default engine raises the assertion, or the written conditional key, before converting the later
+  field.
+
 #### Replacing the deprecated `@Spec*` annotations
 
 | Deprecated | Replacement in the serde |
@@ -1094,8 +1120,8 @@ config.close();
 A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
 `ConfigDeserializer` - for example the engine of the Gson module, see [Gson engine](#gson-engine),
 or of the Jackson module, see [Jackson engine](#jackson-engine) - and every typed operation goes
-through them. These engines do not check the constraints of the serde yet (see
-[Constraints](#constraints)): only the default engine does in this release.
+through them. These engines check the constraints of the serde too (see
+[Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)).
 
 ```java
 GsonSerdeEngine engine = GsonSerdeEngine.of(gson);

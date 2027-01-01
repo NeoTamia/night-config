@@ -931,7 +931,9 @@ these engines too. The differences:
   conversion, on the value actually written: a violation is raised once the keys are known, and an
   existing configuration given to `serializeFields` is restored first. `validate`, which does not
   convert, checks such a key as if it were written, so it may report a violation that the write would
-  not raise (an empty text under `NON_EMPTY`), never miss one.
+  not raise (an empty text under `NON_EMPTY`), never miss one. The constraints below a conditional key
+  that is not written are not checked either (the fields of a section or of the elements of a list that
+  Jackson leaves out), while the assertions of such keys are still raised (the fourth difference).
 - **An error of a later field**: with a violation in an earlier field, no conditional key before it,
   and an error that is neither a constraint nor an assertion in a later field (an adapter that fails),
   the default engine raises the later error (it checks field by field during the conversion), while
@@ -947,6 +949,10 @@ these engines too. The differences:
   an existing configuration given to `serializeFields` is left untouched by that error; the default
   engine restores it when it raises the written conditional key, and leaves the fields converted before
   the assertion written when it raises the assertion.
+- **The assertions of a skipped key**: the default engine does not assert a key it skips, nor the fields
+  of a section it skips (`@SerdeSkipSerializingIf` on the key, a `CUSTOM` skip of a section: the write
+  gives `{}` without error), while Gson and Jackson raise the assertions of every entry whatever they
+  write (a key left out under `@JsonInclude` included), in a write as in an evaluation.
 
 #### Replacing the deprecated `@Spec*` annotations
 
@@ -1121,10 +1127,9 @@ config.close();
 
 ### Using another serialization engine
 
-A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
-`ConfigDeserializer` - for example the engine of the Gson module, see [Gson engine](#gson-engine),
-or of the Jackson module, see [Jackson engine](#jackson-engine) - and every typed operation goes
-through them. These engines check the constraints of the serde too (see [Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)).
+A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a `ConfigDeserializer` - for example the engine of the Gson module,
+see [Gson engine](#gson-engine), or of the Jackson module, see [Jackson engine](#jackson-engine) - and every typed operation goes through them. These engines
+check the constraints of the serde too (see [Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)).
 
 ```java
 GsonSerdeEngine engine = GsonSerdeEngine.of(gson);

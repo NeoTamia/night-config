@@ -36,12 +36,8 @@ public final class SerdeConstraintException extends SerdeException {
      * @throws IllegalArgumentException if the list is empty
      */
     public SerdeConstraintException(@NotNull List<ConstraintViolation> violations) {
-        this(List.copyOf(Objects.requireNonNull(violations, "violations")), true);
-    }
-
-    private SerdeConstraintException(List<ConstraintViolation> violations, boolean copied) {
         super(message(violations), null, firstLocatedPath(violations));
-        this.violations = violations;
+        this.violations = List.copyOf(violations);
     }
 
     /**
@@ -55,6 +51,7 @@ public final class SerdeConstraintException extends SerdeException {
     }
 
     private static String message(List<ConstraintViolation> violations) {
+        Objects.requireNonNull(violations, "violations");
         if (violations.isEmpty()) {
             throw new IllegalArgumentException("A SerdeConstraintException needs a violation");
         }

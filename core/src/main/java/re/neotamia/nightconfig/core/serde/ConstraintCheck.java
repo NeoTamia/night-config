@@ -2,10 +2,16 @@ package re.neotamia.nightconfig.core.serde;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
+import re.neotamia.nightconfig.core.ListComments;
+import re.neotamia.nightconfig.core.SimpleCommentLayout;
 import re.neotamia.nightconfig.core.UnmodifiableCommentedConfig;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
+import re.neotamia.nightconfig.core.UnmodifiableListComments;
 import re.neotamia.nightconfig.core.serde.FieldConstraints.Constraint;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAllowedValues;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDecimalMax;
@@ -32,18 +38,25 @@ import java.net.URI;
 import java.net.URL;
 import java.nio.file.Path;
 import java.time.temporal.Temporal;
+import java.util.AbstractSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 
 /**
@@ -181,6 +194,9 @@ final class ConstraintCheck {
         } else {
             frames.remove(frame);
         }
+        if (frames.isEmpty()) {
+            FRAMES.remove();
+        }
     }
 
     /**
@@ -205,8 +221,9 @@ final class ConstraintCheck {
             frame.add(new Test(instance, field, value, violatedBy(frame, field, value)));
             boolean passed = test.test(field, instance, value);
             if (!passed && frame.hasViolations) {
-                SerdeConstraintException error = new SerdeConstraintException(locate(frame,
-                    frame.writeSource, null));
+                Object root = frame.writeSource;
+                SerdeConstraintException error = new SerdeConstraintException(locate(frame, root,
+                    root == null ? null : root.getClass(), null));
                 frame.raised = error;
                 throw error;
             }
@@ -224,7 +241,7 @@ final class ConstraintCheck {
             return SerdeConstraints.of(field).violatedBy(value);
         } catch (SerdeException e) {
             // an inconsistent declaration of an open type, or a pattern that exhausted the stack
-            SerdeException error = e.getMessage().startsWith("Invalid constraint on field ") ? e
+            SerdeException error = e.getMessage().startsWith(ConstraintReader.PREFIX) ? e
                 : new SerdeException(ConstraintViolation.displayPath(List.of(), field) + ": "
                     + e.getMessage(), null, List.of());
             frame.raised = error;
@@ -233,15 +250,23 @@ final class ConstraintCheck {
     }
 
     private static List<ConstraintViolation> locate(Frame frame, @Nullable Object root,
+                                                    @Nullable Type rootType,
                                                     @Nullable Object source) {
         frame.resetLocations();
-        java.util.function.BiPredicate<Field, Object> missingDefault = null;
+        Set<Class<?>> closure = new HashSet<>();
+        if (frame.direction == ConstraintWalker.Direction.WRITE) {
+            staticClassesOfValue(root, closure);
+        } else if (rootType != null) {
+            closure.addAll(staticClasses(rootType));
+        }
+        BiPredicate<Field, Object> missingDefault = null;
         if (frame.direction == ConstraintWalker.Direction.READ
             && frame.engine instanceof AbstractObjectDeserializer deserializer) {
             missingDefault = (field, instance) ->
                 deserializer.findDefaultValueSupplier(null, field, instance) != null;
         }
-        return ConstraintLocator.locate(frame, frame.describer(), root, source, missingDefault);
+        return ConstraintLocator.locate(frame, frame.describer(), root, rootType, closure, source,
+            missingDefault);
     }
 
     // ---- write ----
@@ -269,19 +294,19 @@ final class ConstraintCheck {
         try {
             result = conversion.get();
         } catch (RuntimeException e) {
-            RuntimeException raised = frame.raised;
-            if (raised != null && inCauseChain(e, raised)) {
+            RuntimeException failure = failureOf(frame, e);
+            if (failure != null) {
                 if (snapshot != null) {
                     snapshot.restore();
                 }
-                throw raised;
+                throw failure;
             }
             throw e;
         } finally {
             pop(frame);
         }
         if (frame.hasViolations) {
-            List<ConstraintViolation> violations = locate(frame, source, null);
+            List<ConstraintViolation> violations = locate(frame, source, source.getClass(), null);
             if (!violations.isEmpty()) {
                 if (snapshot != null) {
                     snapshot.restore();
@@ -328,15 +353,15 @@ final class ConstraintCheck {
         try {
             result = conversion.get();
         } catch (RuntimeException e) {
-            RuntimeException raised = frame.raised;
-            if (raised != null && inCauseChain(e, raised)) {
-                throw raised;
+            RuntimeException failure = failureOf(frame, e);
+            if (failure != null) {
+                throw failure;
             }
             throw e;
         } finally {
             pop(frame);
         }
-        List<ConstraintViolation> violations = locate(frame, result, source);
+        List<ConstraintViolation> violations = locate(frame, result, type, source);
         if (!violations.isEmpty()) {
             throw new SerdeConstraintException(violations);
         }
@@ -361,15 +386,16 @@ final class ConstraintCheck {
             return;
         }
         checkDeclarations(destination.getClass());
-        ReadSnapshot snapshot = new ReadSnapshot(destination);
+        ReadSnapshot snapshot = new ReadSnapshot(destination,
+            ConfigKeyDescriber.of(deserializer).orElseThrow());
         Frame frame = push(new Frame(ConstraintWalker.Direction.READ, deserializer, null));
         try {
             conversion.run();
         } catch (RuntimeException e) {
-            RuntimeException raised = frame.raised;
-            if (raised != null && inCauseChain(e, raised)) {
-                snapshot.restore(raised);
-                throw raised;
+            RuntimeException failure = failureOf(frame, e);
+            if (failure != null) {
+                snapshot.restore(failure);
+                throw failure;
             }
             throw e;
         } finally {
@@ -377,7 +403,7 @@ final class ConstraintCheck {
         }
         List<ConstraintViolation> violations;
         try {
-            violations = locate(frame, destination, source);
+            violations = locate(frame, destination, destination.getClass(), source);
         } catch (SerdeException e) {
             snapshot.restore(e);
             throw e;
@@ -389,14 +415,25 @@ final class ConstraintCheck {
         }
     }
 
-    private static boolean inCauseChain(Throwable error, Throwable searched) {
+    /**
+     * The failure of a frame in the cause chain of an error of its conversion: the error its hook
+     * raised, else a {@link SerdeConstraintException} of a nested entry point (an adapter of the
+     * developer that converts through a public entry point), which this frame takes as its own.
+     *
+     * @return the failure to raise unwrapped, null if the error is another conversion error
+     */
+    private static @Nullable RuntimeException failureOf(Frame frame, Throwable error) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        SerdeConstraintException nested = null;
         for (Throwable t = error; t != null && seen.add(t); t = t.getCause()) {
-            if (t == searched) {
-                return true;
+            if (t == frame.raised) {
+                return frame.raised;
+            }
+            if (nested == null && t instanceof SerdeConstraintException constraint) {
+                nested = constraint;
             }
         }
-        return false;
+        return nested;
     }
 
     // ---- fast path (R11) ----
@@ -407,6 +444,16 @@ final class ConstraintCheck {
      * arguments and the component types
      */
     static boolean mayReachConstraint(Type type) {
+        if (type instanceof Class<?> c && !c.isArray()) {
+            if (isClosedLeaf(c)) {
+                return false;
+            }
+            if (isContainer(c) || c == Object.class || c.isInterface()
+                || Modifier.isAbstract(c.getModifiers())) {
+                return true;
+            }
+            return !isJdk(c) && MAY_REACH.get(c);
+        }
         Set<Class<?>> classes = new HashSet<>();
         if (explore(type, classes)) {
             return true;
@@ -490,7 +537,7 @@ final class ConstraintCheck {
 
     /** A set that queues the classes not seen yet. */
     private static Set<Class<?>> visitedAdder(Deque<Class<?>> todo, Set<Class<?>> visited) {
-        return new java.util.AbstractSet<>() {
+        return new AbstractSet<>() {
             @Override
             public boolean add(Class<?> c) {
                 if (visited.add(c)) {
@@ -501,7 +548,7 @@ final class ConstraintCheck {
             }
 
             @Override
-            public java.util.Iterator<Class<?>> iterator() {
+            public Iterator<Class<?>> iterator() {
                 return visited.iterator();
             }
 
@@ -602,7 +649,7 @@ final class ConstraintCheck {
      * @throws SerdeException for the first inconsistent declaration
      */
     static void checkDeclarations(Type type) {
-        Set<Class<?>> classes = new java.util.LinkedHashSet<>();
+        Set<Class<?>> classes = new LinkedHashSet<>();
         collectClasses(type, classes);
         for (Class<?> c : classes) {
             GRAPH_CHECKED.get(c);
@@ -640,23 +687,92 @@ final class ConstraintCheck {
 
     /** Collects the classes of the developer named by a declared type. */
     private static void collectClasses(Type type, Set<Class<?>> classes) {
+        collectClasses(type, classes, new HashSet<>());
+    }
+
+    private static void collectClasses(Type type, Set<Class<?>> classes,
+                                       Set<TypeVariable<?>> variables) {
         if (type instanceof Class<?> c) {
             if (c.isArray()) {
-                collectClasses(c.getComponentType(), classes);
+                collectClasses(c.getComponentType(), classes, variables);
             } else if (!isClosedLeaf(c) && !isJdk(c)) {
                 classes.add(c);
             }
         } else if (type instanceof ParameterizedType p) {
-            collectClasses(p.getRawType(), classes);
+            collectClasses(p.getRawType(), classes, variables);
             for (Type argument : p.getActualTypeArguments()) {
-                collectClasses(argument, classes);
+                collectClasses(argument, classes, variables);
             }
         } else if (type instanceof GenericArrayType a) {
-            collectClasses(a.getGenericComponentType(), classes);
+            collectClasses(a.getGenericComponentType(), classes, variables);
         } else if (type instanceof WildcardType w) {
             for (Type bound : w.getUpperBounds()) {
-                collectClasses(bound, classes);
+                collectClasses(bound, classes, variables);
             }
+        } else if (type instanceof TypeVariable<?> v && variables.add(v)) {
+            // the bounds of a variable, once: T extends Comparable<T> refers to itself
+            for (Type bound : v.getBounds()) {
+                collectClasses(bound, classes, variables);
+            }
+        }
+    }
+
+    private static final ClassValue<Set<Class<?>>> STATIC_CLASSES = new ClassValue<>() {
+        @Override
+        protected Set<Class<?>> computeValue(@NotNull Class<?> type) {
+            return Set.copyOf(computeStaticClasses(type));
+        }
+    };
+
+    /**
+     * The classes of the developer that the declared types reach from a type, by the rules of the
+     * fast path: the type arguments of a class of the JDK that is not a container are not followed.
+     */
+    static Set<Class<?>> staticClasses(Type type) {
+        if (type instanceof Class<?> c && !c.isArray()) {
+            return STATIC_CLASSES.get(c);
+        }
+        return computeStaticClasses(type);
+    }
+
+    private static Set<Class<?>> computeStaticClasses(Type root) {
+        Deque<Class<?>> todo = new ArrayDeque<>();
+        Set<Class<?>> visited = new HashSet<>();
+        explore(root, visitedAdder(todo, visited));
+        while (!todo.isEmpty()) {
+            Class<?> type = todo.pop();
+            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field field : c.getDeclaredFields()) {
+                    if (!Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
+                        explore(field.getGenericType(), visitedAdder(todo, visited));
+                    }
+                }
+            }
+        }
+        return visited;
+    }
+
+    /** {@link #staticClasses} of the runtime root of a write, followed into its elements. */
+    private static void staticClassesOfValue(@Nullable Object value, Set<Class<?>> into) {
+        if (value == null) {
+            return;
+        }
+        if (value.getClass().isArray()) {
+            if (!value.getClass().getComponentType().isPrimitive()) {
+                for (int i = 0, n = Array.getLength(value); i < n; i++) {
+                    staticClassesOfValue(Array.get(value, i), into);
+                }
+            }
+        } else if (value instanceof Collection<?> collection) {
+            for (Object element : collection) {
+                staticClassesOfValue(element, into);
+            }
+        } else if (value instanceof Map<?, ?> map) {
+            for (Object element : map.values()) {
+                staticClassesOfValue(element, into);
+            }
+        } else {
+            into.addAll(staticClasses(value.getClass()));
         }
     }
 
@@ -673,7 +789,7 @@ final class ConstraintCheck {
                         continue;
                     }
                     SerdeConstraints.of(field);
-                    Set<Class<?>> next = new java.util.LinkedHashSet<>();
+                    Set<Class<?>> next = new LinkedHashSet<>();
                     collectClasses(field.getGenericType(), next);
                     for (Class<?> n : next) {
                         if (visited.add(n)) {
@@ -687,94 +803,227 @@ final class ConstraintCheck {
 
     // ---- snapshots ----
 
-    /** Shallow snapshot of a configuration: its entries and its comments (R20). */
+    /**
+     * Snapshot of a configuration written into: its entries, their comments and its comment layout
+     * (blank lines, the positions of the comments of each key, the comments of the list items, the
+     * footer). The nested configurations are replaced by the engine, not modified, so they are kept
+     * by reference (R20). The restore changes only what the write changed: it removes the keys the
+     * write added and puts back the values and the comments it replaced.
+     */
     private static final class WriteSnapshot {
+        private static final CommentTarget[] TARGETS = CommentTarget.values();
+        private static final CommentPosition[] POSITIONS = CommentPosition.values();
+
         private final Config config;
-        private final List<Map.Entry<String, Object>> entries = new ArrayList<>();
+        private final Map<String, Object> entries = new LinkedHashMap<>();
         private final Map<String, String> comments = new LinkedHashMap<>();
+        private final @Nullable CommentLayout layout;
 
         WriteSnapshot(Config config) {
             this.config = config;
             for (UnmodifiableConfig.Entry entry : config.entrySet()) {
-                entries.add(new java.util.AbstractMap.SimpleEntry<>(entry.getKey(),
-                    entry.<Object>getRawValue()));
-                if (entry instanceof UnmodifiableCommentedConfig.Entry commented
-                    && commented.getComment() != null) {
+                entries.put(entry.getKey(), entry.getRawValue());
+                if (entry instanceof UnmodifiableCommentedConfig.Entry commented) {
                     comments.put(entry.getKey(), commented.getComment());
                 }
             }
+            layout = config instanceof CommentedConfig commented
+                ? SimpleCommentLayout.copyOf(commented, false) : null;
         }
 
         void restore() {
-            config.clear();
-            if (config instanceof CommentedConfig commented) {
-                commented.clearComments();
-            }
-            for (Map.Entry<String, Object> entry : entries) {
-                config.set(List.of(entry.getKey()), entry.getValue());
-            }
-            if (config instanceof CommentedConfig commented) {
-                for (Map.Entry<String, String> comment : comments.entrySet()) {
-                    commented.setComment(List.of(comment.getKey()), comment.getValue());
+            List<String> added = new ArrayList<>();
+            for (UnmodifiableConfig.Entry entry : config.entrySet()) {
+                if (!entries.containsKey(entry.getKey())) {
+                    added.add(entry.getKey());
                 }
             }
+            for (String key : added) {
+                config.remove(List.of(key));
+            }
+            for (Map.Entry<String, Object> entry : entries.entrySet()) {
+                if (config.getRaw(List.of(entry.getKey())) != entry.getValue()) {
+                    config.set(List.of(entry.getKey()), entry.getValue());
+                }
+            }
+            if (!(config instanceof CommentedConfig commented)) {
+                return;
+            }
+            for (String key : added) {
+                commented.removeComment(List.of(key));
+            }
+            for (Map.Entry<String, String> comment : comments.entrySet()) {
+                List<String> path = List.of(comment.getKey());
+                if (!Objects.equals(commented.getComment(path), comment.getValue())) {
+                    if (comment.getValue() == null) {
+                        commented.removeComment(path);
+                    } else {
+                        commented.setComment(path, comment.getValue());
+                    }
+                }
+            }
+            CommentLayout current = commented.getCommentLayout();
+            if (current == null || layout == null) {
+                return;
+            }
+            for (String key : added) {
+                current.removeEntry(key);
+            }
+            for (String key : entries.keySet()) {
+                restoreLayout(current, key);
+            }
+            if (!Objects.equals(current.getFooterComment(), layout.getFooterComment())) {
+                current.setFooterComment(layout.getFooterComment());
+            }
+            if (current.getBlankLinesBeforeFooter() != layout.getBlankLinesBeforeFooter()) {
+                current.setBlankLinesBeforeFooter(layout.getBlankLinesBeforeFooter());
+            }
+        }
+
+        private void restoreLayout(CommentLayout current, String key) {
+            for (CommentTarget target : TARGETS) {
+                for (CommentPosition position : POSITIONS) {
+                    if (target == CommentTarget.KEY && position == CommentPosition.BEFORE) {
+                        continue; // the comment of the key, restored with the comments
+                    }
+                    String old = layout.getComment(key, target, position);
+                    if (!Objects.equals(current.getComment(key, target, position), old)) {
+                        current.setComment(key, target, position, old);
+                    }
+                }
+            }
+            if (current.getBlankLinesBefore(key) != layout.getBlankLinesBefore(key)) {
+                current.setBlankLinesBefore(key, layout.getBlankLinesBefore(key));
+            }
+            UnmodifiableListComments old = layout.getListComments(key);
+            UnmodifiableListComments now = current.getListComments(key);
+            if (sameListComments(old, now)) {
+                return;
+            }
+            current.removeListComments(key);
+            if (old != null && !old.isEmpty()) {
+                ListComments restored = current.getOrCreateListComments(key);
+                for (int index : old.indices()) {
+                    restored.setAbove(index, old.getAbove(index));
+                    restored.setInline(index, old.getInline(index));
+                }
+                restored.setFingerprint(old.getFingerprint());
+            }
+        }
+
+        private static boolean sameListComments(@Nullable UnmodifiableListComments a,
+                                                @Nullable UnmodifiableListComments b) {
+            boolean aEmpty = a == null || a.isEmpty();
+            boolean bEmpty = b == null || b.isEmpty();
+            if (aEmpty || bEmpty) {
+                return aEmpty && bEmpty;
+            }
+            if (!a.indices().equals(b.indices())
+                || !Objects.equals(a.getFingerprint(), b.getFingerprint())) {
+                return false;
+            }
+            for (int index : a.indices()) {
+                if (!Objects.equals(a.getAbove(index), b.getAbove(index))
+                    || !Objects.equals(a.getInline(index), b.getInline(index))) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 
     /**
-     * Snapshot of an object read into: the values of the non-static fields of the object and of
-     * every object of the developer reachable from it, and the content of every collection, map
-     * and array reachable from these fields (R8b).
+     * Snapshot of an object read into (R8b): the values of the non-static fields of the object
+     * and of every section object reachable from it through the described entries, and the content
+     * of the collections, maps and arrays held by these entries. The walk follows the description
+     * only (never a transient field nor a field the describer does not list), iteratively, with a
+     * set of the objects already seen.
      */
     private static final class ReadSnapshot {
         private final List<Object[]> fields = new ArrayList<>(); // {instance, field, value}
         private final List<Object[]> containers = new ArrayList<>(); // {container, copy}
-        private final Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        ReadSnapshot(Object root) {
-            visit(root);
+        ReadSnapshot(Object root, ConfigKeyDescriber describer) {
+            Map<Class<?>, TypeKeys> described = new HashMap<>();
+            Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            Deque<Object> todo = new ArrayDeque<>();
+            todo.push(root);
+            while (!todo.isEmpty()) {
+                Object value = todo.pop();
+                if (!visited.add(value)) {
+                    continue;
+                }
+                try {
+                    visit(value, describer, described, todo);
+                } catch (RuntimeException e) {
+                    // a container or a describer that refuses to be read: left as it is
+                }
+            }
         }
 
-        private void visit(@Nullable Object value) {
-            if (value == null || !visited.add(value)) {
-                return;
-            }
+        private void visit(Object value, ConfigKeyDescriber describer,
+                           Map<Class<?>, TypeKeys> described, Deque<Object> todo) {
             Class<?> type = value.getClass();
-            if (value instanceof List<?> list) {
-                containers.add(new Object[] {value, new ArrayList<>(list)});
-                list.forEach(this::visit);
-            } else if (value instanceof Collection<?> collection) {
-                containers.add(new Object[] {value, new ArrayList<>(collection)});
-                collection.forEach(this::visit);
+            if (value instanceof Collection<?> collection) {
+                List<Object> copy = new ArrayList<>(collection.size());
+                for (Object element : collection) {
+                    copy.add(element);
+                }
+                containers.add(new Object[] {value, copy});
+                pushAll(copy, todo);
             } else if (value instanceof Map<?, ?> map) {
-                containers.add(new Object[] {value, new ArrayList<>(map.entrySet().stream()
-                    .map(e -> new Object[] {e.getKey(), e.getValue()}).toList())});
-                map.values().forEach(this::visit);
+                List<Object[]> copy = new ArrayList<>(map.size());
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    copy.add(new Object[] {entry.getKey(), entry.getValue()});
+                    if (entry.getValue() != null) {
+                        todo.push(entry.getValue());
+                    }
+                }
+                containers.add(new Object[] {value, copy});
             } else if (type.isArray()) {
                 int length = Array.getLength(value);
                 Object copy = Array.newInstance(type.getComponentType(), length);
                 System.arraycopy(value, 0, copy, 0, length);
                 containers.add(new Object[] {value, copy});
                 if (!type.getComponentType().isPrimitive()) {
-                    for (int i = 0; i < length; i++) {
-                        visit(Array.get(value, i));
-                    }
+                    pushAll(Arrays.asList((Object[])copy), todo);
                 }
             } else if (!isClosedLeaf(type) && !isJdk(type)) {
-                for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
-                    for (Field field : c.getDeclaredFields()) {
-                        if (Modifier.isStatic(field.getModifiers())) {
-                            continue;
+                TypeKeys keys = described.computeIfAbsent(type, describer::describe);
+                if (!(keys instanceof TypeKeys.Section section)) {
+                    return;
+                }
+                if (!type.isRecord()) {
+                    for (Class<?> c = type; c != null && c != Object.class;
+                         c = c.getSuperclass()) {
+                        for (Field field : c.getDeclaredFields()) {
+                            if (Modifier.isStatic(field.getModifiers())) {
+                                continue;
+                            }
+                            Object fieldValue = ConstraintWalker.read(field, value);
+                            if (fieldValue != ConstraintWalker.INACCESSIBLE) {
+                                fields.add(new Object[] {value, field, fieldValue});
+                            }
                         }
-                        Object fieldValue = ConstraintWalker.read(field, value);
-                        if (fieldValue == ConstraintWalker.INACCESSIBLE) {
-                            continue;
-                        }
-                        if (!type.isRecord()) {
-                            fields.add(new Object[] {value, field, fieldValue});
-                        }
-                        visit(fieldValue);
                     }
+                }
+                for (KeyEntry entry : section.entries()) {
+                    Field field = entry.field();
+                    if (field == null) {
+                        continue;
+                    }
+                    Object fieldValue = ConstraintWalker.read(field, value);
+                    if (fieldValue != null && fieldValue != ConstraintWalker.INACCESSIBLE) {
+                        todo.push(fieldValue);
+                    }
+                }
+            }
+        }
+
+        private static void pushAll(List<?> values, Deque<Object> todo) {
+            for (Object value : values) {
+                if (value != null) {
+                    todo.push(value);
                 }
             }
         }
@@ -784,7 +1033,10 @@ final class ConstraintCheck {
             for (Object[] state : fields) {
                 Field field = (Field)state[1];
                 try {
-                    if (field.get(state[0]) != state[2]) {
+                    Object current = field.get(state[0]);
+                    boolean same = field.getType().isPrimitive()
+                        ? Objects.equals(current, state[2]) : current == state[2];
+                    if (!same) {
                         field.set(state[0], state[2]);
                     }
                 } catch (ReflectiveOperationException | RuntimeException e) {

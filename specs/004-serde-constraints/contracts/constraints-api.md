@@ -146,8 +146,10 @@ public final class SerdeConstraintException extends SerdeException {
      */
     public SerdeConstraintException(@NotNull List<ConstraintViolation> violations);
 
-    /** @return the violations, unmodifiable: the located ones in walk order, then the not located ones
-     *          in the order of the conversion (R21) */
+    /** @return the violations, unmodifiable: the located ones in walk order, then the not located ones:
+     *          first those the walk finds in or below an instance that the engine did not convert
+     *          (walk order), then the tests of the field hook that the walk does not reach (conversion
+     *          order) (R21) */
     public @NotNull List<ConstraintViolation> getViolations();
 }
 ```
@@ -192,7 +194,10 @@ Example:
 
 A pattern whose matching exhausts the stack (contract pattern-subset § 4) is not a violation: the
 check raises a `SerdeException` whose path is the path of the entry and whose message is
-`<display path>: the pattern "<p>" exhausted the stack on a text of <n> characters`.
+`<display path>: the pattern "<p>" exhausted the stack on a text of <n> characters`. At the field hook
+of the default engine, which does not know the path, the display path is the one of a violation that is
+not located (`<field> of <declaring class> (not located)`) and the path is empty; the error is raised
+unwrapped and the destination restored, like an inconsistent declaration found by the hook.
 
 ## 7. Inconsistent declarations
 
@@ -238,7 +243,14 @@ Rules (research R8, R11, R12):
   are refused (spec 003, FR-019), so a read skip is `ALWAYS` or `NEVER`.
 - C4. **Fast path**: no declaration check and no walk when the root reaches no constraint and no open
   type; the walk never descends into a class that cannot reach a constraint nor into a JDK module, and
-  stops without error at a field it cannot make accessible (R11).
+  stops without error at a field it cannot make accessible (R11). Limit, consistent with the static
+  description: a constraint reachable only through a runtime subtype of a declared concrete class
+  (`Base base = new Derived()`, the constraint in `Derived`), or only through a value that an adapter
+  writes behind a type the description does not follow (an `Optional<Inner>` converted by an adapter), is
+  never checked, in either direction, whether other fields of the model carry constraints or not: the walk
+  enters a section only when the declared type of its key is open or is its class, and a test of the
+  field hook that the walk does not reach is reported not located only when the declared types of the
+  root reach its class.
 - C5. **Assertions**: on read, a `SerdeAssertException` raised by the conversion comes before the walk.
   On write, field by field: a field's constraints before its assertions; at the first failed assertion
   the write stops and raises the violations found before it if any, else the `SerdeAssertException`
@@ -264,7 +276,7 @@ Rules (research R8, R11, R12):
   `@JsonMerge`). On write, the destination configuration is restored to its snapshot, the constraint
   error being found in the cause chain when a nested `SerializerContext` wrapped it (R20). On read
   likewise, an inconsistent declaration that the field hook finds during the conversion restores the
-  destination: `ConstraintCheck.read` wraps the conversion and finds the error in the cause chain (R8b).
+  destination: `ConstraintCheck.readInto` (the entry of a read into an existing object) wraps the conversion and finds the error in the cause chain (R8b).
 
 ## 9. Checking through the metadata layer (spec 003)
 
@@ -438,7 +450,10 @@ Rules:
   "constraints checked", and restores no destination (the read builds a new value). A nested entry (a
   public entry point called by an adapter during the evaluated conversion) behaves as outside a scope:
   it raises `SerdeConstraintException` (which stops the evaluation, E10), restores its own destination,
-  and neither records nor marks.
+  and neither records nor marks. Outside a scope too, the frame of an outer entry point takes a
+  `SerdeConstraintException` of a nested entry point, found in the cause chain of its conversion, as its
+  own failure: it restores its own destination and raises that exception unwrapped, as it does for the
+  errors of its own field hook.
   When the conversion leaves the scope unmarked (an engine with a describer that checks no constraint
   itself), the evaluator runs the walk of R11 after it: `validate` on write, the read walk with the
   source on read. A constraint violation is never reported twice.
@@ -501,7 +516,9 @@ Rules:
     metadata layer keeps the paths it knows in all these cases.
 - E8. **Order**: `constraintViolations` in pre-order (a field before the fields of its value), in both
   directions, the ones the walk finds itself (record components, instances checked on read) in walk
-  order with the others, and the not located ones last, in the order of the conversion (R21). `assertionFailures` in the order of the conversion: on write, pre-order (a field is
+  order with the others, and the not located ones last: first those the walk finds in or below an
+  instance that the engine did not convert (walk order), then the tests of the field hook that the walk
+  does not reach (order of the conversion) (R21). `assertionFailures` in the order of the conversion: on write, pre-order (a field is
   asserted before its value is written); on read, post-order (the fields of a nested section before the
   field that holds it, which is asserted once its value is read). Within a field, the order of E5.
   `all()` as stated above.

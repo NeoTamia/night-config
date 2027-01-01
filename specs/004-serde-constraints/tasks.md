@@ -414,7 +414,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   describer `ConfigKeyDescriber.of(deserializer)`), `afterRead(ObjectDeserializer, ...)` (the
   locating walk of T022 on the result, with the raw source of the read, which also checks the record
   components; R8, R21), `read(deserializer, type, source,
-  Supplier<T>)` (the three in order), the snapshot and restore of a destination (R8b) and the write
+  Supplier<T>)` and `readInto(deserializer, destination, source, Runnable)` for a read into an existing
+  object (the three in order), the snapshot and restore of a destination (R8b) and the write
   skip predicates read through `AnnotationProcessor` (R8, read-only use). The declaration
   check of a type walks the declared types (data-model `ConstraintValidator.checkDeclarations`) and is
   shared with T028.
@@ -433,7 +434,7 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     `if (!ConstraintCheck.checkField(field, destination, deserialized, this::assertField))`, the `throw`
     line unchanged (R21);
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java`:
-    `super.deserializeFields(source, destination)` routed through `ConstraintCheck.read`; the `return` of
+    `super.deserializeFields(source, destination)` routed through `ConstraintCheck.readInto`; the `return` of
     `deserializeToCollection`,
     `deserializeToMap`, `deserializeToRecord` and `deserialize` routed through `ConstraintCheck.read`.
   Keep the indentation of each file (tabs in `ObjectDeserializer`, spaces in `ObjectSerializer`).

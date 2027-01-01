@@ -5,6 +5,10 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -23,6 +27,11 @@ import java.util.Set;
  * a constraint and never into a class of the JDK; a configuration, a scalar or an enum stops it.
  * A value on the current path is not followed again (cycles); an instance shared by several keys is
  * visited at each of them. {@code describe} is memoized for the walk.
+ * <p>
+ * The walk follows the static description: a section instance is entered only when the declared
+ * type of its key admits its class, that is when the declared type is open ({@code Object}, an
+ * interface, an abstract class, a type variable) or is that class. A constraint that only a runtime
+ * subtype of a declared concrete class carries is never checked (contract C4).
  * <p>
  * On read, the walk follows the raw source of the conversion in parallel with the path, by the name
  * actually present at each level (the key, else the first alternate name present), so that a
@@ -73,10 +82,12 @@ abstract class ConstraintWalker {
      * Walks a value at the current path.
      *
      * @param value       the value, may be null
+     * @param declared    the declared type of the value, null if it admits any class
      * @param source      its raw source, on read; null if unknown
      * @param unconverted true in or below an instance that the engine did not convert
      */
-    final void walkValue(@Nullable Object value, @Nullable Object source, boolean unconverted) {
+    final void walkValue(@Nullable Object value, @Nullable Type declared, @Nullable Object source,
+                         boolean unconverted) {
         if (value == null || value instanceof UnmodifiableConfig || value instanceof CharSequence
             || value instanceof Number || value instanceof Boolean || value instanceof Enum<?>) {
             return;
@@ -84,7 +95,7 @@ abstract class ConstraintWalker {
         Class<?> type = value.getClass();
         boolean container = value instanceof Collection<?> || value instanceof Map<?, ?>
             || type.isArray();
-        if (!container && !descendInto(type)) {
+        if (!container && (!admits(declared, type) || !descendInto(type))) {
             return;
         }
         if (type.isArray() && type.getComponentType().isPrimitive()) {
@@ -95,21 +106,25 @@ abstract class ConstraintWalker {
         }
         try {
             if (value instanceof Collection<?> collection) {
+                Type element = elementType(declared, false);
                 int index = 0;
-                for (Object element : collection) {
-                    walkChild(index, element, elementSource(source, index), unconverted);
+                for (Object item : collection) {
+                    walkChild(index, item, element, elementSource(source, index), unconverted);
                     index++;
                 }
             } else if (type.isArray()) {
+                Type element = elementType(declared == null ? type : declared, false);
                 int length = Array.getLength(value);
                 for (int index = 0; index < length; index++) {
-                    walkChild(index, Array.get(value, index), elementSource(source, index),
-                        unconverted);
+                    walkChild(index, Array.get(value, index), element,
+                        elementSource(source, index), unconverted);
                 }
             } else if (value instanceof Map<?, ?> map) {
+                Type element = elementType(declared, true);
                 for (Map.Entry<?, ?> entry : map.entrySet()) {
                     String key = String.valueOf(entry.getKey());
-                    walkChild(key, entry.getValue(), valueSource(source, key), unconverted);
+                    walkChild(key, entry.getValue(), element, valueSource(source, key),
+                        unconverted);
                 }
             } else {
                 TypeKeys keys = describe(type);
@@ -122,11 +137,11 @@ abstract class ConstraintWalker {
         }
     }
 
-    private void walkChild(Object element, @Nullable Object value, @Nullable Object source,
-                           boolean unconverted) {
+    private void walkChild(Object element, @Nullable Object value, @Nullable Type declared,
+                           @Nullable Object source, boolean unconverted) {
         path.add(element);
         try {
-            walkValue(value, source, unconverted);
+            walkValue(value, declared, source, unconverted);
         } finally {
             path.remove(path.size() - 1);
         }
@@ -144,6 +159,50 @@ abstract class ConstraintWalker {
             described.put(type, keys);
         }
         return keys;
+    }
+
+    /**
+     * @return true if a value of the runtime class may be entered under the declared type: the
+     * declared type is open or is that class
+     */
+    static boolean admits(@Nullable Type declared, Class<?> runtime) {
+        if (declared == null) {
+            return true;
+        }
+        Class<?> raw;
+        if (declared instanceof Class<?> c) {
+            raw = c;
+        } else if (declared instanceof ParameterizedType p
+            && p.getRawType() instanceof Class<?> c) {
+            raw = c;
+        } else {
+            return true; // a type variable, a wildcard or a generic array: open
+        }
+        return raw == runtime || raw == Object.class || raw.isInterface()
+            || Modifier.isAbstract(raw.getModifiers());
+    }
+
+    /**
+     * @return the declared type of the elements (or of the map values) of a container type, null
+     * if unknown (any class admitted)
+     */
+    private static @Nullable Type elementType(@Nullable Type declared, boolean mapValue) {
+        if (declared instanceof Class<?> c && c.isArray()) {
+            return c.getComponentType();
+        }
+        if (declared instanceof GenericArrayType a) {
+            return a.getGenericComponentType();
+        }
+        if (declared instanceof ParameterizedType p && p.getRawType() instanceof Class<?> raw) {
+            Type[] arguments = p.getActualTypeArguments();
+            if (mapValue && Map.class.isAssignableFrom(raw) && arguments.length == 2) {
+                return arguments[1];
+            }
+            if (!mapValue && Iterable.class.isAssignableFrom(raw) && arguments.length == 1) {
+                return arguments[0];
+            }
+        }
+        return null;
     }
 
     /** @return true if the entry is skipped always in the direction of the walk */

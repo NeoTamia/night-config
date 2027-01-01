@@ -466,6 +466,84 @@ public final class ConstraintModels {
         }
     }
 
+    // ---- review of Phase 4 ----
+
+    public static final class Counter {
+        public int count;
+    }
+
+    public static final class Node3 {
+        public Node3 next;
+    }
+
+    /** Fields outside the description: a transient back-reference, a chain, a counter. */
+    public static class WithTransient {
+        @SerdeMin(1)
+        public int port = 1;
+        public Limits limits = new Limits();
+        public transient Object back = this;
+        public transient Node3 chain;
+        public transient Counter counter = new Counter();
+        public final int constant = 5;
+    }
+
+    public static class Chain {
+        @SerdeMax(5)
+        public int value = 1;
+        @SerdeSkipDeserializingIf(SkipDeIf.IS_MISSING)
+        public Chain next;
+    }
+
+    public static class ConcreteBase {
+        public int x = 1;
+    }
+
+    public static class ConstrainedSubtype extends ConcreteBase {
+        @SerdeMin(1)
+        public int port = 0;
+    }
+
+    public static class SubtypeAlone {
+        public ConcreteBase base = new ConstrainedSubtype();
+    }
+
+    public static class SubtypeWithSibling {
+        public ConcreteBase base = new ConstrainedSubtype();
+        @SerdeMin(1)
+        public int other = 1;
+    }
+
+    public static class OptionalAlone {
+        public Optional<Backup> backup = Optional.of(new Backup(0));
+    }
+
+    public static class OptionalWithSibling {
+        public Optional<Backup> backup = Optional.of(new Backup(0));
+        @SerdeMin(1)
+        public int other = 1;
+    }
+
+    /** Writes an {@code Optional<T>} as its value, through the context. */
+    public static final class OptionalAdapter implements TypeAdapter<Optional<?>, Object> {
+        @Override
+        public boolean canHandle(Type type) {
+            return type == Optional.class
+                || (type instanceof ParameterizedType p && p.getRawType() == Optional.class);
+        }
+
+        @Override
+        public Object serialize(Optional<?> value, Type type, SerializerContext ctx) {
+            return ctx.serializeValue(value.orElse(null));
+        }
+
+        @Override
+        public Optional<?> deserialize(Object value, Type type, DeserializerContext ctx) {
+            Type content = type instanceof ParameterizedType p
+                ? p.getActualTypeArguments()[0] : Object.class;
+            return Optional.ofNullable(ctx.deserializeValue(value, new TypeConstraint(content)));
+        }
+    }
+
     /** Builds a section of the given type, then fills it from the configuration. */
     public static Object fill(UnmodifiableConfig config, Object section,
                               DeserializerContext ctx) {

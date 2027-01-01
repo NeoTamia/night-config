@@ -1,6 +1,9 @@
 package re.neotamia.nightconfig.core.serde;
 
 import org.junit.jupiter.api.Test;
+import re.neotamia.nightconfig.core.CommentLayout;
+import re.neotamia.nightconfig.core.CommentPosition;
+import re.neotamia.nightconfig.core.CommentTarget;
 import re.neotamia.nightconfig.core.CommentedConfig;
 import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.UnmodifiableConfig;
@@ -42,6 +45,17 @@ import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithDefau
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithDuration;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithLists;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithSkip;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Chain;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ConcreteBase;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ConstrainedSubtype;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Counter;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Node3;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.OptionalAdapter;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.OptionalAlone;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.OptionalWithSibling;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SubtypeAlone;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SubtypeWithSibling;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithTransient;
 
 import java.lang.reflect.Type;
 import java.time.Duration;
@@ -249,9 +263,19 @@ class DefaultEngineConstraintTest {
         destination.set("port", 80);
         destination.setComment("port", "the port");
         destination.set("kept", "yes");
-        Config nested = Config.inMemory();
+        destination.set("list", List.of(1, 2));
+        CommentedConfig nested = CommentedConfig.inMemory();
         nested.set("a", 1);
+        nested.setComment("a", "nested comment");
         destination.set("limits", nested);
+        CommentLayout layout = destination.getCommentLayout();
+        layout.setBlankLinesBefore("kept", 2);
+        layout.setComment("kept", CommentTarget.VALUE, CommentPosition.INLINE, "inline");
+        layout.setComment("port", CommentTarget.KEY, CommentPosition.AFTER, "after the key");
+        layout.getOrCreateListComments("list").setAbove(0, "first item");
+        layout.getOrCreateListComments("list").setInline(1, "second item");
+        layout.setFooterComment("the footer");
+        layout.setBlankLinesBeforeFooter(3);
         Map<String, Object> before = entries(destination);
 
         ServerConfig server = new ServerConfig();
@@ -260,8 +284,21 @@ class DefaultEngineConstraintTest {
             List.of("backups", 0, "port"));
 
         assertEquals(before, entries(destination));
+        assertEquals(List.of("port", "kept", "list", "limits"),
+            new ArrayList<>(destination.valueMap().keySet()));
         assertSame(nested, destination.get("limits"));
+        assertEquals("nested comment", nested.getComment("a"));
         assertEquals("the port", destination.getComment("port"));
+        CommentLayout after = destination.getCommentLayout();
+        assertEquals(2, after.getBlankLinesBefore("kept"));
+        assertEquals("inline", after.getComment("kept", CommentTarget.VALUE,
+            CommentPosition.INLINE));
+        assertEquals("after the key", after.getComment("port", CommentTarget.KEY,
+            CommentPosition.AFTER));
+        assertEquals("first item", after.getListComments("list").getAbove(0));
+        assertEquals("second item", after.getListComments("list").getInline(1));
+        assertEquals("the footer", after.getFooterComment());
+        assertEquals(3, after.getBlankLinesBeforeFooter());
     }
 
     @Test
@@ -722,5 +759,112 @@ class DefaultEngineConstraintTest {
         assertEquals("b", read.b);
         assertEquals(List.of(1, 2), read.c);
         assertNotNull(serializer.serialize(List.of(plain), Config::inMemory));
+    }
+
+    // ---- review of Phase 4 ----
+
+    @Test
+    void theSnapshotOfAReadFollowsTheDescriptionOnly() {
+        WithTransient existing = new WithTransient();
+        Node3 chain = new Node3();
+        Node3 last = chain;
+        for (int i = 0; i < 3_000; i++) {
+            last.next = new Node3();
+            last = last.next;
+        }
+        existing.chain = chain;
+        Counter counter = existing.counter;
+        ObjectDeserializer engine = ObjectDeserializer.builder().build();
+        engine.registerDeserializerProvider((valueClass, resultType) ->
+            resultType.getFullType() == Limits.class
+                ? (ValueDeserializer<Object, Object>)(value, type, ctx) -> {
+                    counter.count++;
+                    return new Limits(((UnmodifiableConfig)value).getInt("players"));
+                }
+                : null);
+
+        // a valid read: the transient chain is not walked
+        engine.deserializeFields(section("port", 2, "limits", section("players", 1),
+            "constant", 5), existing);
+        assertEquals(1, counter.count);
+        assertEquals(2, existing.port);
+
+        // a refused read: the foreign state is not rolled back
+        SerdeConstraintException error = assertViolations(() -> engine.deserializeFields(
+            section("port", 0, "limits", section("players", 1), "constant", 5), existing),
+            List.of("port"));
+        assertEquals(2, counter.count);
+        assertSame(counter, existing.counter);
+        assertSame(existing, existing.back);
+        assertSame(chain, existing.chain);
+        assertEquals(2, existing.port);
+        assertEquals(0, error.getSuppressed().length);
+    }
+
+    @Test
+    void aDeepChainOfSectionsIsSnapshottedWithoutRecursion() {
+        Chain existing = new Chain();
+        Chain last = existing;
+        for (int i = 0; i < 20_000; i++) {
+            last.next = new Chain();
+            last = last.next;
+        }
+        assertViolations(() -> deserializer.deserializeFields(section("value", 6), existing),
+            List.of("value"));
+        assertEquals(1, existing.value);
+        assertDoesNotThrow(() -> deserializer.deserializeFields(section("value", 2), existing));
+        assertEquals(2, existing.value);
+    }
+
+    @Test
+    void aConstraintOfARuntimeSubtypeOfAConcreteTypeIsNeverChecked() {
+        assertDoesNotThrow(() -> serializer.serializeFields(new SubtypeAlone(), Config::inMemory));
+        assertDoesNotThrow(
+            () -> serializer.serializeFields(new SubtypeWithSibling(), Config::inMemory));
+
+        ObjectDeserializer engine = ObjectDeserializer.builder().build();
+        engine.registerDeserializerProvider((valueClass, resultType) ->
+            resultType.getFullType() == ConcreteBase.class
+                ? (ValueDeserializer<Object, Object>)(value, type, ctx) ->
+                    ConstraintModels.fill((UnmodifiableConfig)value, new ConstrainedSubtype(), ctx)
+                : null);
+        Config base = section("x", 1, "port", 0);
+        assertDoesNotThrow(() -> engine.deserializeFields(section("base", base),
+            SubtypeAlone::new));
+        assertDoesNotThrow(() -> engine.deserializeFields(section("base", base, "other", 1),
+            SubtypeWithSibling::new));
+    }
+
+    @Test
+    void aConstraintBehindAValueAnAdapterWritesIsNeverChecked() {
+        ObjectSerializer engine = ObjectSerializer.builder().build();
+        engine.registerTypeAdapter(new OptionalAdapter());
+        assertDoesNotThrow(() -> engine.serializeFields(new OptionalAlone(), Config::inMemory));
+        assertDoesNotThrow(() -> engine.serializeFields(new OptionalWithSibling(),
+            Config::inMemory));
+    }
+
+    @Test
+    void aViolationOfANestedEntryPointRestoresTheOuterDestination() {
+        ObjectDeserializer engine = ObjectDeserializer.builder().build();
+        engine.registerDeserializerProvider((valueClass, resultType) ->
+            resultType.getFullType() == Limits.class
+                ? (ValueDeserializer<Object, Object>)(value, type, ctx) -> {
+                    Limits limits = new Limits();
+                    engine.deserializeFields((UnmodifiableConfig)value, limits);
+                    return limits;
+                }
+                : null);
+        ServerConfig existing = new ServerConfig();
+        Limits limits = existing.limits;
+        Config config = valid();
+        config.set("port", 80);
+        config.set("limits", section("players", 101));
+
+        SerdeConstraintException error = assertThrows(SerdeConstraintException.class,
+            () -> engine.deserializeFields(config, existing));
+        assertEquals(List.of(List.of("players")), paths(error));
+        assertEquals(25565, existing.port);
+        assertSame(limits, existing.limits);
     }
 }

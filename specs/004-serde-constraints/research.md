@@ -394,8 +394,9 @@ reimplements the reading and the semantics, refused by the user).
   for its runtime class, and never into a class of a named JDK module (`java.*`, `jdk.*`, `sun.*`,
   `com.sun.*`); into lists, collections and arrays (path element: the index in iteration order,
   `Integer`; for a `Set` this is its iteration order, the position in the file when the engine built
-  it from a list in order, such as `LinkedHashSet`) and into the values of maps and of configurations
-  (path element: `String.valueOf(key)`); a `TypeKeys.Value` (scalar, adapter) or `EnumConstants` stops
+  it from a list in order, such as `LinkedHashSet`) and into the values of maps (path element:
+  `String.valueOf(key)`); a configuration value (`UnmodifiableConfig`) is a closed leaf, not descended
+  into, by the walk of the default engine as by `validate`; a `TypeKeys.Value` (scalar, adapter) or `EnumConstants` stops
   the descent. If a field cannot be made accessible (`trySetAccessible()` returns false), the descent
   stops for that value, without error: the converter could not have filled it either;
 - the path of a violation is made of the `KeyEntry.key` of each section, the index or the map key;
@@ -485,7 +486,7 @@ the lambda), so that the check runs before and after the conversion and sees an 
 |---|---|---|
 | `ObjectSerializer` | `serialize(Object, Supplier)` | `return ctx.serializeValue(value)` routed as `return ConstraintCheck.write(this, value, null, () -> ctx.serializeValue(value))` (R20) |
 | `ObjectSerializer` | `serializeFields(Object, Config)` (the other `serializeFields` delegates to it) | `ctx.serializeFields(source, destination)` routed as `ConstraintCheck.write(this, source, destination, () -> ctx.serializeFields(source, destination))` (R20) |
-| `ObjectDeserializer` | `deserializeFields(UnmodifiableConfig, Object)` (the `Supplier` variant reaches it: `super.deserializeFields(source, supplier)` calls `deserializeFields(source, dest)`, dispatched to this override) | `super.deserializeFields(source, destination)` routed as `ConstraintCheck.read(this, destination, source, () -> super.deserializeFields(source, destination))`, so that an error thrown during the conversion passes through it (R8b) |
+| `ObjectDeserializer` | `deserializeFields(UnmodifiableConfig, Object)` (the `Supplier` variant reaches it: `super.deserializeFields(source, supplier)` calls `deserializeFields(source, dest)`, dispatched to this override) | `super.deserializeFields(source, destination)` routed as `ConstraintCheck.readInto(this, destination, source, () -> super.deserializeFields(source, destination))` (a name of its own: a `read` overload with an `Object` destination and an `UnmodifiableConfig` source is ambiguous at `deserializeToRecord`), so that an error thrown during the conversion passes through it (R8b) |
 | `ObjectDeserializer` | `deserializeToCollection`, `deserializeToMap` | `return super.deserializeTo...(...)` routed as `ConstraintCheck.read(this, type, configValue, () -> super.deserializeTo...(...))`, the type built with `TypeConstraint.ManuallyParameterized` as the super method does |
 | `ObjectDeserializer` | `deserializeToRecord`, `deserialize` | `return` routed through `ConstraintCheck.read` |
 

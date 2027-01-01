@@ -53,6 +53,9 @@ final class ConstraintReader {
         }
     };
 
+    /** The start of the message of an inconsistent declaration. */
+    static final String PREFIX = "Invalid constraint on field ";
+
     /** Number of fields actually read (cache misses), for the tests of the caches. */
     static final AtomicLong READINGS = new AtomicLong();
 
@@ -318,7 +321,7 @@ final class ConstraintReader {
     }
 
     private static String prefix(Field field) {
-        return "Invalid constraint on field " + field.getDeclaringClass().getName() + "."
+        return PREFIX + field.getDeclaringClass().getName() + "."
             + field.getName() + ": ";
     }
 

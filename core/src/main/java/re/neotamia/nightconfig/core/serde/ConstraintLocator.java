@@ -4,11 +4,13 @@ import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.serde.FieldConstraints.Constraint;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiPredicate;
 
 /**
@@ -56,6 +58,10 @@ final class ConstraintLocator extends ConstraintWalker {
      * @param frame          the frame of the conversion
      * @param describer      the describer of the engine
      * @param root           the result (read) or the source (write) of the conversion
+     * @param rootType       the declared type of the root: the target type of a read, the class of
+     *                       the source of a write
+     * @param closure        the classes of the developer that the declared types of the root reach:
+     *                       a test of another class that the walk does not reach is not reported
      * @param source         the raw source of a read, null on write
      * @param missingDefault on read, whether a default value applies to a missing key
      * @return the located violations in walk order, then the ones not located
@@ -63,14 +69,17 @@ final class ConstraintLocator extends ConstraintWalker {
      */
     static List<ConstraintViolation> locate(ConstraintCheck.Frame frame,
                                             ConfigKeyDescriber describer, @Nullable Object root,
+                                            @Nullable Type rootType, Set<Class<?>> closure,
                                             @Nullable Object source,
                                             @Nullable BiPredicate<Field, Object> missingDefault) {
         ConstraintLocator locator = new ConstraintLocator(frame, describer, missingDefault);
-        locator.walkValue(root, source, false);
+        locator.walkValue(root, rootType, source, false);
         List<ConstraintViolation> result = new ArrayList<>(locator.located);
         result.addAll(locator.notLocated);
         for (ConstraintCheck.Test test : frame.tests()) {
-            if (!test.reached) {
+            // a test the walk did not reach is reported not located, unless the static description
+            // of the root cannot reach its class (a runtime subtype, a value an adapter writes)
+            if (!test.reached && closure.contains(test.instance.getClass())) {
                 for (Constraint constraint : test.violated) {
                     result.add(ConstraintViolation.of(List.of(), test.field, constraint,
                         test.value));
@@ -122,10 +131,9 @@ final class ConstraintLocator extends ConstraintWalker {
                 if (value == INACCESSIBLE) {
                     return;
                 }
-                report(notLocated, List.of(), field, SerdeConstraints.of(field).violatedBy(value),
-                    value);
+                report(notLocated, List.of(), field, violatedBy(field, value), value);
             }
-            walkValue(value, null, true);
+            walkValue(value, entry.valueType(), null, true);
             return;
         }
         if (direction == Direction.READ && record) {
@@ -134,9 +142,8 @@ final class ConstraintLocator extends ConstraintWalker {
             if (value == INACCESSIBLE) {
                 return;
             }
-            report(located, currentPath(), field, SerdeConstraints.of(field).violatedBy(value),
-                value);
-            walkValue(value, childSource, false);
+            report(located, currentPath(), field, violatedBy(field, value), value);
+            walkValue(value, entry.valueType(), childSource, false);
             return;
         }
         ConstraintCheck.Test test = nextTest(instance, field);
@@ -150,7 +157,19 @@ final class ConstraintLocator extends ConstraintWalker {
         if (!dropped) {
             report(located, currentPath(), field, test.violated, test.value);
         }
-        walkValue(test.value, childSource, false);
+        walkValue(test.value, entry.valueType(), childSource, false);
+    }
+
+    /** The constraints that refuse a value the walk checks itself. */
+    private List<Constraint> violatedBy(Field field, @Nullable Object value) {
+        FieldConstraints constraints = SerdeConstraints.of(field);
+        try {
+            return constraints.violatedBy(value);
+        } catch (SerdeException e) {
+            // a pattern that exhausted the stack: an error at this path, not a violation
+            throw new SerdeException(ConstraintViolation.displayPath(path, field) + ": "
+                + e.getMessage(), null, currentPath());
+        }
     }
 
     private @Nullable ConstraintCheck.Test nextTest(Object instance, Field field) {

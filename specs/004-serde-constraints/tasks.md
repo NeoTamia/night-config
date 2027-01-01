@@ -251,9 +251,9 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
 
 **Independent Test**: `./gradlew :core:test` (the new tests and the whole existing suite, FR-015).
 
-- [ ] T016 [US1] Stack the branch: `gh stack add feature/004-default-engine-check`.
+- [x] T016 [US1] Stack the branch: `gh stack add feature/004-default-engine-check`.
   **Done when**: `gh stack view` lists it on top of `feature/004-constraint-declarations`.
-- [ ] T017 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeConstraintExceptionTest.java`
+- [x] T017 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeConstraintExceptionTest.java`
   (contract constraints-api § 4 to § 6; data-model `ConstraintViolation.path`, `ConstraintViolation.value`,
   `ConstraintViolation.message`, `SerdeConstraintException.violations`,
   `SerdeConstraintException.getConfigPath`):
@@ -266,13 +266,13 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
     per violation, `instanceof SerdeException`, no cause; serialized then deserialized, the message and
     the path are kept and `getViolations()` is empty (transient).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintViolation` absent).
-- [ ] T018 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintViolation.java`
+- [x] T018 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintViolation.java`
   (public record; contract constraints-api § 4 and § 6: a package-private static factory that builds the
   message) and `core/src/main/java/re/neotamia/nightconfig/core/serde/SerdeConstraintException.java`
   (public final, extends `SerdeException` through its constructor with path; contract § 5).
   **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.SerdeConstraintExceptionTest'`.
   Depends on T017.
-- [ ] T019 [US1] Create the test models
+- [x] T019 [US1] Create the test models
   `core/src/test/java/re/neotamia/nightconfig/core/serde/constraints/ConstraintModels.java` (public
   classes in a separate package, used through the public API only): `ServerConfig` (example of contract
   constraint-annotations § 5, plus a nested section `Limits limits` with `@SerdeMax(100) int players`, a
@@ -292,7 +292,7 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   value and an array) and `HolderOfBad` (a field of an interface type `Shape`, filled on read by a
   `ValueDeserializer` registered for `Shape` that returns a `BadShape`, whose field is `BadRange`'s).
   **Done when**: `./gradlew :core:compileTestJava`.
-- [ ] T020 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultEngineConstraintTest.java`
+- [x] T020 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/DefaultEngineConstraintTest.java`
   (contract constraints-api § 8, C1 to C6; US1-1 to US1-11; US3-1; FR-012, FR-013, FR-015), with
   `Config.inMemory()` configurations:
   - read: one violation of each kind (US1-1 to US1-6), every violation at once at three depths with the
@@ -365,7 +365,7 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   **Expected red**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.DefaultEngineConstraintTest'`
   fails: no `SerdeConstraintException` is raised (assertion failures, the code compiles).
   Depends on T018 and T019.
-- [ ] T021 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintCheckTest.java`
+- [x] T021 [US1] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/ConstraintCheckTest.java`
   (FR-016; R11, fast path and caches; data-model § 6): `ConstraintCheck.mayReachConstraint` is false
   for `Plain`, for `WithJdkFields` (closed leaves) and for `Duration`; true for `ServerConfig`, for a
   class whose only constraint is in a `List<Backup>` element, for `Holder` (open type), for a class with
@@ -377,7 +377,7 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   after `System.gc()` in a bounded loop), so neither cache keeps it alive.
   **Expected red**: `./gradlew :core:compileTestJava` fails (`ConstraintCheck` absent).
   Depends on T020.
-- [ ] T022 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintWalker.java`
+- [x] T022 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintWalker.java`
   (package-private, final; R11; data-model § 6.1 `ConstraintWalker.direction`,
   `ConstraintWalker.resolver`, `ConstraintWalker.path`, `ConstraintWalker.ancestors`,
   `ConstraintWalker.violations`, `ConstraintWalker.source`, `ConstraintWalker.described`): walk with a
@@ -399,7 +399,7 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   read, and an empty path for a test whose instance it does not reach (R21).
   **Done when**: `./gradlew :core:compileJava`.
   Depends on T021.
-- [ ] T023 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintCheck.java`
+- [x] T023 [US1] Create `core/src/main/java/re/neotamia/nightconfig/core/serde/ConstraintCheck.java`
   (package-private, final; R11 fast path and caches, R12, R13; contract constraints-api § 8):
   `mayReachConstraint` and the "graph checked" cache (two `ClassValue<Boolean>`, closure computed with
   an explicit visited set), `write(ObjectSerializer, source, destination, conversion)` (declarations of
@@ -420,7 +420,7 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   shared with T028.
   **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintCheckTest'`.
   Depends on T022.
-- [ ] T024 [US1] Modify the upstream files exactly as the table of R12, and nothing else:
+- [x] T024 [US1] Modify the upstream files exactly as the table of R12, and nothing else:
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java`: the conversion call of
     `serialize(Object, Supplier)` and of `serializeFields(Object, Config)` routed through
     `ConstraintCheck.write` (R12, R20);
@@ -443,7 +443,7 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   `git diff --quiet dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`
   exits `0`.
   Depends on T023.
-- [ ] T025 [US1] Check the phase: `./gradlew :core:check japicmp`.
+- [x] T025 [US1] Check the phase: `./gradlew :core:check japicmp`.
   **Done when**: the command succeeds.
 
 **Commit** (`feat(core): check the serde constraints in the default engine`).

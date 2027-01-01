@@ -100,7 +100,7 @@ public final class DeserializerContext extends AbstractDeSerializerContext {
                     }
 
                     // check the value of the field
-                    if (!assertField(field, destination, deserialized)) {
+                    if (!ConstraintCheck.checkField(field, destination, deserialized, this::assertField)) {
                         throw new SerdeAssertException("Field `" + field + "` has an invalid value: " + deserialized
                                 + (value == null && defaultValueSupplier == null ? " (implied by its missing key, skipped on save)" : ""));
                     }

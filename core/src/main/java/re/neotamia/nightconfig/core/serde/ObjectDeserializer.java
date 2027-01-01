@@ -111,7 +111,7 @@ public final class ObjectDeserializer extends AbstractObjectDeserializer
 	 * @return the deserialized collection
 	 */
 	public <C extends Collection<V>, V> C deserializeToCollection(Object configValue, Class<C> collectionClass, Class<V> valueClass) {
-		return super.deserializeToCollection(configValue, collectionClass, valueClass);
+		return ConstraintCheck.read(this, new TypeConstraint.ManuallyParameterized(collectionClass, valueClass), configValue, () -> super.deserializeToCollection(configValue, collectionClass, valueClass));
 	}
 
 	/**
@@ -125,7 +125,7 @@ public final class ObjectDeserializer extends AbstractObjectDeserializer
 	 * @return the deserialized map
 	 */
 	public <M extends Map<String, V>, V> M deserializeToMap(Object configValue, Class<M> mapClass, Class<V> valueClass) {
-		return super.deserializeToMap(configValue, mapClass, valueClass);
+		return ConstraintCheck.read(this, new TypeConstraint.ManuallyParameterized(mapClass, String.class, valueClass), configValue, () -> super.deserializeToMap(configValue, mapClass, valueClass));
 	}
 
 	/**
@@ -137,7 +137,7 @@ public final class ObjectDeserializer extends AbstractObjectDeserializer
 	 * @param destination object to store the result in
 	 */
 	public void deserializeFields(UnmodifiableConfig source, Object destination) {
-		super.deserializeFields(source, destination);
+		ConstraintCheck.readInto(this, destination, source, () -> super.deserializeFields(source, destination));
 	}
 
 	/**
@@ -173,7 +173,7 @@ public final class ObjectDeserializer extends AbstractObjectDeserializer
 		}
 		DeserializerContext ctx = new DeserializerContext(this);
 		TypeConstraint t = new TypeConstraint(recordClass);
-		return (R) ctx.deserializeValue(source, t);
+		return (R) ConstraintCheck.read(this, recordClass, source, () -> ctx.deserializeValue(source, t));
 	}
 
 	/**
@@ -189,7 +189,7 @@ public final class ObjectDeserializer extends AbstractObjectDeserializer
 	 */
 	@SuppressWarnings("unchecked")
 	public <T> T deserialize(Object configValue, Type targetType) {
-		return (T) new DeserializerContext(this).deserializeValue(configValue, new TypeConstraint(targetType));
+		return (T) ConstraintCheck.read(this, targetType, configValue, () -> new DeserializerContext(this).deserializeValue(configValue, new TypeConstraint(targetType)));
 	}
 
 	/**

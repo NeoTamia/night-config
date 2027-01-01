@@ -137,7 +137,7 @@ public final class ObjectSerializer implements ConfigSerializer {
      */
     public Object serialize(Object value, Supplier<? extends Config> configSupplier) {
         SerializerContext ctx = new SerializerContext(this, () -> configSupplier.get().configFormat(), configSupplier);
-        return ctx.serializeValue(value);
+        return ConstraintCheck.write(this, value, null, () -> ctx.serializeValue(value));
     }
 
     /**
@@ -178,7 +178,7 @@ public final class ObjectSerializer implements ConfigSerializer {
     public void serializeFields(Object source, Config destination) {
         // the destination exists, convert the fields recursively
         SerializerContext ctx = new SerializerContext(this, destination::configFormat, destination::createSubConfig);
-        ctx.serializeFields(source, destination);
+        ConstraintCheck.write(this, source, destination, () -> ctx.serializeFields(source, destination));
     }
 
     /**

@@ -15,3 +15,4 @@ include("test-multiple")
 include("test-serde")
 
 include("serde-gson")
+include("serde-jackson")

@@ -1039,7 +1039,7 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
 
 **Independent Test**: `./gradlew :serde-jackson:test`.
 
-- [ ] T042 [US4] Create the module `serde-jackson` like T009 (contract engine-modules § 1):
+- [X] T042 [US4] Create the module `serde-jackson` like T009 (contract engine-modules § 1):
   `include("serde-jackson")`, `"serde-jackson"` in `jacocoAggregation`,
   `serde-jackson/build.gradle.kts` (plugins `night-config-lib`, `mrjar`; `api(project(":core"))`,
   `api(libs.jacksonDatabind)`, `compileOnly(libs.jetbrainsAnnotations)`,
@@ -1050,6 +1050,9 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   `re.neotamia.nightconfig.serde.jackson`; `./gradlew -q :serde-jackson:dependencies --configuration runtimeClasspath | grep -q 'tools.jackson.core:jackson-databind:3.3.0'`;
   `./gradlew -q :json:dependencies --configuration runtimeClasspath | grep -c jackson` shows `0`
   (US4-5).
+  **Log**: `:serde-jackson:build` exit 0 (`compileJava` and `javadoc` NO-SOURCE), manifest
+  `Automatic-Module-Name: re.neotamia.nightconfig.serde.jackson`, the `grep` of databind 3.3.0 exits
+  0, the count for `json` is `0`.
   **Commit**: `build(serde-jackson): add the Jackson engine module`.
 - [ ] T043 [US4] Write in `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/`:
   - `JacksonEquivalenceTest.java` (shared suite, `JacksonSerdeEngine.of(JsonMapper.builder().build())`,

@@ -70,7 +70,7 @@ final class PortablePattern {
         try {
             Matcher matcher = pattern.matcher(text);
             int from = 0;
-            while (from <= text.length() && matcher.find(from)) {
+            while (matcher.find(from)) {
                 int start = matcher.start();
                 if (!insidePair(text, start)) {
                     return true;

@@ -37,8 +37,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * Reads the constraint annotations of a field into a {@link FieldConstraints}, refuses the
  * inconsistent declarations (research R13) and caches the result per declaring class.
  * <p>
- * The cache is a {@link ClassValue}, so it keeps no class loader alive (R11). A refused
- * declaration is not cached: every use fails the same way.
+ * The cache is a {@link ClassValue}: the constraints of a class are stored with that class, so the
+ * cache does not keep a model class, nor its class loader, alive by itself (R11). It does not make
+ * a class loader collectable that something else keeps alive, nor the loader of night-config while
+ * a model class of a longer-lived loader holds its constraints. A refused declaration is not
+ * cached: every use fails the same way.
  */
 final class ConstraintReader {
 
@@ -52,6 +55,9 @@ final class ConstraintReader {
             return new ConcurrentHashMap<>();
         }
     };
+
+    /** The start of the message of an inconsistent declaration. */
+    static final String PREFIX = "Invalid constraint on field ";
 
     /** Number of fields actually read (cache misses), for the tests of the caches. */
     static final AtomicLong READINGS = new AtomicLong();
@@ -168,8 +174,8 @@ final class ConstraintReader {
             try {
                 patternConstraint = new Pattern(PortablePattern.compile(pattern.value()));
             } catch (PortablePattern.RefusedException e) {
-                throw new SerdeException(prefix(field) + "@SerdePattern(\"" + pattern.value()
-                    + "\"): " + e.getMessage(), e);
+                throw new SerdeException(prefix(field) + "@SerdePattern(" + quote(pattern.value())
+                    + "): " + e.getMessage(), e);
             }
         }
         AllowedValues allowedConstraint = null;
@@ -317,8 +323,31 @@ final class ConstraintReader {
             : name + "(" + value + ")";
     }
 
+    /** @return the text as a Java string literal: quoted, its quotes and controls escaped */
+    private static String quote(String text) {
+        StringBuilder quoted = new StringBuilder(text.length() + 2).append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '"' -> quoted.append("\\\"");
+                case '\\' -> quoted.append("\\\\");
+                case '\n' -> quoted.append("\\n");
+                case '\r' -> quoted.append("\\r");
+                case '\t' -> quoted.append("\\t");
+                default -> {
+                    if (c < 0x20 || c == 0x7F) {
+                        quoted.append(String.format("\\u%04X", (int)c));
+                    } else {
+                        quoted.append(c);
+                    }
+                }
+            }
+        }
+        return quoted.append('"').toString();
+    }
+
     private static String prefix(Field field) {
-        return "Invalid constraint on field " + field.getDeclaringClass().getName() + "."
+        return PREFIX + field.getDeclaringClass().getName() + "."
             + field.getName() + ": ";
     }
 

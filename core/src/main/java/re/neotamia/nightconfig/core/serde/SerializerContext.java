@@ -108,7 +108,7 @@ public final class SerializerContext extends AbstractDeSerializerContext {
                     }
 
                     // check the value of the field
-                    if (!assertField(field, source, value)) {
+                    if (!ConstraintCheck.checkField(field, source, value, this::assertField)) {
                         throw new SerdeAssertException("Field `" + field + "` has an invalid value: " + value);
                     }
 

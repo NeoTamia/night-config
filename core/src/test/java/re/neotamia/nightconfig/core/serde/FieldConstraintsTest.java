@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -61,6 +62,15 @@ class FieldConstraintsTest {
         assertEquals("1000", max("1.000E+3", false).value().toString());
         assertEquals("0.1", min("0.100", false).value().toString());
         assertEquals("0", min("0.00", false).value().toString());
+    }
+
+    @Test
+    void aBoundWithAHugeExponentIsNotExpanded() {
+        Minimum huge = assertTimeoutPreemptively(java.time.Duration.ofSeconds(5),
+            () -> new Minimum(new BigDecimal("1E+200000000"), false));
+        assertFalse(huge.accepts(Long.MAX_VALUE));
+        assertTrue(huge.accepts(Double.POSITIVE_INFINITY));
+        assertEquals(huge, new Minimum(new BigDecimal("10E+199999999"), false));
     }
 
     @Test

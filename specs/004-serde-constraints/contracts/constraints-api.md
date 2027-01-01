@@ -343,8 +343,8 @@ Rules (research R8, R11, R12):
   - first divergence: Gson and Jackson leave it untouched (they raise before converting); the default
     engine may leave the earlier fields written, since a conversion error that is not a constraint keeps
     today's behavior;
-  - third divergence: Gson and Jackson have converted up to the failing field, and the conversion error
-    is not followed by a restore, so the entries written before it stay; the default engine restores the
+  - third divergence: Gson and Jackson build the tree of the whole value before they write into the destination, so the error of the failing
+    field is raised before anything is written and the destination is left untouched (no restore is needed); the default engine restores the
     destination when it raises the written candidate (`SerdeConstraintException`, R20), and leaves the
     earlier fields written when it raises the assertion (`SerdeAssertException` keeps today's behavior).
 

@@ -932,17 +932,21 @@ these engines too. The differences:
   existing configuration given to `serializeFields` is restored first. `validate`, which does not
   convert, checks such a key as if it were written, so it may report a violation that the write would
   not raise (an empty text under `NON_EMPTY`), never miss one.
-- **An error of a later field**: with a violation in an earlier field and an error that is neither a
-  constraint nor an assertion in a later field (an adapter that fails), the default engine raises the
-  later error (it checks field by field during the conversion), while Gson and Jackson raise the
-  `SerdeConstraintException` before converting, and leave the destination untouched.
+- **An error of a later field**: with a violation in an earlier field, no conditional key before it,
+  and an error that is neither a constraint nor an assertion in a later field (an adapter that fails),
+  the default engine raises the later error (it checks field by field during the conversion), while
+  Gson and Jackson raise the `SerdeConstraintException` before converting, and leave the destination
+  untouched.
 - **Sections built by code of the developer**: a section converted by an adapter or a deserializer of
   the developer is reported with an empty path by the default engine (not located), while Gson and
   Jackson report the paths they know.
 - **A conditional key before a failed assertion**: the error of Gson and Jackson then waits for the
   conversion, so an error of a later field (an adapter that fails) wins over that assertion, where the
   default engine raises the assertion, or the written conditional key, before converting the later
-  field.
+  field. Gson and Jackson build the tree of the whole value before they write into the destination, so
+  an existing configuration given to `serializeFields` is left untouched by that error; the default
+  engine restores it when it raises the written conditional key, and leaves the fields converted before
+  the assertion written when it raises the assertion.
 
 #### Replacing the deprecated `@Spec*` annotations
 
@@ -1120,8 +1124,7 @@ config.close();
 A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
 `ConfigDeserializer` - for example the engine of the Gson module, see [Gson engine](#gson-engine),
 or of the Jackson module, see [Jackson engine](#jackson-engine) - and every typed operation goes
-through them. These engines check the constraints of the serde too (see
-[Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)).
+through them. These engines check the constraints of the serde too (see [Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)).
 
 ```java
 GsonSerdeEngine engine = GsonSerdeEngine.of(gson);
@@ -1372,7 +1375,8 @@ engine in kebab-case is read back by the bridge, not by the policy.
 ### Annotations of the fork with Gson
 
 `@SerdeComment`, `@SerdeDefault`, `@SerdeAssert`, and a `@SerdeConfig` that only fills `comments`,
-`defaults` or `asserts`, are applied with Gson as with the default engine. The annotations of the
+`defaults` or `asserts`, are applied with Gson as with the default engine, and so are the constraint annotations (see
+[Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)). The annotations of the
 default engine that change a key or the presence of a field are refused, on key access as on every
 conversion, with a `SerdeException` that names the class, the field and the equivalent of Gson, at
 the path of the field:
@@ -1534,7 +1538,8 @@ and of Jackson differ on some names: `userID2Name` is `user-id2-name` with
 ### Annotations of the fork with Jackson
 
 `@SerdeComment`, `@SerdeDefault`, `@SerdeAssert`, and a `@SerdeConfig` that only fills `comments`,
-`defaults` or `asserts`, are applied with Jackson as with the default engine. The annotations of the
+`defaults` or `asserts`, are applied with Jackson as with the default engine, and so are the constraint annotations (see
+[Constraints with Gson and Jackson](#constraints-with-gson-and-jackson)). The annotations of the
 default engine that change a key or the presence of a field are refused, on key access as on every
 conversion, with the equivalent of Jackson in the message and the path of the field:
 

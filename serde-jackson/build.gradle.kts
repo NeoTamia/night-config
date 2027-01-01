@@ -64,6 +64,9 @@ val coldCycleTasks = mapOf("coldCycle" to "test", "coldCycleUpperBound" to "jack
 			classpath = sourceSets[sourceSet].runtimeClasspath
 			useJUnitPlatform()
 			filter { includeTestsMatching(cycleTest) }
+			// the coverage agent fails to instrument a class while Jackson overflows the stack,
+			// and a fresh JVM without agent is the case under test
+			extensions.configure<JacocoTaskExtension> { isEnabled = false }
 		}
 	}
 

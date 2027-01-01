@@ -1,5 +1,6 @@
 [versions]
 junit5 = "5.10.2"
+spotless = "8.12.0"
 snakeYamlEngine = "2.10"
 typesafeConfig = "1.4.3"
 jetbrainsAnnotations = "26.0.2"
@@ -7,6 +8,7 @@ vanniktechMavenPublish = "0.37.0"
 
 [libraries]
 snakeYamlEngine = { module = "org.snakeyaml:snakeyaml-engine", version.ref = "snakeYamlEngine" }
+spotlessGradlePlugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
 typesafeConfig = { module = "com.typesafe:config", version.ref = "typesafeConfig" }
 jetbrainsAnnotations = { module = "org.jetbrains:annotations", version.ref = "jetbrainsAnnotations" }
 vanniktechMavenPublish = { module = "com.vanniktech:gradle-maven-publish-plugin", version.ref = "vanniktechMavenPublish" }

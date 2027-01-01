@@ -11,10 +11,39 @@ plugins {
     // the base plugin does nothing by itself: `mavenCentralPublishing`, `SONATYPE_HOST` or
     // `RELEASE_SIGNING_ENABLED` cannot enable Central or signing, only the `mavenPublishing` block below.
     id("com.vanniktech.maven.publish.base")
+    id("com.diffplug.spotless")
 }
 
 repositories {
     mavenCentral()
+}
+
+// The Java sources are formatted by the Eclipse formatter with `config/eclipse-formatter.xml`: 160 columns,
+// and a line wrapped by hand is joined back when it fits. The fork follows the upstream night-config, so
+// two rules keep the upstream code as it is written, and a port of an upstream change applies cleanly:
+// - the ratchet: only the files changed against `dev` (at their merge-base) are formatted and checked;
+// - the files that come from upstream are never formatted, even when the fork changes them. Their list,
+//   `config/spotless/upstream-files.txt`, is written by `scripts/upstream/formatter-excludes.sh`.
+// `-PspotlessRatchetFrom=<ref>` changes the reference, for a clone whose remote is not called `origin`.
+// `-Pspotless.enforceCheck=false` takes `spotlessCheck` out of `check`: the shared build workflow passes
+// it, because its shallow checkout has no `dev` to ratchet from; the Lint workflow checks instead.
+val upstreamFiles = rootProject.file("config/spotless/upstream-files.txt")
+    .readLines()
+    .filter(String::isNotBlank)
+    .map(rootProject::file)
+
+spotless {
+    ratchetFrom(providers.gradleProperty("spotlessRatchetFrom").getOrElse("origin/dev"))
+    isEnforceCheck = providers.gradleProperty("spotless.enforceCheck").map(String::toBoolean).getOrElse(true)
+    lineEndings = com.diffplug.spotless.LineEnding.UNIX
+
+    java {
+        // `@formatter:off` and `@formatter:on`, the tags `.editorconfig` declares for IntelliJ.
+        toggleOffOn("@formatter:off", "@formatter:on")
+        // One call: a second `targetExclude` replaces the first instead of adding to it.
+        targetExclude(fileTree(projectDir) { include("src/test*/**") }, files(upstreamFiles))
+        eclipse().configFile(rootProject.file("config/eclipse-formatter.xml"))
+    }
 }
 
 // Get JUnit5 version from `libs.versions.toml`.

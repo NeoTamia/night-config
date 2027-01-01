@@ -1,0 +1,139 @@
+# Patterns that PortablePattern refuses: pattern<TAB>construct name<TAB>position.
+# The pattern is written as is; the position is the 0-based index, in UTF-16 units, of the
+# construct in the pattern. Lines starting with # are comments.
+# lookbehind
+a(?<=b)	lookbehind	1
+(?<!b)a	lookbehind	0
+# named group
+(?<n>a)	named group	0
+x(?<name>a)	named group	1
+# named backreference
+(a)\k<n>	named backreference	3
+[\k]	named backreference	1
+# backreference
+(a)\1	backreference	3
+(a)\9	backreference	3
+[\1]	backreference	1
+# null escape
+a\0	null escape	1
+[\0]	null escape	1
+# inline flag and atomic group
+(?i)a	inline flag	0
+(?i:a)	inline flag	0
+a(?s)	inline flag	1
+(?P<n>a)	inline flag	0
+(?#c)	inline flag	0
+(?>a)	atomic group	0
+# possessive quantifier
+a*+	possessive quantifier	2
+a++	possessive quantifier	2
+a?+	possessive quantifier	2
+a{2}+	possessive quantifier	4
+a{2,}+	possessive quantifier	5
+# Unicode property escape
+\p{L}	Unicode property escape	0
+a\P{Lu}	Unicode property escape	1
+[\p{L}]	Unicode property escape	1
+# control letter escape
+\cA	control letter escape	0
+[\cJ]	control letter escape	1
+# unknown escapes
+\A	unknown escape \A	0
+a\z	unknown escape \z	1
+\Z	unknown escape \Z	0
+\G	unknown escape \G	0
+\Qa\E	unknown escape \Q	0
+\E	unknown escape \E	0
+\h	unknown escape \h	0
+\R	unknown escape \R	0
+\X	unknown escape \X	0
+\e	unknown escape \e	0
+\a	unknown escape \a	0
+[\B]	unknown escape \B	1
+[\e]	unknown escape \e	1
+# invalid identity escape
+a\-	invalid identity escape	1
+\,	invalid identity escape	0
+\:	invalid identity escape	0
+\ 	invalid identity escape	0
+\=	invalid identity escape	0
+\!	invalid identity escape	0
+\'	invalid identity escape	0
+\<	invalid identity escape	0
+\é	invalid identity escape	0
+[\,]	invalid identity escape	1
+\_	invalid identity escape	0
+# code point escape
+\u{41}	code point escape	0
+[\u{1F600}]	code point escape	1
+# quantifier bound too large
+a{2147483648}	quantifier bound too large	1
+a{1,99999999999999999999}	quantifier bound too large	1
+a{2147483648,}	quantifier bound too large	1
+# backspace escape in a class
+[\b]	backspace escape in a class	1
+[a\b]	backspace escape in a class	2
+# nested class or class intersection
+[a[b]]	nested class or class intersection	2
+[[]	nested class or class intersection	1
+[a&&b]	nested class or class intersection	2
+[&&]	nested class or class intersection	1
+# empty class
+[]	empty class	0
+a[^]	empty class	1
+# class escape in a range
+[\d-z]	class escape in a range	1
+[a-\d]	class escape in a range	3
+[\s-\S]	class escape in a range	1
+[%-\w]	class escape in a range	3
+# surrogate escape
+\uD800	surrogate escape	0
+a\uDFFF	surrogate escape	1
+\uD83D\uDE00	surrogate escape	0
+[\uDC00]	surrogate escape	1
+# quantified lookahead
+(?=a)*	quantified lookahead	5
+(?!a)+b	quantified lookahead	5
+(?=a){2}	quantified lookahead	5
+x(?=a)?	quantified lookahead	6
+# quantified assertion
+^*a	quantified assertion	1
+a$+	quantified assertion	2
+\b+a	quantified assertion	2
+\B?a	quantified assertion	2
+\B{2}	quantified assertion	2
+# nothing to repeat
+*a	nothing to repeat	0
+a**	nothing to repeat	2
+|*	nothing to repeat	1
+(+)	nothing to repeat	1
+{2}	nothing to repeat	0
+a*?+	nothing to repeat	3
+a+{2}	nothing to repeat	2
+a??*	nothing to repeat	3
+# quantified group that may match empty
+^(?:(?=a)|a){2}$	quantified group that may match empty	12
+(a|){2,}	quantified group that may match empty	4
+(?:a*){3,5}	quantified group that may match empty	6
+(?:(?:)){2}	quantified group that may match empty	8
+(?:\b|x){2}	quantified group that may match empty	8
+# lone brace or bracket
+{	lone brace or bracket	0
+a{	lone brace or bracket	1
+a}	lone brace or bracket	1
+]	lone brace or bracket	0
+a{,2}	lone brace or bracket	1
+a{x}	lone brace or bracket	1
+a{1	lone brace or bracket	1
+# invalid patterns
+a{3,2}	invalid pattern	1
+(a	invalid pattern	0
+a)	invalid pattern	1
+((a)	invalid pattern	0
+[ab	invalid pattern	0
+a\	invalid pattern	1
+\x4	invalid pattern	0
+\u12	invalid pattern	0
+[z-a]	invalid pattern	1
+[\u005A-\u0041]	invalid pattern	1
+[a--]	invalid pattern	1

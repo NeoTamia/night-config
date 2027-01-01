@@ -29,6 +29,7 @@ It supports the following formats:
   - [TypeAdapter: Custom Generic Type Handling](#typeadapter-custom-generic-type-handling)
   - [SerdeContext: Type-Aware Config Operations](#serdecontext-type-aware-config-operations)
   - [Gson engine](#gson-engine)
+  - [Jackson engine](#jackson-engine)
   - [Concurrent Configurations](#concurrent-configurations)
 - [Modules and Dependencies](#modules-and-dependencies)
 - [Running the Examples](#running-the-examples)
@@ -843,8 +844,9 @@ config.close();
 ### Using another serialization engine
 
 A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
-`ConfigDeserializer` - for example the engine of the Gson module, see [Gson engine](#gson-engine) -
-and every typed operation goes through them:
+`ConfigDeserializer` - for example the engine of the Gson module, see [Gson engine](#gson-engine),
+or of the Jackson module, see [Jackson engine](#jackson-engine) - and every typed operation goes
+through them:
 
 ```java
 GsonSerdeEngine engine = GsonSerdeEngine.of(gson);
@@ -1163,6 +1165,134 @@ sections (`serialize(List.of(section), ...)`), the comments of its sections are 
 
 ---
 
+## Jackson engine
+
+The `serde-jackson` module converts your objects with a Jackson `ObjectMapper` you configure, so
+that the annotations, the modules and the serializers you already use with Jackson
+(`@JsonProperty`, `@JsonAlias`, `@JsonIgnore`, `@JsonInclude`, `SimpleModule`, ...) apply to your
+configuration files, in every format of the fork. The comments, the default values, the assertions
+and the naming strategy of the fork are applied on top of it.
+
+### Dependency
+
+The module supports Jackson 3.x only: the packages `tools.jackson` (`tools.jackson.databind.ObjectMapper`),
+with the annotations of `com.fasterxml.jackson.annotation`, which Jackson 3 keeps. A Jackson 2.x
+mapper (`com.fasterxml.jackson.databind.ObjectMapper`) is another class and does not compile with the
+module. Jackson is not provided by Minecraft, so it is a dependency of the module
+(`tools.jackson.core:jackson-databind` 3.3.0), transitive for the projects that choose it; the other
+modules of the fork never depend on it.
+
+```kotlin
+dependencies {
+    implementation("re.neotamia.night-config:serde-jackson:VERSION")
+}
+```
+
+### Build and attach the context
+
+```java
+ObjectMapper mapper = JsonMapper.builder()
+        .addModule(new SimpleModule().addSerializer(Color.class, new ColorSerializer()))
+        .build();
+
+// the naming of your mapper
+JacksonSerdeEngine engine = JacksonSerdeEngine.of(mapper);
+
+// or with a naming strategy of the fork
+JacksonSerdeEngine kebab = JacksonSerdeEngine.builder(mapper)
+        .namingStrategy(NamingStrategy.KEBAB_CASE)
+        .build();
+
+config.setSerdeContext(kebab.serdeContext());
+Settings settings = config.getTyped("settings", Settings.class);
+```
+
+Like the Gson engine, it implements `ConfigSerializer`, `ConfigDeserializer` and
+`ConfigKeyDescriber`, and `serdeContext()` returns a new `SerdeContext` that uses it in both
+directions.
+
+Your mapper is never modified: the engine derives its own with `mapper.rebuild()`, which keeps every
+setting of yours, and only changes what the fork needs:
+
+- the default inclusion is `ALWAYS`, so that a `null` field gives the same entry as with the default
+  engine, whatever the inclusion of your mapper; an explicit `@JsonInclude` on a class or a property
+  is kept;
+- `ACCEPT_FLOAT_AS_INT` is disabled, and a `byte` keeps its type (a module writes it as a
+  `POJONode`; a `short` already keeps its type);
+- the properties follow the order of the default engine (the fields of the class, then those of its
+  superclasses, in declaration order), although Jackson 3 sorts them alphabetically by default; an
+  explicit `@JsonPropertyOrder` or `@JsonProperty(index = ...)` is respected;
+- a value read into an untyped target (`Object`, the values of a `Map<String, Object>`, the elements
+  of a `List<Object>`) is a configuration value: a section becomes an in-memory configuration, and a
+  date of TOML or YAML stays a date; a configuration you hold is written as the section it is, and a
+  field declared as a `Config` reads an in-memory configuration. The engine registers its own
+  deserializer for `Object` and for the configuration interfaces, which takes precedence over one of
+  yours for those types;
+- the naming bridge, when you ask for it.
+
+A date of TOML or YAML is read as it is: the tree carries it in a `POJONode`, which the deserializers
+of `java.time` accept.
+
+### `JacksonNamingBridge`
+
+`JacksonNamingBridge.of(strategy)` turns a `NamingStrategy` of the fork into a
+`PropertyNamingStrategy` of Jackson, for a mapper you build yourself, with the same keys as the
+`namingStrategy` option of the builder:
+
+```java
+ObjectMapper mapper = JsonMapper.builder()
+        .propertyNamingStrategy(JacksonNamingBridge.of(NamingStrategy.KEBAB_CASE))
+        .build();
+```
+
+The bridge renames the implicit name of every property (field, accessor, creator parameter), a field
+that carries `@SerdeConfig` included; a `@JsonProperty` with a name wins. The strategies of the fork
+and of Jackson differ on some names: `userID2Name` is `user-id2-name` with
+`NamingStrategy.KEBAB_CASE` and `user-i-d2-name` with `PropertyNamingStrategies.KEBAB_CASE`.
+
+### Annotations of the fork with Jackson
+
+`@SerdeComment`, `@SerdeDefault`, `@SerdeAssert`, and a `@SerdeConfig` that only fills `comments`,
+`defaults` or `asserts`, are applied with Jackson as with the default engine. The annotations of the
+default engine that change a key or the presence of a field are refused, on key access as on every
+conversion, with the equivalent of Jackson in the message and the path of the field:
+
+| Annotation of the default engine | Equivalent with Jackson |
+|----------------------------------|-------------------------|
+| `@SerdeKey("k")`, `@SerdeConfig(key = "k")` | `@JsonProperty("k")` |
+| `@SerdeSkip` (`ALWAYS`), `@SerdeConfig(skip = ...)` | `@JsonIgnore` |
+| `@SerdeSkipSerializingIf(ALWAYS)` | `@JsonProperty(access = WRITE_ONLY)` |
+| `@SerdeSkipDeserializingIf(ALWAYS)` | `@JsonProperty(access = READ_ONLY)` |
+| `@SerdeSkip...` according to the value (`IS_NULL`, `IS_EMPTY`, `IS_MISSING`, `CUSTOM`) | `@JsonInclude(NON_NULL / NON_EMPTY)` on write; none on read |
+
+A class whose keys are not fixed cannot be described key by key, nor converted: a property
+`@JsonUnwrapped`, an any-getter (`@JsonAnyGetter`) and an any-setter (`@JsonAnySetter`) are refused
+with a `SerdeException` at the path of the section.
+
+### Known gaps
+
+Compared with the default engine:
+
+- visibility is the one of your mapper: a private field without accessor is not a property, so it
+  is neither written nor read, where the default engine converts every field (the models should
+  have public fields, accessors, or be records);
+- a decimal towards an integer is refused, even `3.0`, which the default engine reads as `3`;
+- an explicit `@JsonInclude` omits the property (key access reports it `CONDITIONAL`), where the
+  default engine writes a `null` entry;
+- a key missing from the file, without a default value, leaves the property as the constructor
+  built it, where the default engine raises an error;
+- a `char` is written as a string;
+- a dictionary with keys that are not text (`Map<Integer, String>`) is written with text keys and
+  read back, where the default engine raises an error;
+- a record is read without its metadata (default values, assertions), like the default engine does;
+- polymorphism is out of scope.
+
+The limits of the metadata layer are the same as with Gson: the sections with metadata of a `Set`
+are refused on read with the path of the collection, and when the root of a write is a list of
+sections, the comments of its sections are not placed.
+
+---
+
 ## Concurrent Configurations
 
 For multi-threaded applications, use thread-safe configurations from the `concurrent` package.
@@ -1225,6 +1355,7 @@ NightConfig is modular. Add only what you need:
 | `yaml` | YAML format support | `re.neotamia.night-config:yaml` |
 | `hocon` | HOCON format support | `re.neotamia.night-config:hocon` |
 | `serde-gson` | Conversion engine backed by Gson, provided by the environment ([Gson engine](#gson-engine)) | `re.neotamia.night-config:serde-gson` |
+| `serde-jackson` | Conversion engine backed by Jackson 3.x, a dependency of the module ([Jackson engine](#jackson-engine)) | `re.neotamia.night-config:serde-jackson` |
 
 ### Repository Configuration
 

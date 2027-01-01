@@ -1159,13 +1159,17 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   § 4). Unlike Gson, the describer of Jackson needs no instance, so the layer surfaces every
   refusal of `describe` (M9) without a fallback.
   **Commit (T043 to T050)**: `feat(serde-jackson): convert objects with Jackson`.
-- [ ] T051 [P] [US4] Document the Jackson module in `README.md` (FR-033): section "Jackson
+- [X] T051 [P] [US4] Document the Jackson module in `README.md` (FR-033): section "Jackson
   engine" on the model of T041: Jackson 3.x only (packages `tools.jackson`), annotations
   `com.fasterxml.jackson.annotation` unchanged, a Jackson 2.x instance does not compile; context,
   `JacksonNamingBridge`; table of the equivalences (Jackson column); imposed settings; known
   gaps: visibility (E5), `3.0` towards an integer refused (E10), explicit `@JsonInclude` (E6),
   refused constructs (FR-024); line `serde-jackson` in "Modules and Dependencies".
   **Done when**: `grep -q JacksonSerdeEngine README.md && grep -q 'serde-jackson' README.md`.
+  **Log**: the `Done when` command exits 0. Also documented: the module `ConfigValues` (untyped
+  values and held configurations, which takes precedence over a deserializer of `Object` of the
+  developer), `char` as a string, keys of a dictionary as text, records read without metadata,
+  and the limits of the metadata layer shared with Gson.
   **Commit**: `docs(serde-jackson): document the Jackson engine`. Depends on T050.
 
 **Checkpoint**: US4 shippable (SC-001 and SC-004 complete).

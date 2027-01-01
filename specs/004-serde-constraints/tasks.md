@@ -683,8 +683,10 @@ three modules).
 **Branch**: `feature/004-constraints-docs` · **Goal**: documentation (FR-060, FR-063, SC-007) and final
 verification.
 
-- [x] T037 Stack the branch: `gh stack add feature/004-constraints-docs`.
+- [ ] T037 Stack the branch: `gh stack add feature/004-constraints-docs`.
   **Done when**: `gh stack view` lists it on top of `feature/004-engine-constraints`.
+  Early path: the branch is stacked on `feature/004-constraint-validator` while Phase 6 waits; move it
+  on top of `feature/004-engine-constraints` once that branch exists.
 - [x] T038 [P] In `README.md`, add a section "Constraints" next to the serde annotations (FR-063): a table
   of the eight annotations (members, applicable types, meaning), the comparison rules (null, exact
   numbers, NaN, code points, search anywhere, case), the tables of § 1 and § 3 of
@@ -705,7 +707,7 @@ verification.
 - [ ] T040 Go through [quickstart.md](quickstart.md), sections 1 to 6, and fix any gap in the
   documentation or the tests.
   **Done when**: each command of the quickstart succeeds with the stated result.
-- [x] T041 Check the history and the characters of the stack:
+- [ ] T041 Check the history and the characters of the stack:
   **Done when**:
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|refactor|style|build|chore)(\([a-z0-9-]+\))?!?: '`
   prints nothing, and
@@ -717,6 +719,9 @@ verification.
   exits `0` (two changed lines, R19), and
   `git diff --stat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/KeyEntry.java core/src/main/java/re/neotamia/nightconfig/core/serde/TypeKeys.java core/src/main/java/re/neotamia/nightconfig/core/serde/ConfigKeyDescriber.java`
   prints nothing (FR-034).
+  Early path: these checks pass against `feat/003-serde-engines` (the base of the stack) in place of
+  `dev`; against `dev` they show the commits and the changes of spec 003. Re-run them after Phase 6 and
+  once spec 003 is in `dev`.
 
 **Commit** (`docs: document the serde constraints`).
 

@@ -116,6 +116,7 @@ public class ConstraintQuickstartTest {
 
         SerdeConstraintException error = assertThrows(SerdeConstraintException.class,
             () -> ObjectSerializer.standard().serializeFields(server, destination));
+        assertEquals(1, error.getViolations().size());
         assertEquals("ratio: must be greater than 0, found 0.0",
             error.getViolations().get(0).message());
         assertTrue(destination.isEmpty());
@@ -133,6 +134,7 @@ public class ConstraintQuickstartTest {
         server.title = emoji.repeat(17);
         SerdeConstraintException error = assertThrows(SerdeConstraintException.class,
             () -> ObjectSerializer.standard().serializeFields(server, TomlFormat::newConfig));
+        assertEquals(1, error.getViolations().size());
         assertEquals("title: must have at most 16 characters, found \"" + emoji.repeat(17)
             + "\" (17 characters)", error.getViolations().get(0).message());
     }

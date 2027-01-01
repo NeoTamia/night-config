@@ -688,6 +688,11 @@ Eight annotations declare the valid values of a field. The default engine checks
 directions, every time it reads a configuration into an object and every time it writes an object
 into a configuration, and reports every violation of the conversion at once.
 
+In this release, only the default engine (`ObjectSerializer`, `ObjectDeserializer`) checks the
+constraints: the engines of `serde-gson` and `serde-jackson` do not check them yet. Use
+`SerdeConstraints.validator(context)` and `SerdeConstraints.evaluator(context)` with a context of the
+default engine for now.
+
 ```java
 public class ServerConfig {
     @SerdeMin(1) @SerdeMax(65535)
@@ -765,7 +770,7 @@ validator. A consumer that checks the pattern with an ECMA-262 engine must compi
 | # | Construct | Examples |
 | --- | --- | --- |
 | P1 | Literal code point outside a class, other than `^ $ \ . * + ? ( ) [ ] { } \|` | `a`, `-`, `é`, `😀`, `/` |
-| P2 | Escaped syntax character | `\. \* \+ \? \( \) \[ \] \{ \} \| \^ \$ \\ \/` |
+| P2 | Escaped syntax character | `\. \* \+ \? \( \) \[ \] \{ \} \\| \^ \$ \\ \/` |
 | P3 | Control escape | `\t \n \r \f \v` |
 | P4 | Code escape | `\xHH`, `\uHHHH` (outside `D800`-`DFFF`) |
 | P5 | Class escape | `\d \D \w \W` (ASCII) |
@@ -825,12 +830,12 @@ of them:
 ```
 2 constraint violations:
   - port: must be at most 65535, found 70000
-  - servers[1].port: must be at least 1, found 0
+  - servers: must have between 1 and 5 elements, found 6 elements
 ```
 
 `getViolations()` gives each `ConstraintViolation`: its path (keys and list indexes, like
 `SerdeException.getConfigPath()`), its field, the described constraint, the value found and the
-message; `getConfigPath()` is the path of the first violation. The path of an element of a `Set` is its
+message; `getConfigPath()` is the path of the first located violation, empty when none is located. The path of an element of a `Set` is its
 index in iteration order (the position in the file for a `LinkedHashSet` built from a list), and the path
 of a map value is `String.valueOf(key)`. A violation inside a section that code of the developer
 converts (a `TypeAdapter` that calls `ctx.serializeValue`, a `ValueDeserializer` that builds the
@@ -862,8 +867,7 @@ instance) is still reported, with an empty path and a message that names the fie
   developer and carrying constraints on its own fields is still walked and checked, not located.
 - **Cost**: a model that reaches no constraint is converted as before, without any check. A model
   without constraints but with an open type (`Object`, `Map<String, Object>`, an interface) may hold a
-  constrained object at runtime, so it is checked: its conversion is slower (about 4 times on write and 6
-  times on a read into an existing object, measured on small models).
+  constrained object at runtime, so it is checked: its conversion is slower.
 - **Records and Kotlin**: the annotations target fields and record components; on a record component
   they are present on the component and on its private field, and the constraints are read from the
   field. On a Kotlin property without use-site target, the annotation lands on the backing field
@@ -1090,7 +1094,8 @@ config.close();
 A `SerdeContext` does not have to use the default engine. Give it a `ConfigSerializer` and a
 `ConfigDeserializer` - for example the engine of the Gson module, see [Gson engine](#gson-engine),
 or of the Jackson module, see [Jackson engine](#jackson-engine) - and every typed operation goes
-through them:
+through them. These engines do not check the constraints of the serde yet (see
+[Constraints](#constraints)): only the default engine does in this release.
 
 ```java
 GsonSerdeEngine engine = GsonSerdeEngine.of(gson);

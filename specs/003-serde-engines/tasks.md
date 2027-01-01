@@ -1054,7 +1054,7 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   `Automatic-Module-Name: re.neotamia.nightconfig.serde.jackson`, the `grep` of databind 3.3.0 exits
   0, the count for `json` is `0`.
   **Commit**: `build(serde-jackson): add the Jackson engine module`.
-- [ ] T043 [US4] Write in `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/`:
+- [X] T043 [US4] Write in `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/`:
   - `JacksonEquivalenceTest.java` (shared suite, `JacksonSerdeEngine.of(JsonMapper.builder().build())`,
     US4-1);
   - `JacksonConversionTest.java` (contract J1 to J4, J7): `@JsonProperty("display-name")` (US4-2);
@@ -1077,10 +1077,17 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
 
   **Expected red**: `./gradlew :serde-jackson:compileTestJava` fails (`JacksonSerdeEngine`
   absent). Depends on T042 and T026.
-- [ ] T044 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JsonNodeConverter.java`
+  **Log**: red observed, `cannot find symbol: class JacksonSerdeEngine` (11 errors). T023 cases
+  applied: interface, abstract class, class without a no-argument constructor at `["inner"]`;
+  `"abc"` towards an `int` at `["section", "port"]`; `["servers", 1, "port"]`; an unknown constant
+  lists the accepted names; the `LocalDate` case of T023 is an error with Gson only (E2), so
+  Jackson gets a text that is not a date at `["date"]`; a serializer that fails on write.
+- [X] T044 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JsonNodeConverter.java`
   (package-private, R15, J2), with the same two hooks as T018.
   **Done when**: `./gradlew :serde-jackson:compileJava`.
-- [ ] T045 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/DeclarationOrder.java`
+  **Log**: compiles. The hooks are `replacementTree` (a tree, converted at the path of the member)
+  and `omits`, the shape the Gson converter took in T040.
+- [X] T045 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/DeclarationOrder.java`
   (package-private): `ValueSerializerModifier.orderProperties` of R7 and a `SimpleModule` that
   registers it (data-model `Instance.order`). The order function is reused by T048. Also create
   `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/ExactNumbers.java`
@@ -1089,7 +1096,8 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   `Instance.numbers`). Do not use `writePOJO`: in `TreeBuildingGenerator`, it calls back the
   serializer (endless recursion). Nothing for `Short`, which Jackson already keeps.
   **Done when**: `./gradlew :serde-jackson:compileJava`. Depends on T044.
-- [ ] T046 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonSerdeEngine.java`
+  **Log**: compiles.
+- [X] T046 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonSerdeEngine.java`
   (contract § 3; data-model `JacksonSerdeEngine.mapper`, `Instance.nulls`, `Instance.numbers`,
   `Instance.rest`): `of`, `builder` (without `namingStrategy`, added in T050),
   `serdeContext()`; derived instance by `mapper.rebuild()` (J1); conversions by `valueToTree`,
@@ -1099,7 +1107,14 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   only, annotations `com.fasterxml.jackson.annotation`).
   **Done when**: `./gradlew :serde-jackson:test --tests '*JacksonEquivalenceTest*' --tests '*JacksonConversionTest*' --tests '*JacksonErrorTest*'`.
   Depends on T043 and T045.
-- [ ] T047 [US4] Write in `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/`:
+  **Log**: exit 0, 201 tests (16 skipped, those of the shared suite). Deviation: a third module of
+  the engine, `ConfigValues`, is needed by the shared case `readsThenWritesTheUntypedValuesOfTheFile`
+  (rule S1, as E14 for Gson): a deserializer for `Object` and the configuration interfaces that
+  gives configuration values (a section is an in-memory configuration, a `POJONode` its value, a
+  number as it is), and a serializer of `UnmodifiableConfig` that writes the section through the
+  tree. Two reds of my own tests on the way (a package-private model the default engine cannot
+  read; a format check wrongly applied to an untyped read).
+- [X] T047 [US4] Write in `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/`:
   `JacksonKeyConformanceTest.java` (shared suite) and `JacksonKeyAccessTest.java` (US3 with Jackson,
   US4-2): `@JsonProperty` and `PropertyNamingStrategies.SNAKE_CASE` on the mapper → keys of Jackson
   (`kind = PROPERTY`); `@JsonAlias` → `alternateKeys`; `@JsonIgnore` → `ALWAYS` / `ALWAYS`;
@@ -1108,24 +1123,41 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   record; `@JsonUnwrapped`, any-getter, any-setter → `SerdeException` of `describe` (FR-024).
   **Expected red**: `./gradlew :serde-jackson:compileTestJava` fails (`JacksonSerdeEngine` is not
   a `ConfigKeyDescriber`). Depends on T046.
-- [ ] T048 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonKeyDescriber.java`
+  **Log**: red observed, `JacksonSerdeEngine cannot be converted to ConfigKeyDescriber`.
+- [X] T048 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonKeyDescriber.java`
   (package-private, R12; contract key-access K1 to K3, K5, K7; data-model `JacksonSerdeEngine.keys`)
   and make `JacksonSerdeEngine` implement `ConfigKeyDescriber`. Order of the entries: that of `DeclarationOrder` (K1).
   **Done when**: `./gradlew :serde-jackson:test --tests '*JacksonKey*'`. Depends on T047.
-- [ ] T049 [US4] Write in `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/`:
+  **Log**: exit 0, 103 tests (8 skipped). The describer reads the serializer the mapper chooses
+  (`_serializationContext().findValueSerializer`, public in Jackson 3) and the introspections for
+  serialization and deserialization; a serializer is the developer's (`ADAPTER`) unless it is one
+  of Jackson or of the modules of the engine. Two reds on the way: the test serializer lives in
+  the package of the engine (the test of ownership names the modules of the engine), and
+  `READ_ONLY` needs the mutator check.
+- [X] T049 [US4] Write in `serde-jackson/src/test/java/re/neotamia/nightconfig/serde/jackson/`:
   `JacksonMetadataTest.java` (shared metadata suite), `JacksonNamingBridgeTest.java`
   (like T037, with `@JsonProperty` winning and properties taken from public fields),
   `JacksonForbiddenAnnotationsTest.java` (table § 4, Jackson column; and `@JsonUnwrapped`,
   any-getter, any-setter refused **on conversion** with the path, FR-024, US4-4).
   **Expected red**: `./gradlew :serde-jackson:compileTestJava` fails (`namingStrategy`,
   `JacksonNamingBridge` absent). Depends on T048.
-- [ ] T050 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonNamingBridge.java`
+  **Log**: red observed, `cannot find symbol` on `namingStrategy(NamingStrategy)` and
+  `JacksonNamingBridge`. Unlike `FieldNamingPolicy.LOWER_CASE_WITH_DASHES`,
+  `PropertyNamingStrategies.KEBAB_CASE` also names `maxHP` `max-hp`: the test of the difference
+  uses `userID2Name` (`user-id2-name` against `user-i-d2-name`).
+- [X] T050 [US4] Create `serde-jackson/src/main/java/re/neotamia/nightconfig/serde/jackson/JacksonNamingBridge.java`
   (public, J6, data-model `JacksonNamingBridge.strategy`), add `Builder.namingStrategy`, raise
   the errors of FR-019 (Jackson column) in `JacksonKeyDescriber`, and integrate the metadata layer
   in `JacksonSerdeEngine` (protocol § 4, like T040; data-model
   `JacksonSerdeEngine.metadata`, `Instance.naming`).
   **Done when**: `./gradlew :serde-jackson:test`, then `./gradlew test-everything japicmp --continue`
   without new failure. Depends on T049.
+  **Log**: `:serde-jackson:test --rerun-tasks` exit 0, 426 tests (24 skipped); `test-everything
+  japicmp --continue --rerun-tasks` exit 0, no failure (core 690, hocon 17, json 28, toml 205,
+  yaml 296, test-serde 331, test-multiple 3174, serde-gson 942 at each bound, serde-jackson 426).
+  The FR-019 refusals use a Jackson copy of `DefaultEngineAnnotations` (the Jackson column of
+  § 4). Unlike Gson, the describer of Jackson needs no instance, so the layer surfaces every
+  refusal of `describe` (M9) without a fallback.
   **Commit (T043 to T050)**: `feat(serde-jackson): convert objects with Jackson`.
 - [ ] T051 [P] [US4] Document the Jackson module in `README.md` (FR-033): section "Jackson
   engine" on the model of T041: Jackson 3.x only (packages `tools.jackson`), annotations

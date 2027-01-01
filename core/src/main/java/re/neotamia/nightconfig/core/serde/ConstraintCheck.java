@@ -14,6 +14,7 @@ import re.neotamia.nightconfig.core.UnmodifiableConfig;
 import re.neotamia.nightconfig.core.UnmodifiableListComments;
 import re.neotamia.nightconfig.core.serde.FieldConstraints.Constraint;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAllowedValues;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeAssert;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeConfig;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDecimalMax;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDecimalMin;
@@ -122,8 +123,12 @@ final class ConstraintCheck {
         final Field field;
         final @Nullable Object value;
         final List<Constraint> violated;
+        /** In an evaluation, the failed conditions of the assertions of the field. */
+        List<EvaluationScope.Pending> failures = List.of();
         /** Set by the locating walk when it reaches the test. */
         boolean reached;
+        /** Set by the locating walk to the path of the test when it is located. */
+        @Nullable List<Object> path;
 
         Test(Object instance, Field field, @Nullable Object value, List<Constraint> violated) {
             this.instance = instance;
@@ -143,11 +148,19 @@ final class ConstraintCheck {
         private boolean hasViolations;
         /** The error that the hook raised, to find in the cause chain of the conversion. */
         private @Nullable RuntimeException raised;
+        /** The evaluation this frame collects into, null for a normal conversion. */
+        private final @Nullable EvaluationScope scope;
 
         Frame(ConstraintWalker.Direction direction, Object engine, @Nullable Object writeSource) {
+            this(direction, engine, writeSource, null);
+        }
+
+        Frame(ConstraintWalker.Direction direction, Object engine, @Nullable Object writeSource,
+              @Nullable EvaluationScope scope) {
             this.direction = direction;
             this.engine = engine;
             this.writeSource = writeSource;
+            this.scope = scope;
         }
 
         List<Test> tests() {
@@ -180,6 +193,7 @@ final class ConstraintCheck {
         private void resetLocations() {
             for (Test test : tests) {
                 test.reached = false;
+                test.path = null;
             }
         }
     }
@@ -220,6 +234,20 @@ final class ConstraintCheck {
      */
     static boolean checkField(Field field, Object instance, Object value, AssertionTest test) {
         Frame frame = currentFrame();
+        if (frame != null && frame.scope != null) {
+            // the outermost entry of an evaluation: everything is collected, the conversion goes on
+            Test collected = new Test(instance, field, value, violatedBy(frame, field, value));
+            collected.failures = frame.scope.evaluate(field, instance, value);
+            frame.add(collected);
+            return true;
+        }
+        EvaluationScope scope = EvaluationScope.active();
+        if (scope != null) {
+            // a conversion inside an evaluation, not its outermost entry: its assertion failures
+            // are collected (not located), its constraints behave as outside a scope (E1, E4)
+            scope.addFailures(List.of(), field, scope.evaluate(field, instance, value));
+            test = (f, i, v) -> true;
+        }
         if (frame == null) {
             return test.test(field, instance, value);
         }
@@ -263,6 +291,13 @@ final class ConstraintCheck {
     private static List<ConstraintViolation> locate(Frame frame, @Nullable Object root,
                                                     @Nullable Type rootType,
                                                     @Nullable Object source) {
+        return locate(frame, root, rootType, source, null).violations();
+    }
+
+    private static ConstraintLocator.Located locate(Frame frame, @Nullable Object root,
+                                                    @Nullable Type rootType,
+                                                    @Nullable Object source,
+                                                    @Nullable EvaluationScope scope) {
         frame.resetLocations();
         Supplier<Set<Class<?>>> closure = new Supplier<>() {
             private Set<Class<?>> classes;
@@ -287,7 +322,7 @@ final class ConstraintCheck {
                 deserializer.findDefaultValueSupplier(null, field, instance) != null;
         }
         return ConstraintLocator.locate(frame, frame.describer(), root, rootType, closure, source,
-            missingDefault);
+            missingDefault, scope);
     }
 
     // ---- write ----
@@ -305,6 +340,11 @@ final class ConstraintCheck {
      */
     static <T> T write(ObjectSerializer serializer, @Nullable Object source,
                        @Nullable Config destination, Supplier<T> conversion) {
+        EvaluationScope scope = EvaluationScope.claim(serializer);
+        if (scope != null && source != null) {
+            return collect(scope, new Frame(ConstraintWalker.Direction.WRITE, serializer, source,
+                scope), source, source.getClass(), null, conversion);
+        }
         if (source == null || !rootMayReachConstraint(source)) {
             return conversion.get();
         }
@@ -365,6 +405,11 @@ final class ConstraintCheck {
      */
     static <T> T read(ObjectDeserializer deserializer, Type type, @Nullable Object source,
                       Supplier<T> conversion) {
+        EvaluationScope scope = EvaluationScope.claim(deserializer);
+        if (scope != null) {
+            return collect(scope, new Frame(ConstraintWalker.Direction.READ, deserializer, null,
+                scope), null, type, source, conversion);
+        }
         if (!mayReachConstraint(type)) {
             return conversion.get();
         }
@@ -402,6 +447,15 @@ final class ConstraintCheck {
      */
     static void readInto(ObjectDeserializer deserializer, Object destination,
                      UnmodifiableConfig source, Runnable conversion) {
+        EvaluationScope scope = EvaluationScope.claim(deserializer);
+        if (scope != null) {
+            collect(scope, new Frame(ConstraintWalker.Direction.READ, deserializer, null, scope),
+                destination, destination.getClass(), source, () -> {
+                    conversion.run();
+                    return destination;
+                });
+            return;
+        }
         if (!mayReachConstraint(destination.getClass())) {
             conversion.run();
             return;
@@ -433,6 +487,69 @@ final class ConstraintCheck {
             SerdeConstraintException error = new SerdeConstraintException(violations);
             snapshot.restore(error);
             throw error;
+        }
+    }
+
+    /**
+     * Runs the outermost conversion of an evaluation (E4): everything the hooks and the locating
+     * walk find is recorded in the scope, which is marked "constraints checked"; no destination is
+     * restored. On another error, what was collected before it is recorded (on read, not located:
+     * there is no result to walk) and the error is raised.
+     *
+     * @param root the root of the walk on write, or the destination of a read into an object;
+     *             null for a read of a new value (the result is walked)
+     */
+    private static <T> T collect(EvaluationScope scope, Frame frame, @Nullable Object root,
+                                 Type rootType, @Nullable Object source, Supplier<T> conversion) {
+        push(frame);
+        T result;
+        try {
+            result = conversion.get();
+        } catch (RuntimeException e) {
+            pop(frame);
+            if (frame.direction == ConstraintWalker.Direction.WRITE) {
+                record(scope, frame, root, rootType, null);
+            } else {
+                recordNotLocated(scope, frame);
+            }
+            RuntimeException failure = failureOf(frame, e);
+            throw failure != null ? failure : e;
+        }
+        pop(frame);
+        Object walked = root != null ? root : result;
+        record(scope, frame, walked, rootType, source);
+        scope.constraintsChecked = true;
+        return result;
+    }
+
+    private static void record(EvaluationScope scope, Frame frame, @Nullable Object root,
+                               Type rootType, @Nullable Object source) {
+        ConstraintLocator.Located located;
+        try {
+            located = locate(frame, root, rootType, source, scope);
+        } catch (RuntimeException e) {
+            recordNotLocated(scope, frame);
+            throw e;
+        }
+        scope.violations.addAll(located.violations());
+        for (Test test : frame.tests) {
+            if (!test.failures.isEmpty()) {
+                scope.addFailures(test.path == null ? List.of() : test.path, test.field,
+                    test.failures);
+            }
+        }
+        scope.failures.addAll(located.selfFailures());
+    }
+
+    private static void recordNotLocated(EvaluationScope scope, Frame frame) {
+        for (Test test : frame.tests) {
+            scope.addFailures(List.of(), test.field, test.failures);
+            if (test.value != null) {
+                for (Constraint constraint : test.violated) {
+                    scope.violations.add(ConstraintViolation.of(List.of(), test.field, constraint,
+                        test.value));
+                }
+            }
         }
     }
 
@@ -592,6 +709,16 @@ final class ConstraintCheck {
     }
 
     private static boolean computeMayReach(Class<?> root) {
+        return mayReach(root, false);
+    }
+
+    /**
+     * The closure of the fast path from a class.
+     *
+     * @param withAssertions true to count the assertions as well as the constraints (the
+     *                       reachability of an evaluation)
+     */
+    static boolean mayReach(Class<?> root, boolean withAssertions) {
         Deque<Class<?>> todo = new ArrayDeque<>();
         Set<Class<?>> visited = new HashSet<>();
         if (explore(root, visitedAdder(todo, visited))) {
@@ -604,7 +731,7 @@ final class ConstraintCheck {
                     if (Modifier.isStatic(field.getModifiers()) || field.isSynthetic()) {
                         continue;
                     }
-                    if (hasConstraint(field)) {
+                    if (hasConstraint(field) || withAssertions && hasAssertion(field)) {
                         return true;
                     }
                     if (explore(field.getGenericType(), visitedAdder(todo, visited))) {
@@ -638,6 +765,14 @@ final class ConstraintCheck {
                 return visited.size();
             }
         };
+    }
+
+    private static boolean hasAssertion(Field field) {
+        if (field.getAnnotationsByType(SerdeAssert.class).length > 0) {
+            return true;
+        }
+        SerdeConfig config = field.getAnnotation(SerdeConfig.class);
+        return config != null && config.asserts().length > 0;
     }
 
     private static boolean hasConstraint(Field field) {
@@ -737,7 +872,7 @@ final class ConstraintCheck {
         }
     }
 
-    private static void checkDeclarationsOfValue(Object value) {
+    static void checkDeclarationsOfValue(Object value) {
         Class<?> type = value.getClass();
         if (type.isArray()) {
             if (!type.getComponentType().isPrimitive()) {

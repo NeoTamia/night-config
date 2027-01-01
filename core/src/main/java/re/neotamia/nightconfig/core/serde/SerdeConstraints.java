@@ -76,4 +76,16 @@ public final class SerdeConstraints {
         Objects.requireNonNull(context, "context");
         return context.keyDescriber().map(ConstraintValidator::new);
     }
+
+    /**
+     * An evaluator of the reads and writes of the engines of a context: every assertion and every
+     * constraint, collected instead of raised.
+     *
+     * @param context the context
+     * @return the evaluator, or an empty optional if no engine of the context describes its keys
+     */
+    public static @NotNull Optional<SerdeEvaluator> evaluator(@NotNull SerdeContext context) {
+        Objects.requireNonNull(context, "context");
+        return context.keyDescriber().map(describer -> new SerdeEvaluator(context, describer));
+    }
 }

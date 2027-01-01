@@ -453,7 +453,7 @@ final class AnnotationProcessor {
                 try {
                     return method.invoke(null);
                 } catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
-                    throw new SerdeException(String.format("Could not invoke the %s `%s`", label, e));
+                    throw new SerdeException(String.format("Could not invoke the %s `%s`", label, e), e);
                 }
             };
         } else {
@@ -488,7 +488,7 @@ final class AnnotationProcessor {
                 try {
                     return (boolean) method.invoke(null, x);
                 } catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
-                    throw new SerdeException(String.format("Could not invoke the %s `%s`", label, e));
+                    throw new SerdeException(String.format("Could not invoke the %s `%s`", label, e), e);
                 }
             };
         } else {

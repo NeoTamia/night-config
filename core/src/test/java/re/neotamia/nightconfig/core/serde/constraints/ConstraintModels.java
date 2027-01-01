@@ -9,6 +9,7 @@ import re.neotamia.nightconfig.core.serde.TypeConstraint;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAllowedValues;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAssert;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAssert.AssertThat;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeConfig;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDecimalMax;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDecimalMin;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeDefault;
@@ -628,6 +629,238 @@ public final class ConstraintModels {
         public String defaultName() {
             return "too long";
         }
+    }
+
+    // ---- evaluation (Phase 5, quickstart § 2b) ----
+
+    public static class Server {
+        @SerdeAssert(AssertThat.NOT_NULL)
+        public String owner = "me";
+
+        @SerdeAssert(AssertThat.NOT_EMPTY)
+        public String motd = "hello";
+
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "isEven")
+        public int slots = 2;
+
+        @SerdeMax(65535)
+        public int port = 1;
+
+        @SerdeConfig(asserts = @SerdeAssert(AssertThat.NOT_EMPTY))
+        public String description = "d";
+
+        @SerdeAssert(value = {AssertThat.NOT_NULL, AssertThat.CUSTOM}, customCheck = "isLong")
+        public String code = "abc";
+
+        @SerdeAssert(value = {AssertThat.NOT_EMPTY, AssertThat.CUSTOM}, customCheck = "throwing")
+        public String note = "n";
+
+        @SerdeAssert(value = AssertThat.NOT_NULL, phase = SerdePhase.SERIALIZING)
+        public String writeOnly = "w";
+
+        public EvalLimits limits = new EvalLimits();
+
+        public List<EvalBackup> backups =
+            new ArrayList<>(List.of(new EvalBackup("a"), new EvalBackup("b")));
+
+        public transient int evenCalls;
+
+        public boolean isEven(int value) {
+            evenCalls++;
+            return value % 2 == 0;
+        }
+
+        public boolean isLong(String value) {
+            return value == null || value.length() > 2;
+        }
+
+        public boolean throwing(String value) {
+            if (value.isEmpty()) {
+                throw new IllegalStateException("cannot check an empty note");
+            }
+            return true;
+        }
+    }
+
+    /** A nested section with assertions only. */
+    public static class EvalLimits {
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "belowHundred")
+        public int players = 10;
+
+        public boolean belowHundred(int players) {
+            return players < 100;
+        }
+    }
+
+    public static class EvalBackup {
+        @SerdeAssert(AssertThat.NOT_EMPTY)
+        public String name = "b";
+
+        public EvalBackup() {
+        }
+
+        public EvalBackup(String name) {
+            this.name = name;
+        }
+    }
+
+    /** A model with assertions only. */
+    public static class AssertOnly {
+        @SerdeAssert(AssertThat.NOT_NULL)
+        public String value = "v";
+    }
+
+    public static final class ThrowingChecks {
+        public static boolean staticCheck(String value) {
+            throw new IllegalArgumentException("static check " + value);
+        }
+    }
+
+    public static class Throwing {
+        @SerdeAssert(value = AssertThat.CUSTOM, customClass = ThrowingChecks.class,
+            customCheck = "staticCheck")
+        public String first = "a";
+
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "instanceCheck")
+        public String second = "b";
+
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "predicate")
+        public String third = "c";
+
+        public int after = 1;
+
+        @SerdeAssert(AssertThat.NOT_EMPTY)
+        public String last = "";
+
+        public transient java.util.function.Predicate<String> predicate = value -> {
+            throw new UnsupportedOperationException("predicate " + value);
+        };
+
+        public boolean instanceCheck(String value) {
+            throw new IllegalStateException("instance check " + value);
+        }
+    }
+
+    public static class MissingCheck {
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "nope")
+        public int value = 1;
+    }
+
+    public static class Child {
+        @SerdeAssert(AssertThat.NOT_EMPTY)
+        public String name = "";
+    }
+
+    public static class Parent {
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "never")
+        public Child child = new Child();
+
+        public boolean never(Child child) {
+            return false;
+        }
+    }
+
+    public static class SharedWrite {
+        public EvalBackup a;
+        public EvalBackup b;
+    }
+
+    public static class Inner {
+        @SerdeAssert(value = {AssertThat.NOT_EMPTY, AssertThat.CUSTOM}, customCheck = "refuse")
+        public String text = "";
+
+        public boolean refuse(String text) {
+            return false;
+        }
+    }
+
+    public static class InnerBase {
+        public Inner base;
+    }
+
+    public static class InnerShared extends InnerBase {
+        public Inner one;
+        public Inner two;
+        public List<Inner> list;
+        public Map<String, Inner> map;
+    }
+
+    public static class Stateful {
+        public transient int calls;
+
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "firstOnly")
+        public int value = 1;
+
+        public boolean firstOnly(int value) {
+            return calls++ == 0;
+        }
+    }
+
+    public static class StatefulHolder {
+        public Stateful a;
+        public Stateful b;
+    }
+
+    public record EvalRecord(@SerdeAssert(AssertThat.NOT_EMPTY) String name, EvalBackup nested) {
+    }
+
+    public static class NullIntDefault {
+        @SerdeDefault(provider = "nothing", whenValue = WhenValue.IS_MISSING)
+        @SerdeAssert(value = {AssertThat.NOT_NULL, AssertThat.CUSTOM}, customCheck = "isEven")
+        public int slots = 2;
+
+        public int evenCalls;
+
+        public Integer nothing() {
+            return null;
+        }
+
+        public boolean isEven(int value) {
+            evenCalls++;
+            return value % 2 == 0;
+        }
+    }
+
+    public static class WriteDefaultThrows {
+        @SerdeDefault(provider = "boom", phase = SerdePhase.SERIALIZING,
+            whenValue = WhenValue.IS_NULL)
+        public String value;
+
+        public String boom() {
+            throw new IllegalStateException("provider failed");
+        }
+    }
+
+    public static final class StaticDefaults {
+        public static String boom() {
+            throw new IllegalStateException("static provider failed");
+        }
+    }
+
+    public static class WriteStaticDefaultThrows {
+        @SerdeDefault(cls = StaticDefaults.class, provider = "boom",
+            phase = SerdePhase.SERIALIZING, whenValue = WhenValue.IS_NULL)
+        public String value;
+    }
+
+    /** Evaluates another read from inside its check. */
+    public static class NestedEvaluation {
+        public static java.util.function.Function<Object, Object> evaluator;
+        public static Object nestedResult;
+
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "evaluate")
+        public int value = 1;
+
+        public boolean evaluate(int value) {
+            nestedResult = evaluator.apply(value);
+            return false;
+        }
+    }
+
+    public static class Outer {
+        @SerdeMax(1)
+        public int a = 1;
+        public Backup inner = new Backup(1);
     }
 
     /** Builds a section of the given type, then fills it from the configuration. */

@@ -490,7 +490,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   **Done when**: `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.ConstraintValidatorTest'`
   and `./gradlew :core:check japicmp`.
   Depends on T027.
-- [ ] T029 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeEvaluatorTest.java`
+- [x] T029 [US2] Write `core/src/test/java/re/neotamia/nightconfig/core/serde/SerdeEvaluatorTest.java`
   (contract constraints-api § 10, E1 to E11; data-model § 5b `AssertionFailure.path`,
   `AssertionFailure.assertion`, `AssertionFailure.condition`, `AssertionFailure.phase`,
   `AssertionFailure.value`, `AssertionFailure.cause`, `ModelEvaluation.result`, `ModelEvaluation.all`,
@@ -556,7 +556,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     violations after the conversion (E4).
   **Expected red**: `./gradlew :core:compileTestJava` fails (`SerdeEvaluator` absent).
   Depends on T028.
-- [ ] T030 [US2] Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/`: `FieldViolation.java`
+- [x] T030 [US2] Create in `core/src/main/java/re/neotamia/nightconfig/core/serde/`: `FieldViolation.java`
   (public sealed interface; `ConstraintViolation` now implements it), `AssertionFailure.java` and
   `ModelEvaluation.java` (public records, canonical constructors of data-model § 5b),
   `SerdeEvaluationException.java` (public final, transient partial evaluation), `EvaluationScope.java`
@@ -573,7 +573,7 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
   `./gradlew :core:test --tests 're.neotamia.nightconfig.core.serde.SerdeEvaluatorTest'` still fails on
   the cases of the kept causes (a static `CUSTOM` check, a write default provider), which need T031.
   Depends on T029.
-- [ ] T031 [US2] Modify the upstream files of R19 and nothing else (the field hooks are in place since
+- [x] T031 [US2] Modify the upstream files of R19 and nothing else (the field hooks are in place since
   T024):
   - `core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java`: `e` passed as the
     cause of `new SerdeException("Error in default value provider for field " + field)`;

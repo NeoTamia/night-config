@@ -36,6 +36,8 @@ final class ConstraintLocator extends ConstraintWalker {
 
     private final ConstraintCheck.Frame frame;
     private final @Nullable BiPredicate<Field, Object> missingDefault;
+    private final @Nullable EvaluationScope scope;
+    private final List<AssertionFailure> selfFailures = new ArrayList<>();
     private final Map<Object, Map<Field, Integer>> occurrences = new IdentityHashMap<>();
     /** The view each instance was walked with (its declared class, or its runtime class). */
     private final Map<Object, Class<?>> views = new IdentityHashMap<>();
@@ -49,10 +51,45 @@ final class ConstraintLocator extends ConstraintWalker {
      *                       field of an instance; null on write
      */
     private ConstraintLocator(ConstraintCheck.Frame frame, ConfigKeyDescriber describer,
-                              @Nullable BiPredicate<Field, Object> missingDefault) {
+                              @Nullable BiPredicate<Field, Object> missingDefault,
+                              @Nullable EvaluationScope scope) {
         super(frame.direction, describer);
         this.frame = frame;
         this.missingDefault = missingDefault;
+        this.scope = scope;
+    }
+
+    /**
+     * The result of a locating walk.
+     *
+     * @param violations   the located violations in walk order, then the ones not located
+     * @param selfFailures in an evaluation, the assertion failures of the instances that the engine
+     *                     did not convert, which the walk asserts itself on read (not located)
+     */
+    record Located(List<ConstraintViolation> violations, List<AssertionFailure> selfFailures) {
+    }
+
+    private static final ClassValue<Boolean> MAY_REACH_CHECK = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return ConstraintCheck.mayReach(type, true);
+        }
+    };
+
+    /**
+     * @return true if an instance of the class may hold a constraint or an assertion: the
+     * reachability of an evaluation (contract E7)
+     */
+    static boolean mayReachCheck(Class<?> type) {
+        return MAY_REACH_CHECK.get(type);
+    }
+
+    @Override
+    boolean descendInto(Class<?> type) {
+        if (scope == null) {
+            return super.descendInto(type);
+        }
+        return mayReachCheck(type) && !ConstraintCheck.isJdk(type);
     }
 
     /**
@@ -68,16 +105,19 @@ final class ConstraintLocator extends ConstraintWalker {
      *                       is reported not located only when its class is one of them
      * @param source         the raw source of a read, null on write
      * @param missingDefault on read, whether a default value applies to a missing key
-     * @return the located violations in walk order, then the ones not located
+     * @param scope          the scope of an evaluation, null outside one
+     * @return the violations, and in an evaluation the failures the walk found itself; the tests
+     * reached at a located path get that path
      * @throws SerdeException if a declaration met by the walk is inconsistent
      */
-    static List<ConstraintViolation> locate(ConstraintCheck.Frame frame,
+    static Located locate(ConstraintCheck.Frame frame,
                                             ConfigKeyDescriber describer, @Nullable Object root,
                                             @Nullable Type rootType,
                                             Supplier<Set<Class<?>>> closure,
                                             @Nullable Object source,
-                                            @Nullable BiPredicate<Field, Object> missingDefault) {
-        ConstraintLocator locator = new ConstraintLocator(frame, describer, missingDefault);
+                                            @Nullable BiPredicate<Field, Object> missingDefault,
+                                            @Nullable EvaluationScope scope) {
+        ConstraintLocator locator = new ConstraintLocator(frame, describer, missingDefault, scope);
         locator.walkValue(root, rootType, source, false);
         List<ConstraintViolation> result = new ArrayList<>(locator.located);
         result.addAll(locator.notLocated);
@@ -99,7 +139,7 @@ final class ConstraintLocator extends ConstraintWalker {
                 }
             }
         }
-        return result;
+        return new Located(result, locator.selfFailures);
     }
 
     @Override
@@ -146,6 +186,12 @@ final class ConstraintLocator extends ConstraintWalker {
                     return;
                 }
                 report(notLocated, List.of(), field, violatedBy(field, value), value);
+                if (scope != null && direction == Direction.READ) {
+                    for (EvaluationScope.Pending p : scope.evaluate(field, instance, value)) {
+                        selfFailures.add(AssertionFailure.of(List.of(), field, p.assertion(),
+                            p.condition(), scope.phase, p.value(), p.cause()));
+                    }
+                }
             }
             walkValue(value, entry.valueType(), null, true);
             return;
@@ -165,6 +211,7 @@ final class ConstraintLocator extends ConstraintWalker {
             return; // not tested by the hook: skipped by the engine, not followed
         }
         test.reached = true;
+        test.path = currentPath();
         boolean dropped = direction == Direction.READ && entrySource == ABSENT
             && entry.writeSkip() == KeyEntry.Skip.CONDITIONAL && missingDefault != null
             && !missingDefault.test(field, instance);

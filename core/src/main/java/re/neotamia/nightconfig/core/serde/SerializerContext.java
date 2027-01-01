@@ -103,7 +103,7 @@ public final class SerializerContext extends AbstractDeSerializerContext {
                         try {
                             value = defaultValueSupplier.get();
                         } catch (Exception e) {
-                            throw new SerdeException("Error in default value provider for field " + field);
+                            throw new SerdeException("Error in default value provider for field " + field, e);
                         }
                     }
 

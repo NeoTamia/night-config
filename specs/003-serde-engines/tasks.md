@@ -1246,9 +1246,10 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   **Done when**: no new failure compared with T002; japicmp without break nor exclusion
   added (`git diff dev -- build.gradle.kts | grep -c compatibilityChangeExcludes` shows `0`).
   **Log**: `test-everything japicmp --continue --rerun-tasks` exit 0, no failure, after the fixes
-  of the review of Phase 6: core 690, hocon 17, json 28, toml 205, yaml 296, test-serde 331,
-  test-multiple 3174, serde-gson 943 (`test`) and 943 (`gsonUpperBound`), serde-jackson 436
-  (`test`) and 436 (`jacksonUpperBound`). The count shows `0`.
+  of the two reviews of Phase 6: core 691, hocon 17, json 28, toml 205, yaml 296, test-serde 331,
+  test-multiple 3174, serde-gson 943 (`test`) and 943 (`gsonUpperBound`), serde-jackson 438
+  (`test`) and 438 (`jacksonUpperBound`), plus `JacksonCycleTest` alone in a fresh JVM, 2 tests in
+  `coldCycle` and 2 in `coldCycleUpperBound`. The count shows `0`.
   The skipped tests are assumptions, not failures. In the shared suites, a model the case does
   not apply to: the enum model `Mode` is not a section (the key conformance), a record has final
   components (no read into an existing object), a scalar model has no field to write or to fill
@@ -1267,8 +1268,8 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   POM of `serde-jackson` cites `jackson-databind` 3.3.0; 3 `:serde-gson:check` green with the same
   count at both bounds (943), the JPMS `grep` finds nothing; 4 `DefaultKeyDescriberTest` 30 tests,
   `*KeyAccess*` and `*KeyConformance*` 364 tests at each bound; 5 `SerdeMetadataTest` 21 tests and
-  `:serde-gson:check`; 6 `:serde-jackson:test` 436 tests (24 skipped, see T053), 436 again in
-  `jacksonUpperBound`; 7 the README has the sections "Gson
+  `:serde-gson:check`; 6 `:serde-jackson:test` 438 tests (24 skipped, see T053), 438 again in
+  `jacksonUpperBound`, and 2 in each of `coldCycle` and `coldCycleUpperBound`; 7 the README has the sections "Gson
   engine" and "Jackson engine" (context, bridge, equivalences, imposed settings, known gaps) and
   CONTRIBUTING "Raising the supported Gson version". The optional manual try of section 3 was not
   run separately: `GsonNamingBridgeTest` and `GsonMetadataTest` cover it. No gap to note.
@@ -1276,8 +1277,8 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   `git log --format=%s dev..HEAD | grep -vE '^(feat|fix|docs|test|build|ci|chore|refactor|perf|revert|style|deps)(\([a-z0-9-]+\))?!?: '`
   must show nothing.
   **Done when**: the command shows nothing. Depends on T054.
-  **Log**: nothing shown (135 commits in `dev..HEAD`, this commit included, after the fixes of the
-  reviews of Phases 5 and 6).
+  **Log**: nothing shown (138 commits in `dev..HEAD`, the commit of this log included, after the
+  fixes of the reviews of Phases 5 and 6).
 
 ---
 

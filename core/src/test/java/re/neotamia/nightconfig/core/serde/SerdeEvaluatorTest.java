@@ -9,6 +9,16 @@ import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.AssertOnl
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Backup;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.BadShape;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.EvalBackup;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.CountedInner;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.HandBuiltChild;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.HolderOfParent;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.HolderOfSkippedPort;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.HolderOfWrapper;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ParentOfHandBuilt;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedBaseFirst;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedSubFirst;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SkippedPort;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Wrapper;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ConvertingCheck;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.CustomSkip;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ErrorCheck;
@@ -700,5 +710,74 @@ class SerdeEvaluatorTest {
         SerdeEvaluationException error = assertThrows(SerdeEvaluationException.class,
             () -> own.evaluateRead(written(new ServerConfig()), ServerConfig.class));
         assertTrue(!error.getMessage().endsWith(": null"), error::getMessage);
+    }
+
+    // ---- instances converted by a nested entry point (B-1) and shared subtypes (A-1) ----
+
+    private static ObjectDeserializer nestedEngine() {
+        ObjectDeserializer engine = ObjectDeserializer.builder().build();
+        engine.registerDeserializerProvider((valueClass, resultType) -> {
+            Type type = resultType.getFullType();
+            if (type == SkippedPort.class) {
+                return (ValueDeserializer<Object, Object>)(value, t, ctx) ->
+                    engine.deserializeFields((UnmodifiableConfig)value, SkippedPort::new);
+            }
+            if (type == ParentOfHandBuilt.class) {
+                return (ValueDeserializer<Object, Object>)(value, t, ctx) ->
+                    engine.deserializeFields((UnmodifiableConfig)value, ParentOfHandBuilt::new);
+            }
+            if (type == HandBuiltChild.class) {
+                return (ValueDeserializer<Object, Object>)(value, t, ctx) -> new HandBuiltChild();
+            }
+            if (type == Wrapper.class) {
+                return (ValueDeserializer<Object, Object>)(value, t, ctx) -> new Wrapper(
+                    engine.deserializeFields(((UnmodifiableConfig)value).get("inner"),
+                        CountedInner::new));
+            }
+            return null;
+        });
+        return engine;
+    }
+
+    @Test
+    void aViolationBelowANestedConversionIsKept() {
+        ObjectDeserializer engine = nestedEngine();
+        Config config = section("x", section("other", "o"));
+        assertThrows(SerdeConstraintException.class,
+            () -> engine.deserializeFields(config, HolderOfSkippedPort::new));
+        SerdeEvaluator own = SerdeConstraints.evaluator(new SerdeContext(serializer, engine))
+            .orElseThrow();
+        ModelEvaluation read = own.evaluateRead(config, HolderOfSkippedPort.class);
+        assertEquals(List.of("[] constraint"), describe(read.constraintViolations()));
+    }
+
+    @Test
+    void anAssertionBelowANestedConversionIsKept() {
+        ObjectDeserializer engine = nestedEngine();
+        SerdeEvaluator own = SerdeConstraints.evaluator(new SerdeContext(serializer, engine))
+            .orElseThrow();
+        ModelEvaluation read = own.evaluateRead(section("x", section("other", "o",
+            "child", section("name", "x"))), HolderOfParent.class);
+        assertEquals(List.of("[] NOT_EMPTY"), describe(read.assertionFailures()));
+    }
+
+    @Test
+    void anInstanceConvertedByANestedEntryIsNotAssertedTwice() {
+        ObjectDeserializer engine = nestedEngine();
+        SerdeEvaluator own = SerdeConstraints.evaluator(new SerdeContext(serializer, engine))
+            .orElseThrow();
+        CountedInner.calls = 0;
+        ModelEvaluation read = own.evaluateRead(section("w", section("inner",
+            section("text", ""))), HolderOfWrapper.class);
+        assertEquals(List.of("[] NOT_EMPTY", "[] CUSTOM"), describe(read.assertionFailures()));
+        assertEquals(1, CountedInner.calls);
+    }
+
+    @Test
+    void aSubtypeInstanceSharedWithABaseKeyIsReportedOnceOnEvaluateWrite() {
+        assertEquals(List.of("[b, y] constraint"),
+            describe(evaluator.evaluateWrite(new SharedSubFirst()).constraintViolations()));
+        assertEquals(List.of("[b, y] constraint"),
+            describe(evaluator.evaluateWrite(new SharedBaseFirst()).constraintViolations()));
     }
 }

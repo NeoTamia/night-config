@@ -491,7 +491,10 @@ Rules:
   - an instance method: `SerdeException` → `SerdeException` → `InvocationTargetException` → exception
     of the check;
   - a `Predicate` field: `SerdeException` → exception of the check.
-  The field keeps its value; the other conditions and fields are still evaluated.
+  The field keeps its value; the other conditions and fields are still evaluated. An `Error` thrown by a
+  check (an `AssertionError`, a `StackOverflowError`) is not a failure: it aborts the evaluation raw,
+  without `SerdeEvaluationException` nor partial result, the scope and the frames being closed in
+  `finally`.
 - E7. **Paths**: given by the metadata layer for its engines. For the default engine, one locating walk
   (`ConstraintLocator`, R21, Phase 4) serves the constraint violations and the assertion failures alike:
   - **tests**: the frame of `ConstraintCheck` (write, read, or an evaluation scope on top of it) counts

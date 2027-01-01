@@ -295,4 +295,12 @@ class ConstraintValidatorTest {
         assertEquals(List.of(List.of("a", "x")), paths(validator.validate(
             new re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA4())));
     }
+
+    @Test
+    void aSubtypeInstanceSharedWithABaseKeyIsReportedOnce() {
+        assertEquals(List.of(List.of("b", "y")), paths(validator.validate(
+            new re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedSubFirst())));
+        assertEquals(List.of(List.of("b", "y")), paths(validator.validate(
+            new re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedBaseFirst())));
+    }
 }

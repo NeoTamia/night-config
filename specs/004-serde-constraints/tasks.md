@@ -440,7 +440,8 @@ the constraints in both directions and raises one `SerdeConstraintException` wit
   Keep the indentation of each file (tabs in `ObjectDeserializer`, spaces in `ObjectSerializer`).
   **Done when**: `./gradlew :core:test` (the test of T020 and the whole existing suite pass),
   `git diff --numstat dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectSerializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/ObjectDeserializer.java core/src/main/java/re/neotamia/nightconfig/core/serde/SerializerContext.java core/src/main/java/re/neotamia/nightconfig/core/serde/DeserializerContext.java | awk '{s+=$1+$2} END{exit s>18}'`
-  exits `0`, and
+  exits `0` (the count is 18 on the branch of Phase 4; it reads 20 on the later branches, where the
+  `, e` cause that T031 adds in `SerializerContext` is counted by the budget of Phase 5), and
   `git diff --quiet dev -- core/src/main/java/re/neotamia/nightconfig/core/serde/AbstractObjectDeserializer.java`
   exits `0`.
   Depends on T023.

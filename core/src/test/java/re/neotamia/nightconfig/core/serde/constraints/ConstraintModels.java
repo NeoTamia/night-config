@@ -899,6 +899,60 @@ public final class ConstraintModels {
         };
     }
 
+    // ---- instances converted by a nested entry point of an evaluation (B-1) ----
+
+    public static class SkippedPort {
+        public String other = "o";
+        @SerdeSkipDeserializingIf(SkipDeIf.IS_MISSING)
+        @SerdeMin(1)
+        public int port = 0;
+    }
+
+    public static class HolderOfSkippedPort {
+        public SkippedPort x;
+    }
+
+    public static class HandBuiltChild {
+        @SerdeAssert(AssertThat.NOT_EMPTY)
+        public String name = "";
+    }
+
+    public static class ParentOfHandBuilt {
+        public String other = "o";
+        public HandBuiltChild child;
+    }
+
+    public static class HolderOfParent {
+        public ParentOfHandBuilt x;
+    }
+
+    public static class CountedInner {
+        public static int calls;
+
+        @SerdeAssert(value = {AssertThat.NOT_EMPTY, AssertThat.CUSTOM}, customCheck = "refuse")
+        public String text = "";
+
+        public boolean refuse(String text) {
+            calls++;
+            return false;
+        }
+    }
+
+    public static class Wrapper {
+        public CountedInner inner;
+
+        public Wrapper() {
+        }
+
+        public Wrapper(CountedInner inner) {
+            this.inner = inner;
+        }
+    }
+
+    public static class HolderOfWrapper {
+        public Wrapper w;
+    }
+
     /** Builds a section of the given type, then fills it from the configuration. */
     public static Object fill(UnmodifiableConfig config, Object section,
                               DeserializerContext ctx) {

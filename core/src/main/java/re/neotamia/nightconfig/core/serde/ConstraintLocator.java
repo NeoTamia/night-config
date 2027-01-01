@@ -146,10 +146,12 @@ final class ConstraintLocator extends ConstraintWalker {
     void visitSection(Object instance, TypeKeys.Section section, Class<?> view,
                       @Nullable Object source, boolean unconverted) {
         views.putIfAbsent(instance, view);
-        // an instance a nested conversion of an evaluation converted was checked there (E4)
-        boolean tested = frame.tested(instance) || scope != null && scope.isConverted(instance);
+        boolean tested = frame.tested(instance);
         boolean record = instance.getClass().isRecord();
-        if (direction == Direction.WRITE && !tested) {
+        // an instance a nested entry point of an evaluation converted: its assertions were
+        // evaluated there (E4); on read its constraints are still checked and its children walked
+        boolean noted = scope != null && scope.isConverted(instance);
+        if (direction == Direction.WRITE && !tested && !noted) {
             // a write never checks what the engine did not convert: no skip evaluated twice
             return;
         }
@@ -187,7 +189,8 @@ final class ConstraintLocator extends ConstraintWalker {
                     return;
                 }
                 report(notLocated, List.of(), field, violatedBy(field, value), value);
-                if (scope != null && direction == Direction.READ) {
+                if (scope != null && direction == Direction.READ
+                    && !scope.isConverted(instance)) {
                     for (EvaluationScope.Pending p : scope.evaluate(field, instance, value)) {
                         selfFailures.add(AssertionFailure.of(List.of(), field, p.assertion(),
                             p.condition(), scope.phase, p.value(), p.cause()));

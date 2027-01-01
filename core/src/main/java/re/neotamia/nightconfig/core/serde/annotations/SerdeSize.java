@@ -18,8 +18,11 @@ import java.lang.annotation.Target;
  * The constraint is checked in both directions, when a configuration is read into the object and
  * when the object is written to a configuration; a violation raises a
  * {@code SerdeConstraintException} that lists every violation of the conversion. An
- * annotation on a type it does not apply to is refused at the first use of the class, like any
- * inconsistent declaration.
+ * annotation on a type it does not apply to is an inconsistent declaration: it is refused with a
+ * {@code SerdeException} when the constraints of the field are read, by
+ * {@code SerdeConstraints.of(field)} or before a conversion of the default engine, which reads the
+ * declarations of every field the model reaches. The refusal is per field: it is raised again at
+ * every read of that field, while the other fields of the class stay readable.
  *
  * <pre><code>
  * {@code @SerdeSize(min = 1, max = 5)}

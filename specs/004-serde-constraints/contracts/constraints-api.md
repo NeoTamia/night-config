@@ -93,7 +93,7 @@ public final class FieldConstraints {
 
 The canonical constructors of the records check their invariants (non-null value, `0 <= min <= max`,
 non-empty values without repeat), strip the trailing zeros of the bounds (`stripTrailingZeros()`, then `setScale(0)` when the scale is
-negative) and
+negative, down to `-1000`: a bound beyond `1E+1000` stays in scientific notation) and
 copy the list; `Pattern` has no public constructor: it is built
 only from a valid declaration. `equals`, `hashCode` and `toString` by value (the records' own;
 `Pattern.toString()` is `Pattern[source=...]`).

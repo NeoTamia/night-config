@@ -372,6 +372,17 @@ class ConstraintReaderTest {
             error.getMessage());
     }
 
+    static class QuotedPattern {
+        @SerdePattern("\"\\d(?<=x)\n")
+        String value;
+    }
+
+    @Test
+    void theRefusedPatternIsEscapedInTheMessage() {
+        assertRefused(QuotedPattern.class, "value", "@SerdePattern(\"\\\"\\\\d(?<=x)\\n\"): "
+            + "lookbehind at position 3 is not in the portable subset");
+    }
+
     @Test
     void invalidAllowedValuesAreRefused() {
         assertRefused(Bad.class, "noValue", "@SerdeAllowedValues is empty");

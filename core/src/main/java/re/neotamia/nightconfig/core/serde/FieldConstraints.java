@@ -377,10 +377,16 @@ public final class FieldConstraints {
     /** Returned by {@link #compare} when the value is NaN. */
     private static final int NAN = Integer.MIN_VALUE;
 
+    /** Beyond this exponent, a bound is kept in scientific notation rather than expanded. */
+    private static final int MAX_EXPANDED_EXPONENT = 1000;
+
     private static BigDecimal normalize(BigDecimal value) {
         Objects.requireNonNull(value, "value");
         BigDecimal stripped = value.stripTrailingZeros();
-        return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
+        // 1000 stays 1000, not 1E+3; a bound far beyond the range of any number type is not
+        // expanded into a text of millions of digits
+        boolean expand = stripped.scale() < 0 && stripped.scale() >= -MAX_EXPANDED_EXPONENT;
+        return expand ? stripped.setScale(0) : stripped;
     }
 
     /**

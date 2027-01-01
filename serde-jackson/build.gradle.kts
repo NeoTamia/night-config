@@ -29,5 +29,24 @@ testing {
 		named<JvmTestSuite>("test") {
 			useJUnitJupiter(junitVersion)
 		}
+
+		// The jar of the module, compiled and tested against Jackson 3.3.0, run again against the
+		// latest Jackson 3.x release, as serde-gson does with the upper bound of Gson.
+		register<JvmTestSuite>("jacksonUpperBound") {
+			useJUnitJupiter(junitVersion)
+			sources {
+				java.setSrcDirs(listOf("src/test/java"))
+			}
+			dependencies {
+				implementation(project())
+				implementation(libs.jacksonDatabindUpperBound)
+				implementation(project(":test-serde"))
+				compileOnly(libs.jetbrainsAnnotations)
+			}
+		}
 	}
+}
+
+tasks.named("check") {
+	dependsOn(testing.suites.named("jacksonUpperBound"))
 }

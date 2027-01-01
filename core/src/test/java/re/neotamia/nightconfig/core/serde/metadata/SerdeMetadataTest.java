@@ -580,6 +580,28 @@ class SerdeMetadataTest {
         assertNull(first.getComment(List.of("label")));
     }
 
+    /** A chain of sections, as deep as the test makes it. */
+    public static final class Chain {
+        public Chain next;
+    }
+
+    @Test
+    void aGraphNestedTooDeepIsAnErrorOfTheWalk() {
+        Chain root = new Chain();
+        Chain current = root;
+        for (int i = 0; i < 20_000; i++) {
+            current.next = new Chain();
+            current = current.next;
+        }
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> SerdeMetadata.of(DESCRIBER).planWrite(root));
+
+        assertTrue(error.getMessage().contains("deep"), error.getMessage());
+        assertTrue(error.getConfigPath().size() <= 64, "path of "
+                + error.getConfigPath().size() + " elements");
+    }
+
     // ====== helpers ======
 
     private static Config written(Object source) {

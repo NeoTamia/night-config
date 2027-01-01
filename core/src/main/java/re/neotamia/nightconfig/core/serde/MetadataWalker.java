@@ -44,6 +44,15 @@ import java.util.function.Supplier;
  */
 final class MetadataWalker {
 
+    /**
+     * The deepest value the walk follows: a deeper graph is a {@link SerdeException} rather than a
+     * {@code StackOverflowError}, since the walk is recursive.
+     */
+    static final int MAX_DEPTH = 512;
+
+    /** The most keys and indexes the path of an error of depth carries. */
+    static final int MAX_PATH = 64;
+
     private final ConfigKeyDescriber describer;
 
     MetadataWalker(@NotNull ConfigKeyDescriber describer) {
@@ -64,7 +73,11 @@ final class MetadataWalker {
     private void walkWrite(@Nullable Object value, List<Object> path, Set<Object> onPath,
                            Map<List<Object>, Object> replacements,
                            Map<List<Object>, String> comments) {
-        if (isLeaf(value) || !onPath.add(value)) {
+        if (isLeaf(value)) {
+            return;
+        }
+        checkDepth(path);
+        if (!onPath.add(value)) {
             // a scalar holds no metadata; an object already on the path is a cycle, which the
             // engine converts in its own way
             return;
@@ -149,6 +162,7 @@ final class MetadataWalker {
             // a scalar of the configuration fills no section
             return null;
         }
+        checkDepth(path);
         Class<?> declaredClass = rawClassOf(declared);
         if (declaredClass == null || isLeafClass(declaredClass)) {
             return null;
@@ -537,6 +551,18 @@ final class MetadataWalker {
             List<Object> fullPath = new ArrayList<>(path);
             fullPath.addAll(e.getConfigPath());
             throw new SerdeException(e.getMessage(), e, fullPath);
+        }
+    }
+
+    /**
+     * @throws SerdeException if the walk is deeper than {@link #MAX_DEPTH}, with the first
+     *                        {@link #MAX_PATH} elements of the path
+     */
+    private static void checkDepth(List<Object> path) {
+        if (path.size() > MAX_DEPTH) {
+            throw new SerdeException("The value is nested more than " + MAX_DEPTH
+                    + " levels deep, which the metadata layer does not walk", null,
+                    path.subList(0, MAX_PATH));
         }
     }
 

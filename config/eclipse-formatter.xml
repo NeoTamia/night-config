@@ -23,6 +23,15 @@
              exactly as they are written. -->
         <setting id="org.eclipse.jdt.core.formatter.comment.format_javadoc_comments" value="true"/>
         <setting id="org.eclipse.jdt.core.formatter.comment.insert_new_line_for_parameter" value="false"/>
+        <!-- The HTML of a Javadoc keeps its structure: with `format_html` on, Eclipse knows the block
+             tags and keeps `<h2>`, `<ul>`, `<li>` and `<p>` on their own lines, and reflows only the
+             prose. Turned off, it would read the whole comment as one paragraph and join them. -->
+        <setting id="org.eclipse.jdt.core.formatter.comment.format_html" value="true"/>
+        <!-- The code of a `<pre>` block is left as written, but not by this profile: turned off, this
+             option makes Eclipse (JDT 3.47) escape `@` as `&#64;` inside `{@code}` and glue the block to
+             the text around it. The Spotless configuration (`night-config-lib.gradle.kts`) restores every
+             `<pre>` block as it was written instead, so the value here does not reach the sources. -->
+        <setting id="org.eclipse.jdt.core.formatter.comment.format_source_code" value="true"/>
         <setting id="org.eclipse.jdt.core.formatter.comment.format_block_comments" value="false"/>
         <setting id="org.eclipse.jdt.core.formatter.comment.format_line_comments" value="false"/>
         <setting id="org.eclipse.jdt.core.formatter.comment.format_header" value="false"/>

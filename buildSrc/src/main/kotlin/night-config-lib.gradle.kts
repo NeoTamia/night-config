@@ -74,11 +74,23 @@ spotless {
     lineEndings = com.diffplug.spotless.LineEnding.UNIX
 
     java {
-        // `@formatter:off` and `@formatter:on`, the tags `.editorconfig` declares for IntelliJ.
-        toggleOffOn("@formatter:off", "@formatter:on")
+        // Kept exactly as written, whatever the steps below do (Spotless puts group 1 of each match back):
+        // - between `@formatter:off` and `@formatter:on`, the tags `.editorconfig` declares for IntelliJ;
+        // - a Javadoc `<pre>` block, code examples included, with the blank lines around it: Eclipse would
+        //   reformat the code and add a blank ` * ` line on each side, and with `format_source_code=false`
+        //   it escapes `@` as `&#64;` inside `{@code}` and glues the block to the text around it.
+        toggleOffOnRegex(
+            """(@formatter:off[\s\S]*?@formatter:on""" +
+                """|(?:\n(?:[ \t]*\*[ \t]*\n)*[ \t]*\*)?[ \t]*<pre>[\s\S]*?</pre>""" +
+                """[ \t]*(?:\n(?:[ \t]*\*[ \t]*\n)*[ \t]*\*(?!/)[ \t]*)?)""",
+        )
         // One call: a second `targetExclude` replaces the first instead of adding to it.
         targetExclude(fileTree(projectDir) { include("src/test*/**") }, files(upstreamFiles))
         eclipse().configFile(rootProject.file("config/eclipse-formatter.xml"))
+        // After Eclipse: it cannot tell a type annotation from a declaration one, so it puts `@Nullable` on
+        // a line of its own above `C serialize(...)` as it does for `@Override`. This step joins the known
+        // type annotations (`@Nullable`, `@NotNull`...) back onto the type, and leaves `@Override` alone.
+        formatAnnotations()
     }
 }
 

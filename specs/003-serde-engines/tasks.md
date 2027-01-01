@@ -1001,6 +1001,21 @@ with their equivalent.
   `resolveSerdeConfigKey`); `planReadInto` Javadoc; contract M2 (validation at plan time), M9, G7
   and README corrected. `:core:test japicmp :test-serde:test :serde-gson:check --rerun-tasks`
   exit 0: core 690, test-serde 331, serde-gson 934 at each bound.
+  **Second review of Phase 5 (blocking)**: the walk of the declared types refused fields Gson does
+  not bind (`transient`, `static`, `@Expose`, exclusion strategies) or whose value an adapter owns
+  (`@JsonAdapter`, `registerTypeAdapter`), and missed the runtime class of a value on write
+  (`Object o = new Forbidden()`). Red observed first: 9 cases of `GsonMetadataLimitsTest`. Fix:
+  `UndescribedSections` gives the layer the section of the fields Gson binds, observed in each
+  direction without instance (a recording exclusion strategy added last; `GsonFields.isKey` when
+  the adapter cannot be built); a bound field with an annotation of the fork is refused (the
+  reason of the describer in the message), a field with `@JsonAdapter` is not walked, and the
+  layer walks the other fields like those of any section, so the runtime class of each value goes
+  through the describer, with its real path, list indexes included, and the sections below get
+  their metadata (the earlier "section below refused" test now asserts the assertion applied at
+  `[items, 1, v]`). The section is kept per type once clean; the static walk (depth 16, type
+  variables) is gone. Classes of `java.`, `javax.`, `jdk.`, `sun.`, `com.sun.`, `com.google.gson.`
+  and `kotlin.` are not walked. `:core:test japicmp :test-serde:test :serde-gson:check
+  --rerun-tasks` exit 0: core 690, test-serde 331, serde-gson 942 at each bound.
 
 **Checkpoint**: the Gson module is complete (US1, US3, US2): shippable alone (FR-030). This is the
 unblocking of NTConfig `003-serialization-engines`.

@@ -139,6 +139,15 @@ public final class GsonSerdeEngine
     /** The types the describer refuses: the fallback of a read is decided once per type. */
     private final Set<Type> unreadable = ConcurrentHashMap.newKeySet();
 
+    /** The reason the describer gave for each type of {@link #unreadable}. */
+    private final Map<Type, String> refusals = new ConcurrentHashMap<>();
+
+    /**
+     * The sections the metadata layer walks for the types of {@link #unreadable}: the fields Gson
+     * binds, once found without annotation of the fork (rule M9, G7).
+     */
+    private final Map<Type, TypeKeys.Section> undescribed = new ConcurrentHashMap<>();
+
     private GsonSerdeEngine(@NotNull Gson supplied) {
         this(supplied, new GsonRegisteredAdapters(supplied));
     }
@@ -475,7 +484,7 @@ public final class GsonSerdeEngine
         } catch (RuntimeException exception) {
             // a class the describer refuses (rule K5): its keys are unknown, so the conversion
             // follows every field it can convert, and the refusal is kept for the next reads
-            unreadable.add(type);
+            refuse(type, exception);
             return null;
         }
         if (!(description instanceof TypeKeys.Section)) {
@@ -499,16 +508,16 @@ public final class GsonSerdeEngine
      * The description the metadata layer walks. A refusal of an annotation of the default engine
      * is surfaced, so that every conversion raises it (contract engine-modules § 4). Any other
      * refusal of the describer (a class the probe cannot instantiate, an adapter Gson cannot
-     * build) makes of the type an opaque value for the layer, as long as neither the type nor a
-     * type below it carries an annotation of the fork: the conversion goes on with Gson, which
-     * raises its own error, at its own path, if it cannot convert the type either. An annotation
-     * of the fork below such a type is never skipped in silence (rule M9, G7): an annotation Gson
-     * does not apply is refused with its equivalent, and a metadata annotation with a
-     * {@link SerdeException} that says Gson cannot apply it. The refusal of the describer is
-     * kept, so a type is probed once; the annotations are checked at every conversion.
+     * build) gives the section of the fields Gson binds ({@link UndescribedSections}): an
+     * annotation of the fork on one of them is refused, never skipped in silence (rule M9, G7),
+     * and the layer follows their values, so the sections below the type get their metadata. The
+     * conversion goes on with Gson, which raises its own error, at its own path, if it cannot
+     * convert the type. The refusal of the describer is kept, so a type is probed once, and so is
+     * a section found without annotation of the fork.
      *
      * @param type a type the layer walks
-     * @return its description, or an opaque value when the describer refuses it
+     * @return its description, the section of its bound fields when the describer refuses it, or
+     *         an opaque value for a type whose fields are not those of a file
      * @throws SerdeException if a field of the type, or of a type below it, carries an annotation
      *                        of the fork that the engine cannot apply
      */
@@ -519,11 +528,31 @@ public final class GsonSerdeEngine
             } catch (DefaultEngineAnnotations.Refusal refusal) {
                 throw refusal;
             } catch (RuntimeException exception) {
-                unreadable.add(type);
+                refuse(type, exception);
             }
         }
-        DefaultEngineAnnotations.refuseBelow(gson, type);
-        return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
+        TypeKeys.Section known = undescribed.get(type);
+        if (known != null) {
+            return known;
+        }
+        TypeKeys.Section section = UndescribedSections.sectionOf(gson, type,
+                refusals.getOrDefault(type, "the describer of Gson refuses it"));
+        if (section == null) {
+            return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
+        }
+        // only a section without annotation of the fork is kept: a refusal is raised again by
+        // every conversion
+        undescribed.putIfAbsent(type, section);
+        return section;
+    }
+
+    /**
+     * Keeps the refusal of the describer for a type, so that it is probed once and its reason is
+     * given by the messages of the metadata layer.
+     */
+    private void refuse(@NotNull Type type, @NotNull RuntimeException exception) {
+        refusals.putIfAbsent(type, String.valueOf(exception.getMessage()));
+        unreadable.add(type);
     }
 
     /**

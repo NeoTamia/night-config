@@ -1136,13 +1136,17 @@ Key access (`describe`) needs fresh instances of a class to observe what Gson wr
 A class without a usable constructor, or whose constructor refuses the default values (a record
 with `requireNonNull` in its canonical constructor), cannot be described, nor enter a schema
 generated from the description, as long as an `InstanceCreator` does not return a valid instance.
-The metadata layer cannot walk such a class either, so it must not carry annotations of the fork:
-when neither the class nor the types of its fields (at any depth) carry any, Gson converts it as
-it can (a record that refuses the default values is written and read; a class without a usable
-no-argument constructor is written, and refused on read without an `InstanceCreator`). When one of
-them carries an annotation of the fork, the conversion is refused at the path of the field: with
-the equivalent of Gson for an annotation that changes a key or the presence of a field, and with a
-message that says Gson cannot apply it for a comment, a default value or an assertion.
+The metadata of such a class cannot be applied either, so the fields Gson binds of it must not
+carry annotations of the fork: such an annotation is refused at the path of the field, with the
+equivalent of Gson for an annotation that changes a key or the presence of a field, and with the
+reason of the refusal for a comment, a default value or an assertion. A field Gson does not bind
+(`transient`, `static`, excluded by `@Expose`, a version or an exclusion strategy), and the value of
+a field with its own `@JsonAdapter` or of a type with an adapter, are not concerned. The values of
+the other fields are walked like those of any section: a section below such a class gets its
+metadata, and a value whose class carries an annotation Gson does not apply is refused at its path.
+Gson converts the class itself as it can: a record that refuses the default values is written and
+read; a class without a usable no-argument constructor is written, and refused on read without an
+`InstanceCreator`.
 
 Two more limits of the metadata layer: the sections with metadata of a `Set` (or of another
 collection that is not a list) are refused on read with the path of the collection, since its

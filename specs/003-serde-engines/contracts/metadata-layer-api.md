@@ -156,14 +156,16 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
 - M9. **Errors of the walk**: a refusal of `describe` for an annotation of the default engine
   (FR-019, K5) is surfaced as a new `SerdeException`, same message, the original error as cause,
   whose path is that of the section followed by the relative path of the original error
-  (SC-003). An engine may give the layer a describer that treats the other refusals of its own
-  describer as opaque values (`TypeKeys.Value`), under one condition: no annotation of the fork is
-  skipped in silence. Below such a type (its fields, and the types they declare, at any depth),
-  an annotation of the default engine that the engine does not apply is still refused with its
-  equivalent (FR-019), and a metadata annotation (`@SerdeComment`, `@SerdeDefault`,
-  `@SerdeAssert`, `@SerdeConfig`) is refused with a `SerdeException` that says the engine cannot
-  apply it, at the path of the field through the keys of the declared fields. A type without any
-  such annotation is converted by the engine, which raises its own error, if any (G7).
+  (SC-003). An engine may give the layer a describer that answers the other refusals of its own
+  describer (a class it cannot describe key by key) in its own way, under one condition: no
+  annotation of the fork is skipped in silence. The Gson engine answers the section of the fields
+  Gson binds (G7): a bound field that carries an annotation of the default engine Gson does not
+  apply is refused with its equivalent (FR-019), one that carries a metadata annotation
+  (`@SerdeComment`, `@SerdeDefault`, `@SerdeAssert`, `@SerdeConfig`) is refused with a
+  `SerdeException` that gives the reason of the describer, at the key of the field; the other
+  fields are walked like those of any section (their values by their class on write, their declared
+  type on read), so the sections below get their metadata, and a refusal below carries its real
+  path, list indexes included. The conversion raises the error of the engine, if any.
 
 ## 6. Verification
 

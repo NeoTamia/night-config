@@ -602,6 +602,64 @@ class SerdeMetadataTest {
                 + error.getConfigPath().size() + " elements");
     }
 
+    /** A chain of lists, as deep as the test makes it. */
+    public static final class Lists {
+        public List<Object> values = new ArrayList<>();
+    }
+
+    private static Chain chain(int sections) {
+        Chain root = new Chain();
+        Chain current = root;
+        for (int i = 1; i < sections; i++) {
+            current.next = new Chain();
+            current = current.next;
+        }
+        return root;
+    }
+
+    private static Lists lists(int depth) {
+        // a section that holds depth nested lists, the last one holding a section
+        Lists root = new Lists();
+        List<Object> current = root.values;
+        for (int i = 1; i < depth; i++) {
+            List<Object> inner = new ArrayList<>();
+            current.add(inner);
+            current = inner;
+        }
+        current.add(new Chain());
+        return root;
+    }
+
+    @Test
+    void theDepthLimitIsTheSameForSectionsAndForLists() {
+        SerdeMetadata metadata = SerdeMetadata.of(DESCRIBER);
+
+        // the rule is the length of the path: a value that is not a scalar, more than 512 keys and
+        // indexes below the root, is refused. The last section of chain(513) is 512 keys below
+        // the root; the section of lists(511) is below the key of the field and 511 indexes
+        metadata.planWrite(chain(513));
+        assertThrows(SerdeException.class, () -> metadata.planWrite(chain(514)));
+        metadata.planWrite(lists(511));
+        assertThrows(SerdeException.class, () -> metadata.planWrite(lists(512)));
+    }
+
+    @Test
+    void theDepthErrorOfAReadNamesThePathAndTheConfiguration() {
+        Config source = Config.inMemory();
+        Config current = source;
+        for (int i = 0; i < 600; i++) {
+            Config next = Config.inMemory();
+            current.set(List.of("next"), next);
+            current = next;
+        }
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> SerdeMetadata.of(DESCRIBER).planRead(source, Chain.class));
+
+        assertTrue(error.getMessage().contains("configuration"), error.getMessage());
+        assertTrue(error.getMessage().contains("next.next"), error.getMessage());
+    }
+
     // ====== helpers ======
 
     private static Config written(Object source) {

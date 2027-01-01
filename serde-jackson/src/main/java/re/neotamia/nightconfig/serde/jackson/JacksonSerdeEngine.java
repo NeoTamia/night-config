@@ -18,6 +18,7 @@ import re.neotamia.nightconfig.core.serde.TypeKeys;
 import re.neotamia.nightconfig.core.serde.WritePlan;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.TokenStreamLocation;
+import tools.jackson.core.exc.StreamConstraintsException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -92,7 +93,7 @@ public final class JacksonSerdeEngine
     private final ConcurrentHashMap<Type, TypeKeys> keys = new ConcurrentHashMap<>();
     /** The metadata layer of the fork, which finds the sections with this engine (J6, G7). */
     private final SerdeMetadata metadata;
-    /** The check of a cycle and of the depth before Jackson writes a value. */
+    /** The explanation of a cycle or of a depth Jackson failed on. */
     private final WriteGuard guard;
 
     private JacksonSerdeEngine(@NotNull ObjectMapper supplied,
@@ -372,13 +373,39 @@ public final class JacksonSerdeEngine
     }
 
     private JsonNode toTree(Object value) {
-        // a cycle or a graph too deep never reaches Jackson, which would overflow the stack
-        guard.check(value);
         try {
             return mapper.valueToTree(value);
         } catch (RuntimeException exception) {
+            // Jackson breaks many cycles itself (an object identity, an ignoral of the back
+            // reference, a serializer of the back field): the guard only explains a recursion
+            // Jackson failed on, with a bounded path (second review of Phase 6)
+            if (isRecursion(exception)) {
+                SerdeException cycle = guard.find(value);
+                if (cycle != null) {
+                    throw cycle;
+                }
+            }
             throw conversionError("write " + value.getClass().getName(), exception);
+        } catch (StackOverflowError overflow) {
+            SerdeException cycle = guard.find(value);
+            throw cycle != null ? cycle : new SerdeException("Error while converting write "
+                    + value.getClass().getName() + " with Jackson: the value is nested too deep",
+                    overflow, List.of());
         }
+    }
+
+    /**
+     * @return true if Jackson failed on an endless recursion: a {@code StackOverflowError} it
+     *         caught, or the limit of nesting of its generator
+     */
+    private static boolean isRecursion(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof StackOverflowError
+                    || cause instanceof StreamConstraintsException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -140,8 +140,10 @@ Rules:
   element of a `byte[]`, is read from a number in the range of a byte only (no text, no base64),
   like the default engine. The numbers of an untyped target and of a field declared as a
   configuration are those of the configuration, `Byte`, `BigInteger` and `BigDecimal` included
-  (they stay numbers). A cycle and a graph deeper than 512 levels are refused before Jackson
-  writes them, with a path cut after 64 keys.
+  (they stay numbers). A cycle Jackson does not break itself fails in Jackson, and the engine
+  reports it as a `SerdeException` that names it, with a path cut after 64 keys; a cycle Jackson
+  breaks (`@JsonIdentityInfo`, an ignoral or an inclusion of the back reference, a serializer of
+  the back field) is written. The engine never refuses a value before Jackson writes it.
 - J3. **Order**: order of the default engine (most derived class first, then declaration),
   except `@JsonPropertyOrder` or `@JsonProperty(index)` (R7).
 - J4. **Existing object**: `readerForUpdating(destination)` (R8).

@@ -1207,6 +1207,18 @@ engine despite the sort of Jackson 3; non-describable constructs refused.
   a fresh JVM, at both bounds (`coldCycle`, `coldCycleUpperBound`; `check` depends on them, the
   other suites exclude it). README and J2 updated (the numbers of a field declared as a
   configuration stay numbers, a raw `byte[]` reaches an untyped target as a list of `Byte`).
+  **Third review of Phase 6 (blocking)**: the guard refused before Jackson the cycles Jackson
+  breaks itself (`@JsonIdentityInfo`, `@JsonIdentityReference(alwaysAsId = true)`,
+  `@JsonIgnoreProperties` or `@JsonIncludeProperties` of the back reference, `@JsonSerialize` of
+  the back field). Red observed first: the 5 cases of `JacksonCyclesJacksonBreaksTest`. Fix: the
+  engine hands every value to Jackson; only when Jackson fails on a recursion (a
+  `StackOverflowError` it caught, or `StreamConstraintsException`) does `WriteGuard` walk the value
+  to name the cycle or the depth with a bounded path; the early initialization of
+  `TokenStreamLocation` keeps the JVM healthy (`coldCycle` at both bounds). The limit of 512 of
+  `MetadataWalker` stays, stated in the contract (rule M6): the length of the path, the same rule
+  for sections and lists; the message of a read says "configuration" and gives the path.
+  **Follow-up (not fixed, pre-existing)**: with Gson, a cycle of two objects is still a raw
+  `StackOverflowError`.
 
 **Checkpoint**: US4 shippable (SC-001 and SC-004 complete).
 

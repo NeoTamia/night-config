@@ -1301,8 +1301,15 @@ Compared with the default engine:
 - a record is read without its metadata (default values, assertions), like the default engine
   does, and cannot be read into an existing instance (`deserializeFields` refuses it, since Jackson
   builds a record from its components);
-- a cycle (two objects that hold each other) and a graph nested more than 512 levels deep are
-  refused before Jackson writes them, with a path cut after 64 keys;
+- a cycle Jackson breaks itself (`@JsonIdentityInfo`, an ignoral or an inclusion of the back
+  reference, a serializer of the back field) is written as Jackson writes it; a cycle it does not
+  break (two objects that hold each other) fails in Jackson, and the engine reports it as a
+  `SerdeException` that names the cycle, with a path cut after 64 keys;
+- the metadata layer refuses a value nested more than 512 levels deep (a value that is not a
+  scalar, more than 512 keys and list indexes below the root), with the Gson engine as with the
+  Jackson engine. The limit follows the fields of the sections and the elements of the lists and
+  dictionaries: the content of an `Optional`, of an `AtomicReference` or of a property with a
+  getter only is not followed. The bound assumes a thread stack of at least 512 KiB;
 - polymorphism is out of scope.
 
 The limits of the metadata layer are the same as with Gson: the sections with metadata of a `Set`

@@ -76,7 +76,7 @@ final class MetadataWalker {
         if (isLeaf(value)) {
             return;
         }
-        checkDepth(path);
+        checkDepth(path, false);
         if (!onPath.add(value)) {
             // a scalar holds no metadata; an object already on the path is a cycle, which the
             // engine converts in its own way
@@ -162,7 +162,7 @@ final class MetadataWalker {
             // a scalar of the configuration fills no section
             return null;
         }
-        checkDepth(path);
+        checkDepth(path, true);
         Class<?> declaredClass = rawClassOf(declared);
         if (declaredClass == null || isLeafClass(declaredClass)) {
             return null;
@@ -555,15 +555,37 @@ final class MetadataWalker {
     }
 
     /**
-     * @throws SerdeException if the walk is deeper than {@link #MAX_DEPTH}, with the first
-     *                        {@link #MAX_PATH} elements of the path
+     * The limit of the walk: a value that is not a scalar, more than {@link #MAX_DEPTH} keys and
+     * list indexes below the root (its path is longer than that), is refused. The root is at
+     * depth 0, a section of the root at depth 1, an element of a list of that section at depth 2.
+     *
+     * @param path the path of the value about to be walked
+     * @param read true when the walk reads a configuration, false when it writes a value
+     * @throws SerdeException if the path is longer than {@link #MAX_DEPTH}, with the first
+     *                        {@link #MAX_PATH} elements of the path, in the message as well
      */
-    private static void checkDepth(List<Object> path) {
+    private static void checkDepth(List<Object> path, boolean read) {
         if (path.size() > MAX_DEPTH) {
-            throw new SerdeException("The value is nested more than " + MAX_DEPTH
-                    + " levels deep, which the metadata layer does not walk", null,
-                    path.subList(0, MAX_PATH));
+            List<Object> shown = path.subList(0, MAX_PATH);
+            throw new SerdeException("The " + (read ? "configuration" : "value")
+                    + " is nested more than " + MAX_DEPTH + " levels deep, at " + render(shown)
+                    + "..., which the metadata layer does not walk", null, shown);
         }
+    }
+
+    private static String render(List<Object> path) {
+        StringBuilder text = new StringBuilder();
+        for (Object element : path) {
+            if (element instanceof Integer index) {
+                text.append('[').append(index).append(']');
+            } else {
+                if (text.length() > 0) {
+                    text.append('.');
+                }
+                text.append(element);
+            }
+        }
+        return text.toString();
     }
 
     private static SerdeException withPath(SerdeException e, List<Object> path) {

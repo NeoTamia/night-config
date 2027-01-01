@@ -19,11 +19,13 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Checks a value before Jackson writes it (review of Phase 6): a cycle, which Jackson does not
- * detect when two objects hold each other, and a graph deeper than {@link #MAX_DEPTH}, are a
- * {@link SerdeException} with a bounded path. Jackson itself would overflow the stack, catch the
- * overflow in its deepest frame and initialize its classes of errors without any stack left, which
- * makes every later error of Jackson in the JVM a {@code NoClassDefFoundError}.
+ * Explains a recursion Jackson failed on (reviews of Phase 6): a cycle, which Jackson does not
+ * detect when two objects hold each other, and a graph deeper than {@link #MAX_DEPTH}, become a
+ * {@link SerdeException} with a bounded path, where Jackson gives a path of hundreds of keys. The
+ * guard runs only after Jackson failed, never before: Jackson breaks many cycles itself (an object
+ * identity, an ignoral or an inclusion of the back reference, a serializer of the back field),
+ * which the walk of the engine does not see. The classes of errors of Jackson are initialized when
+ * the engine is, so that an overflow in the deepest frame of Jackson leaves the JVM healthy.
  * <p>
  * The guard follows what the engine writes: the properties of a section (its description), the
  * elements of a collection and of an array of objects, the values of a dictionary. A single value
@@ -47,6 +49,20 @@ final class WriteGuard {
      */
     void check(@Nullable Object value) {
         check(value, new ArrayList<>(), Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    /**
+     * @param value a value Jackson failed to write on a recursion
+     * @return the error that names the cycle or the depth, with a bounded path, or null when the
+     *         walk of the engine finds neither
+     */
+    @Nullable SerdeException find(@Nullable Object value) {
+        try {
+            check(value);
+            return null;
+        } catch (SerdeException found) {
+            return found;
+        }
     }
 
     private void check(@Nullable Object value, List<Object> path, Set<Object> onPath) {

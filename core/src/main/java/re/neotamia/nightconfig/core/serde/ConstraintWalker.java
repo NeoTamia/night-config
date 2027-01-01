@@ -28,10 +28,12 @@ import java.util.Set;
  * A value on the current path is not followed again (cycles); an instance shared by several keys is
  * visited at each of them. {@code describe} is memoized for the walk.
  * <p>
- * The walk follows the static description: a section instance is entered only when the declared
- * type of its key admits its class, that is when the declared type is open ({@code Object}, an
- * interface, an abstract class, a type variable) or is that class. A constraint that only a runtime
- * subtype of a declared concrete class carries is never checked (contract C4).
+ * The walk follows the static description: under an open declared type ({@code Object}, an
+ * interface, an abstract class, a type variable), an instance is walked with the description of
+ * its runtime class; under a declared concrete class, it is walked with the description of that
+ * declared class, its <em>view</em>, even when its runtime class is a subtype: the constraints of
+ * the declared class are checked at their paths, and the fields that only the subtype declares are
+ * never checked (contract C4).
  * <p>
  * On read, the walk follows the raw source of the conversion in parallel with the path, by the name
  * actually present at each level (the key, else the first alternate name present), so that a
@@ -66,12 +68,14 @@ abstract class ConstraintWalker {
      *
      * @param instance    the instance
      * @param section     its description
+     * @param view        the class whose description is walked: the declared class of the key, or
+     *                    the runtime class under an open declared type
      * @param source      the raw source of the instance, on read; null if unknown
      * @param unconverted true if the walk is in or below an instance that the engine did not
      *                    convert itself
      */
-    abstract void visitSection(Object instance, TypeKeys.Section section, @Nullable Object source,
-                               boolean unconverted);
+    abstract void visitSection(Object instance, TypeKeys.Section section, Class<?> view,
+                               @Nullable Object source, boolean unconverted);
 
     /** @return true if the walk may descend into an instance of the class */
     boolean descendInto(Class<?> type) {
@@ -95,7 +99,8 @@ abstract class ConstraintWalker {
         Class<?> type = value.getClass();
         boolean container = value instanceof Collection<?> || value instanceof Map<?, ?>
             || type.isArray();
-        if (!container && (!admits(declared, type) || !descendInto(type))) {
+        Class<?> view = container ? type : viewOf(declared, type);
+        if (!container && !descendInto(view)) {
             return;
         }
         if (type.isArray() && type.getComponentType().isPrimitive()) {
@@ -127,9 +132,9 @@ abstract class ConstraintWalker {
                         unconverted);
                 }
             } else {
-                TypeKeys keys = describe(type);
+                TypeKeys keys = describe(view);
                 if (keys instanceof TypeKeys.Section section) {
-                    visitSection(value, section, source, unconverted);
+                    visitSection(value, section, view, source, unconverted);
                 }
             }
         } finally {
@@ -162,13 +167,11 @@ abstract class ConstraintWalker {
     }
 
     /**
-     * @return true if a value of the runtime class may be entered under the declared type: the
-     * declared type is open or is that class
+     * @return the class whose description is walked for a value of the runtime class under the
+     * declared type: the declared concrete class when the runtime class is that class or a subtype
+     * of it, else (an open declared type) the runtime class
      */
-    static boolean admits(@Nullable Type declared, Class<?> runtime) {
-        if (declared == null) {
-            return true;
-        }
+    static Class<?> viewOf(@Nullable Type declared, Class<?> runtime) {
         Class<?> raw;
         if (declared instanceof Class<?> c) {
             raw = c;
@@ -176,10 +179,11 @@ abstract class ConstraintWalker {
             && p.getRawType() instanceof Class<?> c) {
             raw = c;
         } else {
-            return true; // a type variable, a wildcard or a generic array: open
+            return runtime; // unknown, a type variable, a wildcard or a generic array: open
         }
-        return raw == runtime || raw == Object.class || raw.isInterface()
+        boolean open = raw == Object.class || raw.isInterface()
             || Modifier.isAbstract(raw.getModifiers());
+        return !open && raw.isAssignableFrom(runtime) ? raw : runtime;
     }
 
     /**

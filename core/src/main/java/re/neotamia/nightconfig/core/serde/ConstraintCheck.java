@@ -51,6 +51,7 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.ListIterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -253,12 +254,22 @@ final class ConstraintCheck {
                                                     @Nullable Type rootType,
                                                     @Nullable Object source) {
         frame.resetLocations();
-        Set<Class<?>> closure = new HashSet<>();
-        if (frame.direction == ConstraintWalker.Direction.WRITE) {
-            staticClassesOfValue(root, closure);
-        } else if (rootType != null) {
-            closure.addAll(staticClasses(rootType));
-        }
+        Supplier<Set<Class<?>>> closure = new Supplier<>() {
+            private Set<Class<?>> classes;
+
+            @Override
+            public Set<Class<?>> get() {
+                if (classes == null) {
+                    classes = new HashSet<>();
+                    if (frame.direction == ConstraintWalker.Direction.WRITE) {
+                        staticClassesOfValue(root, classes);
+                    } else if (rootType != null) {
+                        classes.addAll(staticClasses(rootType));
+                    }
+                }
+                return classes;
+            }
+        };
         BiPredicate<Field, Object> missingDefault = null;
         if (frame.direction == ConstraintWalker.Direction.READ
             && frame.engine instanceof AbstractObjectDeserializer deserializer) {
@@ -975,9 +986,7 @@ final class ConstraintCheck {
                 List<Object[]> copy = new ArrayList<>(map.size());
                 for (Map.Entry<?, ?> entry : map.entrySet()) {
                     copy.add(new Object[] {entry.getKey(), entry.getValue()});
-                    if (entry.getValue() != null) {
-                        todo.push(entry.getValue());
-                    }
+                    push(entry.getValue(), todo);
                 }
                 containers.add(new Object[] {value, copy});
             } else if (type.isArray()) {
@@ -1013,8 +1022,8 @@ final class ConstraintCheck {
                         continue;
                     }
                     Object fieldValue = ConstraintWalker.read(field, value);
-                    if (fieldValue != null && fieldValue != ConstraintWalker.INACCESSIBLE) {
-                        todo.push(fieldValue);
+                    if (fieldValue != ConstraintWalker.INACCESSIBLE) {
+                        push(fieldValue, todo);
                     }
                 }
             }
@@ -1022,9 +1031,14 @@ final class ConstraintCheck {
 
         private static void pushAll(List<?> values, Deque<Object> todo) {
             for (Object value : values) {
-                if (value != null) {
-                    todo.push(value);
-                }
+                push(value, todo);
+            }
+        }
+
+        /** Queues a value that may hold state to restore: not null, not a scalar. */
+        private static void push(@Nullable Object value, Deque<Object> todo) {
+            if (value != null && !isClosedLeaf(value.getClass())) {
+                todo.push(value);
             }
         }
 
@@ -1057,9 +1071,11 @@ final class ConstraintCheck {
             if (container instanceof List list) {
                 List<Object> old = (List<Object>)copy;
                 if (list.size() == old.size()) {
-                    for (int i = 0; i < old.size(); i++) {
-                        if (list.get(i) != old.get(i)) {
-                            list.set(i, old.get(i));
+                    // an iterator, not get(i): linear on a LinkedList too
+                    ListIterator<Object> current = list.listIterator();
+                    for (Object element : old) {
+                        if (current.next() != element) {
+                            current.set(element);
                         }
                     }
                 } else {

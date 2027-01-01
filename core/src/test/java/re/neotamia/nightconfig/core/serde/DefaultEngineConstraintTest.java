@@ -38,6 +38,10 @@ import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ServerCon
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Shape;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SharedSkip;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.SkipIfEmptyMinTwo;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA1;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA2;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA2List;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA4;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithBadWriteDefault;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithBox;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithDefault;
@@ -866,5 +870,25 @@ class DefaultEngineConstraintTest {
         assertEquals(List.of(List.of("players")), paths(error));
         assertEquals(25565, existing.port);
         assertSame(limits, existing.limits);
+    }
+
+    // ---- the declared view of a runtime subtype (B1, B2) ----
+
+    @Test
+    void theFieldsOnlyASubtypeDeclaresAreNeverCheckedWhateverTheOtherFields() {
+        assertDoesNotThrow(() -> serializer.serializeFields(new ViewA1(), Config::inMemory));
+        assertDoesNotThrow(() -> serializer.serializeFields(new ViewA2(), Config::inMemory));
+        assertDoesNotThrow(() -> serializer.serializeFields(new ViewA2List(), Config::inMemory));
+    }
+
+    @Test
+    void theConstraintsOfTheDeclaredClassAreCheckedOnARuntimeSubtype() {
+        SerdeConstraintException write = assertViolations(
+            () -> serializer.serializeFields(new ViewA4(), Config::inMemory), List.of("a", "x"));
+        assertEquals("a.x: must be at least 1, found 0", write.getViolations().get(0).message());
+
+        Config file = section("a", section("x", 0, "y", 5));
+        assertViolations(() -> deserializer.deserializeFields(file, ViewA4::new),
+            List.of("a", "x"));
     }
 }

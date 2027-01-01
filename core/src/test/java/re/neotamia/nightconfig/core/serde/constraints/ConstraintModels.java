@@ -544,6 +544,43 @@ public final class ConstraintModels {
         }
     }
 
+    // ---- the declared view of a runtime subtype (review of Phase 4, B1 and B2) ----
+
+    public static class ViewBase {
+        @SerdeMin(1)
+        public int x = 1;
+    }
+
+    public static class ViewSub extends ViewBase {
+        @SerdeMin(1)
+        public int y = 0;
+    }
+
+    public static class ViewA1 {
+        public ViewBase a = new ViewSub();
+    }
+
+    public static class ViewA2 {
+        public ViewBase a = new ViewSub();
+        public ViewSub b = null;
+    }
+
+    public static class ViewA2List {
+        public ViewBase a = new ViewSub();
+        public List<ViewSub> subs = List.of();
+    }
+
+    public static class ViewA4 {
+        public ViewBase a;
+
+        public ViewA4() {
+            ViewSub sub = new ViewSub();
+            sub.x = 0;
+            sub.y = 5;
+            a = sub;
+        }
+    }
+
     /** Builds a section of the given type, then fills it from the configuration. */
     public static Object fill(UnmodifiableConfig config, Object section,
                               DeserializerContext ctx) {

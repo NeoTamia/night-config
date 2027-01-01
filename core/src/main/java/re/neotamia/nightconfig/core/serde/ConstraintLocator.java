@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Supplier;
 
 /**
  * Locating walk of the default engine (research R21, contract E7).
@@ -36,6 +37,8 @@ final class ConstraintLocator extends ConstraintWalker {
     private final ConstraintCheck.Frame frame;
     private final @Nullable BiPredicate<Field, Object> missingDefault;
     private final Map<Object, Map<Field, Integer>> occurrences = new IdentityHashMap<>();
+    /** The view each instance was walked with (its declared class, or its runtime class). */
+    private final Map<Object, Class<?>> views = new IdentityHashMap<>();
     private final List<ConstraintViolation> located = new ArrayList<>();
     private final List<ConstraintViolation> notLocated = new ArrayList<>();
 
@@ -60,8 +63,9 @@ final class ConstraintLocator extends ConstraintWalker {
      * @param root           the result (read) or the source (write) of the conversion
      * @param rootType       the declared type of the root: the target type of a read, the class of
      *                       the source of a write
-     * @param closure        the classes of the developer that the declared types of the root reach:
-     *                       a test of another class that the walk does not reach is not reported
+     * @param closure        the classes of the developer that the declared types of the root reach,
+     *                       computed when needed: a test of an instance that the walk never meets
+     *                       is reported not located only when its class is one of them
      * @param source         the raw source of a read, null on write
      * @param missingDefault on read, whether a default value applies to a missing key
      * @return the located violations in walk order, then the ones not located
@@ -69,7 +73,8 @@ final class ConstraintLocator extends ConstraintWalker {
      */
     static List<ConstraintViolation> locate(ConstraintCheck.Frame frame,
                                             ConfigKeyDescriber describer, @Nullable Object root,
-                                            @Nullable Type rootType, Set<Class<?>> closure,
+                                            @Nullable Type rootType,
+                                            Supplier<Set<Class<?>>> closure,
                                             @Nullable Object source,
                                             @Nullable BiPredicate<Field, Object> missingDefault) {
         ConstraintLocator locator = new ConstraintLocator(frame, describer, missingDefault);
@@ -77,9 +82,16 @@ final class ConstraintLocator extends ConstraintWalker {
         List<ConstraintViolation> result = new ArrayList<>(locator.located);
         result.addAll(locator.notLocated);
         for (ConstraintCheck.Test test : frame.tests()) {
-            // a test the walk did not reach is reported not located, unless the static description
-            // of the root cannot reach its class (a runtime subtype, a value an adapter writes)
-            if (!test.reached && closure.contains(test.instance.getClass())) {
+            if (test.reached || test.violated.isEmpty()) {
+                continue;
+            }
+            Class<?> view = locator.views.get(test.instance);
+            boolean reportable = view != null
+                // met by the walk: a field only a subtype of the view declares is never checked
+                ? test.field.getDeclaringClass().isAssignableFrom(view)
+                // never met (behind an adapter): reported if the declared types reach its class
+                : closure.get().contains(test.instance.getClass());
+            if (reportable) {
                 for (Constraint constraint : test.violated) {
                     result.add(ConstraintViolation.of(List.of(), test.field, constraint,
                         test.value));
@@ -90,8 +102,9 @@ final class ConstraintLocator extends ConstraintWalker {
     }
 
     @Override
-    void visitSection(Object instance, TypeKeys.Section section, @Nullable Object source,
-                      boolean unconverted) {
+    void visitSection(Object instance, TypeKeys.Section section, Class<?> view,
+                      @Nullable Object source, boolean unconverted) {
+        views.putIfAbsent(instance, view);
         boolean tested = frame.tested(instance);
         boolean record = instance.getClass().isRecord();
         if (direction == Direction.WRITE && !tested) {

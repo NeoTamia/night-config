@@ -243,14 +243,17 @@ Rules (research R8, R11, R12):
   are refused (spec 003, FR-019), so a read skip is `ALWAYS` or `NEVER`.
 - C4. **Fast path**: no declaration check and no walk when the root reaches no constraint and no open
   type; the walk never descends into a class that cannot reach a constraint nor into a JDK module, and
-  stops without error at a field it cannot make accessible (R11). Limit, consistent with the static
-  description: a constraint reachable only through a runtime subtype of a declared concrete class
-  (`Base base = new Derived()`, the constraint in `Derived`), or only through a value that an adapter
-  writes behind a type the description does not follow (an `Optional<Inner>` converted by an adapter), is
-  never checked, in either direction, whether other fields of the model carry constraints or not: the walk
-  enters a section only when the declared type of its key is open or is its class, and a test of the
-  field hook that the walk does not reach is reported not located only when the declared types of the
-  root reach its class.
+  stops without error at a field it cannot make accessible (R11). The walk follows the static
+  description: under a declared concrete class, an instance whose runtime class is a subtype is walked
+  with the description of the declared class (its view), in both directions and by `validate` alike, so
+  the constraints of the declared class are checked and located at their paths (`Base base = new
+  Derived()` with `base.x = 0` is refused on write as on read), while the fields that only the subtype
+  declares are never checked: a test of the field hook on such a field is never reported, whether or not
+  another field of the model declares the subtype. An inconsistent declaration of the subtype is still
+  refused by the field hook, which reads the declarations of every field it converts. A constraint
+  reachable only behind a value that an adapter writes under a type the description does not follow (an
+  `Optional<Inner>` converted by an adapter) is never checked either: a test of an instance that the walk
+  never meets is reported not located only when the declared types of the root reach its class.
 - C5. **Assertions**: on read, a `SerdeAssertException` raised by the conversion comes before the walk.
   On write, field by field: a field's constraints before its assertions; at the first failed assertion
   the write stops and raises the violations found before it if any, else the `SerdeAssertException`

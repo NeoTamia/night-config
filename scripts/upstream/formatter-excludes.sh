@@ -19,6 +19,9 @@ Spotless configuration excludes.
   --registry   the registry that names the fork base (default: UPSTREAM-SYNC.md)
   --output     the list (default: config/spotless/upstream-files.txt)
 
+It runs from the root of the repository, wherever it is called from: the paths above, and the ones
+it lists, are relative to that root.
+
 It needs the history down to the fork base (a full clone, or fetch-depth: 0 in CI).
 
 Exit codes: 0 list written, or up to date with --check
@@ -41,6 +44,9 @@ while [ $# -gt 0 ]; do
 		*) echo "error: unknown argument: $1" >&2; usage >&2; exit 2 ;;
 	esac
 done
+
+# The paths of the fork base tree and of git log are relative to the root, and so is the list.
+cd "$(git rev-parse --show-toplevel)"
 
 [ -f "$registry" ] || { echo "error: registry not found: $registry" >&2; exit 2; }
 base="$(sed -n 's/^- Fork base: `\([0-9a-f]\{40\}\)`.*/\1/p' "$registry" | head -n 1)"

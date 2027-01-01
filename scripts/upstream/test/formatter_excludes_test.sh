@@ -65,6 +65,7 @@ expected:
 $expected"
 
 "$script" --check >/dev/null || fail "--check fails on an up-to-date list"
+(cd "$fork" && "$script" --check >/dev/null) || fail "--check fails when called from a subdirectory"
 
 printf '%s\n' "$fork/Config.java" > config/spotless/upstream-files.txt
 set +e

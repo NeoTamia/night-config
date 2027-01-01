@@ -1136,8 +1136,13 @@ Key access (`describe`) needs fresh instances of a class to observe what Gson wr
 A class without a usable constructor, or whose constructor refuses the default values (a record
 with `requireNonNull` in its canonical constructor), cannot be described, nor enter a schema
 generated from the description, as long as an `InstanceCreator` does not return a valid instance.
-Such a class is still converted by Gson, but its metadata annotations (comments, default values,
-assertions) are not applied.
+The metadata layer cannot walk such a class either, so it must not carry annotations of the fork:
+when neither the class nor the types of its fields (at any depth) carry any, Gson converts it as
+it can (a record that refuses the default values is written and read; a class without a usable
+no-argument constructor is written, and refused on read without an `InstanceCreator`). When one of
+them carries an annotation of the fork, the conversion is refused at the path of the field: with
+the equivalent of Gson for an annotation that changes a key or the presence of a field, and with a
+message that says Gson cannot apply it for a comment, a default value or an assertion.
 
 Two more limits of the metadata layer: the sections with metadata of a `Set` (or of another
 collection that is not a list) are refused on read with the path of the collection, since its

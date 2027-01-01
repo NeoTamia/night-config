@@ -74,16 +74,25 @@ final class MetadataWalker {
             if (keys instanceof TypeKeys.Section section) {
                 writeSection(value, section, path, onPath, replacements, comments);
             } else if (keys instanceof TypeKeys.Value single) {
-                if (single.reason() == TypeKeys.Value.Reason.COLLECTION) {
+                if (single.reason() == TypeKeys.Value.Reason.COLLECTION
+                        && !isPrimitiveArray(value)) {
                     int index = 0;
                     for (Object element : elementsOf(value)) {
-                        walkWrite(element, append(path, index++), onPath, replacements, comments);
+                        // a scalar holds no metadata: its path is never built
+                        if (!isLeaf(element)) {
+                            walkWrite(element, append(path, index), onPath, replacements,
+                                    comments);
+                        }
+                        index++;
                     }
                 } else if (single.reason() == TypeKeys.Value.Reason.MAP
                         && value instanceof Map<?, ?> map) {
                     for (Map.Entry<?, ?> entry : map.entrySet()) {
-                        walkWrite(entry.getValue(), append(path, String.valueOf(entry.getKey())),
-                                onPath, replacements, comments);
+                        if (!isLeaf(entry.getValue())) {
+                            walkWrite(entry.getValue(),
+                                    append(path, String.valueOf(entry.getKey())), onPath,
+                                    replacements, comments);
+                        }
                     }
                 }
             }
@@ -550,6 +559,14 @@ final class MetadataWalker {
                 || cls == Character.class
                 || Enum.class.isAssignableFrom(cls)
                 || UnmodifiableConfig.class.isAssignableFrom(cls);
+    }
+
+    /**
+     * @return true for an array of a primitive type, whose elements hold no metadata
+     */
+    private static boolean isPrimitiveArray(Object value) {
+        Class<?> component = value.getClass().getComponentType();
+        return component != null && component.isPrimitive();
     }
 
     private static Iterable<?> elementsOf(Object value) {

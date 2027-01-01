@@ -118,6 +118,10 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
   - supplier: field or method of the instance (write: the object written; read: the object
     built by the engine), or static member of `cls`; same checks and messages as
     `AnnotationProcessor.resolveConfigDefaultProvider`.
+  - validation at plan time: the `@SerdeDefault` declarations of every field of every section
+    walked are validated (conflicts) when the layer plans them, before any conversion, where the
+    default engine validates a field when it converts it; with two invalid fields, the first error
+    can therefore name another field than the one of the default engine.
 - M3. **Assertions**: `@SerdeAssert` of the field and `@SerdeConfig.asserts`, current phase or `BOTH`,
   on the effective value (after default value). Failure → `SerdeAssertException`, raised
   directly at any depth, whose message is that of the default engine
@@ -153,8 +157,13 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
   (FR-019, K5) is surfaced as a new `SerdeException`, same message, the original error as cause,
   whose path is that of the section followed by the relative path of the original error
   (SC-003). An engine may give the layer a describer that treats the other refusals of its own
-  describer as opaque values (`TypeKeys.Value`): the layer applies no metadata to such a type, and
-  the conversion raises the error of the engine, if any (G7).
+  describer as opaque values (`TypeKeys.Value`), under one condition: no annotation of the fork is
+  skipped in silence. Below such a type (its fields, and the types they declare, at any depth),
+  an annotation of the default engine that the engine does not apply is still refused with its
+  equivalent (FR-019), and a metadata annotation (`@SerdeComment`, `@SerdeDefault`,
+  `@SerdeAssert`, `@SerdeConfig`) is refused with a `SerdeException` that says the engine cannot
+  apply it, at the path of the field through the keys of the declared fields. A type without any
+  such annotation is converted by the engine, which raises its own error, if any (G7).
 
 ## 6. Verification
 

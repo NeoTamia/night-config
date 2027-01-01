@@ -93,7 +93,8 @@ public final class SerdeMetadata {
      * @param destination the object the engine fills
      * @return the plan of the read
      * @throws SerdeException if a default value annotation is invalid, or if the describer cannot
-     *                        describe a section
+     *                        describe a section, with the path of the section in front of the path
+     *                        of its error
      */
     public @NotNull ReadPlan planReadInto(@NotNull UnmodifiableConfig source,
                                           @NotNull Object destination) {

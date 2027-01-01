@@ -468,6 +468,10 @@ public final class GsonSerdeEngine
         }
         try {
             description = describe(type);
+        } catch (DefaultEngineAnnotations.Refusal refusal) {
+            // an annotation Gson does not apply is not a limit of the probe: the type is never
+            // kept as unreadable, so that the metadata layer still raises it (review of phase 5)
+            return null;
         } catch (RuntimeException exception) {
             // a class the describer refuses (rule K5): its keys are unknown, so the conversion
             // follows every field it can convert, and the refusal is kept for the next reads
@@ -495,27 +499,31 @@ public final class GsonSerdeEngine
      * The description the metadata layer walks. A refusal of an annotation of the default engine
      * is surfaced, so that every conversion raises it (contract engine-modules § 4). Any other
      * refusal of the describer (a class the probe cannot instantiate, an adapter Gson cannot
-     * build) makes of the type an opaque value for the layer: its metadata is not applied, and
-     * the conversion goes on with Gson, which raises its own error, at its own path, if it
-     * cannot convert the type either. The refusal is kept, so a type is probed once.
+     * build) makes of the type an opaque value for the layer, as long as neither the type nor a
+     * type below it carries an annotation of the fork: the conversion goes on with Gson, which
+     * raises its own error, at its own path, if it cannot convert the type either. An annotation
+     * of the fork below such a type is never skipped in silence (rule M9, G7): an annotation Gson
+     * does not apply is refused with its equivalent, and a metadata annotation with a
+     * {@link SerdeException} that says Gson cannot apply it. The refusal of the describer is
+     * kept, so a type is probed once; the annotations are checked at every conversion.
      *
      * @param type a type the layer walks
      * @return its description, or an opaque value when the describer refuses it
-     * @throws DefaultEngineAnnotations.Refusal if a field carries an annotation of the default
-     *                                          engine that Gson does not apply
+     * @throws SerdeException if a field of the type, or of a type below it, carries an annotation
+     *                        of the fork that the engine cannot apply
      */
     private @NotNull TypeKeys describeForMetadata(@NotNull Type type) {
-        if (unreadable.contains(type)) {
-            return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
+        if (!unreadable.contains(type)) {
+            try {
+                return describe(type);
+            } catch (DefaultEngineAnnotations.Refusal refusal) {
+                throw refusal;
+            } catch (RuntimeException exception) {
+                unreadable.add(type);
+            }
         }
-        try {
-            return describe(type);
-        } catch (DefaultEngineAnnotations.Refusal refusal) {
-            throw refusal;
-        } catch (RuntimeException exception) {
-            unreadable.add(type);
-            return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
-        }
+        DefaultEngineAnnotations.refuseBelow(gson, type);
+        return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
     }
 
     /**

@@ -988,6 +988,19 @@ with their equivalent.
   sections at the root of a write are not placed (pinned by `GsonMetadataLimitsTest`); and the
   gaps E15 (`NaN`) and E16 (decimal towards `float`). The Gson details already in "Using another
   serialization engine" (written in Phase 3) stay where they are.
+  **Review of Phase 5 (blocking)**: below a class the probe cannot describe, the opaque value
+  hid every annotation of the fork, FR-019 included (`record Strict(String name, Forbidden f)`
+  with `@SerdeKey` in `Forbidden` was written under the wrong key). Red observed first: 4 cases of
+  `GsonMetadataLimitsTest` accepted in silence. Fix: `DefaultEngineAnnotations.refuseBelow` walks
+  the declared field types of such a class, without instance, and refuses an FR-019 annotation
+  with its equivalent and a metadata annotation with a message that says Gson cannot apply it, at
+  the path of the field; a class without annotation of the fork converts as before (the 10
+  existing tests stay green). Nits: a `Refusal` is never kept in `unreadable` (`readFields`); the
+  write walk skips primitive arrays and builds no path for a scalar element; every element of
+  `@SerdeConfig(skip...)` is inspected (the blank key test is already the one of
+  `resolveSerdeConfigKey`); `planReadInto` Javadoc; contract M2 (validation at plan time), M9, G7
+  and README corrected. `:core:test japicmp :test-serde:test :serde-gson:check --rerun-tasks`
+  exit 0: core 690, test-serde 331, serde-gson 934 at each bound.
 
 **Checkpoint**: the Gson module is complete (US1, US3, US2): shippable alone (FR-030). This is the
 unblocking of NTConfig `003-serialization-engines`.

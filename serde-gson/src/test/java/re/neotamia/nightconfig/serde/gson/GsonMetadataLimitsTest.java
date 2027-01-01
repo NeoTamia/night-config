@@ -7,6 +7,7 @@ import re.neotamia.nightconfig.core.Config;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeAssert;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeComment;
+import re.neotamia.nightconfig.core.serde.annotations.SerdeKey;
 import re.neotamia.nightconfig.serde.testkit.model.MetadataSection;
 
 import java.util.ArrayList;
@@ -27,6 +28,15 @@ class GsonMetadataLimitsTest {
 
     private final GsonSerdeEngine engine = GsonSerdeEngine.of(new Gson());
 
+    /** A class the probe cannot instantiate, and that carries no annotation of the fork. */
+    static final class Plain {
+        public String value;
+
+        Plain(String value) {
+            this.value = value;
+        }
+    }
+
     /** A class the probe cannot instantiate: Gson writes it, the describer refuses it. */
     static final class NoDefaultConstructor {
         @SerdeComment("The value")
@@ -45,30 +55,98 @@ class GsonMetadataLimitsTest {
         }
     }
 
+    /** A section that renames its field with an annotation Gson does not apply. */
+    static final class Forbidden {
+        @SerdeKey("custom")
+        public String a = "a";
+    }
+
+    /** A section with an assertion, and nothing Gson refuses. */
+    static final class Asserted {
+        @SerdeAssert(SerdeAssert.AssertThat.NOT_NULL)
+        public String v = "v";
+    }
+
+    /** A record the probe cannot describe, which holds a section Gson refuses. */
+    record StrictWithForbidden(String name, Forbidden f) {
+        StrictWithForbidden {
+            Objects.requireNonNull(name, "name");
+        }
+    }
+
+    /** A record the probe cannot describe, which holds a section with an assertion. */
+    record StrictWithAsserted(String name, List<Asserted> items) {
+        StrictWithAsserted {
+            Objects.requireNonNull(name, "name");
+        }
+    }
+
     static final class SetHolder {
         public Set<MetadataSection> places = new LinkedHashSet<>();
     }
 
     @Test
-    void theMetadataOfAClassTheProbeCannotDescribeIsNotApplied() {
-        CommentedConfig written = engine.serializeFields(new NoDefaultConstructor(""),
-                CommentedConfig::inMemory);
+    void aClassTheProbeCannotDescribeIsConvertedWhenItHasNoMetadata() {
+        Config written = engine.serializeFields(new Plain("x"), Config::inMemory);
 
-        // the assertion is not checked and the comment is not set: the layer sees an opaque value
-        assertEquals("", written.get(List.of("value")));
-        assertNull(written.getComment(List.of("value")));
-        assertThrows(SerdeException.class, () -> engine.describe(NoDefaultConstructor.class));
+        assertEquals("x", written.get(List.of("value")));
+        assertThrows(SerdeException.class, () -> engine.describe(Plain.class));
     }
 
     @Test
-    void theMetadataOfARecordThatRefusesTheDefaultValuesIsNotApplied() {
-        CommentedConfig written = engine.serializeFields(new Strict("steve"),
-                CommentedConfig::inMemory);
+    void theMetadataOfAClassTheProbeCannotDescribeIsRefusedLoudly() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(new NoDefaultConstructor(""),
+                        CommentedConfig::inMemory));
 
-        assertEquals("steve", written.get(List.of("name")));
-        assertNull(written.getComment(List.of("name")));
-        Strict read = engine.deserialize(written, Strict.class);
-        assertEquals(new Strict("steve"), read);
+        assertEquals(List.of("value"), error.getConfigPath());
+        assertTrue(error.getMessage().contains(NoDefaultConstructor.class.getName()),
+                error.getMessage());
+        assertTrue(error.getMessage().contains("metadata"), error.getMessage());
+    }
+
+    @Test
+    void theMetadataOfARecordThatRefusesTheDefaultValuesIsRefusedLoudly() {
+        SerdeException onWrite = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(new Strict("steve"), CommentedConfig::inMemory));
+        Config source = Config.inMemory();
+        source.set(List.of("name"), "steve");
+        SerdeException onRead = assertThrows(SerdeException.class,
+                () -> engine.deserialize(source, Strict.class));
+
+        assertEquals(List.of("name"), onWrite.getConfigPath());
+        assertEquals(List.of("name"), onRead.getConfigPath());
+    }
+
+    @Test
+    void anAnnotationGsonDoesNotApplyIsRefusedBelowAClassTheProbeCannotDescribe() {
+        StrictWithForbidden value = new StrictWithForbidden("n", new Forbidden());
+        Config source = Config.inMemory();
+        source.set(List.of("name"), "n");
+        Config f = source.createSubConfig();
+        f.set(List.of("a"), "a");
+        source.set(List.of("f"), f);
+
+        SerdeException onWrite = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(value, Config.inMemory()));
+        SerdeException onRead = assertThrows(SerdeException.class,
+                () -> engine.deserialize(source, StrictWithForbidden.class));
+
+        for (SerdeException error : List.of(onWrite, onRead)) {
+            assertEquals(List.of("f", "a"), error.getConfigPath());
+            assertTrue(error.getMessage().contains("@SerializedName"), error.getMessage());
+        }
+    }
+
+    @Test
+    void theMetadataOfASectionBelowAClassTheProbeCannotDescribeIsRefusedLoudly() {
+        StrictWithAsserted value = new StrictWithAsserted("n", List.of(new Asserted()));
+
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(value, Config.inMemory()));
+
+        assertEquals(List.of("items", "v"), error.getConfigPath());
+        assertTrue(error.getMessage().contains(Asserted.class.getName()), error.getMessage());
     }
 
     @Test

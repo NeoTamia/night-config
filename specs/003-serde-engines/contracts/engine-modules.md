@@ -82,10 +82,12 @@ Rules:
   with `SerdeMetadata.of(...)` over the describer of the engine. The refusals of FR-019 (§ 4) are
   surfaced by every conversion; the other refusals of the describer (K5: a class the probe cannot
   instantiate, an adapter Gson cannot build) are opaque values for the layer (rule M9), so the
-  conversion keeps the error and the path of Gson (SC-003, SC-006). Known gap: the metadata
-  annotations of a class the probe cannot describe are not applied (a class without a usable
-  no-argument constructor and without an `InstanceCreator`, a record whose canonical constructor
-  refuses the default values). `describe` itself still raises (K5).
+  conversion keeps the error and the path of Gson (SC-003, SC-006). Below such a class, at any
+  depth of its declared field types, an FR-019 annotation is still refused with its equivalent,
+  and a metadata annotation of the fork is refused with a `SerdeException` that says Gson cannot
+  apply it: a class without a usable no-argument constructor and without an `InstanceCreator`, or a
+  record whose canonical constructor refuses the default values, converts only if neither it nor
+  the types below it carry annotations of the fork. `describe` itself still raises (K5).
 - G8. **Key access**: `describe` follows research R12 (probe: write of a fresh instance,
   skips observed on read); it raises the errors of § 4 (FR-019) and a `SerdeException` for
   a class the probe cannot instantiate (limits of R12).

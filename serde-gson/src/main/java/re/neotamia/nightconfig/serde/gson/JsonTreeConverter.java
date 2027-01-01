@@ -63,6 +63,19 @@ final class JsonTreeConverter {
         }
 
         /**
+         * A replacement given as the tree Gson writes for it, which the conversion converts at
+         * the path of the member, with the same decisions below it: it takes precedence over
+         * {@link #replacementFor(List)}.
+         *
+         * @param path the path of the member about to be written
+         * @return the tree to write instead of the member of the source, or null to decide with
+         *         {@link #replacementFor(List)}
+         */
+        default @Nullable JsonElement replacementTree(List<Object> path) {
+            return null;
+        }
+
+        /**
          * @param path the path of the entry about to be read
          * @return {@code true} if the entry is left out of the tree
          */
@@ -131,10 +144,17 @@ final class JsonTreeConverter {
         for (Map.Entry<String, JsonElement> member : object.entrySet()) {
             path.add(member.getKey());
             try {
-                Object replacement = decisions.replacementFor(path);
-                Object value = replacement == Decisions.NO_DECISION
-                        ? toMember(member.getValue(), destination, path)
-                        : replacement;
+                JsonElement tree = decisions.replacementTree(path);
+                Object replacement = tree == null ? decisions.replacementFor(path)
+                        : Decisions.NO_DECISION;
+                Object value;
+                if (tree != null) {
+                    value = toMember(tree, destination, path);
+                } else if (replacement == Decisions.NO_DECISION) {
+                    value = toMember(member.getValue(), destination, path);
+                } else {
+                    value = replacement;
+                }
                 destination.set(List.of(member.getKey()), value);
             } finally {
                 path.remove(path.size() - 1);

@@ -115,12 +115,17 @@ final class GsonKeyDescriber {
     }
 
     private List<KeyEntry> entries(Type type, Class<?> raw) {
-        // one fresh instance gives both what Gson writes and the fields that hold it
-        GsonFieldProbe.Written observed = probe.writtenOf(type);
-        Set<String> written = observed.keys();
         // the read is observed for every candidate, statics included: a static field is not a key
         // by default, and is one as soon as the exclusions of the instance keep it on one side
         List<GsonFields.Candidate> candidates = GsonFields.candidates(gson, type);
+        // an annotation of the default engine that changes a key or the presence of a field is
+        // refused before the probe, which would not observe it (FR-019, rule K5)
+        for (GsonFields.Candidate candidate : candidates) {
+            DefaultEngineAnnotations.refuse(raw, candidate.field(), candidate.key());
+        }
+        // one fresh instance gives both what Gson writes and the fields that hold it
+        GsonFieldProbe.Written observed = probe.writtenOf(type);
+        Set<String> written = observed.keys();
         Set<String> skipped = probe.skippedOnRead(type, candidates.stream()
                 .map(GsonFields.Candidate::key).toList());
         // a field that holds its own instance in the fresh object is omitted by Gson for its

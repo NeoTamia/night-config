@@ -3,6 +3,7 @@ package re.neotamia.nightconfig.serde.gson;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonIOException;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSyntaxException;
@@ -22,11 +23,16 @@ import re.neotamia.nightconfig.core.serde.ConfigDeserializer;
 import re.neotamia.nightconfig.core.serde.ConfigKeyDescriber;
 import re.neotamia.nightconfig.core.serde.ConfigSerializer;
 import re.neotamia.nightconfig.core.serde.KeyEntry;
+import re.neotamia.nightconfig.core.serde.NamingStrategy;
+import re.neotamia.nightconfig.core.serde.ReadPlan;
 import re.neotamia.nightconfig.core.serde.SerdeContext;
 import re.neotamia.nightconfig.core.serde.SerdeException;
+import re.neotamia.nightconfig.core.serde.SerdeMetadata;
 import re.neotamia.nightconfig.core.serde.TypeKeys;
+import re.neotamia.nightconfig.core.serde.WritePlan;
 
 import java.io.IOException;
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -91,7 +97,10 @@ public final class GsonSerdeEngine
 
     private final Gson gson;
     private final GsonRegisteredAdapters registeredAdapters;
+    private final JsonTreeConverter.Enums enums;
     private final JsonTreeConverter converter;
+    /** The metadata layer of the fork, which finds the sections with this engine (G7). */
+    private final SerdeMetadata metadata;
     private final GsonKeyDescriber keyDescriber;
     private final GsonErrorLocator locator;
     private final ExistingInstanceReader existingInstances;
@@ -130,6 +139,15 @@ public final class GsonSerdeEngine
     /** The types the describer refuses: the fallback of a read is decided once per type. */
     private final Set<Type> unreadable = ConcurrentHashMap.newKeySet();
 
+    /** The reason the describer gave for each type of {@link #unreadable}. */
+    private final Map<Type, String> refusals = new ConcurrentHashMap<>();
+
+    /**
+     * The sections the metadata layer walks for the types of {@link #unreadable}: the fields Gson
+     * binds, once found without annotation of the fork (rule M9, G7).
+     */
+    private final Map<Type, TypeKeys.Section> undescribed = new ConcurrentHashMap<>();
+
     private GsonSerdeEngine(@NotNull Gson supplied) {
         this(supplied, new GsonRegisteredAdapters(supplied));
     }
@@ -144,8 +162,8 @@ public final class GsonSerdeEngine
         this.complexMapKeys = writesAdapterKeys(gson);
         // an enum value of the configuration is written as Gson writes the constant, so that a
         // @SerializedName is used and the read of the tree is the read of Gson
-        this.converter = new JsonTreeConverter(
-                constant -> gson.toJsonTree(constant, constant.getDeclaringClass()));
+        this.enums = constant -> gson.toJsonTree(constant, constant.getDeclaringClass());
+        this.converter = new JsonTreeConverter(enums);
         configAdapters.converter(converter);
         this.keyDescriber = new GsonKeyDescriber(gson);
         // one locator per engine: it describes through the cache of the engine, and keeps one
@@ -154,6 +172,7 @@ public final class GsonSerdeEngine
         // one reader per engine: it builds the instance of Gson it needs for a class once, and
         // keeps it, since a read of a file fills many objects of the same classes
         this.existingInstances = new ExistingInstanceReader(gson);
+        this.metadata = SerdeMetadata.of(this::describeForMetadata);
     }
 
     /**
@@ -214,30 +233,45 @@ public final class GsonSerdeEngine
         if (value == null) {
             return null;
         }
+        // the metadata of the fork is resolved before the conversion: an assertion that fails
+        // leaves nothing written (metadata-layer § 4)
+        WritePlan plan = metadata.planWrite(value);
         JsonElement tree = toTree(value);
-        return converter.toConfigValue(tree, configSupplier, new ArrayList<>());
+        Object written = writeConverter(plan, value)
+                .toConfigValue(tree, configSupplier, new ArrayList<>());
+        if (written instanceof Config config) {
+            plan.applyComments(config);
+        }
+        return written;
     }
 
     @Override
     public void serializeFields(@NotNull Object source, @NotNull Config destination) {
+        WritePlan plan = metadata.planWrite(source);
         JsonElement tree = toTree(source);
         if (!(tree instanceof JsonObject object)) {
             throw new SerdeException(source.getClass().getName()
                     + " is written as a single value by Gson, not as a section: it cannot be"
                     + " written as the fields of a configuration");
         }
-        converter.writeMembers(object, destination, new ArrayList<>());
+        writeConverter(plan, source).writeMembers(object, destination, new ArrayList<>());
+        plan.applyComments(destination);
     }
 
     @Override
     public <T> T deserialize(@NotNull Object configValue, @NotNull Type targetType) {
-        JsonElement tree = converter.toTree(configValue, new ArrayList<>());
+        // an entry a default value replaces is left out of the tree: Gson never converts it
+        ReadPlan plan = metadata.planRead(configValue, targetType);
+        JsonElement tree = readConverter(plan).toTree(configValue, new ArrayList<>());
         try {
             // only the fields the read fills are converted: a value the constructor of the type
             // built for a key the configuration does not carry is not one Gson read (E14)
             @SuppressWarnings("unchecked")
             T read = (T) UntypedValues.toConfigValues(gson.fromJson(tree, targetType), targetType,
                     Set.of(), tree, members);
+            if (read != null) {
+                plan.complete(read);
+            }
             return read;
         } catch (SerdeException exception) {
             throw exception;
@@ -249,7 +283,8 @@ public final class GsonSerdeEngine
 
     @Override
     public void deserializeFields(@NotNull UnmodifiableConfig source, @NotNull Object destination) {
-        JsonElement tree = converter.toTree(source, new ArrayList<>());
+        ReadPlan plan = metadata.planReadInto(source, destination);
+        JsonElement tree = readConverter(plan).toTree(source, new ArrayList<>());
         try {
             // the read fills the fields whose key is in the tree, and leaves the others alone: the
             // containers of the fields it may fill hold the values of the developer, not those of
@@ -263,6 +298,7 @@ public final class GsonSerdeEngine
             existingInstances.readInto(tree, destination);
             UntypedValues.toConfigValues(destination, destination.getClass(), kept, tree,
                     members);
+            plan.complete(destination);
         } catch (SerdeException exception) {
             throw exception;
         } catch (RuntimeException exception) {
@@ -279,6 +315,137 @@ public final class GsonSerdeEngine
                     + " is not the class of a record!");
         }
         return deserialize(source, recordClass);
+    }
+
+    /**
+     * @param plan the plan of the write
+     * @param root the value written, at the root of the conversion
+     * @return a converter that writes the default values of the plan in place of the members
+     */
+    private JsonTreeConverter writeConverter(@NotNull WritePlan plan, @NotNull Object root) {
+        return new JsonTreeConverter(new JsonTreeConverter.Decisions() {
+            @Override
+            public @Nullable JsonElement replacementTree(List<Object> path) {
+                if (!plan.replaces(path)) {
+                    return null;
+                }
+                Object replacement = plan.replacement(path);
+                if (replacement == null) {
+                    return JsonNull.INSTANCE;
+                }
+                // the default value is written as Gson writes a value of the declared type of the
+                // field, which is the adapter the field itself would be written with
+                Type declared = declaredTypeAt(root, path, plan, replacement);
+                try {
+                    return gson.toJsonTree(replacement, declared);
+                } catch (SerdeException exception) {
+                    throw exception;
+                } catch (RuntimeException exception) {
+                    throw conversionError("write the default value of " + JsonTreeConverter
+                            .render(path), exception, List.copyOf(path));
+                }
+            }
+        }, enums);
+    }
+
+    /**
+     * @param plan the plan of the read
+     * @return a converter that leaves the entries the plan omits out of the tree
+     */
+    private JsonTreeConverter readConverter(@NotNull ReadPlan plan) {
+        return new JsonTreeConverter(new JsonTreeConverter.Decisions() {
+            @Override
+            public boolean omits(List<Object> path) {
+                return plan.omits(path);
+            }
+        }, enums);
+    }
+
+    /**
+     * The declared type of the field a default value replaces: the path is followed from the value
+     * written, through the values of the fields, the default values of the plan, the elements of
+     * the lists and the values of the dictionaries, to the section that holds the field.
+     *
+     * @param root        the value written
+     * @param path        the path of the field
+     * @param plan        the plan of the write
+     * @param replacement the default value
+     * @return the declared type of the field, or the class of the default value when the path
+     *         cannot be followed
+     */
+    private Type declaredTypeAt(Object root, List<Object> path, WritePlan plan,
+                                Object replacement) {
+        Object parent = root;
+        for (int i = 0; i < path.size() - 1 && parent != null; i++) {
+            List<Object> prefix = path.subList(0, i + 1);
+            parent = plan.replaces(prefix) ? plan.replacement(prefix)
+                    : childOf(parent, path.get(i));
+        }
+        if (parent != null) {
+            KeyEntry entry = entryOf(parent.getClass(), path.get(path.size() - 1));
+            if (entry != null) {
+                return entry.valueType();
+            }
+        }
+        return replacement.getClass();
+    }
+
+    private @Nullable Object childOf(Object parent, Object step) {
+        if (step instanceof Integer index) {
+            if (parent instanceof List<?> list) {
+                return index < list.size() ? list.get(index) : null;
+            }
+            if (parent.getClass().isArray()) {
+                return index < Array.getLength(parent)
+                        ? Array.get(parent, index) : null;
+            }
+            if (parent instanceof Iterable<?> iterable) {
+                int position = 0;
+                for (Object element : iterable) {
+                    if (position++ == index) {
+                        return element;
+                    }
+                }
+            }
+            return null;
+        }
+        if (parent instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                if (String.valueOf(entry.getKey()).equals(step)) {
+                    return entry.getValue();
+                }
+            }
+            return null;
+        }
+        KeyEntry entry = entryOf(parent.getClass(), step);
+        if (entry == null || entry.field() == null) {
+            return null;
+        }
+        try {
+            Field field = entry.field();
+            field.setAccessible(true);
+            return field.get(parent);
+        } catch (ReflectiveOperationException | RuntimeException exception) {
+            return null;
+        }
+    }
+
+    private @Nullable KeyEntry entryOf(Class<?> owner, Object key) {
+        TypeKeys description;
+        try {
+            description = describe(owner);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+        if (description instanceof TypeKeys.Section section) {
+            for (KeyEntry entry : section.entries()) {
+                if (entry.key().equals(key) && entry.field() != null
+                        && entry.writeSkip() != KeyEntry.Skip.ALWAYS) {
+                    return entry;
+                }
+            }
+        }
+        return null;
     }
 
     /**
@@ -310,10 +477,14 @@ public final class GsonSerdeEngine
         }
         try {
             description = describe(type);
+        } catch (DefaultEngineAnnotations.Refusal refusal) {
+            // an annotation Gson does not apply is not a limit of the probe: the type is never
+            // kept as unreadable, so that the metadata layer still raises it (review of phase 5)
+            return null;
         } catch (RuntimeException exception) {
             // a class the describer refuses (rule K5): its keys are unknown, so the conversion
             // follows every field it can convert, and the refusal is kept for the next reads
-            unreadable.add(type);
+            refuse(type, exception);
             return null;
         }
         if (!(description instanceof TypeKeys.Section)) {
@@ -331,6 +502,57 @@ public final class GsonSerdeEngine
             }
         }
         return fields;
+    }
+
+    /**
+     * The description the metadata layer walks. A refusal of an annotation of the default engine
+     * is surfaced, so that every conversion raises it (contract engine-modules § 4). Any other
+     * refusal of the describer (a class the probe cannot instantiate, an adapter Gson cannot
+     * build) gives the section of the fields Gson binds ({@link UndescribedSections}): an
+     * annotation of the fork on one of them is refused, never skipped in silence (rule M9, G7),
+     * and the layer follows their values, so the sections below the type get their metadata. The
+     * conversion goes on with Gson, which raises its own error, at its own path, if it cannot
+     * convert the type. The refusal of the describer is kept, so a type is probed once, and so is
+     * a section found without annotation of the fork.
+     *
+     * @param type a type the layer walks
+     * @return its description, the section of its bound fields when the describer refuses it, or
+     *         an opaque value for a type whose fields are not those of a file
+     * @throws SerdeException if a field of the type, or of a type below it, carries an annotation
+     *                        of the fork that the engine cannot apply
+     */
+    private @NotNull TypeKeys describeForMetadata(@NotNull Type type) {
+        if (!unreadable.contains(type)) {
+            try {
+                return describe(type);
+            } catch (DefaultEngineAnnotations.Refusal refusal) {
+                throw refusal;
+            } catch (RuntimeException exception) {
+                refuse(type, exception);
+            }
+        }
+        TypeKeys.Section known = undescribed.get(type);
+        if (known != null) {
+            return known;
+        }
+        TypeKeys.Section section = UndescribedSections.sectionOf(gson, type,
+                refusals.getOrDefault(type, "the describer of Gson refuses it"));
+        if (section == null) {
+            return new TypeKeys.Value(type, TypeKeys.Value.Reason.ADAPTER);
+        }
+        // only a section without annotation of the fork is kept: a refusal is raised again by
+        // every conversion
+        undescribed.putIfAbsent(type, section);
+        return section;
+    }
+
+    /**
+     * Keeps the refusal of the describer for a type, so that it is probed once and its reason is
+     * given by the messages of the metadata layer.
+     */
+    private void refuse(@NotNull Type type, @NotNull RuntimeException exception) {
+        refusals.putIfAbsent(type, String.valueOf(exception.getMessage()));
+        unreadable.add(type);
     }
 
     /**
@@ -704,8 +926,25 @@ public final class GsonSerdeEngine
 
         private final Gson gson;
 
+        private @Nullable NamingStrategy namingStrategy;
+
         private Builder(@NotNull Gson gson) {
             this.gson = Objects.requireNonNull(gson, "gson");
+        }
+
+        /**
+         * Applies a naming strategy of the fork to the derived instance, through
+         * {@link GsonNamingBridge} (FR-042): every field is named by the strategy, except a field
+         * that carries {@code @SerializedName}, which keeps its name. Without this option, the
+         * naming strategy of the supplied instance is kept.
+         *
+         * @param strategy the naming strategy of the fork
+         * @return this builder
+         * @throws NullPointerException if {@code strategy} is null
+         */
+        public @NotNull Builder namingStrategy(@NotNull NamingStrategy strategy) {
+            this.namingStrategy = Objects.requireNonNull(strategy, "strategy");
+            return this;
         }
 
         /**
@@ -714,7 +953,12 @@ public final class GsonSerdeEngine
          * @return a new engine
          */
         public @NotNull GsonSerdeEngine build() {
-            return new GsonSerdeEngine(gson);
+            // the bridge is one more setting of the instance the engine derives from, so the
+            // supplied instance is never modified
+            Gson base = namingStrategy == null ? gson : gson.newBuilder()
+                    .setFieldNamingStrategy(GsonNamingBridge.of(namingStrategy))
+                    .create();
+            return new GsonSerdeEngine(base);
         }
     }
 }

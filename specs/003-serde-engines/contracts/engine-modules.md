@@ -79,7 +79,16 @@ Rules:
   is not an error: its keys are written as text (`String.valueOf`) and read back (gap E13).
 - G7. **Metadata**: `serialize`, `serializeFields`, `deserialize`, `deserializeFields` and
   `deserializeToRecord` follow the protocol of [metadata-layer-api.md § 4](metadata-layer-api.md),
-  with `SerdeMetadata.of(this)`.
+  with `SerdeMetadata.of(...)` over the describer of the engine. The refusals of FR-019 (§ 4) are
+  surfaced by every conversion; for the other refusals of the describer (K5: a class the probe
+  cannot instantiate, a constructor that refuses the default values, an adapter Gson cannot
+  build), the layer walks the section of the fields Gson binds, observed in each direction without
+  instance (rule M9): a bound field that carries an annotation of the fork is refused (FR-019 with
+  its equivalent, a metadata annotation with the reason of the describer), a field with its own
+  `@JsonAdapter` and a type with an adapter are not walked, and the values of the other fields are
+  walked like those of any section. The conversion keeps the error and the path of Gson (SC-003,
+  SC-006). Known gap: the metadata of such a class itself cannot be applied, so the class converts
+  only if the fields Gson binds carry none. `describe` itself still raises (K5).
 - G8. **Key access**: `describe` follows research R12 (probe: write of a fresh instance,
   skips observed on read); it raises the errors of § 4 (FR-019) and a `SerdeException` for
   a class the probe cannot instantiate (limits of R12).

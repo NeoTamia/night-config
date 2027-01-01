@@ -65,6 +65,10 @@ public final class WritePlan {
 }
 ```
 
+Known gap: `applyComments` takes the configuration written at the root. When the root of a write
+is a list of sections (`serialize(List.of(section), ...)`), the comments of its sections are not
+placed; the write succeeds, without comments.
+
 ## 3. `ReadPlan`
 
 ```java
@@ -114,10 +118,14 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
   - supplier: field or method of the instance (write: the object written; read: the object
     built by the engine), or static member of `cls`; same checks and messages as
     `AnnotationProcessor.resolveConfigDefaultProvider`.
+  - validation at plan time: the `@SerdeDefault` declarations of every field of every section
+    walked are validated (conflicts) when the layer plans them, before any conversion, where the
+    default engine validates a field when it converts it; with two invalid fields, the first error
+    can therefore name another field than the one of the default engine.
 - M3. **Assertions**: `@SerdeAssert` of the field and `@SerdeConfig.asserts`, current phase or `BOTH`,
   on the effective value (after default value). Failure → `SerdeAssertException`, raised
   directly at any depth, whose message is that of the default engine
-  (``Field `…` has an invalid value: …``) and whose `getConfigPath()` is the path of the entry. The
+  (``Field `...` has an invalid value: ...``) and whose `getConfigPath()` is the path of the entry. The
   default engine, for its part, wraps the assertion of a field of a nested section in a
   `SerdeException` (research R13); only an assertion of a top-level field surfaces on its side
   as `SerdeAssertException`. On read, the assertions are evaluated in post-order, like the
@@ -131,7 +139,13 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
 - M6. **Walk**: sections (`TypeKeys.Section`), and their occurrences in lists, arrays and
   dictionary values, at any depth; on write according to the class of each value, on
   read according to the declared type and the shape of the raw values. A `Value` or
-  `EnumConstants` value stops the descent.
+  `EnumConstants` value stops the descent. On read, the sections of a list of the configuration
+  are paired with the elements of the result by their index, which only a `List` or an array
+  keeps: when sections with metadata (a default value that applies, an assertion, or such a
+  section below them) are read into another collection (a `Set`, even a `LinkedHashSet`, which
+  drops a duplicate, or a `TreeSet`, which sorts), `complete` raises a `SerdeException` at the
+  path of the collection rather than apply the metadata to the wrong element. A collection whose
+  sections carry no metadata is not concerned.
 - M7. **Equivalence**: for the same object or the same configuration, an engine that follows § 4 produces
   the same comments and the same default values under the same conditions as the default
   engine; for an assertion that fails, both raise an exception whose cause chain
@@ -139,9 +153,19 @@ Read (`deserialize`, `deserializeFields`, `deserializeToRecord`):
   The path is compared only for the tested engine, the default engine not giving one (P1).
 - M8. **Alternate names**: on read, the raw value of an entry is that of its key, otherwise
   that of the first alternate name present; `omits` applies to the key actually present.
-- M9. **Errors of the walk**: a `SerdeException` of `describe` (K5) is surfaced as a
-  new `SerdeException`, same message, the original error as cause, whose path is that of
-  the section followed by the relative path of the original error (SC-003).
+- M9. **Errors of the walk**: a refusal of `describe` for an annotation of the default engine
+  (FR-019, K5) is surfaced as a new `SerdeException`, same message, the original error as cause,
+  whose path is that of the section followed by the relative path of the original error
+  (SC-003). An engine may give the layer a describer that answers the other refusals of its own
+  describer (a class it cannot describe key by key) in its own way, under one condition: no
+  annotation of the fork is skipped in silence. The Gson engine answers the section of the fields
+  Gson binds (G7): a bound field that carries an annotation of the default engine Gson does not
+  apply is refused with its equivalent (FR-019), one that carries a metadata annotation
+  (`@SerdeComment`, `@SerdeDefault`, `@SerdeAssert`, `@SerdeConfig`) is refused with a
+  `SerdeException` that gives the reason of the describer, at the key of the field; the other
+  fields are walked like those of any section (their values by their class on write, their declared
+  type on read), so the sections below get their metadata, and a refusal below carries its real
+  path, list indexes included. The conversion raises the error of the engine, if any.
 
 ## 6. Verification
 

@@ -11,16 +11,19 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import re.neotamia.nightconfig.core.serde.SerdeException;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.io.Writer;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -92,9 +95,11 @@ final class GsonFieldProbe {
         try {
             tree = probe.toJsonTree(fresh, type);
         } catch (RuntimeException exception) {
+            // the member being written when Gson failed is the one to blame (second review of the
+            // PR): a write through a writer that notes the names finds its key
             throw new SerdeException("Cannot describe " + raw.getName()
                     + " with Gson: writing a fresh instance failed: " + exception.getMessage(),
-                    exception);
+                    exception, failingMember(probe, fresh, type));
         }
         Set<String> keys = new LinkedHashSet<>();
         if (tree instanceof JsonObject object) {
@@ -176,6 +181,58 @@ final class GsonFieldProbe {
                     + " (no usable no-argument constructor, or a constructor that refuses the"
                     + " default values). Register an InstanceCreator that returns a valid instance",
                     exception);
+        }
+    }
+
+    /**
+     * Writes the fresh instance again, through a writer that notes the key of each member of the
+     * root object, to find the member whose write fails.
+     *
+     * @param probe the instance of Gson of the write probe
+     * @param fresh the fresh instance whose write failed
+     * @param type  the type it is written as
+     * @return the key of the member being written when the write failed, or an empty path when the
+     *         write failed outside the members of the root object
+     */
+    private static List<Object> failingMember(Gson probe, Object fresh, Type type) {
+        MemberNotingWriter writer = new MemberNotingWriter();
+        try {
+            probe.toJson(fresh, type, writer);
+        } catch (RuntimeException exception) {
+            return writer.member == null ? List.of() : List.of(writer.member);
+        }
+        // the second write succeeded: nothing says which member failed the first one
+        return List.of();
+    }
+
+    /** A writer that writes nothing and notes the key of the current member of the root. */
+    private static final class MemberNotingWriter extends JsonWriter {
+
+        private int depth;
+        private @Nullable String member;
+
+        private MemberNotingWriter() {
+            super(Writer.nullWriter());
+        }
+
+        @Override
+        public JsonWriter beginObject() throws IOException {
+            depth++;
+            return super.beginObject();
+        }
+
+        @Override
+        public JsonWriter endObject() throws IOException {
+            depth--;
+            return super.endObject();
+        }
+
+        @Override
+        public JsonWriter name(String name) throws IOException {
+            if (depth == 1) {
+                member = name;
+            }
+            return super.name(name);
         }
     }
 

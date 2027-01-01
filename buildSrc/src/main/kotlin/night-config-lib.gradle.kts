@@ -52,9 +52,21 @@ fun git(vararg args: String): String? = try {
     null // no git on the PATH
 }
 
-val ratchetResolves =
-    git("rev-parse", "--show-toplevel")?.let { File(it).canonicalFile == rootDir.canonicalFile } == true &&
-        git("merge-base", "HEAD", ratchetRef) != null
+// Why the ratchet cannot work here, or null when it can: the warning names the cause.
+val ratchetProblem: String? = run {
+    val toplevel = git("rev-parse", "--show-toplevel")
+    when {
+        toplevel == null -> "no git repository here, or no git on the PATH"
+        // A Cygwin or MSYS git prints `/c/...` paths that do not name the build root either.
+        File(toplevel).canonicalFile != rootDir.canonicalFile ->
+            "git rev-parse --show-toplevel gives '$toplevel', not the build root '$rootDir' (a tree inside " +
+                "another repository, or a git that prints paths of its own such as Cygwin or MSYS)"
+        git("merge-base", "HEAD", ratchetRef) == null ->
+            "no merge-base between HEAD and '$ratchetRef' (shallow or single-branch clone, or missing reference)"
+        else -> null
+    }
+}
+val ratchetResolves = ratchetProblem == null
 
 if (!ratchetResolves) {
     // `onlyIf` and not `enabled = false`: Spotless sets `enabled` again when it registers its check and
@@ -67,9 +79,7 @@ if (!ratchetResolves) {
     if (!rootProject.extra.has(warned)) {
         rootProject.extra[warned] = true
         logger.warn(
-            "Spotless is skipped: no merge-base between HEAD and '$ratchetRef' (no git history, a tree " +
-                "inside another repository, shallow clone or missing reference). Fetch it, or pass " +
-                "-PspotlessRatchetFrom=<ref>; " +
+            "Spotless is skipped: $ratchetProblem. Fetch the reference, or pass -PspotlessRatchetFrom=<ref>; " +
                 "-Pspotless.enforceCheck=false also takes spotlessCheck out of check.",
         )
     }

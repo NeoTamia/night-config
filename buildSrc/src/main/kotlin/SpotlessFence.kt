@@ -18,10 +18,16 @@ object SpotlessFence {
     const val REGEX: String =
         """(@formatter:off[\s\S]*?@formatter:on""" +
             // The opening: a `<pre>` on a line of its own, with the blank Javadoc lines before it, or a
-            // `<pre>` after some text on a Javadoc line (bounded look-behind: Java needs a maximum).
-            """|(?:\n(?:[ \t]*\*[ \t]*\n)*[ \t]*\*|(?<=\n[ \t]{0,200}(?:/\*\*|\*)[^\n]{0,2000}))""" +
-            // The block, which never crosses the end of its comment.
-            """[ \t]*<pre>(?:(?!\*/)[\s\S])*?</pre>""" +
+            // `<pre>` after some text on a Javadoc line. That second form is a look-behind, bounded since
+            // Java needs a maximum, and guarded by a look-ahead: without the guard it would be tried at
+            // every character of the file (a 10,000-line file took seconds). The line must start with
+            // `/**` or with a `*` that does not close a comment, and the text before the `<pre>` must not
+            // cross a `*/`: `/** Doc. */ @SuppressWarnings("<pre>")` and `*/ String s = "<pre>"` are code.
+            """|(?:\n(?:[ \t]*\*[ \t]*\n)*[ \t]*\*""" +
+            """|(?=[ \t]*<pre>)(?<=\n[ \t]{0,200}(?:/\*\*|\*(?!/))(?:(?!\*/)[^\n]){0,2000}))""" +
+            // The block, which never crosses the end of its comment nor the start of another one: a
+            // `<pre>` that is code after all (`* "<pre>"` continuing a multiplication) stops there.
+            """[ \t]*<pre>(?:(?!\*/|/\*)[\s\S])*?</pre>""" +
             // The blank Javadoc lines after it, and the `*` of the next line of text.
             """[ \t]*(?:\n(?:[ \t]*\*[ \t]*\n)*[ \t]*\*(?!/)[ \t]*)?)"""
 }

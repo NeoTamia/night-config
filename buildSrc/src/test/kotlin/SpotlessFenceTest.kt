@@ -78,4 +78,67 @@ class SpotlessFenceTest {
         assertStrayPreDoesNotFenceCode(
             "class A {\n    /**\n     * Writes {@code <pre>} tags.\n     */\n    void  f( ) {\n    }$laterJavadoc",
         )
+
+    // A stray `<pre>` on a line that starts with `*` or `/**` but is code. The formatter moves such a
+    // line, so a fence that matched it in the original would not match it in the formatted text, and
+    // Spotless would paste the original region at the place of another one: the real block below.
+    private val realJavadoc = "\n    /**\n     * Real.\n     * <pre>\n     *   x( 1 );\n     * </pre>\n     */\n    void g() {}\n}\n"
+    private val realJavadocFormatted =
+        "\n    /**\n     * Real.\n     * \n     * <pre>\n     * x(1);\n     * </pre>\n     */\n    void g() {}\n}\n"
+
+    private fun assertStrayLineIsNotFenced(original: String, formatted: String, formattedStray: String) {
+        assertStrayPreDoesNotFenceCode(original)
+        // What Eclipse writes, with the real block put back as written and nothing else.
+        assertEquals(formattedStray + realJavadoc, preserve(original, formatted))
+    }
+
+    @Test
+    fun `a pre in an annotation after a one-line Javadoc is not fenced`() {
+        val stray = "class A {\n    /** Doc. */\n    @SuppressWarnings(\"<pre>\")\n    void f() {}\n"
+        assertStrayLineIsNotFenced(
+            "class A {\n    /** Doc. */ @SuppressWarnings(\"<pre>\")\n    void  f( ) {}\n$realJavadoc",
+            stray + realJavadocFormatted,
+            stray,
+        )
+    }
+
+    @Test
+    fun `a pre on the continuation line of a multiplication is not fenced`() {
+        val stray = "class A {\n    int n = 2 * \"<pre>\".length();\n\n    void f() {}\n"
+        assertStrayLineIsNotFenced(
+            "class A {\n    int n = 2\n            * \"<pre>\".length();\n\n    void  f( ) {}\n$realJavadoc",
+            stray + realJavadocFormatted,
+            stray,
+        )
+    }
+
+    @Test
+    fun `a pre in the code after the end of a Javadoc is not fenced`() {
+        val stray = "class A {\n    /**\n     * Doc.\n     */\n    String s = \"<pre>\" + \"</pre>\";\n\n    void f() {}\n"
+        assertStrayLineIsNotFenced(
+            "class A {\n    /**\n     * Doc.\n     */ String s = \"<pre>\" + \"</pre>\";\n\n    void  f( ) {}\n$realJavadoc",
+            stray + realJavadocFormatted,
+            stray,
+        )
+    }
+
+    @Test
+    fun `one pass over a 10,000-line file stays fast`() {
+        val source = buildString {
+            append("class Big {\n")
+            repeat(1_000) { i ->
+                append("    /**\n     * Method $i, with a long line of prose to read through for the look-behind.\n")
+                append("     * <pre>\n     * code($i);\n     * </pre>\n     */\n")
+                append("    int m$i(int a,\n            int b) {\n        return a\n                * b;\n    }\n")
+            }
+            append("}\n")
+        }
+        assertTrue(source.lines().size >= 10_000)
+        val start = System.nanoTime()
+        val regions = fence.findAll(source).count()
+        val millis = (System.nanoTime() - start) / 1_000_000
+        assertEquals(1_000, regions)
+        assertTrue(millis < 1_000, "one pass took $millis ms")
+        println("SpotlessFenceTest: one pass over ${source.lines().size} lines took $millis ms")
+    }
 }

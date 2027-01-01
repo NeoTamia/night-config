@@ -220,6 +220,17 @@ class GsonMetadataLimitsTest {
         }
     }
 
+    static final class AdaptedCommentParent {
+        public String name;
+        @SerdeComment("adapted")
+        @JsonAdapter(CommentedAdapter.class)
+        public Commented adapted = new Commented();
+
+        AdaptedCommentParent(String name) {
+            this.name = name;
+        }
+    }
+
     static final class PlainParent {
         public String name;
         public Commented commented = new Commented();
@@ -299,6 +310,16 @@ class GsonMetadataLimitsTest {
         Config written = engine.serializeFields(new AdaptedParent("n"), Config::inMemory);
 
         assertEquals("v", written.get(List.of("adapted")));
+    }
+
+    @Test
+    void aMetadataAnnotationOnAFieldWithItsOwnAdapterIsRefused() {
+        SerdeException error = assertThrows(SerdeException.class,
+                () -> engine.serializeFields(new AdaptedCommentParent("n"),
+                        CommentedConfig::inMemory));
+
+        assertEquals(List.of("adapted"), error.getConfigPath());
+        assertTrue(error.getMessage().contains("metadata"), error.getMessage());
     }
 
     @Test

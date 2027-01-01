@@ -1139,14 +1139,22 @@ generated from the description, as long as an `InstanceCreator` does not return 
 The metadata of such a class cannot be applied either, so the fields Gson binds of it must not
 carry annotations of the fork: such an annotation is refused at the path of the field, with the
 equivalent of Gson for an annotation that changes a key or the presence of a field, and with the
-reason of the refusal for a comment, a default value or an assertion. A field Gson does not bind
-(`transient`, `static`, excluded by `@Expose`, a version or an exclusion strategy), and the value of
-a field with its own `@JsonAdapter` or of a type with an adapter, are not concerned. The values of
-the other fields are walked like those of any section: a section below such a class gets its
-metadata, and a value whose class carries an annotation Gson does not apply is refused at its path.
-Gson converts the class itself as it can: a record that refuses the default values is written and
-read; a class without a usable no-argument constructor is written, and refused on read without an
-`InstanceCreator`.
+reason of the refusal for a comment, a default value or an assertion. The metadata annotations of
+a field Gson does not bind (`transient`, `static`, excluded by `@Expose`, a version or an exclusion
+strategy) are not concerned, and neither is the value of a field with its own `@JsonAdapter` (its
+own annotations are checked, like those of any bound field) or of a type with an adapter. An
+annotation that changes a key or the presence of a field (`@SerdeKey`, `@SerdeSkip...`) is refused
+by key access (`describe`) on any field, bound or not. The values of the other fields are walked
+like those of any section: a section below such a class gets its metadata, and a value whose class
+carries an annotation Gson does not apply is refused at its path. Gson converts the class itself as
+it can: a record that refuses the default values is written and read; a class without a usable
+no-argument constructor is written, and refused on read without an `InstanceCreator`.
+
+The check happens before the conversion, so it can take the place of an error of Gson: an abstract
+declared type whose field carries a metadata annotation, read without an adapter (`Shape shape`
+with `@SerdeComment` on `Shape.kind`), gives the refusal of the metadata at `[shape, kind]` rather
+than the "Abstract classes can't be instantiated" of Gson. With an `InstanceCreator`, the type is
+described and read with its metadata.
 
 Two more limits of the metadata layer: the sections with metadata of a `Set` (or of another
 collection that is not a list) are refused on read with the path of the collection, since its

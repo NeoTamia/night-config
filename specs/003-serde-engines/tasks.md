@@ -1016,6 +1016,16 @@ with their equivalent.
   variables) is gone. Classes of `java.`, `javax.`, `jdk.`, `sun.`, `com.sun.`, `com.google.gson.`
   and `kotlin.` are not walked. `:core:test japicmp :test-serde:test :serde-gson:check
   --rerun-tasks` exit 0: core 690, test-serde 331, serde-gson 942 at each bound.
+  **Third review of Phase 5 (READY)**: README narrowed (FR-019 is refused by `describe` on any
+  field, bound or not; the metadata annotations only on the bound ones), a test pins that a
+  `@SerdeComment` on a `@JsonAdapter` field of an undescribable class is refused, and the README
+  says that an abstract declared type with an annotated field, read without an adapter, gives the
+  refusal of the metadata instead of the error of Gson. **Follow-ups (not fixed)**:
+  `registerTypeAdapter(Base.class, ...)` with a `Base` field holding an annotated subclass is
+  refused, although Gson writes it with the adapter of `Base`; a describable parent with a
+  `@JsonAdapter` field whose type carries `@SerdeKey` is refused although the adapter owns the
+  value; `addDeserializationExclusionStrategy` with `shouldSkipClass(Forbidden)` leaves the
+  FR-019 refusal silent on write.
 
 **Checkpoint**: the Gson module is complete (US1, US3, US2): shippable alone (FR-030). This is the
 unblocking of NTConfig `003-serialization-engines`.

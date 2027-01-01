@@ -32,8 +32,44 @@ val upstreamFiles = rootProject.file("config/spotless/upstream-files.txt")
     .filter(String::isNotBlank)
     .map(rootProject::file)
 
+// The ratchet needs the reference and the history down to its merge-base with HEAD. Spotless resolves
+// it as soon as a task is created, so a tree without them (a shallow or single-branch clone, a remote
+// not called `origin`, a source archive without `.git`, a machine without git) would fail every build,
+// `tasks` and the IDE sync included. There, Spotless is switched off with a warning rather than run on
+// every file: formatting the whole tree would reformat code nobody changed.
+val ratchetRef = providers.gradleProperty("spotlessRatchetFrom").getOrElse("origin/dev")
+val ratchetResolves = try {
+    providers.exec {
+        commandLine("git", "merge-base", "HEAD", ratchetRef)
+        workingDir = rootDir
+        isIgnoreExitValue = true
+    }.result.get().exitValue == 0
+} catch (_: Exception) {
+    false // no git on the PATH
+}
+
+if (!ratchetResolves) {
+    // `onlyIf` and not `enabled = false`: Spotless sets `enabled` again when it registers its check and
+    // apply tasks, and `spotlessJavaApply` would then copy a stale output of `spotlessJava` over the sources.
+    tasks.matching { it.name.startsWith("spotless") }.configureEach {
+        onlyIf("the ratchet reference has a merge-base with HEAD") { false }
+    }
+    // One warning for the build, not one per module.
+    val warned = "nightConfigSpotlessSkipWarned"
+    if (!rootProject.extra.has(warned)) {
+        rootProject.extra[warned] = true
+        logger.warn(
+            "Spotless is skipped: no merge-base between HEAD and '$ratchetRef' (no git history, shallow " +
+                "clone or missing reference). Fetch it, or pass -PspotlessRatchetFrom=<ref>; " +
+                "-Pspotless.enforceCheck=false also takes spotlessCheck out of check.",
+        )
+    }
+}
+
 spotless {
-    ratchetFrom(providers.gradleProperty("spotlessRatchetFrom").getOrElse("origin/dev"))
+    if (ratchetResolves) {
+        ratchetFrom(ratchetRef)
+    }
     isEnforceCheck = providers.gradleProperty("spotless.enforceCheck").map(String::toBoolean).getOrElse(true)
     lineEndings = com.diffplug.spotless.LineEnding.UNIX
 

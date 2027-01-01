@@ -18,6 +18,10 @@ import re.neotamia.nightconfig.core.serde.annotations.SerdeLength;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeMax;
 import re.neotamia.nightconfig.core.serde.annotations.SerdeMin;
 import re.neotamia.nightconfig.serde.testkit.AbstractConstraintEquivalenceTest;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.annotation.JsonSerialize;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
@@ -261,5 +265,44 @@ class JacksonConstraintEquivalenceTest extends AbstractConstraintEquivalenceTest
             assertThrows(SerdeAssertException.class, () -> engine.serializeFields(model, Config.inMemory()), model.getClass().getSimpleName());
             assertEquals(1, evaluator.evaluateWrite(model).assertionFailures().size(), model.getClass().getSimpleName());
         }
+    }
+
+    // ====== a serializer that re-enters the engine during an evaluation (E5) ======
+
+    public static class Checked {
+        public static int calls;
+
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "refuse")
+        public String v = "x";
+
+        public boolean refuse(String v) {
+            calls++;
+            return false;
+        }
+    }
+
+    /** Writes a {@link Checked} through the engine itself, then as a text. */
+    public static final class ReEntering extends ValueSerializer<Checked> {
+        static JacksonSerdeEngine engine;
+
+        @Override
+        public void serialize(Checked value, JsonGenerator gen, SerializationContext ctxt) {
+            engine.serialize(value, Config::inMemory);
+            gen.writeString(value.v);
+        }
+    }
+
+    public static class ReEnteringHolder {
+        @JsonSerialize(using = ReEntering.class)
+        public Checked inner = new Checked();
+    }
+
+    @Test
+    void aSerializerThatReEntersTheEngineDuringAnEvaluationGivesEachFailureOnce() {
+        ReEntering.engine = engine;
+        Checked.calls = 0;
+        var evaluation = SerdeConstraints.evaluator(engine.serdeContext()).orElseThrow().evaluateWrite(new ReEnteringHolder());
+        assertEquals(1, evaluation.assertionFailures().size(), evaluation.assertionFailures()::toString);
+        assertEquals(1, Checked.calls);
     }
 }

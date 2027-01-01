@@ -23,7 +23,8 @@ public final class SerdeEvaluationException extends SerdeException {
     private final transient ModelEvaluation partialEvaluation;
 
     SerdeEvaluationException(@NotNull Throwable cause, @NotNull ModelEvaluation partialEvaluation) {
-        super("The evaluation stopped on an error: " + cause.getMessage(), cause,
+        super("The evaluation stopped on an error: " + (cause.getMessage() == null
+            ? cause.getClass().getName() : cause.getMessage()), cause,
             cause instanceof SerdeException serde ? serde.getConfigPath() : List.of());
         this.partialEvaluation = Objects.requireNonNull(partialEvaluation, "partialEvaluation");
         this.phase = partialEvaluation.phase();

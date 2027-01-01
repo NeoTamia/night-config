@@ -9,6 +9,12 @@ import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.AssertOnl
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Backup;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.BadShape;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.EvalBackup;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ConvertingCheck;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.CustomSkip;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ErrorCheck;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.EvalLimits;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Named;
+import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.WithDefaultSection;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.EvalRecord;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.HolderOfBad;
 import re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Inner;
@@ -569,5 +575,130 @@ class SerdeEvaluatorTest {
             SerdePhase.SERIALIZING);
         assertTrue(empty.isEmpty());
         assertSame(List.of().getClass(), empty.all().getClass());
+    }
+
+    // ---- review of Phase 5 ----
+
+    @Test
+    void aFastPathConversionInsideACheckRaisesAsUsual() {
+        ConvertingCheck.conversion = () -> deserializer.deserializeFields(section("name", ""),
+            Named::new);
+        ModelEvaluation read = evaluator.evaluateRead(section("value", 1), ConvertingCheck.class);
+        assertInstanceOf(SerdeAssertException.class, ConvertingCheck.outcome);
+        assertEquals(List.of(), describe(read.assertionFailures()));
+
+        Named empty = new Named();
+        empty.name = "";
+        ConvertingCheck.conversion = () -> serializer.serializeFields(empty, Config::inMemory);
+        ModelEvaluation write = evaluator.evaluateWrite(new ConvertingCheck());
+        assertInstanceOf(SerdeAssertException.class, ConvertingCheck.outcome);
+        assertEquals(List.of(), describe(write.assertionFailures()));
+    }
+
+    @Test
+    void aNestedEvaluationOfAnotherEngineWithAFastPathConversionKeepsItsOwnResult() {
+        HandEngine engine = new HandEngine();
+        SerdeEvaluator hand = SerdeConstraints.evaluator(new SerdeContext(engine, engine))
+            .orElseThrow();
+        ConvertingCheck.conversion = () -> hand.evaluateRead(section("a", 1,
+            "inner", section("port", 1)), Outer.class);
+        ModelEvaluation outer = evaluator.evaluateRead(section("value", 1),
+            ConvertingCheck.class);
+        ModelEvaluation nested = assertInstanceOf(ModelEvaluation.class, ConvertingCheck.outcome);
+        assertTrue(nested.isEmpty());
+        assertTrue(outer.isEmpty());
+    }
+
+    @Test
+    void anErrorOfACheckLeavesNoEvaluationOnTheThread() {
+        assertThrows(AssertionError.class,
+            () -> evaluator.evaluateRead(section("value", "v"), ErrorCheck.class));
+        assertThrows(SerdeAssertException.class,
+            () -> deserializer.deserializeFields(section("name", ""), Named::new));
+
+        re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Node node =
+            new re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.Node();
+        node.next = node;
+        assertThrows(StackOverflowError.class, () -> evaluator.evaluateWrite(node));
+        Named empty = new Named();
+        empty.name = "";
+        assertThrows(SerdeAssertException.class,
+            () -> serializer.serializeFields(empty, Config::inMemory));
+    }
+
+    @Test
+    void aCustomWriteSkipPredicateIsCalledOnce() {
+        CustomSkip written = new CustomSkip();
+        written.answers = new boolean[] {false};
+        assertEquals(List.of("[port] constraint"),
+            describe(evaluator.evaluateWrite(written).constraintViolations()));
+        assertEquals(1, written.calls);
+
+        CustomSkip skipped = new CustomSkip();
+        skipped.answers = new boolean[] {true};
+        assertTrue(evaluator.evaluateWrite(skipped).isEmpty());
+        assertEquals(1, skipped.calls);
+    }
+
+    @Test
+    void aSectionGivenByADefaultProviderIsLocatedOnWrite() {
+        assertEquals(List.of("[limits, players] constraint"),
+            describe(evaluator.evaluateWrite(new WithDefaultSection()).constraintViolations()));
+    }
+
+    @Test
+    void anAdapterThatCallsTheEngineHasItsAssertionsCollectedAndItsViolationsRaised() {
+        ObjectDeserializer engine = ObjectDeserializer.builder().build();
+        engine.registerDeserializerProvider((valueClass, resultType) -> {
+            // the adapter converts its section through a public entry point of the same engine
+            if (resultType.getFullType() == EvalLimits.class) {
+                return (ValueDeserializer<Object, Object>)(value, type, ctx) ->
+                    engine.deserializeFields((UnmodifiableConfig)value, EvalLimits::new);
+            }
+            if (resultType.getFullType() == Limits.class) {
+                return (ValueDeserializer<Object, Object>)(value, type, ctx) ->
+                    engine.deserializeFields((UnmodifiableConfig)value, Limits::new);
+            }
+            return null;
+        });
+        SerdeEvaluator own = SerdeConstraints.evaluator(new SerdeContext(serializer, engine))
+            .orElseThrow();
+
+        Config server = written(new Server());
+        server.set("limits", section("players", 150));
+        assertEquals(List.of("[] CUSTOM"),
+            describe(own.evaluateRead(server, Server.class).assertionFailures()));
+
+        Config config = written(new ServerConfig());
+        config.set("limits", section("players", 101));
+        SerdeEvaluationException error = assertThrows(SerdeEvaluationException.class,
+            () -> own.evaluateRead(config, ServerConfig.class));
+        assertInstanceOf(SerdeConstraintException.class, error.getCause());
+    }
+
+    @Test
+    void theCauseOfACheckIsItsOwnException() {
+        IllegalStateException thrown = new IllegalStateException("thrown");
+        assertSame(thrown, EvaluationScope.causeOf(new SerdeException("wrapped",
+            new java.lang.reflect.InvocationTargetException(thrown)), false));
+        assertNull(EvaluationScope.causeOf(new IllegalArgumentException("not called"), false));
+        SerdeException own = new SerdeException("the check's own error");
+        assertSame(own, EvaluationScope.causeOf(own, true));
+    }
+
+    @Test
+    void theMessageOfAStoppedEvaluationNamesACauseWithoutMessage() {
+        ObjectDeserializer engine = ObjectDeserializer.builder().build();
+        engine.registerDeserializerProvider((valueClass, resultType) ->
+            resultType.getFullType() == Limits.class
+                ? (ValueDeserializer<Object, Object>)(value, type, ctx) -> {
+                    throw new IllegalStateException();
+                }
+                : null);
+        SerdeEvaluator own = SerdeConstraints.evaluator(new SerdeContext(serializer, engine))
+            .orElseThrow();
+        SerdeEvaluationException error = assertThrows(SerdeEvaluationException.class,
+            () -> own.evaluateRead(written(new ServerConfig()), ServerConfig.class));
+        assertTrue(!error.getMessage().endsWith(": null"), error::getMessage);
     }
 }

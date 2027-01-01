@@ -527,8 +527,10 @@ the evaluator of the assertions and constraints of a read or a write (US2-8, US2
     counting); a section given by a `@SerdeDefault` provider on write is
     located at its real path (E7, R20); `result()` is null; `evaluateWrite(null)` is empty;
   - `{NOT_NULL, CUSTOM}` on null: one failure, condition `NOT_NULL`; the `slots` case: one `NOT_NULL`
-    failure, `isEven` called 0 times, no `CUSTOM` failure (E5); a check made inaccessible stops the
-    evaluation as a "not called" error (E6); `CUSTOM` that throws next to a
+    failure, `isEven` called 0 times, no `CUSTOM` failure (E5); the rule of E6 for the cause of a
+    check (the target of an `InvocationTargetException` for a method, else a "not called" error; the
+    exception of a `Predicate` field as is) by a unit test of `EvaluationScope.causeOf` (a check made
+    inaccessible cannot be produced on the classpath); `CUSTOM` that throws next to a
     failing `NOT_EMPTY`: two failures (E5); each check is called once per value (a counting check);
   - the three throwing shapes: each failure's `cause()` is the exception thrown by the check, the fields
     after it still evaluated (E6, FR-036); outside an evaluation, the static check's error has the

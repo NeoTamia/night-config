@@ -94,8 +94,13 @@ final class ConstraintCheck {
         SerdeMax.class, SerdeDecimalMin.class, SerdeDecimalMax.class, SerdeLength.class,
         SerdeSize.class, SerdePattern.class, SerdeAllowedValues.class);
 
-    private static final ThreadLocal<Deque<Frame>> FRAMES =
-        ThreadLocal.withInitial(ArrayDeque::new);
+    /** The frames of the thread; null when none, so that a conversion without frame allocates
+     * nothing. */
+    private static final ThreadLocal<Deque<Frame>> FRAMES = new ThreadLocal<>();
+
+    /** Hides the frames below it: pushed by an evaluation and while it runs a check. */
+    private static final Frame BARRIER = new Frame(ConstraintWalker.Direction.READ, new Object(),
+        null);
 
     private static final ClassValue<Boolean> MAY_REACH = new ClassValue<>() {
         @Override
@@ -199,24 +204,47 @@ final class ConstraintCheck {
     }
 
     private static @Nullable Frame currentFrame() {
-        return FRAMES.get().peek();
+        Deque<Frame> frames = FRAMES.get();
+        Frame frame = frames == null ? null : frames.peek();
+        return frame == BARRIER ? null : frame;
     }
 
     private static Frame push(Frame frame) {
-        FRAMES.get().push(frame);
+        Deque<Frame> frames = FRAMES.get();
+        if (frames == null) {
+            frames = new ArrayDeque<>();
+            FRAMES.set(frames);
+        }
+        frames.push(frame);
         return frame;
     }
 
     private static void pop(Frame frame) {
         Deque<Frame> frames = FRAMES.get();
+        if (frames == null) {
+            return;
+        }
         if (frames.peek() == frame) {
             frames.pop();
         } else {
-            frames.remove(frame);
+            frames.removeFirstOccurrence(frame);
         }
         if (frames.isEmpty()) {
             FRAMES.remove();
         }
+    }
+
+    /**
+     * Hides the current frames from the field hook: an evaluation starts with no frame of the
+     * conversions around it, and a check it runs converts as outside any frame.
+     */
+    static void pushBarrier() {
+        push(BARRIER);
+    }
+
+    /** Removes the barrier pushed last. */
+    static void popBarrier() {
+        pop(BARRIER);
     }
 
     /**
@@ -234,6 +262,9 @@ final class ConstraintCheck {
      */
     static boolean checkField(Field field, Object instance, Object value, AssertionTest test) {
         Frame frame = currentFrame();
+        if (frame != null && frame.scope != null && EvaluationScope.active() != frame.scope) {
+            frame = null; // the frame of an evaluation that is not the active one: hidden
+        }
         if (frame != null && frame.scope != null) {
             // the outermost entry of an evaluation: everything is collected, the conversion goes on
             Test collected = new Test(instance, field, value, violatedBy(frame, field, value));
@@ -246,6 +277,7 @@ final class ConstraintCheck {
             // a conversion inside an evaluation, not its outermost entry: its assertion failures
             // are collected (not located), its constraints behave as outside a scope (E1, E4)
             scope.addFailures(List.of(), field, scope.evaluate(field, instance, value));
+            scope.converted(instance);
             test = (f, i, v) -> true;
         }
         if (frame == null) {
@@ -345,6 +377,26 @@ final class ConstraintCheck {
             return collect(scope, new Frame(ConstraintWalker.Direction.WRITE, serializer, source,
                 scope), source, source.getClass(), null, conversion);
         }
+        if (EvaluationScope.active() != null) {
+            // a nested entry point of an evaluation: converts as outside its frame (E4)
+            return hidingEvaluation(() -> checkedWrite(serializer, source, destination,
+                conversion));
+        }
+        return checkedWrite(serializer, source, destination, conversion);
+    }
+
+    /** Runs a conversion with the frames of an evaluation hidden from the field hook. */
+    private static <T> T hidingEvaluation(Supplier<T> conversion) {
+        pushBarrier();
+        try {
+            return conversion.get();
+        } finally {
+            popBarrier();
+        }
+    }
+
+    private static <T> T checkedWrite(ObjectSerializer serializer, @Nullable Object source,
+                                      @Nullable Config destination, Supplier<T> conversion) {
         if (source == null || !rootMayReachConstraint(source)) {
             return conversion.get();
         }
@@ -410,6 +462,14 @@ final class ConstraintCheck {
             return collect(scope, new Frame(ConstraintWalker.Direction.READ, deserializer, null,
                 scope), null, type, source, conversion);
         }
+        if (EvaluationScope.active() != null) {
+            return hidingEvaluation(() -> checkedRead(deserializer, type, source, conversion));
+        }
+        return checkedRead(deserializer, type, source, conversion);
+    }
+
+    private static <T> T checkedRead(ObjectDeserializer deserializer, Type type,
+                                     @Nullable Object source, Supplier<T> conversion) {
         if (!mayReachConstraint(type)) {
             return conversion.get();
         }
@@ -456,6 +516,18 @@ final class ConstraintCheck {
                 });
             return;
         }
+        if (EvaluationScope.active() != null) {
+            hidingEvaluation(() -> {
+                checkedReadInto(deserializer, destination, source, conversion);
+                return null;
+            });
+            return;
+        }
+        checkedReadInto(deserializer, destination, source, conversion);
+    }
+
+    private static void checkedReadInto(ObjectDeserializer deserializer, Object destination,
+                                        UnmodifiableConfig source, Runnable conversion) {
         if (!mayReachConstraint(destination.getClass())) {
             conversion.run();
             return;
@@ -507,15 +579,20 @@ final class ConstraintCheck {
             result = conversion.get();
         } catch (RuntimeException e) {
             pop(frame);
-            if (frame.direction == ConstraintWalker.Direction.WRITE) {
-                record(scope, frame, root, rootType, null);
-            } else {
-                recordNotLocated(scope, frame);
+            try {
+                if (frame.direction == ConstraintWalker.Direction.WRITE) {
+                    record(scope, frame, root, rootType, null);
+                } else {
+                    recordNotLocated(scope, frame);
+                }
+            } catch (RuntimeException walk) {
+                e.addSuppressed(walk); // the error of the conversion is the one to raise
             }
             RuntimeException failure = failureOf(frame, e);
             throw failure != null ? failure : e;
+        } finally {
+            pop(frame); // also for an Error, so that no frame is left on the thread
         }
-        pop(frame);
         Object walked = root != null ? root : result;
         record(scope, frame, walked, rootType, source);
         scope.constraintsChecked = true;
@@ -587,9 +664,9 @@ final class ConstraintCheck {
      */
     @SuppressWarnings("unchecked")
     static boolean skipsOnWrite(Field field, Object instance, @Nullable Object value) {
-        try {
-            SerdeConfig config = field.getAnnotation(SerdeConfig.class);
-            if (config != null) {
+        SerdeConfig config = field.getAnnotation(SerdeConfig.class);
+        if (config != null) {
+            try {
                 Predicate<?> skip = AnnotationProcessor.resolveSerdeConfigSkipPredicate(config,
                     instance, SerdePhase.SERIALIZING, field);
                 if (skip != null && ((Predicate<Object>)skip).test(value)) {
@@ -600,7 +677,12 @@ final class ConstraintCheck {
                 if (skip != null && ((Predicate<Object>)skip).test(value)) {
                     return true;
                 }
+            } catch (Exception e) {
+                throw new SerdeException("Failed to resolve or apply skip predicate from "
+                    + "SerdeConfig for serialization of field " + field, e);
             }
+        }
+        try {
             SerdeSkip skipAnnotation = field.getAnnotation(SerdeSkip.class);
             if (skipAnnotation != null && ((Predicate<Object>)AnnotationProcessor
                 .resolveSkipPredicate(skipAnnotation, instance, SerdePhase.SERIALIZING, field))
@@ -610,8 +692,6 @@ final class ConstraintCheck {
             SerdeSkipSerializingIf skipIf = field.getAnnotation(SerdeSkipSerializingIf.class);
             return skipIf != null && ((Predicate<Object>)AnnotationProcessor
                 .resolveSkipSerializingIfPredicate(skipIf, instance, field)).test(value);
-        } catch (SerdeException e) {
-            throw e;
         } catch (Exception e) {
             throw new SerdeException("Failed to resolve or apply skip predicate for "
                 + "serialization of field " + field, e);

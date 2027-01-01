@@ -863,6 +863,42 @@ public final class ConstraintModels {
         public Backup inner = new Backup(1);
     }
 
+    // ---- review of Phase 5 ----
+
+    /** A model with assertions only, which takes the fast path of the constraints. */
+    public static class Named {
+        @SerdeAssert(AssertThat.NOT_EMPTY)
+        public String name = "n";
+    }
+
+    /** Runs a conversion from inside its check. */
+    public static class ConvertingCheck {
+        public static java.util.function.Supplier<Object> conversion;
+        public static Object outcome;
+
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "convert")
+        public int value = 1;
+
+        public boolean convert(int value) {
+            try {
+                outcome = conversion.get();
+            } catch (RuntimeException e) {
+                outcome = e;
+            }
+            return true;
+        }
+    }
+
+    /** A check that throws an Error. */
+    public static class ErrorCheck {
+        @SerdeAssert(value = AssertThat.CUSTOM, customCheck = "fails")
+        public String value = "v";
+
+        public transient java.util.function.Predicate<String> fails = value -> {
+            throw new AssertionError("an error of the check");
+        };
+    }
+
     /** Builds a section of the given type, then fills it from the configuration. */
     public static Object fill(UnmodifiableConfig config, Object section,
                               DeserializerContext ctx) {

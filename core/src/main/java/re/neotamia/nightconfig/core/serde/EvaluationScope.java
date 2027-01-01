@@ -11,8 +11,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -31,8 +34,9 @@ import java.util.function.Predicate;
  */
 final class EvaluationScope {
 
-    private static final ThreadLocal<Deque<EvaluationScope>> SCOPES =
-        ThreadLocal.withInitial(ArrayDeque::new);
+    /** The scopes of the thread; null when none, so that a read outside an evaluation allocates
+     * nothing. */
+    private static final ThreadLocal<Deque<EvaluationScope>> SCOPES = new ThreadLocal<>();
 
     /** One failed condition, before its path is known. */
     record Pending(SerdeAssert assertion, AssertThat condition, @Nullable Object value,
@@ -46,6 +50,8 @@ final class EvaluationScope {
     boolean constraintsChecked;
     final List<AssertionFailure> failures = new ArrayList<>();
     final List<ConstraintViolation> violations = new ArrayList<>();
+    /** The instances that a nested conversion of the evaluation converted (E4). */
+    private final Set<Object> converted = Collections.newSetFromMap(new IdentityHashMap<>());
 
     private EvaluationScope(SerdePhase phase, Object owner) {
         this.phase = phase;
@@ -60,27 +66,34 @@ final class EvaluationScope {
      */
     static EvaluationScope open(SerdePhase phase, Object owner) {
         EvaluationScope scope = new EvaluationScope(phase, owner);
-        SCOPES.get().push(scope);
+        Deque<EvaluationScope> scopes = SCOPES.get();
+        if (scopes == null) {
+            scopes = new ArrayDeque<>();
+            SCOPES.set(scopes);
+        }
+        scopes.push(scope);
+        // the frames of the conversions around the evaluation are not its frames
+        ConstraintCheck.pushBarrier();
         return scope;
     }
 
     /** Closes the scope; the previous one, if any, is active again. */
     void close() {
+        ConstraintCheck.popBarrier();
         Deque<EvaluationScope> scopes = SCOPES.get();
-        scopes.remove(this);
-        if (scopes.isEmpty()) {
-            SCOPES.remove();
+        if (scopes != null) {
+            scopes.remove(this);
+            if (scopes.isEmpty()) {
+                SCOPES.remove();
+            }
         }
     }
 
     /** @return the scope of the current thread, null if none or if it is suspended */
     static @Nullable EvaluationScope active() {
-        EvaluationScope scope = SCOPES.get().peek();
-        if (scope == null) {
-            SCOPES.remove();
-            return null;
-        }
-        return scope.suspended == 0 ? scope : null;
+        Deque<EvaluationScope> scopes = SCOPES.get();
+        EvaluationScope scope = scopes == null ? null : scopes.peek();
+        return scope != null && scope.suspended == 0 ? scope : null;
     }
 
     /**
@@ -104,6 +117,16 @@ final class EvaluationScope {
         return new ModelEvaluation(null, failures, violations, phase);
     }
 
+    /** Notes an instance whose fields a nested conversion of the evaluation converted. */
+    void converted(Object instance) {
+        converted.add(instance);
+    }
+
+    /** @return true if a nested conversion of the evaluation converted the instance */
+    boolean isConverted(Object instance) {
+        return converted.contains(instance);
+    }
+
     /** Records failures with a path, empty if not located. */
     void addFailures(List<Object> path, Field field, List<Pending> pending) {
         for (Pending p : pending) {
@@ -120,12 +143,13 @@ final class EvaluationScope {
      * @return the failed conditions, in order
      */
     List<Pending> evaluate(Field field, Object instance, @Nullable Object value) {
-        List<SerdeAssert> annotations = new ArrayList<>(List.of(
-            field.getAnnotationsByType(SerdeAssert.class)));
+        // the order of assertField: the assertions of @SerdeConfig, then the standalone ones
+        List<SerdeAssert> annotations = new ArrayList<>();
         SerdeConfig config = field.getAnnotation(SerdeConfig.class);
         if (config != null) {
             annotations.addAll(List.of(config.asserts()));
         }
+        annotations.addAll(List.of(field.getAnnotationsByType(SerdeAssert.class)));
         List<Pending> failed = List.of();
         for (SerdeAssert annotation : annotations) {
             if (annotation.phase() != phase && annotation.phase() != SerdePhase.BOTH) {
@@ -143,17 +167,19 @@ final class EvaluationScope {
                 Predicate<Object> test = predicate(view(annotation, condition), instance, field);
                 Pending failure = null;
                 suspended++;
+                ConstraintCheck.pushBarrier();
                 try {
                     if (!test.test(value)) {
                         failure = new Pending(annotation, condition, value, null);
                     }
                 } catch (RuntimeException e) {
-                    Throwable cause = custom ? causeOf(e, shape) : null;
+                    Throwable cause = custom ? causeOf(e, shape == CheckShape.FIELD) : null;
                     if (cause == null) {
                         throw e; // the check was not called: an error of the evaluation
                     }
                     failure = new Pending(annotation, condition, value, cause);
                 } finally {
+                    ConstraintCheck.popBarrier();
                     suspended--;
                 }
                 if (failure != null) {
@@ -206,26 +232,25 @@ final class EvaluationScope {
     }
 
     /**
-     * The exception thrown by the code of a check (E6): the target of an
-     * {@link InvocationTargetException} for a method, any exception for a {@code Predicate} field
-     * (below the wrappers of the engine).
+     * The exception thrown by the code of a check (E6). Inside a scope the resolved predicate is
+     * called directly: for a method, the check threw if an {@link InvocationTargetException} is in
+     * the chain (its target is the cause), else it was not called; for a {@code Predicate} field,
+     * the exception it threw is the cause, as is, even a {@link SerdeException} of its own.
      *
+     * @param error          the exception of the test
+     * @param predicateField true if the check is a {@code Predicate} field
      * @return the cause, or null if the check was not called
      */
-    private static @Nullable Throwable causeOf(Throwable error, CheckShape shape) {
+    static @Nullable Throwable causeOf(Throwable error, boolean predicateField) {
+        if (predicateField) {
+            return error;
+        }
         for (Throwable t = error; t != null; t = t.getCause()) {
             if (t instanceof InvocationTargetException invocation) {
                 return invocation.getTargetException();
             }
         }
-        if (shape != CheckShape.FIELD) {
-            return null;
-        }
-        Throwable cause = error;
-        while (cause instanceof SerdeException && cause.getCause() != null) {
-            cause = cause.getCause();
-        }
-        return cause;
+        return null;
     }
 
     /** A one-condition view of an annotation (R19). */

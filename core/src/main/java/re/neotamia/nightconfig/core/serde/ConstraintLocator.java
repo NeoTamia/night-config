@@ -146,7 +146,8 @@ final class ConstraintLocator extends ConstraintWalker {
     void visitSection(Object instance, TypeKeys.Section section, Class<?> view,
                       @Nullable Object source, boolean unconverted) {
         views.putIfAbsent(instance, view);
-        boolean tested = frame.tested(instance);
+        // an instance a nested conversion of an evaluation converted was checked there (E4)
+        boolean tested = frame.tested(instance) || scope != null && scope.isConverted(instance);
         boolean record = instance.getClass().isRecord();
         if (direction == Direction.WRITE && !tested) {
             // a write never checks what the engine did not convert: no skip evaluated twice

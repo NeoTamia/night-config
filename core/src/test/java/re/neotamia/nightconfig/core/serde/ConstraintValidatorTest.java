@@ -285,4 +285,14 @@ class ConstraintValidatorTest {
         assertEquals("port", port.key());
         assertEquals(2, SerdeConstraints.of(port.field()).all().size());
     }
+
+    @Test
+    void aRuntimeSubtypeIsValidatedWithTheDescriptionOfItsDeclaredClass() {
+        assertEquals(List.of(), validator.validate(
+            new re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA1()));
+        assertEquals(List.of(), validator.validate(
+            new re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA2()));
+        assertEquals(List.of(List.of("a", "x")), paths(validator.validate(
+            new re.neotamia.nightconfig.core.serde.constraints.ConstraintModels.ViewA4())));
+    }
 }
